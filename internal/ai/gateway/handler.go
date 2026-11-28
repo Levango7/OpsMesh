@@ -4,6 +4,7 @@ package aigateway
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -39,17 +40,42 @@ func (h *AIGatewayHandler) authorize(w http.ResponseWriter, r *http.Request, per
 	return h.Authorize(w, r, perm)
 }
 
-// PromptStore 是提示词模板的可替换存储接口；SQL 实现复用同一接口装配。
+// PromptStore 是提示词模板的可替换存储接口；读取错误必须可传播，
+// 不能把 SQL 故障伪装成不存在或空列表。
 type PromptStore interface {
 	Create(ctx context.Context, tmpl *PromptTemplate) (*PromptTemplate, error)
-	Get(ctx context.Context, id string) (*PromptTemplate, bool)
-	List(ctx context.Context, category string) []*PromptTemplate
+	Get(ctx context.Context, id string) (*PromptTemplate, bool, error)
+	List(ctx context.Context, category string) ([]*PromptTemplate, error)
 	Update(ctx context.Context, id string, content string, variables []string) (*PromptTemplate, error)
-	Delete(ctx context.Context, id string) bool
+	Delete(ctx context.Context, id string) (bool, error)
+}
+
+// promptMemoryStoreAdapter 保留原内存实现的公开方法签名，同时满足可报错接口。
+type promptMemoryStoreAdapter struct{ *PromptTemplateStore }
+
+func (a promptMemoryStoreAdapter) Get(ctx context.Context, id string) (*PromptTemplate, bool, error) {
+	t, ok := a.PromptTemplateStore.Get(ctx, id)
+	return t, ok, nil
+}
+
+func (a promptMemoryStoreAdapter) List(ctx context.Context, category string) ([]*PromptTemplate, error) {
+	return a.PromptTemplateStore.List(ctx, category), nil
+}
+
+func (a promptMemoryStoreAdapter) Delete(ctx context.Context, id string) (bool, error) {
+	return a.PromptTemplateStore.Delete(ctx, id), nil
+}
+
+func writePromptStoreError(w http.ResponseWriter, err error) {
+	if errors.Is(err, ErrPromptTemplateRequired) || errors.Is(err, ErrPromptTemplateExists) || errors.Is(err, ErrPromptTemplateNotFound) {
+		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "prompt store unavailable"})
 }
 
 func NewAIGatewayHandler(gw *Gateway, vs VectorStore, topK int, promptStores ...PromptStore) *AIGatewayHandler {
-	var ps PromptStore = NewPromptTemplateStore()
+	var ps PromptStore = promptMemoryStoreAdapter{NewPromptTemplateStore()}
 	if len(promptStores) > 0 && promptStores[0] != nil {
 		ps = promptStores[0]
 	}
@@ -340,7 +366,11 @@ func (h *AIGatewayHandler) HandlePromptTemplates(w http.ResponseWriter, r *http.
 			return
 		}
 		category := r.URL.Query().Get("category")
-		templates := h.promptStore.List(authctx.NewContext(r.Context(), actx), category)
+		templates, err := h.promptStore.List(authctx.NewContext(r.Context(), actx), category)
+		if err != nil {
+			writePromptStoreError(w, err)
+			return
+		}
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"templates": templates,
 		})
@@ -357,7 +387,7 @@ func (h *AIGatewayHandler) HandlePromptTemplates(w http.ResponseWriter, r *http.
 		}
 		created, err := h.promptStore.Create(authctx.NewContext(r.Context(), actx), &tmpl)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			writePromptStoreError(w, err)
 			return
 		}
 		paginate.WriteJSON(w, http.StatusCreated, created)
@@ -374,7 +404,11 @@ func (h *AIGatewayHandler) HandlePromptTemplate(w http.ResponseWriter, r *http.R
 		if !ok {
 			return
 		}
-		tmpl, ok := h.promptStore.Get(authctx.NewContext(r.Context(), actx), id)
+		tmpl, ok, err := h.promptStore.Get(authctx.NewContext(r.Context(), actx), id)
+		if err != nil {
+			writePromptStoreError(w, err)
+			return
+		}
 		if !ok {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -395,7 +429,7 @@ func (h *AIGatewayHandler) HandlePromptTemplate(w http.ResponseWriter, r *http.R
 		}
 		updated, err := h.promptStore.Update(authctx.NewContext(r.Context(), actx), id, req.Content, req.Variables)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			writePromptStoreError(w, err)
 			return
 		}
 		paginate.WriteJSON(w, http.StatusOK, updated)
@@ -404,7 +438,12 @@ func (h *AIGatewayHandler) HandlePromptTemplate(w http.ResponseWriter, r *http.R
 		if !ok {
 			return
 		}
-		if !h.promptStore.Delete(authctx.NewContext(r.Context(), actx), id) {
+		deleted, err := h.promptStore.Delete(authctx.NewContext(r.Context(), actx), id)
+		if err != nil {
+			writePromptStoreError(w, err)
+			return
+		}
+		if !deleted {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
 		}

@@ -113,22 +113,22 @@ func TestAIGatewayDenyDoesNotMutate(t *testing.T) {
 	if code := serve(http.MethodPost, "/api/v1/ai/prompts", `{"id":"p2","content":"c"}`); code != http.StatusForbidden {
 		t.Fatalf("prompts POST 拒绝应 403，got %d", code)
 	}
-	if got := h.promptStore.List(context.Background(), ""); len(got) != 1 || got[0].ID != "p1" {
-		t.Fatalf("403 之后不应新增模板，got %+v", got)
+	if got, err := h.promptStore.List(context.Background(), ""); err != nil || len(got) != 1 || got[0].ID != "p1" {
+		t.Fatalf("403 之后不应新增模板，got %+v err=%v", got, err)
 	}
 
 	if code := serve(http.MethodPut, "/api/v1/ai/prompts/p1", `{"content":"篡改"}`); code != http.StatusForbidden {
 		t.Fatalf("prompts PUT 拒绝应 403，got %d", code)
 	}
-	if tmpl, ok := h.promptStore.Get(context.Background(), "p1"); !ok || tmpl.Content != "原始内容" {
-		t.Fatalf("403 之后模板内容不应被改写，got %+v ok=%v", tmpl, ok)
+	if tmpl, ok, err := h.promptStore.Get(context.Background(), "p1"); err != nil || !ok || tmpl.Content != "原始内容" {
+		t.Fatalf("403 之后模板内容不应被改写，got %+v ok=%v err=%v", tmpl, ok, err)
 	}
 
 	if code := serve(http.MethodDelete, "/api/v1/ai/prompts/p1", ""); code != http.StatusForbidden {
 		t.Fatalf("prompts DELETE 拒绝应 403，got %d", code)
 	}
-	if _, ok := h.promptStore.Get(context.Background(), "p1"); !ok {
-		t.Fatal("403 之后模板不应被删除")
+	if _, ok, err := h.promptStore.Get(context.Background(), "p1"); err != nil || !ok {
+		t.Fatalf("403 之后模板不应被删除: ok=%v err=%v", ok, err)
 	}
 }
 
