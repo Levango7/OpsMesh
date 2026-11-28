@@ -376,25 +376,32 @@ func (s *Server) shutdownTLSReloader() {
 // 四个各算各的账——租户打满 A 实例的额度，B 实例照样放行。计量与执法的口径
 // 天然要求进程内唯一计数器，故在此提出来一次注入。
 //
-// 进程内语义（写进契约的口子）：重启归零、多副本各自计数（副本数×额度）。
-// 持久化硬限是 v0.19 的 B 方案，本批不做。
+// dev/memory 语义（写进契约的口子）：重启归零、多副本各自计数（副本数×额度）。
+// SQL 部署使用同一 SQLStore，获得持久化、跨副本、原子硬限。
 var (
 	sharedBudgets     *cost.BudgetManager
 	sharedBudgetsOnce sync.Once
 )
 
 // sharedBudgetManager 返回进程内唯一的 BudgetManager（惰性单例）。
-func sharedBudgetManager() *cost.BudgetManager {
+// 首个调用方可传入主存储；SQL 部署使用同一 SQLStore，获得持久化、跨副本、原子硬限。
+func sharedBudgetManager(st ...store.Store) *cost.BudgetManager {
 	sharedBudgetsOnce.Do(func() {
 		// issue #98：接上 BudgetStore 实现，预算/告警走统一持久化接口而非裸 map。
-		sharedBudgets = cost.NewBudgetManager(cost.NewMemoryBudgetStore())
+		var bs cost.BudgetStore = cost.NewMemoryBudgetStore()
+		if len(st) > 0 {
+			if ss, ok := st[0].(*sqlstore.SQLStore); ok {
+				bs = ss
+			}
+		}
+		sharedBudgets = cost.NewBudgetManager(bs)
 	})
 	return sharedBudgets
 }
 
 // newSharedCostHandler 构造挂在共享预算上的 cost handler（只读展示面同时变真）。
-func newSharedCostHandler() *cost.CostHandler {
-	return cost.NewCostHandler(sharedBudgetManager(), cost.NewModelRouter(), cost.NewCostTracker())
+func newSharedCostHandler(st ...store.Store) *cost.CostHandler {
+	return cost.NewCostHandler(sharedBudgetManager(st...), cost.NewModelRouter(), cost.NewCostTracker())
 }
 
 // aiGatewayOptions 是 NewServer 启动期完成校验的 Provider 装配结果。
@@ -449,8 +456,16 @@ func budgetedGateway(opts aiGatewayOptions) *aigateway.Gateway {
 	return g
 }
 
-func newBudgetedAIGatewayHandler(opts aiGatewayOptions) *aigateway.AIGatewayHandler {
-	h := aigateway.NewAIGatewayHandler(budgetedGateway(opts), aigateway.NewInMemoryVectorStore(), 5)
+func newBudgetedAIGatewayHandler(opts aiGatewayOptions, st ...store.Store) *aigateway.AIGatewayHandler {
+	var vs aigateway.VectorStore = aigateway.NewInMemoryVectorStore()
+	var ps aigateway.PromptStore
+	if len(st) > 0 {
+		if ss, ok := st[0].(*sqlstore.SQLStore); ok {
+			vs = aigateway.NewSQLVectorStore(ss)
+			ps = aigateway.NewSQLPromptTemplateStore(ss)
+		}
+	}
+	h := aigateway.NewAIGatewayHandler(budgetedGateway(opts), vs, 5, ps)
 	h.SetEmbedProvider(opts.embedProvider)
 	return h
 }
@@ -461,8 +476,14 @@ func newBudgetedAgentHandler(opts aiGatewayOptions) *agent.AgentHandler {
 	return agent.NewAgentHandler(o, budgetedGateway(opts), agent.NewMemoryManager())
 }
 
-func newBudgetedKnowledgeHandler(opts aiGatewayOptions) *knowledge.KnowledgeHandler {
-	return knowledge.NewKnowledgeHandler(knowledge.NewInMemoryKnowledgeStore(), budgetedGateway(opts))
+func newBudgetedKnowledgeHandler(opts aiGatewayOptions, st ...store.Store) *knowledge.KnowledgeHandler {
+	var ks knowledge.KnowledgeStore = knowledge.NewInMemoryKnowledgeStore()
+	if len(st) > 0 {
+		if ss, ok := st[0].(*sqlstore.SQLStore); ok {
+			ks = knowledge.NewSQLKnowledgeStore(ss)
+		}
+	}
+	return knowledge.NewKnowledgeHandler(ks, budgetedGateway(opts))
 }
 
 // securityHeadersFromEnv 从环境变量装配安全响应头配置。
@@ -543,11 +564,11 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		orchHandler:      orchHandler,
 		aiopsHandler:     aiops.NewHandler(aiops.NewEngine(cfg, st)),
 		aiopsEngine:      aiops.NewEngine(cfg, st),
-		costHandler:      newSharedCostHandler(),
+		costHandler:      newSharedCostHandler(st),
 		governanceStore:  governance.NewMemoryStore(),
-		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts),
+		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts, st),
 		agentHandler:     newBudgetedAgentHandler(aiGWOpts),
-		knowledgeHandler: newBudgetedKnowledgeHandler(aiGWOpts),
+		knowledgeHandler: newBudgetedKnowledgeHandler(aiGWOpts, st),
 		k8sLifecycleHandler: func() *k8slifecycle.K8sLifecycleHandler {
 			if sqlStore, ok := st.(*sqlstore.SQLStore); ok {
 				return k8slifecycle.NewK8sLifecycleHandler(sqlStore)

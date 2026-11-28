@@ -116,7 +116,7 @@ func TestHybridRetriever_HybridScoring(t *testing.T) {
 	}
 }
 
-func TestHybridRetriever_TopKAndOverFetch(t *testing.T) {
+func TestHybridRetriever_TopKUsesFullCandidateSet(t *testing.T) {
 	docs := make([]KnowledgeDoc, 5)
 	for i := range docs {
 		docs[i] = KnowledgeDoc{ID: string(rune('a' + i))}
@@ -132,8 +132,8 @@ func TestHybridRetriever_TopKAndOverFetch(t *testing.T) {
 	if len(out) != 2 {
 		t.Errorf("topK=2 应只返回 2 条，得到 %d", len(out))
 	}
-	if store.lastTop != 6 {
-		t.Errorf("存储层应被要求取 topK*3=6 条，实际 %d", store.lastTop)
+	if store.lastTop != 0 {
+		t.Errorf("混合排序前必须读取完整受限候选集（topK=0），实际请求 %d", store.lastTop)
 	}
 }
 

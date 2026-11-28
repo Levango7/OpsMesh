@@ -2,6 +2,7 @@
 package aigateway
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,7 +18,7 @@ type AIGatewayHandler struct {
 	gateway     *Gateway
 	retriever   *RAGRetriever
 	compressor  *ContextCompressor
-	promptStore *PromptTemplateStore
+	promptStore PromptStore
 	// embedProvider 是 Embed 请求未指定 provider 及 RAG ingest 自动生成向量时
 	// 使用的 Provider；默认 openai 保持旧契约，控制面可改成已装配的其他 Provider。
 	embedProvider string
@@ -38,12 +39,25 @@ func (h *AIGatewayHandler) authorize(w http.ResponseWriter, r *http.Request, per
 	return h.Authorize(w, r, perm)
 }
 
-func NewAIGatewayHandler(gw *Gateway, vs VectorStore, topK int) *AIGatewayHandler {
+// PromptStore 是提示词模板的可替换存储接口；SQL 实现复用同一接口装配。
+type PromptStore interface {
+	Create(ctx context.Context, tmpl *PromptTemplate) (*PromptTemplate, error)
+	Get(ctx context.Context, id string) (*PromptTemplate, bool)
+	List(ctx context.Context, category string) []*PromptTemplate
+	Update(ctx context.Context, id string, content string, variables []string) (*PromptTemplate, error)
+	Delete(ctx context.Context, id string) bool
+}
+
+func NewAIGatewayHandler(gw *Gateway, vs VectorStore, topK int, promptStores ...PromptStore) *AIGatewayHandler {
+	var ps PromptStore = NewPromptTemplateStore()
+	if len(promptStores) > 0 && promptStores[0] != nil {
+		ps = promptStores[0]
+	}
 	return &AIGatewayHandler{
 		gateway:       gw,
 		retriever:     NewRAGRetriever(vs, gw, topK),
 		compressor:    NewContextCompressor(4096),
-		promptStore:   NewPromptTemplateStore(),
+		promptStore:   ps,
 		embedProvider: "openai",
 	}
 }
