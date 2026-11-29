@@ -120,6 +120,8 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
+  docs/projects/p1-auth-100-checklist.md         <- kilo  (ttl=8h by kilo)
+  internal/controlplane/auth_cutover.go,internal/controlplane/cutover/ <- kilo  (ttl=8h by kilo)
   internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
 
 TASKS:
