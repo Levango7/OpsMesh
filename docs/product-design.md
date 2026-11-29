@@ -3,6 +3,8 @@
 > 版本：v0.18.0（现状）  ·  初稿编制：2026-09-05（v0.9.0 基线）  ·  现状复核：2026-11-08  ·  文档性质：**现状说明**（非规划稿；规划项见 `docs/product-roadmap.md`）  ·  适用基线：私有化单中心私有部署（自研 gRPC 管控通道）+ 安全加固
 >
 > 本文档基于 `README.md`、`DELIVERY.md`、`docs/product-roadmap.md` 与 `docs/api-reference.md` 编制，描述 OpsMesh 的产品定位、目标用户、功能矩阵、竞品对比、商业模式、适用场景、非功能需求与路线图。已实现能力以 `README.md` 功能矩阵为准，规划项以 `product-roadmap.md` 为准。
+>
+> **AI 专项决策**：公开产品身份、AI 能力边界、自动化等级与 LEVEE 契约统一以 [`docs/ai-product-decision.md`](ai-product-decision.md)（2026-11-29）为准。该专项区分当前代码事实与目标决策，不改变本文档其他章节的现状统计口径。
 
 ---
 
