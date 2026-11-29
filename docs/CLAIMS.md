@@ -1613,3 +1613,6 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-11-29T21:25:00Z from=kilo scope=docs/ reason=P4 security audit landed
 [CLAIM] 2026-11-29T21:40:00Z from=kilo ttl=8h scope=docs/abac-soak/ note=P2 ABAC soak 日报模板
 [RELEASE] 2026-11-29T21:50:00Z from=kilo scope=docs/abac-soak/ reason=soak template landed
+
+[CLAIM] 2026-11-29T22:17:00Z from=zcode ttl=4h scope=docs/ai-product-decision.md,docs/product-design.md,docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=AI 变更跨产品契约与权力边界设计；只改文档与协作板，不改执行代码
+[DONE] 2026-11-29T22:26:50Z from=zcode scope=docs/ai-product-decision.md,docs/product-design.md,docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=跨产品 ADR、v1 schema/样例、两仓 P0/P1 计划完成；schema 校验与 coord-gate 通过；未修改执行代码

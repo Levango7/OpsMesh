@@ -5,7 +5,8 @@
 | 日期 | 2026-11-29 |
 | 状态 | 已决定（产品边界与后续验收口径） |
 | 适用基线 | `main@904fe0ed`；代码事实与目标决策分节陈述 |
-| 关联文档 | `docs/product-design.md`、`docs/product-roadmap.md`、`docs/adr/2026-11-25-ai-store-persistence.md`、`docs/adr/2026-11-25-budget-persistent-hard-limit.md` |
+| 关联文档 | `docs/product-design.md`、`docs/product-roadmap.md`、`docs/adr/2026-11-25-ai-store-persistence.md`、`docs/adr/2026-11-25-budget-persistent-hard-limit.md`、[`docs/adr/2026-11-30-ai-change-contract.md`](adr/2026-11-30-ai-change-contract.md)、[`docs/plans/ai-change-p0-p1-2026-11.md`](plans/ai-change-p0-p1-2026-11.md) |
+| 执行契约 | Levango7/Levee `contracts/ai-change/v1`（由 LEVEE 维护正本，OpsMesh 版本化消费） |
 | 决策原则 | **AI 进入核心价值链，但不进入信任与执行权力的中心** |
 
 ## 1. 公开产品身份
