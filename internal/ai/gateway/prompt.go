@@ -3,6 +3,7 @@ package aigateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -26,6 +27,12 @@ type PromptTemplate struct {
 	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
+var (
+	ErrPromptTemplateRequired = errors.New("template ID is required")
+	ErrPromptTemplateExists   = errors.New("prompt template already exists")
+	ErrPromptTemplateNotFound = errors.New("prompt template not found")
+)
+
 // PromptTemplateStore 提示词模板存储
 type PromptTemplateStore struct {
 	mu        sync.RWMutex
@@ -43,11 +50,11 @@ func (s *PromptTemplateStore) Create(ctx context.Context, tmpl *PromptTemplate) 
 	defer s.mu.Unlock()
 
 	if tmpl.ID == "" {
-		return nil, fmt.Errorf("template ID is required")
+		return nil, ErrPromptTemplateRequired
 	}
 	key := tenantKey(ctx, tmpl.ID)
 	if _, exists := s.templates[key]; exists {
-		return nil, fmt.Errorf("template %s already exists", tmpl.ID)
+		return nil, fmt.Errorf("template %s already exists: %w", tmpl.ID, ErrPromptTemplateExists)
 	}
 
 	now := time.Now()
@@ -112,7 +119,7 @@ func (s *PromptTemplateStore) Update(ctx context.Context, id string, content str
 
 	tmpl, ok := s.templates[tenantKey(ctx, id)]
 	if !ok {
-		return nil, fmt.Errorf("template %s not found", id)
+		return nil, fmt.Errorf("template %s not found: %w", id, ErrPromptTemplateNotFound)
 	}
 
 	tmpl.Content = content

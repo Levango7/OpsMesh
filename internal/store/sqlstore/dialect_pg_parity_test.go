@@ -42,10 +42,10 @@ func pgParityTablesFromFS(t *testing.T, fsys fs.FS, dir string) map[string]bool 
 	return out
 }
 
-// TestPGMigrationTableParityWithMySQL 钉死 PG 轨首文件与 MySQL 轨迁移的表集合一致。
+// TestPGMigrationTableParityWithMySQL 钉死 PG 轨全部迁移与 MySQL 轨迁移的表集合一致。
 //
-// 为什么要有这道门：PG 轨语义是「001_initial.sql 一次建齐全库」，而 MySQL 轨的迁移
-// 会随业务批次持续新增表（032-036 又添了 5 张）。两侧一旦分叉，PG 轨建出的库就缺表，
+// 为什么要有这道门：PG 轨由 001_initial.sql 基线加后续增量组成，MySQL 轨也持续新增表。
+// 两侧一旦分叉，PG 轨建出的库就缺表，
 // 而缺表在 MySQL 轨上不会暴露——只有真库对照才看得见。本门把该差集变成 CI 红。
 //
 // 已知且刻意豁免的项（不属表集合差集）：
@@ -59,7 +59,7 @@ func TestPGMigrationTableParityWithMySQL(t *testing.T) {
 		t.Fatalf("MySQL 轨迁移未解析出任何 CREATE TABLE（解析器失效？），本门不可信")
 	}
 	if len(pgTables) == 0 {
-		t.Fatalf("PG 轨 001 未解析出任何 CREATE TABLE（解析器失效？），本门不可信")
+		t.Fatalf("PG 轨迁移未解析出任何 CREATE TABLE（解析器失效？），本门不可信")
 	}
 
 	var onlyMySQL, onlyPG []string
@@ -77,10 +77,10 @@ func TestPGMigrationTableParityWithMySQL(t *testing.T) {
 	sort.Strings(onlyPG)
 
 	if len(onlyMySQL) > 0 {
-		t.Errorf("MySQL 轨有而 PG 轨 001 缺的表（PG 建库将缺表）: %v", onlyMySQL)
+		t.Errorf("MySQL 轨有而 PG 轨迁移缺的表（PG 建库将缺表）: %v", onlyMySQL)
 	}
 	if len(onlyPG) > 0 {
-		t.Errorf("PG 轨 001 有而 MySQL 轨缺的表（PG 轨多出，来源不明）: %v", onlyPG)
+		t.Errorf("PG 轨迁移有而 MySQL 轨缺的表（PG 轨多出，来源不明）: %v", onlyPG)
 	}
 	t.Logf("两轨表集合一致：MySQL=%d PG=%d", len(mysqlTables), len(pgTables))
 }
