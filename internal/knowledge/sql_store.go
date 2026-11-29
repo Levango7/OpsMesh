@@ -172,7 +172,7 @@ func (s *SQLKnowledgeStore) Upsert(ctx context.Context, docs []KnowledgeDoc) err
 	)
 	for i := range items {
 		doc := items[i].doc
-		if _, err := tx.ExecContext(ctx, query, tenant, doc.ID, doc.Source, doc.Title, doc.Content, //nolint:gosec // 固定表/列元数据生成，业务值全部占位
+		if _, err := tx.ExecContext(ctx, query, tenant, doc.ID, doc.Source, doc.Title, doc.Content, // #nosec G701 -- 固定表/列元数据生成，业务值全部占位
 			items[i].embedding, items[i].metadata, items[i].citation, items[i].createdAt, items[i].updatedAt); err != nil {
 			return knowledgeStoreError(tenant, "Upsert", err)
 		}

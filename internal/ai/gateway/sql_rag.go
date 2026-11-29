@@ -130,7 +130,8 @@ func (s *SQLVectorStore) Upsert(ctx context.Context, docs []VectorDocument) erro
 	now := aiutil.NowUTC()
 	for i := range items {
 		doc := items[i].doc
-		if _, err := tx.ExecContext(ctx, query, tenant, doc.ID, doc.Content, items[i].embedding, items[i].metadata, now); err != nil { //nolint:gosec // 固定表/列元数据生成，业务值全部占位
+		if _, err := tx.ExecContext(ctx, query, // #nosec G701 -- 固定表/列元数据生成，业务值全部占位
+			tenant, doc.ID, doc.Content, items[i].embedding, items[i].metadata, now); err != nil {
 			return vectorStoreError(tenant, "Upsert", err)
 		}
 	}
