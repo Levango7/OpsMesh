@@ -1612,3 +1612,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-11-29T21:10:00Z from=kilo ttl=8h scope=docs/ note=P4 安全收口审计与门禁对账
 [RELEASE] 2026-11-29T21:25:00Z from=kilo scope=docs/ reason=P4 security audit landed
 [CLAIM] 2026-11-29T21:40:00Z from=kilo ttl=8h scope=docs/abac-soak/ note=P2 ABAC soak 日报模板
+[RELEASE] 2026-11-29T21:50:00Z from=kilo scope=docs/abac-soak/ reason=soak template landed
