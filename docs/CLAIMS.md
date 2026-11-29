@@ -1610,3 +1610,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-11-29T21:15:00Z from=kilo scope=internal/controlplane/auth_cutover.go,internal/controlplane/cutover/ reason=P1 verification passed
 [RELEASE] 2026-11-29T21:15:00Z from=kilo scope=docs/projects/p1-auth-100-checklist.md reason=checklist landed
 [CLAIM] 2026-11-29T21:10:00Z from=kilo ttl=8h scope=docs/ note=P4 安全收口审计与门禁对账
+[RELEASE] 2026-11-29T21:25:00Z from=kilo scope=docs/ reason=P4 security audit landed
