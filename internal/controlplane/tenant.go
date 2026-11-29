@@ -18,6 +18,7 @@ package controlplane
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
@@ -47,7 +48,20 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	}
 	tenants := s.store.ListTenants()
 	// ADR-2026-11-15 §ADR-3：同 users 的分页契约（page 存在时带 total/page/hasMore）。
-	page, pageSize := paginate.ParsePagination(r.URL.Query())
+	q := r.URL.Query()
+	if v := q.Get("page"); v != "" {
+		if _, err := strconv.Atoi(v); err != nil {
+			paginate.JSONError(w, http.StatusBadRequest, "invalid page/pageSize")
+			return
+		}
+	}
+	if v := q.Get("pageSize"); v != "" {
+		if _, err := strconv.Atoi(v); err != nil {
+			paginate.JSONError(w, http.StatusBadRequest, "invalid page/pageSize")
+			return
+		}
+	}
+	page, pageSize := paginate.ParsePagination(q)
 	if page == 0 {
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"tenants": tenants})
 		return
