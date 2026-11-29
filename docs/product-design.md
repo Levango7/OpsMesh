@@ -4,7 +4,7 @@
 >
 > 本文档基于 `README.md`、`DELIVERY.md`、`docs/product-roadmap.md` 与 `docs/api-reference.md` 编制，描述 OpsMesh 的产品定位、目标用户、功能矩阵、竞品对比、商业模式、适用场景、非功能需求与路线图。已实现能力以 `README.md` 功能矩阵为准，规划项以 `product-roadmap.md` 为准。
 >
-> **AI 专项决策**：公开产品身份、AI 能力边界、自动化等级与 LEVEE 契约统一以 [`docs/ai-product-decision.md`](ai-product-decision.md)（2026-11-29）为准。该专项区分当前代码事实与目标决策，不改变本文档其他章节的现状统计口径。
+> **AI 专项决策**：公开产品身份、AI 能力边界、自动化等级与 LEVEE 契约统一以 [`docs/ai-product-decision.md`](ai-product-decision.md)（2026-11-29）为准。跨产品执行契约与 P0/P1 拆解见 [`docs/adr/2026-11-30-ai-change-contract.md`](adr/2026-11-30-ai-change-contract.md) 与 [`docs/plans/ai-change-p0-p1-2026-11.md`](plans/ai-change-p0-p1-2026-11.md)。该专项区分当前代码事实与目标决策，不改变本文档其他章节的现状统计口径。
 
 ---
 
