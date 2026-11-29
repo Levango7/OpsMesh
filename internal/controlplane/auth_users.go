@@ -11,7 +11,6 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
@@ -61,20 +60,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	// ADR-2026-11-15 §ADR-3：page 存在时按 {users,total,page,pageSize,hasMore} 返回；
 	// 缺省保持原 {users:[…]} 形态（向后兼容）。
-	q := r.URL.Query()
-	if v := q.Get("page"); v != "" {
-		if _, err := strconv.Atoi(v); err != nil {
-			paginate.JSONError(w, http.StatusBadRequest, "invalid page/pageSize")
-			return
-		}
-	}
-	if v := q.Get("pageSize"); v != "" {
-		if _, err := strconv.Atoi(v); err != nil {
-			paginate.JSONError(w, http.StatusBadRequest, "invalid page/pageSize")
-			return
-		}
-	}
-	page, pageSize := paginate.ParsePagination(q)
+	page, pageSize := paginate.ParsePagination(r.URL.Query())
 	if page == 0 {
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"users": users})
 		return
