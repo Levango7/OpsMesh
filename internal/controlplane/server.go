@@ -787,7 +787,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 					return true, req.ID
 				}
 			}
-			return false, "no approved approval request for k8s_upgrade " + clusterID + " -> " + targetVersion + " (submit via /api/v1/approval-requests or set force=true)"
+			return false, fmt.Sprintf("no approved approval request for k8s_upgrade %q -> %q (submit via /api/v1/approval-requests or set force=true)", clusterID, targetVersion)
 		})
 	}
 	// 同款 G1 缺口：AI Agent 六条路由（execute/classify/decompose/memory×2/tools）

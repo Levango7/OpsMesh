@@ -87,8 +87,8 @@ func (s *Server) handleHadoopExt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
-		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_hadoop_ext_" + action,
-		Target: hType, Detail: sanitizeAuditDetail("deviceID=" + deviceID + " type=" + hType + " action=" + action),
+		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_hadoop_ext_" + opsSQLString(action),
+		Target: hType, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(deviceID) + " type=" + opsSQLString(hType) + " action=" + opsSQLString(action)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": action})
 }

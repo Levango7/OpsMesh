@@ -95,7 +95,7 @@ func abacDeviceAttributes(dev *proto.DeviceInfo) map[string]interface{} {
 // 租户分量不可省——相同三元组在不同租户是各自独立的策略，旧键
 // action|subject|resource 会让后创建者覆盖先创建者、让删除跨租户误伤。
 func abacPolicyID(tenantID, actionAttr, subject, resource string) string {
-	return tenantID + "|" + actionAttr + "|" + subject + "|" + resource
+	return strings.Join([]string{tenantID, actionAttr, subject, resource}, "|")
 }
 
 // handleABAC 处理 POST /api/v1/abac

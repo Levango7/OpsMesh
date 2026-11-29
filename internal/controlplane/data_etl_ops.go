@@ -185,7 +185,7 @@ func (s *Server) handleETLJobs(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(r.Context(), w, "etl_run", err)
 			return
 		}
-		script := "set -e\n" + cmd + "\necho 'etl run " + run.ID + " done'\n"
+		script := "set -e\n" + cmd + "\necho " + opsEcho("etl run %s done", run.ID) + "\n"
 		task, err := s.createSystemTask(actx.TenantID, deviceID, script, "etl_run_"+job.ID)
 		if err != nil {
 			writeInternalError(r.Context(), w, "etl_run", err)

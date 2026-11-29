@@ -105,8 +105,8 @@ func (s *Server) handleBigDataSecurity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
-		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_bigdata_security_" + action,
-		Target: sType, Detail: sanitizeAuditDetail("deviceID=" + deviceID + " type=" + sType + " action=" + action),
+		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_bigdata_security_" + opsSQLString(action),
+		Target: sType, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(deviceID) + " type=" + opsSQLString(sType) + " action=" + opsSQLString(action)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": action})
 }

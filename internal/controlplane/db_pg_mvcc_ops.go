@@ -93,7 +93,7 @@ func (s *Server) handleDBPGMVCC(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_pg_mvcc_" + req.Action,
-		Target: db, Detail: sanitizeAuditDetail("deviceID=" + req.DeviceID + " table=" + table + " schema=" + schema),
+		Target: db, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(req.DeviceID) + " table=" + opsSQLString(table) + " schema=" + opsSQLString(schema)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": req.Action})
 }

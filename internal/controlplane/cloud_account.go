@@ -467,7 +467,7 @@ func (s *Server) handleSyncCloudAccount(w http.ResponseWriter, r *http.Request, 
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: actx.TenantID, UserID: actx.UserID, Action: "cloud_account_sync",
-		Target: id, Detail: "sync_status=" + syncStatus + " discovered=" + strconv.Itoa(discoveredCount),
+		Target: id, Detail: "sync_status=" + opsSQLString(syncStatus) + " discovered=" + strconv.Itoa(discoveredCount),
 	})
 	// 响应 status 与真实结果一致：全部发现失败时 502，部分失败仍 200 但 status=partial。
 	httpStatus := http.StatusOK

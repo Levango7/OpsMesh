@@ -100,8 +100,8 @@ func (s *Server) handleHadoopEcosystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
-		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_hadoop_ecosystem_" + action,
-		Target: ecoType, Detail: sanitizeAuditDetail("deviceID=" + deviceID + " type=" + ecoType + " action=" + action),
+		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_hadoop_ecosystem_" + opsSQLString(action),
+		Target: ecoType, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(deviceID) + " type=" + opsSQLString(ecoType) + " action=" + opsSQLString(action)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": action})
 }

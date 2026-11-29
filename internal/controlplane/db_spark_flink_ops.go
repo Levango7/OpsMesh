@@ -90,8 +90,8 @@ func (s *Server) handleSparkFlink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
-		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_sparkflink_" + action,
-		Target: sfType, Detail: sanitizeAuditDetail("deviceID=" + deviceID + " type=" + sfType + " action=" + action),
+		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_sparkflink_" + opsSQLString(action),
+		Target: sfType, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(deviceID) + " type=" + opsSQLString(sfType) + " action=" + opsSQLString(action)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": action})
 }

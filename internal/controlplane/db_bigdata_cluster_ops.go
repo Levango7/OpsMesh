@@ -99,8 +99,8 @@ func (s *Server) handleBigDataCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r.Context(), &proto.AuditEvent{
-		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_bigdata_cluster_" + action,
-		Target: bType, Detail: sanitizeAuditDetail("deviceID=" + deviceID + " type=" + bType + " action=" + action),
+		TenantID: actx.TenantID, UserID: actx.UserID, Action: "db_bigdata_cluster_" + opsSQLString(action),
+		Target: bType, Detail: sanitizeAuditDetail("deviceID=" + opsSQLString(deviceID) + " type=" + opsSQLString(bType) + " action=" + opsSQLString(action)),
 	})
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": task.TaskID, "action": action})
 }
