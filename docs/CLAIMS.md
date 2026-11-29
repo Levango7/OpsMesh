@@ -1607,3 +1607,5 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-11-29T20:30:00Z from=kilo scope=internal/controlplane/auth_users.go,internal/controlplane/tenant.go reason=reverted to ParsePagination clamp semantics
 [CLAIM] 2026-11-29T20:40:00Z from=kilo ttl=8h scope=internal/controlplane/auth_cutover.go,internal/controlplane/cutover/ note=P1 auth cutover verification
 [CLAIM] 2026-11-29T21:00:00Z from=kilo ttl=8h scope=docs/projects/p1-auth-100-checklist.md note=P1 auth 100% execution checklist and evidence template
+[RELEASE] 2026-11-29T21:15:00Z from=kilo scope=internal/controlplane/auth_cutover.go,internal/controlplane/cutover/ reason=P1 verification passed
+[RELEASE] 2026-11-29T21:15:00Z from=kilo scope=docs/projects/p1-auth-100-checklist.md reason=checklist landed
