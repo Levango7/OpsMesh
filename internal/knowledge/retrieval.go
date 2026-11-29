@@ -81,8 +81,9 @@ func (r *HybridRetriever) Retrieve(ctx context.Context, query string, filter map
 		return nil, fmt.Errorf("embed query: %w", err)
 	}
 
-	// 从 store 获取所有文档
-	allDocs, err := r.store.Search(ctx, query, r.topK*3, filter)
+	// 混合排序必须覆盖完整受限候选集；先在任意 topK*3 子集截断，
+	// 会把最佳向量文档排除在最终排序之外。存储实现仍以 CandidateLimit 限界。
+	allDocs, err := r.store.Search(ctx, query, 0, filter)
 	if err != nil {
 		return nil, fmt.Errorf("store search: %w", err)
 	}
@@ -108,6 +109,9 @@ func (r *HybridRetriever) Retrieve(ctx context.Context, query string, filter map
 
 	// 3. 排序
 	sort.Slice(scored, func(i, j int) bool {
+		if scored[i].score == scored[j].score {
+			return scored[i].doc.ID < scored[j].doc.ID
+		}
 		return scored[i].score > scored[j].score
 	})
 

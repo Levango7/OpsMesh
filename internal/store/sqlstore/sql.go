@@ -106,6 +106,9 @@ type SQLStore struct {
 
 func (s *SQLStore) DB() *sql.DB { return s.db }
 
+// Dialect 返回当前 SQL 方言（MySQL/PG 共用 Upsert 语义），供 AI 存储实现复用。
+func (s *SQLStore) Dialect() Dialect { return s.dialect }
+
 // WithBus 注入事件总线（store 构造后由控制面注入，避免改动所有构造调用点）。
 // 线程安全：必须在 Start/首次并发访问前调用，非并发安全。
 

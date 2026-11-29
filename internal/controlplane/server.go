@@ -456,8 +456,16 @@ func budgetedGateway(opts aiGatewayOptions) *aigateway.Gateway {
 	return g
 }
 
-func newBudgetedAIGatewayHandler(opts aiGatewayOptions) *aigateway.AIGatewayHandler {
-	h := aigateway.NewAIGatewayHandler(budgetedGateway(opts), aigateway.NewInMemoryVectorStore(), 5)
+func newBudgetedAIGatewayHandler(opts aiGatewayOptions, st ...store.Store) *aigateway.AIGatewayHandler {
+	var vs aigateway.VectorStore = aigateway.NewInMemoryVectorStore()
+	var ps aigateway.PromptStore
+	if len(st) > 0 {
+		if ss, ok := st[0].(*sqlstore.SQLStore); ok {
+			vs = aigateway.NewSQLVectorStore(ss)
+			ps = aigateway.NewSQLPromptTemplateStore(ss)
+		}
+	}
+	h := aigateway.NewAIGatewayHandler(budgetedGateway(opts), vs, 5, ps)
 	h.SetEmbedProvider(opts.embedProvider)
 	return h
 }
@@ -468,8 +476,14 @@ func newBudgetedAgentHandler(opts aiGatewayOptions) *agent.AgentHandler {
 	return agent.NewAgentHandler(o, budgetedGateway(opts), agent.NewMemoryManager())
 }
 
-func newBudgetedKnowledgeHandler(opts aiGatewayOptions) *knowledge.KnowledgeHandler {
-	return knowledge.NewKnowledgeHandler(knowledge.NewInMemoryKnowledgeStore(), budgetedGateway(opts))
+func newBudgetedKnowledgeHandler(opts aiGatewayOptions, st ...store.Store) *knowledge.KnowledgeHandler {
+	var ks knowledge.KnowledgeStore = knowledge.NewInMemoryKnowledgeStore()
+	if len(st) > 0 {
+		if ss, ok := st[0].(*sqlstore.SQLStore); ok {
+			ks = knowledge.NewSQLKnowledgeStore(ss)
+		}
+	}
+	return knowledge.NewKnowledgeHandler(ks, budgetedGateway(opts))
 }
 
 // securityHeadersFromEnv 从环境变量装配安全响应头配置。
@@ -552,9 +566,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		aiopsEngine:      aiops.NewEngine(cfg, st),
 		costHandler:      newSharedCostHandler(st),
 		governanceStore:  governance.NewMemoryStore(),
-		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts),
+		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts, st),
 		agentHandler:     newBudgetedAgentHandler(aiGWOpts),
-		knowledgeHandler: newBudgetedKnowledgeHandler(aiGWOpts),
+		knowledgeHandler: newBudgetedKnowledgeHandler(aiGWOpts, st),
 		k8sLifecycleHandler: func() *k8slifecycle.K8sLifecycleHandler {
 			if sqlStore, ok := st.(*sqlstore.SQLStore); ok {
 				return k8slifecycle.NewK8sLifecycleHandler(sqlStore)

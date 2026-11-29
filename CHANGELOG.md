@@ -9,6 +9,10 @@
 
 - **2026-11-29 基础镜像 libzstd CVE 修复**：main push 的 `image / publish-image` 连续两次被 Trivy 判红，根因是 `debian:bookworm-slim` 的 `libzstd1=1.5.4+dfsg2-5` 命中 **CVE-2026-124851（HIGH）**，修复版为 `1.5.4+dfsg2-5+deb12u1`。runtime 在既有 PAM 补丁层定点安装修复版并清理 apt 索引；本地完整重建镜像后 `dpkg-query` 回读修复版；Trivy 0.70 按同一 HIGH/CRITICAL 门从镜像 tar 扫描，Debian OS 包与 Go binary 的漏洞数均为 0。
 
+## [Unreleased] — 2026-11-29（issue #151：RAG/提示词/知识库 SQL 持久化）
+
+- **2026-11-29 issue #151 — 三存储持久化与跨副本一致**：SQL 部署按主存储装配 RAG VectorStore、提示词 PromptStore、知识库 KnowledgeStore，dev/memory 保持原形态；MySQL 038–040 与 PG 002 建表，全部手写查询做方言占位符转换。RAG/知识库批量 Upsert 使用 Serializable 事务并校验租户 embedding 维度，修复半批写入、数值 metadata 过滤和时间/Citation 回读；RAG 应用侧精确余弦，知识混合检索改为读取完整受限候选后再排序，避免 topK*3 预截断丢掉最佳向量。候选集硬限 2000，超限显式报错；提示词读取错误可传播，DB 故障返回 500 而非 404/空成功。真 MySQL/PG CRUD、双副本读回、租户隔离、断库与竞态测试覆盖。
+
 ## [Unreleased] — 2026-11-28（issue #150：AI 成本预算持久化硬限）
 
 - **2026-11-28 issue #150 — AI 成本预算持久化硬限**：新增 `ConsumeIfUnderLimit` 与真实用量 `AddUsage`，SQL 用 `REPEATABLE READ + FOR UPDATE` 行锁，Memory/MemoryStore 用互斥锁；控制面按主存储类型装配 SQL BudgetStore。付费预检每次读取最新 SQL 预算，Provider 返回后的真实 token 即使越限也原子入账，后续所有副本拒绝新消费；配置更新、告警去重与并发首插不再用陈旧快照覆盖用量。修复重启归零、跨副本丢失更新、越限请求永远停在限内快照及热缓存掩盖 DB 故障；负数/整数溢出与存储故障 fail-closed。真实 token 不做估算预留，不承诺并发在途请求绝不超额。新增先红后绿反例及真 MySQL 多管理器/并发告警/断库验证。
