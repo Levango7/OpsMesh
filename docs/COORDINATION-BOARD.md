@@ -124,6 +124,9 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：internal/controlplane/abac_ops.go,internal/controlplane/cloud_account.go,internal/controlplane/data_etl_ops.go,internal/controlplane/db_bigdata_cluster_ops.go,internal/controlplane/db_bigdata_ha_ops.go,internal/controlplane/db_bigdata_security_ops.go,internal/controlplane/db_hadoop_ecosystem_ops.go,internal/controlplane/db_hadoop_ext_ops.go,internal/controlplane/db_pg_mvcc_ops.go,internal/controlplane/db_spark_flink_ops.go,internal/controlplane/server.go,docs/CLAIMS.md（认领人 kilo，ttl 8h）
 ```
 
 ---
