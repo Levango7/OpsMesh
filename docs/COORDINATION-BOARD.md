@@ -124,9 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md（认领人 kilo，ttl 8h）
 ```
 
 ---
