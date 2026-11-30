@@ -1618,3 +1618,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [DONE] 2026-11-29T22:26:50Z from=zcode scope=docs/ai-product-decision.md,docs/product-design.md,docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=跨产品 ADR、v1 schema/样例、两仓 P0/P1 计划完成；schema 校验与 coord-gate 通过；未修改执行代码
 [CLAIM] 2026-11-30T02:06:56Z from=zcode ttl=4h scope=docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=补齐 API/认证/outbox/评估权限/证据出网五项实施默认决定，不改执行代码
 [DONE] 2026-11-30T02:36:13Z from=zcode scope=docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=API/认证/outbox/评估权限/证据出网默认值已写入 ADR/计划；coord-gate 与 internal/gates 通过；无执行代码变更
+[RELEASE] 2026-11-30T22:08:34Z from=kilo scope=internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md reason=close expired claim; prior release omitted docs/CLAIMS.md from scope
