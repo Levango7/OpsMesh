@@ -69,11 +69,13 @@ RUN CGO_ENABLED=0 GOOS=linux go build -tags kafka -trimpath     -ldflags="-s -w 
 # 本地开发/受限网络：改用 debian:bookworm-slim 避免 gcr.io 拉取受阻
 FROM debian:bookworm-slim AS runtime
 # 基础镜像补丁：bookworm-slim 自带的 libpam* 命中 CVE-2025-6020，
-# libzstd1 命中 CVE-2026-124851（main Trivy 门 HIGH）；定点升级至 Debian 修复版。
+# libzstd1 命中 CVE-2026-124851，zlib1g 命中 CVE-2026-85091；
+# 均定点升级至 Debian 修复版，避免把已知高危漏洞带入控制面运行镜像。
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
        libpam0g libpam-modules libpam-modules-bin libpam-runtime \
        libzstd1=1.5.4+dfsg2-5+deb12u1 \
+       zlib1g=1:1.2.13.dfsg-1+deb12u1 \
     && rm -rf /var/lib/apt/lists/*
 # 创建 nonroot 用户（UID/GID 65532），以非 root 运行（H16）。
 RUN groupadd -g 65532 nonroot && useradd -u 65532 -g 65532 -M -s /usr/sbin/nologin nonroot
