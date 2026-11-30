@@ -120,10 +120,13 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
+  (无)
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md（认领人 kilo，ttl 8h）
 ```
 
 ---
