@@ -105,7 +105,15 @@ OPS-P1-EVID → 提案 → 审批 → 执行 → Resolution → Assessment
 
 未完成 P0-0 前，不得把“AI 自动修复”重新打开；未完成契约测试前，不得新增第二种 API 字段集。
 
-## 9. 明确不做
+## 9. 实施默认决定（已定）
+
+- API：LEVEE 复用 ChangeService，提案/审批清单走 REST；OpsMesh 继续使用 `/alerts/{id}/resolution`。
+- 认证：生产 mTLS，实验室可短期服务令牌；租户来自身份 claim，密钥不入库。
+- Outbox：沿用主 SQL 的 `ai_change_outbox`，唯一键 `(tenant_id, kind, idempotency_key)`，同事务写入，fencing epoch 租约，未投递不删除。
+- 权限：`recommendation:assess` 与 `knowledge:curate` 分权，必须是人类 principal，Provider 不可代替。
+- 证据：默认 `internal`，只传引用、摘要和有界脱敏片段；`restricted` 不出部署边界，`confidential` 需显式 allowlist。
+
+## 10. 明确不做
 
 - 不把 OpsMesh 改成“AI 平台”或独立 Agent 平台。
 - 不在 OpsMesh 内复制 LEVEE 的计划哈希、分级审批、回滚与审计链。

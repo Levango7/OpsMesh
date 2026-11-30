@@ -8,6 +8,7 @@
 ## [Unreleased] — 2026-11-30（AI 变更跨产品契约设计）
 
 - **2026-11-30 AI 变更跨产品契约设计**：新增 `docs/adr/2026-11-30-ai-change-contract.md` 与 `docs/plans/ai-change-p0-p1-2026-11.md`，接受 LEVEE `contracts/ai-change/v1` 为唯一契约正本，明确 AI 只产出 Proposal、`autoExecute` 不再是授权、OpsMesh 复用原生任务审批而不复制 LEVEE 高危治理。仅在 OpsMesh 侧连接现有产品决策/计划入口与历史决议，不改执行代码；P0-0 安全止血和 P0-1 契约接线作为后续实施项。
+- 补齐实施默认值：生产 mTLS、复用 ChangeService REST、主 SQL outbox 租约、fencing epoch、人工评估/策展分权和证据分级出网，后续 P0 不再保留待拍板分支。
 
 ## [Unreleased] — 2026-11-29（基础镜像 libzstd CVE 修复）
 

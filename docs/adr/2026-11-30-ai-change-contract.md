@@ -93,6 +93,16 @@ OpsMesh 收到 Resolution 后只能校验、降级或拒绝，不能提升 LEVEE
 - 契约升级：先升级两仓消费者和样例，再启用生产者新字段；删除/改义必须 v2。
 - 二进制的发布说明中固定所支持的契约版本；契约测试失败不得发布。
 
+## 4A. 实施默认决定（2026-11-30）
+
+以下默认值与 LEVEE ADR-010 §7A 一致，避免两侧各自发明实现：
+
+1. **API**：LEVEE 复用现有 ChangeService 的授权/状态/审计，REST 路径为 `POST /api/v1/ai-change/proposals`、提案状态查询和 `GET /api/v1/changes/{id}/approval-manifest`；gRPC 仅作后续薄适配。OpsMesh 继续用 `POST /api/v1/alerts/{alert_id}/resolution` 接收结果。
+2. **认证**：生产默认 mTLS，租户由证书 service identity claim 推导；短期服务令牌只作实验室替代，必须有过期、租户 scope 和轮换。密钥/证书只从环境变量或密钥服务读取。
+3. **Outbox**：沿用各自主 SQL 存储，使用 `ai_change_outbox`，键为 `(tenant_id, kind, idempotency_key)`；状态变更与 outbox 写入同事务，worker 以 fencing epoch 租约防重放。未投递/未知记录不删除，不引入新消息总线。
+4. **权限**：人工 `recommendation:assess` 提交建议评估，人工 `knowledge:curate` 发布/回退候选知识；均按租户和人类 principal 校验，Provider service identity 不得写最终评估或发布知识。
+5. **证据**：`public/internal/confidential/restricted` 四级，默认 `internal`；只传引用、摘要和有界脱敏片段。`restricted` 不出部署边界，`confidential` 仅在部署 allowlist 与脱敏规则下出网。
+
 ## 5. 落地顺序
 
 1. **P0-0 止血**：AI 输出只提案，禁止直接创建可领取任务；停止 `AutoExecute` 旁路。
