@@ -1621,3 +1621,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-11-30T18:54:28Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁红点：运行时层显式升级 libzstd1 到 Debian 修复版，堵住 CVE-2026-124851；不豁免、不放宽 Trivy 阈值
 [RELEASE] 2026-11-30T19:03:50Z from=qoder scope=Dockerfile,docs/CLAIMS.md note=过期认领释放：核得 main 已由 #188 定点修复 libzstd1（merge commit 904fe0ed），本线不再重复改动
 [CLAIM] 2026-11-30T19:03:50Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁新红点：运行时层显式升级 zlib1g 到 Debian 修复版，堵住 CVE-2026-85091；不豁免、不放宽 Trivy 阈值
+[DONE] 2026-11-30T20:53:56Z from=qoder scope=Dockerfile,docs/CLAIMS.md commit=3f748ed6016c2cff5468218791052abc52d4bf38 note=main 镜像门禁 zlib1g CVE-2026-85091 修复交付：Dockerfile 运行时层显式升级 zlib1g 到 Debian 修复版；PR #192 已开，run 46495699083 九个执行 job 全绿；image 与 image-agent 在 pull_request 事件下按条件跳过，Trivy 镜像扫描未真验，需合入 main 后由 push 事件验收；本机 Docker daemon 不可用，未做真实镜像构建
