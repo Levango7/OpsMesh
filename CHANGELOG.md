@@ -29,6 +29,9 @@
 - **并发正确性**：设备计数带 5s TTL 缓存以免 agent 批量注册打爆 DB；每次放行**乐观占用**一个名额，使同一窗口内的批量注册依次看到递增计数，不会整体越过上限，漂移由 TTL 过期后的重新统计自愈。
 - **测试**：`internal/licensing/quota_test.go`（14 用例：口径、乐观占位、TTL 缓存、nil 安全、环境拆分、未标注保守计入、候选不计入）、`internal/controlplane/grpc/license_quota_test.go`（9 用例：超限拒绝/重注册豁免/未达上限放行/降级开关/不限/未接线/环境盖章/覆盖 agent 自报/环境隔离）、`internal/controlplane/license_quota_test.go`（8 用例：限额取自凭据、按环境额度解析、社区版不限、强制开关、候选不计入、存量不被破坏、快照回显环境、默认环境回退）。原 `TestLicenseSnapshot_DevicesEnforcementIsDisclosed` 的"必须标注 false"断言按新契约改写；`upsert_callsites_test.go` 的设备列期望与 `dialect_test.go` 的 PG 迁移清单同步补列。
 - **文档同步**：`docs/license-decision-2026-10-03.md` §5.4 结论由"暂不强制"改为"已强制执行"并补执行口径表与环境维度；`docs/flag-matrix.md` §2.1 补新 flag 与执行要点；Helm chart 新增 `controlplane.environment`。
+## [Unreleased] — 2026-12-01（P0-1：ai-change/v1 Resolution 闭环）
+
+- **2026-12-01 P0-1 Resolution 结果闭环**：新增 `POST /api/v1/alerts/{id}/resolution`，直接消费 LEVEE `ai-change/v1 ChangeResolution`，旧 `ReportResult` 经保守适配后也不再 404；ack/silence 状态机不变。按 `resolution_id/idempotency_key` 幂等，同键不同内容或同 Change 同 sequence 的不同回执返回 409，低 sequence 不覆盖当前值。RFC 8785/JCS `content_digest`、封闭 JSON Schema、重复键、执行计数、验证/回滚/学习不变量均在入库前校验；完整执行、验证、回滚、证据与审计 payload 通过 Memory/MySQL 042/PG 004/MultiSchema 持久化（顺排在设备环境迁移 041/003 之后）。只有执行成功、告警解决、验证通过且检查非空、无需回滚、审计已验证并具证据的结果才可学习；旧 success/workflow_id 仅生成不可学习的兼容回执。写入必须使用带过期和租户绑定的 `levee:resolution` 服务 API Key，普通用户 JWT 与 `alert:write` 不得伪造 LEVEE；生产 mTLS 证书 claim 映射仍未闭合。
 
 ## [Unreleased] — 2026-11-30（AI 变更跨产品契约设计）
 

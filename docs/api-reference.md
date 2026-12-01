@@ -980,6 +980,43 @@ M5 定时任务管理：基于 `internal/cron.Manager`，对已有任务附加 c
 - **请求体**：`{"duration_min": 60}`
 - **响应**：`200 OK`
 
+### POST /api/v1/alerts/{id}/resolution
+
+接收 LEVEE `ai-change/v1 ChangeResolution`，独立于 `ack`/`silence`，不会自动改变告警状态。需要带过期时间与租户绑定的 `om_` 服务 API Key，且 `scopes` 必须包含 `levee:resolution`；普通用户 JWT（包括 admin）和仅有 `alert:write` 的凭据均不能伪造 LEVEE 结果。请求头 `X-Tenant-ID`、Key 租户和请求体租户必须一致，路径 ID 必须与 `alert_id` 一致。请求上限 1 MiB。
+
+当前切片实现的是实验室短期服务令牌路径。生产 mTLS 可叠加为传输层保护，但证书 service identity claim 到租户的映射尚未实现，因此本次验收不宣称生产 mTLS 身份链已完成。
+
+契约正本及固定摘要见 `internal/proto/contracts/ai-change/v1/`。必填 `schema_version=ai-change/v1`、`resolution_id`、`idempotency_key`、`tenant_id`、`change_id`、`proposal_id`、`sequence`、执行/验证/回滚/证据/审计结果、起止时间与 `content_digest`。摘要算法为 `SHA-256(JCS(去掉 content_digest 的对象))`，JCS 遵循 RFC 8785。
+
+- **幂等与顺序**：同 `resolution_id` 或 `idempotency_key` 的同内容重放返回首次回执并带 `duplicate=true`；不同内容返回 `409 idempotency_conflict`。同一 Change 的同 sequence 不同回执也冲突。低 sequence 可留痕但不会覆盖当前值，响应为 `accepted=false, stale=true`，`current` 指向最高 sequence。
+- **学习不变量**：只有 `final_state=succeeded`、`alert_resolution=resolved`、验证 `passed` 且检查非空、`rollback.status=not_needed`、`audit.verified=true` 且证据非空时，`learning_eligible` 才能为 true。声明与不变量不一致返回 422，不由服务端提升或修补。
+- **失败语义**：非法 JSON/schema/未知字段/重复键返回 400；摘要或语义错误返回 422；身份与租户不一致返回 403；告警不存在返回 404；幂等/顺序冲突返回 409；存储不可用返回 503。错误体为 v1 `error-response`。
+- **旧客户端兼容**：无 `schema_version` 的 `success/workflow_id/duration/steps_total/steps_failed/rollback_used/timestamp` 等旧字段仍可上报。旧 success 仅映射为 `partially_completed + verification=unknown + alert_resolution=unknown`，审计 `verified=false` 且 `learning_eligible=false`；不会伪造 LEVEE 验证或审批证据。
+
+响应 `200 OK`（以下为字段摘录，完整 `resolution` 遵循 v1 schema）：
+
+```json
+{
+  "accepted": true,
+  "stale": false,
+  "duplicate": false,
+  "resolution": {
+    "resolution_id": "resolution-20261130-orders-01",
+    "sequence": 2,
+    "final_state": "succeeded",
+    "alert_resolution": "resolved",
+    "verification": {"status": "passed", "checks": [{"name": "replication-health", "status": "passed"}]},
+    "rollback": {"status": "not_needed"},
+    "audit": {"chain_id": "audit-chain-orders-db", "record_hash": "9090909090909090909090909090909090909090909090909090909090909090", "verified": true},
+    "learning_eligible": true,
+    "content_digest": {"alg": "sha256", "value": "3ff1e8e1a83a66a79baeef49c5161e8015b34c9ee67f83a08c42dbcc619f24bf"}
+  },
+  "current": {"resolution_id": "resolution-20261130-orders-01", "sequence": 2}
+}
+```
+
+旧格式响应另带 `compatibility=legacy_unverified`。重复投递只返回原回执，不重复写审计或发布结果事件；stale/失败/回滚结果也不会被发布成“告警已解决”。
+
 ### GET /api/v1/alert-rules
 
 告警规则列表（修复 9）。

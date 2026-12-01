@@ -724,6 +724,27 @@ func (m *MultiSchemaStore) SilenceAlert(id, tenantID, by string, until time.Time
 	return s.SilenceAlert(id, tenantID, by, until, comment)
 }
 
+// RecordResolution 按 Resolution.TenantID 路由到对应 schema。
+func (m *MultiSchemaStore) RecordResolution(r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
+	if r == nil {
+		return nil, fmt.Errorf("resolution is required")
+	}
+	s, err := m.storeFor(r.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	return s.RecordResolution(r)
+}
+
+// Resolution 按 tenant+alert+change 查询处理结果。
+func (m *MultiSchemaStore) Resolution(alertID, changeID, tenantID string) *proto.AlertResolution {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return nil
+	}
+	return s.Resolution(alertID, changeID, tenantID)
+}
+
 // ============================================================================
 // QuotaStore 实现（多租户资源配额，2 方法）
 // ============================================================================

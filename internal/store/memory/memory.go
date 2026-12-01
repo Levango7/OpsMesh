@@ -37,9 +37,14 @@ type MemoryStore struct {
 	results   map[string][]*proto.TaskResult // agentID -> 上报结果
 	audits    []*proto.AuditEvent            // 审计事件（留痕）
 	alerts    []*proto.Alert                 // 告警事件（M7）
-	seq       int                            // 自增序号，用于生成 agentID
-	bus       events.Bus                     // 事件总线；可 nil（测试/默认 noop）
-	demo      bool                           // 演示模式：开启时注册预置 uname -a
+	// resolutions 按 tenantID|resolutionID 保存全部回执；另两个索引分别
+	// 定位 Change 的最高 sequence 与租户级 idempotency_key。
+	resolutions           map[string]*proto.ResolutionReceipt
+	resolutionLatest      map[string]string
+	resolutionIdempotency map[string]string
+	seq                   int        // 自增序号，用于生成 agentID
+	bus                   events.Bus // 事件总线；可 nil（测试/默认 noop）
+	demo                  bool       // 演示模式：开启时注册预置 uname -a
 	// 自动纳管闭环：install token 的 HMAC 签名密钥与已签发 token 登记表。
 	// secret 为空时由 NewMemoryStore 随机生成（单实例 MVP）；多副本须一致（经 WithSecret 注入）。
 	secret string
@@ -347,6 +352,9 @@ func NewMemoryStore() *MemoryStore {
 		k8sClusters:           make(map[string]*K8sCluster),
 		agentSecrets:          make(map[string]string),
 		alertRules:            make(map[string]*AlertRule),
+		resolutions:           make(map[string]*proto.ResolutionReceipt),
+		resolutionLatest:      make(map[string]string),
+		resolutionIdempotency: make(map[string]string),
 		osTemplates:           make(map[string]*OSTemplate),
 		middlewareTemplates:   make(map[string]*MiddlewareTemplate),
 		refreshTokens:         make(map[string]*RefreshToken),

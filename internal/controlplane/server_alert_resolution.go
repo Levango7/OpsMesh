@@ -1,0 +1,170 @@
+package controlplane
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
+	"github.com/Levango7/OpsMesh/internal/events"
+	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store"
+)
+
+func writeResolutionError(w http.ResponseWriter, status int, code, field, message string, retryable bool) {
+	paginate.WriteJSON(w, status, proto.ResolutionErrorEnvelope{
+		SchemaVersion: proto.AIChangeSchemaVersionV1,
+		Error:         &proto.ResolutionError{Code: code, Field: field, Message: message, Retryable: retryable},
+	})
+}
+
+func writeResolutionContractError(w http.ResponseWriter, err error) {
+	var contractErr *proto.ResolutionError
+	if !errors.As(err, &contractErr) {
+		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution validator unavailable", true)
+		return
+	}
+	status := http.StatusBadRequest
+	switch contractErr.Code {
+	case "validation_failed", "digest_mismatch":
+		status = http.StatusUnprocessableEntity
+	case "tenant_mismatch":
+		status = http.StatusForbidden
+	case "idempotency_conflict":
+		status = http.StatusConflict
+	}
+	writeResolutionError(w, status, contractErr.Code, contractErr.Field, contractErr.Message, contractErr.Retryable)
+}
+
+// requireLeveeResolutionService requires a tenant-scoped service credential,
+// not a human JWT with alert:write. This is what stops a dashboard admin from
+// fabricating LEVEE audit evidence and learning eligibility.
+func (s *Server) requireLeveeResolutionService(w http.ResponseWriter, r *http.Request) (string, bool) {
+	key, ok := extractAPIKey(r)
+	if !ok {
+		writeResolutionError(w, http.StatusForbidden, "forbidden", "", "resolution requires a scoped LEVEE service credential", false)
+		return "", false
+	}
+	if _, ok := s.authorizeByAPIKey(w, r, "levee:resolution", key); !ok {
+		return "", false
+	}
+	serviceID := "apikey:levee"
+	if ak, err := s.apiKeyMgr.ValidateKey(key); err == nil && ak != nil && ak.Name != "" {
+		serviceID = "apikey:" + ak.Name
+	}
+	return serviceID, true
+}
+
+// handleAlertResolution receives the closed ai-change/v1 ChangeResolution. The
+// legacy adapter is deliberately conservative and never creates learning data.
+func (s *Server) handleAlertResolution(w http.ResponseWriter, r *http.Request, id string) {
+	actx, ok := s.requireTenantContext(w, r)
+	if !ok {
+		return
+	}
+	serviceID, ok := s.requireLeveeResolutionService(w, r)
+	if !ok {
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil || len(raw) == 0 {
+		writeResolutionError(w, http.StatusBadRequest, "invalid_request", "", "resolution body must be at most 1 MiB", false)
+		return
+	}
+	tenant := actx.TenantID
+	if tenant == "" {
+		tenant = store.DefaultTenantID
+	}
+	var version struct {
+		SchemaVersion string `json:"schema_version"`
+	}
+	if err := json.Unmarshal(raw, &version); err != nil {
+		writeResolutionError(w, http.StatusBadRequest, "invalid_request", "", "invalid resolution JSON", false)
+		return
+	}
+	legacy := version.SchemaVersion == ""
+	var resolution *proto.AlertResolution
+	switch version.SchemaVersion {
+	case proto.AIChangeSchemaVersionV1:
+		resolution, err = proto.ParseChangeResolution(raw)
+	case "":
+		resolution, err = proto.ParseLegacyAlertResolution(raw, tenant, id)
+	default:
+		writeResolutionError(w, http.StatusBadRequest, "invalid_request", "schema_version", "unsupported resolution schema_version", false)
+		return
+	}
+	if err != nil {
+		writeResolutionContractError(w, err)
+		return
+	}
+	if resolution.AlertID != id {
+		writeResolutionError(w, http.StatusBadRequest, "invalid_request", "alert_id", "alert_id does not match path", false)
+		return
+	}
+	if resolution.TenantID != tenant {
+		writeResolutionError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "tenant_id does not match authenticated identity", false)
+		return
+	}
+	alert := s.store.Alert(id)
+	if alert == nil {
+		writeResolutionError(w, http.StatusNotFound, "not_found", "alert_id", "alert not found", false)
+		return
+	}
+	alertTenant := alert.TenantID
+	if alertTenant == "" {
+		alertTenant = store.DefaultTenantID
+	}
+	if tenant != alertTenant {
+		writeResolutionError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "alert not found or tenant mismatch", false)
+		return
+	}
+	receipt, err := s.store.RecordResolution(resolution)
+	if errors.Is(err, proto.ErrResolutionConflict) {
+		writeResolutionError(w, http.StatusConflict, "idempotency_conflict", "", "resolution identity, content or sequence conflicts with an existing receipt", false)
+		return
+	}
+	if err != nil {
+		var contractErr *proto.ResolutionError
+		if errors.As(err, &contractErr) {
+			writeResolutionContractError(w, err)
+			return
+		}
+		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution store unavailable", true)
+		return
+	}
+	if receipt == nil || receipt.Resolution == nil {
+		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution store returned no receipt", true)
+		return
+	}
+	if legacy {
+		receipt.Compatibility = "legacy_unverified"
+	}
+	actorID := actx.UserID
+	if actorID == "" {
+		actorID = serviceID
+	}
+	if !receipt.Duplicate {
+		action := "record_alert_resolution"
+		if receipt.Stale {
+			action = "stale_alert_resolution"
+		}
+		s.audit(r.Context(), &proto.AuditEvent{TenantID: receipt.Resolution.TenantID, UserID: actorID,
+			Action: action, Target: id, Detail: sanitizeAuditDetail("resolution " + opsSQLString(receipt.Resolution.FinalState) + " change=" + opsSQLString(receipt.Resolution.ChangeID))})
+	}
+	if !receipt.Duplicate && receipt.Accepted {
+		if s.bus != nil {
+			if err := s.bus.Publish(r.Context(), events.Event{TenantID: receipt.Resolution.TenantID, UserID: actorID,
+				Action: "alert_resolution_recorded", Target: id, Detail: receipt.Resolution.FinalState, Level: events.LevelInfo}); err != nil {
+				logx.Warn(r.Context(), "alert resolution event publish failed", "alertID", id, "resolutionID", receipt.Resolution.ResolutionID, "err", err)
+			}
+		}
+		s.publishEvent(r.Context(), "alert_new", receipt.Resolution.TenantID, map[string]string{
+			"alertID": id, "action": "resolution", "changeID": receipt.Resolution.ChangeID,
+			"resolutionID": receipt.Resolution.ResolutionID, "finalState": receipt.Resolution.FinalState,
+			"alertResolution": receipt.Resolution.AlertResolution, "verification": receipt.Resolution.Verification.Status,
+		})
+	}
+	paginate.WriteJSON(w, http.StatusOK, receipt)
+}
