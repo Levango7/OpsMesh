@@ -1621,6 +1621,8 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-11-30T22:08:34Z from=kilo scope=internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md reason=close expired claim; prior release omitted docs/CLAIMS.md from scope
 [CLAIM] 2026-11-30T23:10:00Z from=kilo ttl=8h scope=docs/ note=B4 文档漂移收口（DELIVERY/API reference 数字与实测对账）
 [RELEASE] 2026-11-30T23:20:00Z from=kilo scope=docs/ reason=B4 doc drift numbers refreshed
+[CLAIM] 2026-12-01T00:20:00Z from=kilo ttl=8h scope=docs/ note=P5 交付硬化清单与 smoke/airgap/runbook 证据
+[RELEASE] 2026-12-01T00:30:00Z from=kilo scope=docs/ reason=P5 delivery hardening checklist landed
 [CLAIM] 2026-11-30T18:54:28Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁红点：运行时层显式升级 libzstd1 到 Debian 修复版，堵住 CVE-2026-124851；不豁免、不放宽 Trivy 阈值
 [RELEASE] 2026-11-30T19:03:50Z from=qoder scope=Dockerfile,docs/CLAIMS.md note=过期认领释放：核得 main 已由 #188 定点修复 libzstd1（merge commit 904fe0ed），本线不再重复改动
 [CLAIM] 2026-11-30T19:03:50Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁新红点：运行时层显式升级 zlib1g 到 Debian 修复版，堵住 CVE-2026-85091；不豁免、不放宽 Trivy 阈值
