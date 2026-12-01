@@ -465,17 +465,6 @@ func (e *Engine) incNLParses() {
 	e.mu.Unlock()
 }
 
-// incExecutedRemediations 累计已下发任务数。
-//
-// P0-0 止血后**不再有调用点**：AI 不再有任何直达执行的下发路径，
-// 该计数恒为 0。函数保留是为了让"自动执行"这个能力有明确的退役痕迹，
-// 而不是被悄悄删掉（删掉后调用方无法区分"没发生"和"没这个字段"）。
-func (e *Engine) incExecutedRemediations(n int64) {
-	e.mu.Lock()
-	e.stats.ExecutedRemediations += n
-	e.mu.Unlock()
-}
-
 // incProposedRemediations 累计提交为待审批提案的次数。
 func (e *Engine) incProposedRemediations(n int64) {
 	e.mu.Lock()
