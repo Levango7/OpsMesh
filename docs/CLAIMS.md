@@ -1622,3 +1622,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-11-30T23:10:00Z from=kilo ttl=8h scope=docs/ note=B4 文档漂移收口（DELIVERY/API reference 数字与实测对账）
 [RELEASE] 2026-11-30T23:20:00Z from=kilo scope=docs/ reason=B4 doc drift numbers refreshed
 [CLAIM] 2026-12-01T00:20:00Z from=kilo ttl=8h scope=docs/ note=P5 交付硬化清单与 smoke/airgap/runbook 证据
+[RELEASE] 2026-12-01T00:30:00Z from=kilo scope=docs/ reason=P5 delivery hardening checklist landed
