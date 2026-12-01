@@ -162,7 +162,16 @@ spec:
                   name: {{ include "opsmesh.fullname" . }}-secret
                   key: license-key
             {{- end }}
+            # 设备数上限是否强制执行（默认 true）。仅在配置了授权时注入：
+            # 未配置授权时本就不受限，注入这个开关没有意义。
+            # 置 false 降级为只观测不拦截（存量客户平滑切换 / 应急放行）。
+            - name: OPSMESH_LICENSE_ENFORCE_DEVICES
+              value: {{ .Values.controlplane.licenseEnforceDevices | quote }}
             {{- end }}
+            # 本实例的环境标识：授权设备数按环境分别计算（灾备不与生产合并）。
+            # 生产控制面与灾备控制面各设各的（OPSMESH_ENVIRONMENT）。
+            - name: OPSMESH_ENVIRONMENT
+              value: {{ .Values.controlplane.environment | quote }}
             # kubeconfig 静态加密密钥（等保三级）。production=true 且为空时控制面 fail-fast 拒绝启动；
             # Secret 侧保证首次安装即随机生成并 upgrade 复用，默认安装路径无需手工注入。
             - name: OPSMESH_ENCRYPTION_KEY

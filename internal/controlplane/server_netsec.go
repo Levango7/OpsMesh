@@ -133,6 +133,10 @@ func (s *Server) buildGRPC() (*grpc.Server, net.Listener, error) {
 			}
 			return ""
 		}(),
+		// 商业授权设备容量闸：把「License.Devices 的技术执行点」接到 agent 注册入口。
+		// nil（社区版 / 未接线）⇒ 不做容量限制；非 nil 且 limit>0 时，
+		// 新增纳管超限会被拒绝（codes.ResourceExhausted），存量不受影响。
+		DeviceQuota: s.deviceQuotaOf(),
 	}
 	gs.RegisterService(&grpcx.Registration_ServiceDesc, grpcImpl)
 	if grpcserver.ShouldEmbedTaskService(s.cfg) {

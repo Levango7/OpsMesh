@@ -119,9 +119,9 @@
 | 联邦 | gRPC (mTLS) | 9090 | 跨控制面任务转发/设备视图同步 |
 | Metrics | HTTP | 9091 | Prometheus 指标采集（HTTP 延迟/Go runtime） |
 
-### internal 包职责（48 个）
+### internal 包职责（49 个）
 
-> 完整设计见 `docs/module-design.md`。下表按 9 个领域分组列出 48 个 internal 包的职责简述。
+> 完整设计见 `docs/module-design.md`。下表按 9 个领域分组列出 49 个 internal 包的职责简述。
 >
 > ⚠️ 计数口径：**只数 `internal/` 下真实存在的目录**（CI 的 `Verify internal package count`
 > 门禁会拿 `find internal -maxdepth 1 -type d` 与本节标题里的数字对账，三处必须一致）。
@@ -145,6 +145,7 @@
 | `internal/authctx` | 网关注入身份提取：从 HTTP 头 / gRPC metadata 提取 X-Tenant-ID / X-User-Id / X-User-Roles |
 | `internal/grpcx` | 自研 gRPC 传输层：JSON codec + 手写 ServiceDesc + pb stub 双轨（`proto/` buf 代码生成） |
 | `internal/tlsutil` | gRPC TLS / mTLS 工具 + 证书热重载（fsnotify watch，无需重启更新 TLS 配置） |
+| `internal/licensing` | 商业授权设备容量闸：已纳管设备计数口径（退役不计入、候选不计入、跨租户合并）+ 超限拦截与乐观占位 |
 | `internal/version` | 构建版本注入：`--version` 与镜像标签 |
 
 #### 任务与编排域
@@ -1108,7 +1109,7 @@ server {
 
 ```
 cmd/opsmesh/              ← 入口 main：解析 --mode 分派 controlplane / agent
-internal/                 ← 44 个包，按 8 个领域分组（详见上文"internal 包职责"）
+internal/                 ← 49 个包，按 9 个领域分组（详见上文"internal 包职责"）
 ├── agent/                ← agent 运行时（注册/心跳/worker 池/执行器 + log_collect 日志采集 v2.0）
 ├── alertengine/          ← 告警规则引擎（多条件 + Z-Score/EWMA 异常检测 + 静默 + 抑制 + 聚合）
 ├── approval/             ← 审批引擎（审批流 + 请求 + approve/reject）
@@ -1133,6 +1134,7 @@ internal/                 ← 44 个包，按 8 个领域分组（详见上文"i
 ├── grpcx/                ← gRPC ServiceDesc / JSON codec / 消息类型
 ├── helm/                 ← Helm 应用商店（仓库/Chart/Release + 24 个预置应用）
 ├── k8s/                  ← K8s 多集群管理（client-go + ClusterManager + 资源 CRUD）
+├── licensing/            ← 商业授权设备容量闸：计数口径（已纳管设备）+ 超限拦截
 ├── logstore/             ← 日志检索（M6）：双后端(Memory/SQL) + Loki/ES + 倒排索引
 ├── logx/                 ← slog 封装 + traceID（优先 OTel span）
 ├── metrics/              ← 零依赖 Prometheus 文本指标

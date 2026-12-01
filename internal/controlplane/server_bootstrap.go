@@ -168,12 +168,13 @@ func (s *Server) handleAutoProvision(w http.ResponseWriter, r *http.Request) {
 	sum, err := provision.AutoProvision(r.Context(), provision.DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
 			s.store.UpsertDevice(&proto.DeviceInfo{
-				DeviceID: deviceID,
-				IP:       ip,
-				Segment:  cidr,
-				TenantID: tenantID,
-				State:    "discovered",
-				Managed:  false,
+				DeviceID:    deviceID,
+				IP:          ip,
+				Segment:     cidr,
+				TenantID:    tenantID,
+				State:       "discovered",
+				Managed:     false,
+				Environment: s.environmentName(),
 			})
 		},
 		Provision: s.store.Provision,
@@ -223,12 +224,13 @@ func (s *Server) autoProvisionLoop(ctx context.Context) {
 					if _, err := provision.AutoProvision(ctx, provision.DeviceDeps{
 						UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
 							s.store.UpsertDevice(&proto.DeviceInfo{
-								DeviceID: deviceID,
-								IP:       ip,
-								Segment:  cidr,
-								TenantID: tenantID,
-								State:    "discovered",
-								Managed:  false,
+								DeviceID:    deviceID,
+								IP:          ip,
+								Segment:     cidr,
+								TenantID:    tenantID,
+								State:       "discovered",
+								Managed:     false,
+								Environment: s.environmentName(),
 							})
 						},
 						Provision: s.store.Provision,
@@ -248,12 +250,13 @@ func (s *Server) autoProvisionLoop(ctx context.Context) {
 				if _, err := provision.AutoProvision(ctx, provision.DeviceDeps{
 					UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
 						s.store.UpsertDevice(&proto.DeviceInfo{
-							DeviceID: deviceID,
-							IP:       ip,
-							Segment:  cidr,
-							TenantID: tenantID,
-							State:    "discovered",
-							Managed:  false,
+							DeviceID:    deviceID,
+							IP:          ip,
+							Segment:     cidr,
+							TenantID:    tenantID,
+							State:       "discovered",
+							Managed:     false,
+							Environment: s.environmentName(),
 						})
 					},
 					Provision: s.store.Provision,

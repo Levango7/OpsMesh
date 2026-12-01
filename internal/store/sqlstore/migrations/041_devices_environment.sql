@@ -1,0 +1,20 @@
+-- 041_devices_environment.sql — devices 表补 environment 列（授权设备数按环境分别计数）。
+--
+-- 背景：商业授权的设备数上限原先按"整个安装"合并计数。金融/政企客户的采购形态是
+-- "生产 N 台 + 灾备 M 台"——两笔额度本应各自独立，合并计数会让实际用量看起来
+-- 约为购买量的两倍（客户按总额采购时）或提前触顶（客户按环境采购时）。
+--
+-- 方案：devices 表增加 environment VARCHAR(64) 列，由控制面按 --environment 打标
+-- （生产控制面与灾备控制面各打各的，即使共用同一个数据库也不互相计入）。
+-- 计数口径见 internal/licensing：只计本环境内的已纳管设备，灾备不与生产合并。
+--
+-- 兼容性：
+--   - 列可空且默认 ''，存量设备行为 NULL/''，不影响既有读写路径；
+--   - 未标注（''）的存量设备按"属于本实例环境"**保守计入**——宁可早拦，不可少算
+--     （少算等于超过购买量仍能纳管，那是"承诺了但没实现"）；
+--   - 老库未应用本迁移时，由 initSchema 的 alterColumnIfMissing 兜底补列
+--     （与 hostname/os/arch 列同一模式）。
+--
+-- 回滚：见 041_devices_environment.down.sql（DROP COLUMN 会丢失环境标注，
+--  回滚后所有设备回到"未标注"，将被保守计入每个环境）。
+ALTER TABLE devices ADD COLUMN environment VARCHAR(64) DEFAULT '';

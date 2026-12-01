@@ -26,6 +26,13 @@ type AgentInfo struct {
 	// 目标机基础元信息（agent 注册时上报，控制面据此填充对应 DeviceInfo 的 Hostname/OS/Arch）。
 	OS   string `json:"os"`   // 操作系统：windows / linux / darwin
 	Arch string `json:"arch"` // CPU 架构：amd64 / arm64
+	// Environment 环境标识（生产/灾备等），由**控制面**按 --environment 打标。
+	//
+	// 与 TenantID 同构：都是控制面盖章而非 agent 自报（TenantID 由网关注入）。
+	// 用途是让授权设备数按环境分别计算（灾备不与生产合并）。agent 上报的值
+	// 一律被控制面覆盖——否则被纳管主机可以自称属于别的环境，把自己的用量
+	// 挪出本环境的额度。
+	Environment string `json:"environment"`
 }
 
 // DeviceInfo 被纳管的网段内设备（服务部署后整段网络打通，设备自动纳管）。
@@ -53,6 +60,20 @@ type DeviceInfo struct {
 	Hostname string `json:"hostname"` // 主机名
 	OS       string `json:"os"`       // 操作系统：windows / linux / darwin
 	Arch     string `json:"arch"`     // CPU 架构：amd64 / arm64
+	// Environment 设备所属环境（生产/灾备等）。
+	//
+	// 用途：商业授权的设备数上限**按环境分别计算** —— 灾备环境的已纳管设备
+	// 不与生产合并计数（客户按"生产 N 台 + 灾备 M 台"采购，两笔额度各自独立）。
+	//
+	// 来源：由注册该设备的控制面实例按 --environment 打标（生产控制面与灾备
+	// 控制面各打各的），因此两个实例共用同一个数据库时也不会互相计入。
+	// 打标由**运维侧配置**决定，不接受 agent 自报 —— 否则被纳管主机可以自称
+	// 属于别的环境来把自己的用量挪出本环境的额度（授权是许可控制，但没必要
+	// 主动留一个可被设备侧利用的口子）。
+	//
+	// 空串=未标注（该字段引入前的存量设备）。计数口径见 internal/licensing：
+	// 空串设备按"属于本实例环境"保守计入，宁可早拦，不可少算。
+	Environment string `json:"environment"`
 }
 
 // DeviceMetrics 设备实时监控指标（agent 采集，心跳上报，控制面缓存最新值）。

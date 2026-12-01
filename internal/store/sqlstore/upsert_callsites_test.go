@@ -72,15 +72,15 @@ var devicesAndOpsUpserts = []expectedUpsert{
 		UpdateCols: []string{"hostname", "segment", "tenant_id", "addr", "grpc_port", "metrics_port", "status", "load", "last_seen"}},
 	// Register onboard（翻转已发现候选设备为已纳管）。
 	{Func: "Register", Table: "devices", Conflict: []string{"device_id"}, Ordinal: 1,
-		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch"},
-		Values:     []string{"?", "?", "?", "?", "?", "'online'", "'idle'", "1", "?", "?", "?"},
-		UpdateCols: []string{"segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch"}},
+		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch", "environment"},
+		Values:     []string{"?", "?", "?", "?", "?", "'online'", "'idle'", "1", "?", "?", "?", "?"},
+		UpdateCols: []string{"segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch", "environment"}},
 	// Register placeholder（按 agent 即设备语义新建占位设备；
 	// 更新集刻意省略 agent_id，与 onboard 区分）。
 	{Func: "Register", Table: "devices", Conflict: []string{"device_id"}, Ordinal: 2,
-		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch"},
-		Values:     []string{"?", "?", "?", "?", "?", "'online'", "'idle'", "1", "?", "?", "?"},
-		UpdateCols: []string{"segment", "tenant_id", "ip", "state", "task_state", "managed", "hostname", "os", "arch"}},
+		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "hostname", "os", "arch", "environment"},
+		Values:     []string{"?", "?", "?", "?", "?", "'online'", "'idle'", "1", "?", "?", "?", "?"},
+		UpdateCols: []string{"segment", "tenant_id", "ip", "state", "task_state", "managed", "hostname", "os", "arch", "environment"}},
 	// Register demo-task（--demo 预置 uname -a 示例任务）。
 	{Func: "Register", Table: "tasks", Conflict: []string{"task_id"}, Ordinal: 1,
 		Cols:       []string{"task_id", "agent_id", "tenant_id", "type", "command", "status", "created_at"},
@@ -88,9 +88,9 @@ var devicesAndOpsUpserts = []expectedUpsert{
 		UpdateCols: []string{"type", "command", "status"}},
 	// UpsertDevice（设备详情/心跳写回）。
 	{Func: "UpsertDevice", Table: "devices", Conflict: []string{"device_id"}, Ordinal: 1,
-		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "last_result", "last_result_at", "retired"},
-		Values:     qmarks(11),
-		UpdateCols: []string{"segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "last_result", "last_result_at", "retired"}},
+		Cols:       []string{"device_id", "segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "last_result", "last_result_at", "retired", "environment"},
+		Values:     qmarks(12),
+		UpdateCols: []string{"segment", "tenant_id", "ip", "agent_id", "state", "task_state", "managed", "last_result", "last_result_at", "retired", "environment"}},
 	// RegisterService（服务发现实例注册）。
 	{Func: "RegisterService", Table: "services", Conflict: []string{"service_id"}, Ordinal: 1,
 		Cols:       []string{"service_id", "tenant_id", "service_name", "address", "port", "metadata", "status", "last_heartbeat", "created_at"},
