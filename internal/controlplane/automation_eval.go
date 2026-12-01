@@ -12,12 +12,14 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/aiops"
 	"github.com/Levango7/OpsMesh/internal/automation"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // defaultAutomationEvalInterval 评估周期兜底值（interval<=0 时使用）。
@@ -73,8 +75,16 @@ func (s *Server) processAutomationRules() {
 			continue
 		}
 
-		// AIOps 增强：alert 类型规则命中时，先用 AIOps 做根因分析 + 智能修复方案生成，
-		// 将生成的修复命令下发为任务，形成"告警→根因→修复→自动执行"闭环。
+		// AIOps 增强：alert 类型规则命中时，先用 AIOps 做根因分析 + 智能修复方案生成。
+		//
+		// P0-0 / OPS-AI-P0-02：此处此前调用 executeRemediationPlan **直接下发任务**
+		//（Status=pending ⇒ agent 立即可领取），且完全绕过 aiops 引擎的任何风险检查
+		// —— 这是产品决策明令禁止的 L3 旁路。现在改为：**只提交待审批提案**，
+		// 任务落 pending_approval，无任何 agent 能直接领取，执行须由人审批。
+		//
+		// 走 aiops.SubmitRemediationProposal 而非就地实现，是为了让 AI 只有**一条**
+		// 落地路径：HTTP 端点与自动化规则共用同一套风险裁决与审批闸，
+		// 不会出现"一处堵住、另一处还开着"。
 		if s.aiopsEngine != nil && s.aiopsEngine.IsEnabled() &&
 			domain.Trigger.Type == automation.TriggerTypeAlert {
 			if alertID := ctx["alert"]; alertID != "" {
@@ -89,12 +99,12 @@ func (s *Server) processAutomationRules() {
 						aiops.RemediationConstraints{
 							MaxSteps:        5,
 							RiskTolerance:   "low",
-							RequireApproval: false,
+							RequireApproval: true, // AI 源动作一律需审批
 							TimeoutSec:      30,
-							AutoExecute:     true,
+							AutoExecute:     false, // 自动执行授权已撤销
 						},
 					); err == nil && plan != nil {
-						s.executeRemediationPlan(rule.TenantID, plan)
+						s.submitRemediationProposal(rule, plan)
 					}
 				}
 			}
@@ -226,33 +236,60 @@ func (s *Server) buildDeviceContext(deviceID string) *aiops.DeviceContext {
 	}
 }
 
-// executeRemediationPlan 将 AIOps 修复方案中的 commands 下发为任务。
-func (s *Server) executeRemediationPlan(tenantID string, plan *aiops.RemediationPlan) {
-	if s.store == nil || plan == nil {
+// submitRemediationProposal 把 AIOps 修复方案提交为**待审批任务**，并留痕。
+//
+// P0-0 / OPS-AI-P0-02：AI 路径**不得**下发可领取任务。这里只：
+//  1. 经 aiops.SubmitRemediationProposal 提交待审批任务（ApprovalRequired=true
+//     ⇒ pending_approval ⇒ agent 领不到）；
+//  2. 落一条 automation 执行记录（status=proposed），让提案在执行历史里可见；
+//  3. 写审计事件（等保三级留痕）。
+//
+// 刻意**不**再提供"直接下发任务"的函数：旁路必须是**结构上不存在**，
+// 而不是靠开关关着——开关会被下一个人打开，而函数不会自己复活。
+func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aiops.RemediationPlan) {
+	if s.aiopsEngine == nil || plan == nil {
 		return
 	}
-	for _, cmd := range plan.Commands {
-		if cmd.AgentID == "" || cmd.Command == "" {
-			continue
-		}
-		task := &proto.Task{
-			AgentID:    cmd.AgentID,
-			TenantID:   tenantID,
-			Type:       cmd.Type,
-			Command:    cmd.Command,
-			Status:     "pending",
-			Timeout:    cmd.Timeout,
-			MaxRetries: 3,
-			CreatedAt:  time.Now(),
-		}
-		if task.Type == "" {
-			task.Type = proto.TaskTypeShell
-		}
-		if task.MaxRetries <= 0 {
-			task.MaxRetries = 3
-		}
-		if _, err := s.store.CreateTask(task); err != nil {
-			logx.Error(context.Background(), "controlplane: aiops remediation dispatch failed", err, "agentID", cmd.AgentID)
-		}
+	tenantID := ""
+	ruleID := ""
+	ruleName := ""
+	if rule != nil {
+		tenantID = rule.TenantID
+		ruleID = rule.ID
+		ruleName = rule.Name
 	}
+
+	proposal, err := s.aiopsEngine.SubmitRemediationProposal(context.Background(), &aiops.ProposeRemediationRequest{
+		Plan:     plan,
+		TenantID: tenantID,
+	})
+	if err != nil {
+		logx.Error(context.Background(), "controlplane: aiops remediation proposal failed", err, "ruleID", ruleID, "title", plan.Title)
+		return
+	}
+
+	// 可见性：执行历史里能查到"这条规则产生了 AI 提案"。
+	detail := fmt.Sprintf("AI 提案（待人工审批，未执行）：标题=%s 风险=%s 提交任务=%d 拦截命令=%d 理由=%s",
+		plan.Title, proposal.Risk.Level, len(proposal.Tasks), proposal.Blocked,
+		strings.Join(proposal.Risk.Reasons, "；"))
+	if s.store != nil {
+		s.store.CreateAutomationExecution(tenantID, &model.AutomationExecution{
+			ID:        fmt.Sprintf("aiprop-%d", time.Now().UnixNano()),
+			TenantID:  tenantID,
+			RuleID:    ruleID,
+			RuleName:  ruleName,
+			Status:    "proposed",
+			Detail:    detail,
+			StartedAt: time.Now(),
+		})
+	}
+	s.audit(context.Background(), &proto.AuditEvent{
+		TenantID: tenantID,
+		Action:   "ai_remediation_proposed",
+		Target:   ruleID,
+		Detail:   detail,
+		HighRisk: proposal.Risk.Level == aiops.RiskHigh,
+	})
+	logx.Info(context.Background(), "controlplane: aiops 修复提案已提交待审批（未下发可执行任务）",
+		"ruleID", ruleID, "title", plan.Title, "risk", proposal.Risk.Level, "tasks", len(proposal.Tasks))
 }

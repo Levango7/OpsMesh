@@ -115,10 +115,6 @@
           <label>{{ $t('aiops.require_approval') }}</label>
           <input type="checkbox" v-model="remediateReq.constraints.requireApproval" />
         </div>
-        <div class="form-field">
-          <label>{{ $t('aiops.auto_execute') }}</label>
-          <input type="checkbox" v-model="remediateReq.constraints.autoExecute" />
-        </div>
       </div>
 
       <div v-if="remediateLoading" class="muted">{{ $t('common.generating') }}</div>
@@ -151,9 +147,10 @@
           </ul>
         </div>
 
-        <Button variant="primary" size="sm" @click="askExecute(remediationPlan)" :disabled="!canWrite || executing || (!remediationPlan.safety.requiresConfirm && !remediateReq.constraints.autoExecute)" data-testid="aiops-execute-plan-btn" :title="canWrite ? '' : $t('common.write_denied')">
-          {{ executing ? $t('aiops.executing') : (remediationPlan.safety.requiresConfirm ? $t('aiops.execute_with_confirm') : $t('aiops.execute_plan')) }}
+        <Button variant="primary" size="sm" @click="askPropose(remediationPlan)" :disabled="!canWrite || executing" data-testid="aiops-propose-plan-btn" :title="canWrite ? '' : $t('common.write_denied')">
+          {{ executing ? $t('aiops.proposing') : $t('aiops.propose_plan') }}
         </Button>
+        <div class="muted proposal-hint">{{ $t('aiops.propose_hint') }}</div>
       </div>
     </div>
 
@@ -178,7 +175,7 @@
             <code>{{ c.command }}</code> <span class="muted">[agent={{ c.agentID }}]</span>
           </li>
         </ul>
-        <Button variant="primary" size="sm" @click="askExecute(nlPlan)" data-testid="aiops-execute-nl-btn" :disabled="!canWrite || executing" :title="canWrite ? '' : $t('common.write_denied')">{{ executing ? $t('aiops.executing') : $t('aiops.execute_plan') }}</Button>
+        <Button variant="primary" size="sm" @click="askPropose(nlPlan)" data-testid="aiops-propose-nl-btn" :disabled="!canWrite || executing" :title="canWrite ? '' : $t('common.write_denied')">{{ executing ? $t('aiops.proposing') : $t('aiops.propose_plan') }}</Button>
       </div>
     </div>
 
@@ -195,10 +192,10 @@
         <div class="result-row"><span>{{ $t('aiops.dispatched') }}:</span> {{ executeStats.dispatched }}</div>
         <ul>
           <li v-for="(r, i) in executeResults" :key="i">
-            <b>{{ r.CommandID }}</b>: <span :class="{ ok: r.Status === 'dispatched', warn: r.Status !== 'dispatched' }">{{ r.Status }}</span>
-            <span v-if="r.TaskID">taskID={{ r.TaskID }}</span>
-            <span v-if="r.AgentID">agent={{ r.AgentID }}</span>
-            <span v-if="r.Reason" class="muted">— {{ r.Reason }}</span>
+            <b>{{ r.commandID }}</b>: <span :class="{ ok: r.status === 'pending_approval', warn: r.status === 'blocked' }">{{ r.status }}</span>
+            <span v-if="r.taskID">taskID={{ r.taskID }}</span>
+            <span v-if="r.agentID">agent={{ r.agentID }}</span>
+            <span v-if="r.reason" class="muted">— {{ r.reason }}</span>
           </li>
         </ul>
       </div>
@@ -227,22 +224,22 @@
           </thead>
           <tbody>
             <tr v-for="(rec, i) in executions" :key="i">
-              <td>{{ rec.ID }}</td>
-              <td>{{ rec.PlanTitle }}</td>
-              <td>{{ rec.Total }}</td>
-              <td>{{ rec.Dispatched }}</td>
-              <td>{{ rec.CreatedAt }}</td>
+              <td>{{ rec.id }}</td>
+              <td>{{ rec.planTitle }}</td>
+              <td>{{ rec.total }}</td>
+              <td>{{ rec.dispatched }}</td>
+              <td>{{ rec.createdAt }}</td>
             </tr>
           </tbody>
         </table>
         <div class="result-box" v-if="selectedExec">
-          <h4>{{ $t('aiops.history_detail') }}: {{ selectedExec.PlanTitle }}</h4>
+          <h4>{{ $t('aiops.history_detail') }}: {{ selectedExec.planTitle }}</h4>
           <ul>
-            <li v-for="(r, i) in selectedExec.Results" :key="i">
-              <b>{{ r.CommandID }}</b>: <span :class="{ ok: r.Status === 'dispatched', warn: r.Status !== 'dispatched' }">{{ r.Status }}</span>
-              <span v-if="r.TaskID">taskID={{ r.TaskID }}</span>
-              <span v-if="r.AgentID">agent={{ r.AgentID }}</span>
-              <span v-if="r.Reason" class="muted">— {{ r.Reason }}</span>
+            <li v-for="(r, i) in selectedExec.results" :key="i">
+              <b>{{ r.commandID }}</b>: <span :class="{ ok: r.status === 'pending_approval', warn: r.status === 'blocked' }">{{ r.status }}</span>
+              <span v-if="r.taskID">taskID={{ r.taskID }}</span>
+              <span v-if="r.agentID">agent={{ r.agentID }}</span>
+              <span v-if="r.reason" class="muted">— {{ r.reason }}</span>
             </li>
           </ul>
         </div>
@@ -250,9 +247,9 @@
     </div>
     <ConfirmModal
       v-model="executeConfirm.show"
-      data-testid="aiops-execute-confirm-modal"
-      :title="$t('aiops.execute_plan')"
-      :message="$t('aiops.execute_confirm')"
+      data-testid="aiops-propose-confirm-modal"
+      :title="$t('aiops.propose_plan')"
+      :message="$t('aiops.propose_confirm')"
       @confirm="onExecuteConfirm"
     />
   </PageShell>
@@ -262,7 +259,7 @@
 import { reactive, ref, computed, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import PageShell from '@/components/PageShell.vue'
-import { getAIOpsStatus, analyzeAIOps, generateRemediation, generateRemediationNL, executeRemediation, getAIOpsExecutions } from '@/api/aiops'
+import { getAIOpsStatus, analyzeAIOps, generateRemediation, generateRemediationNL, proposeRemediation, getAIOpsExecutions } from '@/api/aiops'
 import { t } from '@/i18n'
 import { toast } from '@/utils/toast'
 import ConfirmModal from '@/components/ConfirmModal.vue'
@@ -298,7 +295,7 @@ const remediateLoading = ref(false)
 const remediateReq = reactive({
   rootCause: { category: '', component: '', description: '', confidence: 0.9, evidence: [] },
   deviceContext: {},
-  constraints: { maxSteps: 5, riskTolerance: 'low', requireApproval: false, timeoutSec: 30, autoExecute: false }
+  constraints: { maxSteps: 5, riskTolerance: 'low', requireApproval: true, timeoutSec: 30 }
 })
 const remediationPlan = ref(null)
 
@@ -314,10 +311,14 @@ const executeStats = reactive({ dispatched: 0, total: 0 })
 // 覆盖确认框连点与程序化重复调用，不能只靠按钮 disabled。
 const executing = ref(false)
 
-// 执行确认（2026-11-06 五维排查批 3）：按钮文案自称「需确认」却零拦截（A1/B1 审计），
-// 修复命令 autoExecute 直达目标设备。改走 ConfirmModal；原生 alert 同步换 toast。
+// P0-0 安全止血（2026-12-02）：AI 修复不再有直达执行的路径。
+//
+// 此前这里有"autoExecute"勾选 + "执行修复"按钮，按钮的可用性还取决于
+// **模型输出的 requiresConfirm** —— 等于模型可以自己解除确认要求。
+// 现在：AI 只产出方案；提交后落为**待审批任务**（后端强制 ApprovalRequired），
+// 由管理员在任务审批页批准后才执行。
 const executeConfirm = reactive({ show: false, plan: null })
-function askExecute(plan) {
+function askPropose(plan) {
   executeConfirm.plan = plan
   executeConfirm.show = true
 }
@@ -325,7 +326,7 @@ async function onExecuteConfirm() {
   const plan = executeConfirm.plan
   executeConfirm.show = false
   if (!plan) return
-  await executePlan(plan)
+  await proposePlan(plan)
 }
 
 // 执行历史
@@ -405,17 +406,26 @@ async function runNL() {
   }
 }
 
-async function executePlan(plan) {
+// proposePlan 提交 AI 修复提案为待审批任务。
+//
+// 不再下发可执行任务：后端强制 ApprovalRequired=true ⇒ pending_approval，
+// agent 领不到；执行只能由人经原生任务审批触发。
+async function proposePlan(plan) {
   if (executing.value) return
   executing.value = true
-  const req = { plan, autoExecute: true }
   try {
-    const resp = await executeRemediation(req)
-    executeResults.splice(0, executeResults.length, ...resp.results)
-    executeStats.dispatched = resp.dispatched
-    executeStats.total = resp.total
+    const resp = await proposeRemediation({ plan })
+    executeResults.splice(0, executeResults.length, ...(resp.tasks || []).map((t) => ({
+      commandID: t.taskID,
+      taskID: t.taskID,
+      agentID: t.agentID,
+      status: t.status,
+      reason: t.reason
+    })))
+    executeStats.dispatched = (resp.tasks || []).length
+    executeStats.total = (resp.tasks || []).length + (resp.blocked || 0)
     if (activeTab.value !== 'execute') activeTab.value = 'execute'
-    toast.success(t('aiops.execute_success'))
+    toast.success(t('aiops.propose_success'))
   } catch (e) {
     toast.error((e.j && e.j.error) || t('common.error'))
   } finally {
@@ -445,6 +455,9 @@ onMounted(() => {
 }
 .form-field textarea { resize: vertical; min-height: 80px; }
 .result-box { margin-top: 12px; padding: 12px; background: var(--muted-soft); border-radius: var(--radius-sm); }
+
+/* P0-0：提交待审批的语义提示 —— AI 不自动执行，需人工批准。 */
+.proposal-hint { margin-top: 6px; font-size: 12px; color: var(--text-2); }
 .result-row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 13px; }
 .result-row span:first-child { color: var(--text-2); }
 .metric-sub { font-size: 11px; color: var(--text-2); margin-top: 2px; }

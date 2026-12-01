@@ -2,7 +2,9 @@ package aiops
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,8 +32,11 @@ import (
 //   // 自然语言任务
 //   plan, _ := eng.NaturalLanguage(ctx, "重启设备 abc 的 nginx 服务", devices)
 //
-//   // 自动执行修复（生成的任务下发到 store，由 agent 拉取执行）
-//   results, _ := eng.ExecuteRemediation(ctx, &ExecuteRemediationRequest{Plan: plan, AutoExecute: true})
+//   // 修复方案预检（不创建任务；P0-0 后 AI 无直达执行路径）
+//   results, _ := eng.ExecuteRemediation(ctx, &ExecuteRemediationRequest{Plan: plan})
+//
+//   // 提交为待审批提案（任务落 pending_approval，agent 领不到）
+//   proposal, _ := eng.SubmitRemediationProposal(ctx, &ProposeRemediationRequest{Plan: plan, TenantID: "t1"})
 
 // ExecutionRecord 单次执行记录（用于审计与追溯）。
 type ExecutionRecord struct {
@@ -186,30 +191,47 @@ func (e *Engine) AnalyzeAndRemediate(ctx context.Context, alertCtx *AlertContext
 	return rc, plan, nil
 }
 
-// ExecuteRemediationRequest 自动执行修复请求。
+// ErrAutoExecuteRemoved 表示调用方仍在用已被撤销的 autoExecute 开关。
+//
+// P0-0 / OPS-AI-P0-04：autoExecute 曾是"请求体即授权"——谁 POST 谁就能让
+// 模型生成的命令变成**可被 agent 直接领取**的任务。该开关已撤销：
+// AI 只产出提案，执行必须走原生任务审批（ApprovalRequired → pending_approval）。
+// 旧调用方必须得到**可理解的失败**，而不是静默变成另一种行为。
+var ErrAutoExecuteRemoved = errors.New("aiops: autoExecute 已撤销：AI 只产出提案，修复命令须经原生任务审批（提交待审批请用 POST /api/v1/aiops/propose）")
+
+// ExecuteRemediationRequest 修复方案请求。
+//
+// AutoExecute 字段**已废弃**，仅为兼容旧请求体的解码保留：
+// 传 true 会被明确拒绝（ErrAutoExecuteRemoved），不再授予任何执行权。
 type ExecuteRemediationRequest struct {
 	Plan        *RemediationPlan `json:"plan"`        // 待执行的修复方案
-	AutoExecute bool             `json:"autoExecute"` // true=直接下发任务；false=仅校验不下发（预检）
+	AutoExecute bool             `json:"autoExecute"` // 已废弃：传 true 直接报错；仅兼容旧请求体解码
 }
 
-// ExecuteResult 单条修复命令的执行结果。
+// ExecuteResult 单条修复命令的裁决结果。
 type ExecuteResult struct {
 	CommandID string `json:"commandID"`        // 命令索引标识（cmd-0, cmd-1...）
 	TaskID    string `json:"taskID"`           // 分配的 TaskID（空=未下发）
 	AgentID   string `json:"agentID"`          // 目标 agent
-	Status    string `json:"status"`           // dispatched / skipped / failed
-	Reason    string `json:"reason,omitempty"` // skipped/failed 时的原因
+	Status    string `json:"status"`           // proposed / blocked（预检）；pending_approval（提案已提交）
+	Reason    string `json:"reason,omitempty"` // 裁决理由
 }
 
-// ExecuteRemediation 自动执行修复方案：将 RemediationPlan 中的 commands 下发为 proto.Task。
+// ExecuteRemediation 对修复方案做**预检**：裁决每条命令，**不创建任何任务**。
 //
-// 安全规则：
-//   - plan.Safety.RequiresConfirm 为 true 时，AutoExecute 必须为 true，否则返回 skipped，
-//     原因是 "requires manual confirmation"。
-//   - plan.Safety.RiskLevel 为 "high" 时，强制 plan.Safety.RequiresConfirm 为 true，
-//     否则全部返回 skipped，原因是 "high risk requires confirmation"。
-//   - req.AutoExecute 为 false 时，所有命令均返回 skipped，原因是 "autoExecute disabled"（预检模式）。
-//   - st 为 nil 时，所有命令均返回 skipped，原因是 "task store not available"。
+// P0-0 止血后的语义（此前这里是"自动执行修复"，会把模型生成的命令直接变成
+// **可被 agent 领取**的任务，是产品决策明令禁止的 L3 旁路）：
+//   - req.AutoExecute == true → 直接返回 ErrAutoExecuteRemoved。
+//     旧调用方得到**可理解的失败**，而不是静默变成另一种行为；
+//   - 其余情况 → 只做确定性风险裁决并返回结果。命令状态：
+//     proposed（可提交审批）/ blocked（命中禁止执行清单，已剔除）。
+//
+// 真正的落地路径是 SubmitRemediationProposal：它创建的任务恒为
+// ApprovalRequired=true ⇒ 落 pending_approval ⇒ **不可被 agent 领取**，
+// 须经原生任务审批（ApproveTask / RejectTask）。
+//
+// 模型给出的 Safety.RiskLevel / RequiresConfirm **不再参与是否下发的判断**
+// （那是授权依据，属确定性裁决，见 risk.go）。
 func (e *Engine) ExecuteRemediation(ctx context.Context, req *ExecuteRemediationRequest) ([]*ExecuteResult, error) {
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
@@ -217,114 +239,167 @@ func (e *Engine) ExecuteRemediation(ctx context.Context, req *ExecuteRemediation
 	if req == nil || req.Plan == nil {
 		return nil, fmt.Errorf("aiops: execute request or plan is nil")
 	}
+	if req.AutoExecute {
+		return nil, ErrAutoExecuteRemoved
+	}
 
 	plan := req.Plan
+	assessment := AssessPlan(plan, defaultMaxPlanCommands)
+	blocked := map[string]bool{}
+	for _, b := range assessment.BlockedCommands {
+		blocked[b.CommandID] = true
+	}
+
 	results := make([]*ExecuteResult, 0, len(plan.Commands))
-
-	// 高风险操作必须要求确认
-	if plan.Safety.RiskLevel == "high" && !plan.Safety.RequiresConfirm {
-		for i, cmd := range plan.Commands {
-			results = append(results, &ExecuteResult{
-				CommandID: fmt.Sprintf("cmd-%d", i),
-				AgentID:   cmd.AgentID,
-				Status:    "skipped",
-				Reason:    "high risk task requires manual confirmation",
-			})
-		}
-		e.recordExecution(plan.Title, results)
-		return results, nil
-	}
-
-	// 需要人工确认但未开启自动执行
-	if plan.Safety.RequiresConfirm && !req.AutoExecute {
-		for i, cmd := range plan.Commands {
-			results = append(results, &ExecuteResult{
-				CommandID: fmt.Sprintf("cmd-%d", i),
-				AgentID:   cmd.AgentID,
-				Status:    "skipped",
-				Reason:    "requires manual confirmation",
-			})
-		}
-		e.recordExecution(plan.Title, results)
-		return results, nil
-	}
-
-	// 预检模式：不下发
-	if !req.AutoExecute {
-		for i, cmd := range plan.Commands {
-			results = append(results, &ExecuteResult{
-				CommandID: fmt.Sprintf("cmd-%d", i),
-				AgentID:   cmd.AgentID,
-				Status:    "skipped",
-				Reason:    "autoExecute disabled (pre-check mode)",
-			})
-		}
-		e.recordExecution(plan.Title, results)
-		return results, nil
-	}
-
-	// 无任务存储可用
-	if e.st == nil {
-		for i, cmd := range plan.Commands {
-			results = append(results, &ExecuteResult{
-				CommandID: fmt.Sprintf("cmd-%d", i),
-				AgentID:   cmd.AgentID,
-				Status:    "skipped",
-				Reason:    "task store not available",
-			})
-		}
-		e.recordExecution(plan.Title, results)
-		return results, nil
-	}
-
-	// 下发每条命令为 proto.Task
-	dispatched := 0
 	for i, cmd := range plan.Commands {
-		task := &proto.Task{
-			AgentID:    cmd.AgentID,
-			TenantID:   "", // 由 handler 注入租户
-			Type:       cmd.Type,
-			Command:    cmd.Command,
-			Path:       "",
-			Content:    "",
-			Status:     "pending",
-			Timeout:    cmd.Timeout,
-			RetryCount: 0,
-			MaxRetries: 3,
-			DeadLetter: false,
-			RetryDelay: 0,
-			CreatedAt:  time.Now(),
-		}
-		// 修复类型映射：shell/service/file
-		if task.Type == "" {
-			task.Type = proto.TaskTypeShell
-		}
-		if task.MaxRetries <= 0 {
-			task.MaxRetries = 3
-		}
-
-		created, err := e.st.CreateTask(task)
-		if err != nil {
+		cmdID := fmt.Sprintf("cmd-%d", i)
+		if blocked[cmdID] {
 			results = append(results, &ExecuteResult{
-				CommandID: fmt.Sprintf("cmd-%d", i),
+				CommandID: cmdID,
 				AgentID:   cmd.AgentID,
-				Status:    "failed",
-				Reason:    err.Error(),
+				Status:    "blocked",
+				Reason:    "命中禁止执行清单，已从方案中剔除",
 			})
 			continue
 		}
-		dispatched++
 		results = append(results, &ExecuteResult{
-			CommandID: fmt.Sprintf("cmd-%d", i),
+			CommandID: cmdID,
+			AgentID:   cmd.AgentID,
+			Status:    "proposed",
+			Reason:    assessment.Level + " 风险；提交后须经人工审批",
+		})
+	}
+	e.recordExecution(plan.Title, results)
+	return results, nil
+}
+
+// ProposeRemediationRequest AI 修复提案提交请求。
+type ProposeRemediationRequest struct {
+	Plan     *RemediationPlan `json:"plan"`
+	TenantID string           `json:"tenantID,omitempty"`
+}
+
+// ProposalTask 提案中的单个待审批任务。
+type ProposalTask struct {
+	TaskID    string `json:"taskID"`
+	AgentID   string `json:"agentID"`
+	Command   string `json:"command"`
+	Status    string `json:"status"` // 恒为 pending_approval
+	Reason    string `json:"reason,omitempty"`
+	RiskLevel string `json:"riskLevel,omitempty"`
+}
+
+// ProposalResult 提案提交结果。
+type ProposalResult struct {
+	// Tasks 本次提交的待审批任务（全部为 pending_approval，不可被 agent 领取）。
+	Tasks []*ProposalTask `json:"tasks"`
+	// Risk 确定性风险裁决结果（等级、理由、被拦截命令）。
+	Risk RiskAssessment `json:"risk"`
+	// ApprovalRequired 恒为 true —— AI 源动作一律进入审批。
+	ApprovalRequired bool `json:"approvalRequired"`
+	// Blocked 被拦截、**未**提交的命令数量。
+	Blocked int `json:"blocked"`
+}
+
+// SubmitRemediationProposal 把 AI 修复方案提交为**待审批任务**。
+//
+// 三条不可让步的规则（P0-0 / OPS-AI-P0-01、P0-02、P0-03）：
+//  1. 创建的任务**恒为 ApprovalRequired=true** ⇒ 落 pending_approval，
+//     不进入 ClaimTask 队列，**没有任何 agent 能直接领取它**。
+//     这条由后端强制，不依赖调用方（前端）是否传了某个字段——
+//     若由前端决定，绕过一次前端就能再开一条旁路。
+//  2. 命中禁止执行清单的命令**不创建任务**（不是"标高危后照发"）。
+//  3. 风险等级由确定性裁决给出，模型等级只升不降；模型不得作为授权依据。
+//
+// 执行仍然只能由人触发：对 pending_approval 任务调用原生审批接口
+// （ApproveTask）才会翻为 pending 进入执行队列。
+func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeRemediationRequest) (*ProposalResult, error) {
+	if !e.IsEnabled() {
+		return nil, ErrDisabled
+	}
+	if req == nil || req.Plan == nil {
+		return nil, fmt.Errorf("aiops: proposal request or plan is nil")
+	}
+	if e.st == nil {
+		return nil, fmt.Errorf("aiops: task store not available")
+	}
+
+	plan := req.Plan
+	assessment := AssessPlan(plan, defaultMaxPlanCommands)
+	kept, blocked := FilterBlockedCommands(plan)
+
+	result := &ProposalResult{
+		Risk:             assessment,
+		ApprovalRequired: true,
+		Blocked:          len(blocked),
+		Tasks:            []*ProposalTask{},
+	}
+
+	for _, cmd := range kept {
+		if strings.TrimSpace(cmd.AgentID) == "" || strings.TrimSpace(cmd.Command) == "" {
+			continue
+		}
+		taskType := cmd.Type
+		if taskType == "" {
+			taskType = proto.TaskTypeShell
+		}
+		timeout := cmd.Timeout
+		if timeout <= 0 {
+			timeout = 30
+		}
+		priority := cmd.Priority
+		if priority <= 0 {
+			priority = 5
+		}
+		task := &proto.Task{
+			AgentID:    cmd.AgentID,
+			TenantID:   req.TenantID,
+			Type:       taskType,
+			Command:    cmd.Command,
+			Timeout:    timeout,
+			Priority:   priority,
+			MaxRetries: 3,
+			CreatedAt:  time.Now(),
+			// 硬闸：AI 源动作一律进入审批，恒为 true，不接受任何入参覆盖。
+			ApprovalRequired: true,
+		}
+		created, err := e.st.CreateTask(task)
+		if err != nil {
+			return nil, fmt.Errorf("aiops: submit proposal task: %w", err)
+		}
+		result.Tasks = append(result.Tasks, &ProposalTask{
 			TaskID:    created.TaskID,
 			AgentID:   cmd.AgentID,
-			Status:    "dispatched",
+			Command:   cmd.Command,
+			Status:    created.Status,
+			Reason:    "AI 提案，待人工审批",
+			RiskLevel: assessment.Level,
 		})
 	}
 
-	e.incExecutedRemediations(int64(dispatched))
+	// 提案留痕：与执行历史同一份记录，运维可在 /api/v1/aiops/executions 看到
+	// "AI 提出了什么、风险多高、谁还没批"。
+	results := make([]*ExecuteResult, 0, len(result.Tasks))
+	for _, t := range result.Tasks {
+		results = append(results, &ExecuteResult{
+			TaskID:    t.TaskID,
+			AgentID:   t.AgentID,
+			Status:    "pending_approval",
+			Reason:    t.Reason,
+			CommandID: t.TaskID,
+		})
+	}
+	for _, b := range blocked {
+		results = append(results, &ExecuteResult{
+			CommandID: b.CommandID,
+			AgentID:   b.AgentID,
+			Status:    "blocked",
+			Reason:    b.Reason,
+		})
+	}
 	e.recordExecution(plan.Title, results)
-	return results, nil
+	e.incProposedRemediations(int64(len(result.Tasks)))
+	return result, nil
 }
 
 // recordExecution 记录一次执行到历史记录（最近 100 条）。
@@ -391,9 +466,20 @@ func (e *Engine) incNLParses() {
 }
 
 // incExecutedRemediations 累计已下发任务数。
+//
+// P0-0 止血后**不再有调用点**：AI 不再有任何直达执行的下发路径，
+// 该计数恒为 0。函数保留是为了让"自动执行"这个能力有明确的退役痕迹，
+// 而不是被悄悄删掉（删掉后调用方无法区分"没发生"和"没这个字段"）。
 func (e *Engine) incExecutedRemediations(n int64) {
 	e.mu.Lock()
 	e.stats.ExecutedRemediations += n
+	e.mu.Unlock()
+}
+
+// incProposedRemediations 累计提交为待审批提案的次数。
+func (e *Engine) incProposedRemediations(n int64) {
+	e.mu.Lock()
+	e.stats.ProposedRemediations += n
 	e.mu.Unlock()
 }
 
@@ -409,15 +495,22 @@ var ErrDisabled = fmt.Errorf("aiops: engine not enabled")
 
 // EngineStats AIOps 引擎统计。
 type EngineStats struct {
-	Enabled              bool      `json:"enabled"`
-	Provider             string    `json:"provider"`
-	Model                string    `json:"model"`
-	StartedAt            time.Time `json:"startedAt,omitempty"`
-	AnalyzesTotal        int64     `json:"analyzesTotal"`
-	Remediations         int64     `json:"remediations"`
-	NLParses             int64     `json:"nlParses"`
-	ExecutedRemediations int64     `json:"executedRemediations"`
-	LastErr              string    `json:"lastErr,omitempty"`
+	Enabled       bool      `json:"enabled"`
+	Provider      string    `json:"provider"`
+	Model         string    `json:"model"`
+	StartedAt     time.Time `json:"startedAt,omitempty"`
+	AnalyzesTotal int64     `json:"analyzesTotal"`
+	Remediations  int64     `json:"remediations"`
+	NLParses      int64     `json:"nlParses"`
+	// ExecutedRemediations AI 直接下发执行的任务数。
+	//
+	// P0-0 止血后该值**恒为 0**：AI 不再有任何直达执行的路径，修复命令只能
+	// 作为提案进入待审批队列。保留字段是为了让既有消费者看到"自动执行
+	// 次数不再增长"，而不是字段突然消失造成误读。
+	ExecutedRemediations int64 `json:"executedRemediations"`
+	// ProposedRemediations AI 提交为待审批提案的次数（P0-0 之后的主路径）。
+	ProposedRemediations int64  `json:"proposedRemediations"`
+	LastErr              string `json:"lastErr,omitempty"`
 }
 
 // Stats 返回引擎统计信息。
@@ -433,6 +526,7 @@ func (e *Engine) Stats() EngineStats {
 		Remediations:         e.stats.Remediations,
 		NLParses:             e.stats.NLParses,
 		ExecutedRemediations: e.stats.ExecutedRemediations,
+		ProposedRemediations: e.stats.ProposedRemediations,
 		LastErr:              e.stats.LastErr,
 	}
 	if e.started {
