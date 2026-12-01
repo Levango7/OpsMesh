@@ -144,6 +144,12 @@ type AlertStore interface {
 	// SilenceAlert 静默告警（M7）：置 silenced 并记录静默截止与备注；tenantID 非空时校验归属，越权返回 false。
 	// until 为零值时由存储层默认静默 24h。
 	SilenceAlert(id, tenantID, by string, until time.Time, comment string) bool
+	// RecordResolution 校验并保存完整 v1 回执。resolution_id/idempotency_key
+	// 同内容重放返回首次接收结果；不同内容或同 Change 同 sequence 返回冲突。
+	RecordResolution(*proto.AlertResolution) (*proto.ResolutionReceipt, error)
+	// Resolution 返回 tenant+alert+change 下 sequence 最高的处理结果；
+	// 不存在或租户不匹配返回 nil。ack/silence 与该记录互不改写。
+	Resolution(alertID, changeID, tenantID string) *proto.AlertResolution
 	// CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
 	CreateAlertRule(*AlertRule) *AlertRule

@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  (无)
+  internal/proto/alert_resolution.go,internal/proto/alert_resolution_contract.go,internal/proto/alert_resolution_contract_test.go,internal/proto/contracts/,internal/store/model/contract.go,internal/store/memory/memory.go,internal/store/memory/alert_resolution.go,internal/store/memory/alert_resolution_test.go,internal/store/sqlstore/sql_alert_resolution.go,internal/store/sqlstore/sql_alert_resolution_test.go,internal/store/sqlstore/migrations/,internal/store/sqlstore/dialect_test.go,internal/store/sqlstore/nullable_scan_guard_test.go,internal/store/sqlstore/scan_arity_guard_test.go,internal/store/sqlstore/upsert_callsites_test.go,internal/store/sqlstore/upsert_integration_test.go,internal/store/multischema/multi_schema.go,internal/controlplane/server_alerts.go,internal/controlplane/server_alert_resolution.go,internal/controlplane/alert_resolution_test.go,docs/api-reference.md,docs/contracts/,CHANGELOG.md,docs/CLAIMS.md,docs/COORDINATION-BOARD.md,go.mod,go.sum,docs/third-party-licenses.md <- zcode  (ttl=24h by zcode)
 
 TASKS:
   (无)

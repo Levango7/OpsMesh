@@ -379,6 +379,7 @@ func TestNullableColumnsScanIntoNullTypes(t *testing.T) {
 var helperScanTables = map[string]string{
 	"scanABACPolicyRecord":   "abac_policies",
 	"scanAlertRule":          "alert_rules",
+	"scanAlertResolution":    "alert_resolutions",
 	"scanAPIKey":             "api_keys",
 	"scanArgoCDApp":          "argocd_apps",
 	"scanAutomationRule":     "automation_rules",

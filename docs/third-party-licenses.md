@@ -1,8 +1,8 @@
 # 第三方依赖许可证清单（自动生成，勿手改）
 
-> 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止文档与 go.sum 漂移）  
-> 生成时间：2026-11-24T00:56:38Z
-> 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（183 个 module@version）
+> 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止文档与 go.sum 漂移）
+> 生成时间：2026-12-01T04:53:35Z
+> 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（186 个 module@version）
 > 许可证识别：读本地 Go 模块缓存里各模块自带的 LICENSE 文件，按签名表分类为常见 SPDX 名。
 
 ## 本清单**不做**的事（必须人判）
@@ -15,8 +15,8 @@
 
 | 许可证 | 模块数 |
 |---|---|
-| `Apache-2.0` | 66 |
-| `MIT` | 52 |
+| `Apache-2.0` | 68 |
+| `MIT` | 53 |
 | `BSD-3-Clause` | 31 |
 | `MPL-2.0` | 24 |
 | `BSD-2-Clause` | 9 |
@@ -95,7 +95,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 
 ## 全量清单
 
-### `Apache-2.0`（66）
+### `Apache-2.0`（68）
 
 | 模块 | 版本 | 依赖类型 |
 |---|---|---|
@@ -127,6 +127,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/google/gnostic-models` | v0.6.8 | 间接 |
 | `github.com/google/gofuzz` | v1.2.0 | 间接 |
 | `github.com/google/pprof` | v0.0.0-20241029153458-d1b30febd7db | 间接 |
+| `github.com/gowebpki/jcs` | v1.0.2 | 直接 |
 | `github.com/jhump/protoreflect` | v1.15.1 | 间接 |
 | `github.com/modern-go/concurrent` | v0.0.0-20180306012644-bacd9c7ef1dd | 间接 |
 | `github.com/modern-go/reflect2` | v1.0.2 | 间接 |
@@ -135,6 +136,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/prometheus/client_model` | v0.6.1 | 间接 |
 | `github.com/prometheus/common` | v0.55.0 | 间接 |
 | `github.com/prometheus/procfs` | v0.15.1 | 间接 |
+| `github.com/santhosh-tekuri/jsonschema/v6` | v6.0.3 | 直接 |
 | `github.com/tklauser/numcpus` | v0.6.1 | 间接 |
 | `github.com/xdg-go/pbkdf2` | v1.0.0 | 间接 |
 | `github.com/xdg-go/scram` | v1.1.2 | 间接 |
@@ -222,7 +224,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 |---|---|---|
 | `github.com/davecgh/go-spew` | v1.1.2-0.20180830191138-d8f796af33cc | 间接 |
 
-### `MIT`（52）
+### `MIT`（53）
 
 | 模块 | 版本 | 依赖类型 |
 |---|---|---|
@@ -234,6 +236,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/cenkalti/backoff/v4` | v4.3.0 | 间接 |
 | `github.com/cenkalti/backoff/v5` | v5.0.3 | 间接 |
 | `github.com/cespare/xxhash/v2` | v2.3.0 | 间接 |
+| `github.com/dlclark/regexp2` | v1.11.0 | 间接 |
 | `github.com/emicklei/go-restful/v3` | v3.11.0 | 间接 |
 | `github.com/fatih/color` | v1.18.0 | 间接 |
 | `github.com/fxamacker/cbor/v2` | v2.7.0 | 间接 |
