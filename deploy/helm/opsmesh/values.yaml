@@ -121,6 +121,19 @@ controlplane:
   #     --set-file controlplane.licenseKey=./client/license.key
   # 多副本部署时两项必须各副本一致，否则负载均衡到不同副本会出现"功能时有时无"。
   licenseKey: ""
+  # 是否强制执行授权凭据里的设备数上限（License.Devices）。
+  # true（默认）：达到授权台数后拒绝**新增**纳管，存量设备不受影响。
+  # false：降级为只观测不拦截（GET /api/v1/license 仍回显已用/剩余），
+  #        用于存量客户平滑切换或应急放行。
+  # 社区版（未配 licensePublicKey/licenseKey）本就不受限。
+  # 详见 docs/license-decision-2026-10-03.md §5.4。
+  licenseEnforceDevices: true
+  # 本实例的环境标识（production / dr / ...）。
+  # 授权设备数**按环境分别计算** —— 灾备环境的已纳管设备不与生产合并：
+  # 生产控制面与灾备控制面各设各的，即使两套部署共用同一个数据库也互不计入。
+  # 归一化：去空白、小写、只保留 [a-z0-9_-]、最长 32 字符；空则回退 production。
+  # 详见 docs/license-decision-2026-10-03.md §5.4。
+  environment: production
   # 多副本会话状态后端：JWT 黑名单 / 限流计数 / 改密令牌的共享存储。
   # 空=进程内 map（单副本/demo）；redis://host:port=Redis 后端（多副本 HA 必需）。
   # 留空且 redis.enabled=true、且副本>1（或开 HPA）时，模板自动指向 chart 内置 Redis；

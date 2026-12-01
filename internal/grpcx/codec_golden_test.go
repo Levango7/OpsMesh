@@ -23,7 +23,7 @@ func TestJSONCodecGoldenRegister(t *testing.T) {
 		MetricsPort: 9091,
 		Status:      "online",
 		Load:        0,
-		// LastSeen/InstallToken/OnboardDeviceID/OS/Arch 保持零值，golden 中体现零值序列化。
+		// LastSeen/InstallToken/OnboardDeviceID/OS/Arch/Environment 保持零值，golden 中体现零值序列化。
 	}
 
 	out, err := JSONCodec.Marshal(req)
@@ -33,7 +33,7 @@ func TestJSONCodecGoldenRegister(t *testing.T) {
 
 	// golden：__v 注入在首位，其后字段顺序由 encoding/json 按 struct 字段定义顺序输出。
 	// time.Time 零值序列化为 "0001-01-01T00:00:00Z"；空串序列化为 ""。
-	want := `{"__v":1,"agentID":"agent-001","hostname":"host-001","segment":"seg-a","tenantID":"tenant-001","addr":"10.0.0.1","grpcPort":9090,"metricsPort":9091,"status":"online","load":0,"lastSeen":"0001-01-01T00:00:00Z","installToken":"","onboardDeviceID":"","os":"","arch":""}`
+	want := `{"__v":1,"agentID":"agent-001","hostname":"host-001","segment":"seg-a","tenantID":"tenant-001","addr":"10.0.0.1","grpcPort":9090,"metricsPort":9091,"status":"online","load":0,"lastSeen":"0001-01-01T00:00:00Z","installToken":"","onboardDeviceID":"","os":"","arch":"","environment":""}`
 	if string(out) != want {
 		t.Fatalf("golden mismatch:\n  got  = %s\n  want = %s", out, want)
 	}

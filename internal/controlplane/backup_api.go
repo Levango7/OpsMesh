@@ -310,6 +310,12 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 	// devices：UpsertDevice 幂等。
 	for i := range snap.Devices {
 		d := snap.Devices[i]
+		// 恢复时打上本实例的环境标识：备份可能是另一套环境（生产↔灾备）导出的，
+		// 环境必须按**恢复到的实例**重打，否则恢复进来的灾备设备会被算进生产的
+		// 授权额度（授权按环境分别计算，灾备不与生产合并）。
+		if d.Environment == "" {
+			d.Environment = s.environmentName()
+		}
 		s.store.UpsertDevice(&d)
 		counts["devices"]++
 	}
@@ -321,6 +327,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 			continue
 		}
 		ac := *a
+		ac.Environment = s.environmentName()
 		if s.store.Register(&ac) == nil {
 			counts["agents_tenant_conflict"]++
 			continue

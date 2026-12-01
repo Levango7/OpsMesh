@@ -642,22 +642,46 @@ func TestLicenseSnapshot_ExposesFeatures(t *testing.T) {
 }
 
 // TestLicenseSnapshot_DevicesEnforcementIsDisclosed 设了设备上限时必须显式告知
-// "未强制"。不披露等于让人以为超限会被拦——真到超限时才发现拦不住，
-// 就是"承诺了但没实现"，比明确说"暂不强制"更糟。
+// "是否真的会被拦"，并回显已用/剩余。
+//
+// 口径变更说明：本测试原先断言 devicesEnforced=false（"暂不强制"）。
+// D-9=A 决定按设备数分档定价后，该状态不可持续——合同写"授权 N 台"、
+// 实际却能纳管无限台，计价与交付脱钩。故上限已真正执行
+// （见 license_quota.go / internal/licensing），本测试改为断言新契约：
+//   - 已接线容量闸 ⇒ devicesEnforced=true，且回显 devicesUsed/devicesRemaining；
+//   - 未接线容量闸（测试直构 Server）⇒ 如实标注 false，不虚报"已强制"。
+//
+// 披露口径本身没变：**不允许让人以为已拦而实际没拦**。
 func TestLicenseSnapshot_DevicesEnforcementIsDisclosed(t *testing.T) {
 	s := newTestServer()
 	s.lic = mustEnterprise(t) // devices=50
+	// 未接线容量闸：不得谎报"已强制"。
 	snap := s.licenseSnapshot()
 	if snap["devicesEnforced"] != false {
-		t.Fatalf("设了设备上限时必须显式标注 devicesEnforced=false；got=%v", snap["devicesEnforced"])
+		t.Fatalf("未接线容量闸时必须如实标注 devicesEnforced=false；got=%v", snap["devicesEnforced"])
+	}
+
+	// 已接线容量闸：标注已强制，并回显用量。
+	s2 := newTestServer()
+	s2.lic = mustEnterprise(t)
+	s2.deviceQuota = newDeviceQuota(&config.Config{LicenseEnforceDevices: true}, s2.lic, s2.store)
+	snap2 := s2.licenseSnapshot()
+	if snap2["devicesEnforced"] != true {
+		t.Fatalf("已接线容量闸时必须标注 devicesEnforced=true；got=%v", snap2["devicesEnforced"])
+	}
+	if _, ok := snap2["devicesUsed"]; !ok {
+		t.Fatal("已接线容量闸时必须回显 devicesUsed（用量不可观测＝无法运维）")
+	}
+	if _, ok := snap2["devicesRemaining"]; !ok {
+		t.Fatal("已接线容量闸时必须回显 devicesRemaining")
 	}
 	// 无上限（0）时不出现该字段——没有承诺就不需要声明。
-	s2 := newTestServer()
-	s2.lic = featureState(t, "frontend")
-	s2.lic.mu.Lock()
-	s2.lic.devices = 0
-	s2.lic.mu.Unlock()
-	if _, ok := s2.licenseSnapshot()["devicesEnforced"]; ok {
+	s3 := newTestServer()
+	s3.lic = featureState(t, "frontend")
+	s3.lic.mu.Lock()
+	s3.lic.devices = 0
+	s3.lic.mu.Unlock()
+	if _, ok := s3.licenseSnapshot()["devicesEnforced"]; ok {
 		t.Fatal("未设设备上限时不应出现 devicesEnforced 字段（无承诺不需声明）")
 	}
 }

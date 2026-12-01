@@ -259,6 +259,24 @@ type Config struct {
 	LicenseKey       string // 授权凭据；空=未授权
 	LicensePublicKey string // 验签公钥（PEM/路径/base64/hex）；空=不校验
 
+	// LicenseEnforceDevices 是否强制执行授权凭据里的设备数上限（License.Devices）。
+	//
+	// 默认 true：凭据写了 Devices=N 而系统不拦 ⇒ 合同条款不可执行
+	// （签出去 N 台后还能继续纳管任意多台，计价与交付脱钩）。
+	// 置 false 降级为**只观测不拦截**（/api/v1/license 仍回显已用/剩余），
+	// 用于存量客户平滑切换或应急放行。社区版（无凭据）本就不受限。
+	LicenseEnforceDevices bool
+
+	// Environment 本实例所处的环境标识（生产/灾备等），默认 "production"。
+	//
+	// 用途：商业授权的设备数上限**按环境分别计算** —— 灾备环境的已纳管设备
+	// 不与生产合并计数（客户按"生产 N 台 + 灾备 M 台"采购，两笔额度各自独立）。
+	//
+	// 打标方式：控制面给本实例注册的设备打上该环境标识（不接受 agent 自报）。
+	// 因此"生产控制面 + 灾备控制面"两套部署（无论是否共用同一个数据库）
+	// 各自只统计自己那一侧的设备，互不合并。
+	Environment string
+
 	// 日志检索后端选择：memory（默认，环形缓冲） | sql（MySQL） | loki（Grafana Loki） | es（Elasticsearch）。
 	// 与 Store（控制面持久化后端）解耦：Store 管 agent/device 状态，LogBackend 管日志检索。
 	// loki/es 模式下日志由 agent 经 promtail/filebeat 直接推送，控制面仅做查询（Append 为 noop）。
@@ -676,6 +694,8 @@ func Load() *Config {
 	// 商业授权闸门（Open-Core）：企业版能力需凭据解锁，内核功能不受影响。
 	licenseKey := flag.String("license-key", "", "商业授权凭据（base64url(payload).base64url(ed25519签名)）；空=社区版，企业版功能降级；或 env OPSMESH_LICENSE_KEY")
 	licensePublicKey := flag.String("license-public-key", "", "授权验签公钥（PEM / 文件路径 / 裸 base64 或 hex 的 32 字节 Ed25519 公钥）；空=不做授权校验（等同社区版）；或 env OPSMESH_LICENSE_PUBLIC_KEY")
+	licenseEnforceDevices := flag.Bool("license-enforce-devices", true, "强制执行授权凭据的设备数上限（凭据 devices 字段）：超限时拒绝**新增**纳管（存量不受影响）；置 false 降级为只观测不拦截（/api/v1/license 仍回显已用/剩余）；或 env OPSMESH_LICENSE_ENFORCE_DEVICES")
+	environment := flag.String("environment", DefaultEnvironment, "本实例的环境标识（production/dr/...）：授权设备数按环境分别计数，灾备不与生产合并；生产控制面与灾备控制面各设各的；或 env OPSMESH_ENVIRONMENT")
 	// 初始管理员口令交付：非 demo 模式下内置 admin 的 admin123 会被替换，替换后的口令
 	// 必须通过这些通道之一交给运维，否则管理员被锁死（见 controlplane.enforceInitialCredentials）。
 	adminPassword := flag.String("admin-password", "", "初始 admin 口令（须≥8 位且含大小写字母与数字）；非 demo 模式下替换内置弱口令 admin123；推荐改用 env OPSMESH_ADMIN_PASSWORD（避免进 shell history）")
@@ -953,6 +973,8 @@ func Load() *Config {
 		EncryptionKey:            val("encryption-key", *encryptionKey, "OPSMESH_ENCRYPTION_KEY"),
 		LicenseKey:               val("license-key", *licenseKey, "OPSMESH_LICENSE_KEY"),
 		LicensePublicKey:         val("license-public-key", *licensePublicKey, "OPSMESH_LICENSE_PUBLIC_KEY"),
+		LicenseEnforceDevices:    valBool("license-enforce-devices", *licenseEnforceDevices, "OPSMESH_LICENSE_ENFORCE_DEVICES"),
+		Environment:              normalizeEnvironment(val("environment", *environment, "OPSMESH_ENVIRONMENT")),
 		AdminPassword:            val("admin-password", *adminPassword, "OPSMESH_ADMIN_PASSWORD"),
 		AdminPasswordFile:        val("admin-password-file", *adminPasswordFile, "OPSMESH_ADMIN_PASSWORD_FILE"),
 		AdminPasswordForceReset:  valBool("admin-password-force-reset", *adminPasswordForceReset, "OPSMESH_ADMIN_PASSWORD_FORCE_RESET"),
@@ -1979,4 +2001,32 @@ func LoadNotifyChannelsConfig(path string) ([]NotifyChannelConfig, error) {
 		return nil, fmt.Errorf("解析通知渠道配置文件 %q 失败: %w", path, err)
 	}
 	return f.Channels, nil
+}
+
+// normalizeEnvironment 归一化环境标识（--environment）。
+//
+// 归一化内容：去首尾空白 → 转小写 → 只保留 [a-z0-9_-] → 截断到 32 字符；
+// 结果为空则回退 DefaultEnvironment。
+//
+// 为什么归一化：环境标识是**授权计数口径的键**，必须与凭据
+// DevicesByEnvironment 里的键完全一致才能命中专属额度。两边大小写/空白
+// 不一致 ⇒ 专属额度被静默忽略，回退到通用额度（额度可能差一个数量级）。
+// 归一化把"看起来一样但不相等"这一类静默失效挡在配置入口。
+func normalizeEnvironment(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	var b strings.Builder
+	for _, r := range v {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+		if b.Len() >= 32 {
+			break
+		}
+	}
+	out := b.String()
+	if out == "" {
+		return DefaultEnvironment
+	}
+	return out
 }

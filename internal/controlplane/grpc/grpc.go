@@ -20,6 +20,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/domain"
 	"github.com/Levango7/OpsMesh/internal/events"
 	"github.com/Levango7/OpsMesh/internal/grpcx"
+	"github.com/Levango7/OpsMesh/internal/licensing"
 	"github.com/Levango7/OpsMesh/internal/logstore"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/metrics"
@@ -84,6 +85,13 @@ type GrpcServerImpl struct {
 	// 该事实与部署配置相关、与单次上报无关，逐行/逐批刷屏只会淹没真正的异常日志。
 	appendWarnMu sync.Mutex
 	appendWarned bool
+
+	// DeviceQuota 商业授权的设备容量闸（License.Devices 的技术执行点）。
+	//
+	// nil=未接线（社区版、测试直构）⇒ 不做任何容量限制。
+	// 非 nil 且 limit>0 时：Register 若会**新增**一台已纳管设备且已达上限，
+	// 则拒绝并返回 codes.ResourceExhausted（存量设备不受影响，见 license_quota.go）。
+	DeviceQuota *licensing.Quota
 }
 
 // sigWarnOnce 按 key 只告警一次（键总量封顶 sigWarnMaxKeys，超出后新键静默）。
@@ -256,6 +264,38 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	if g.RequireAuth && dom.TenantID == "" {
 		// 用标准 gRPC 状态码，便于 agent 侧精确判断未鉴权。
 		return nil, status.Error(codes.Unauthenticated, "missing tenant context: gateway auth required (--require-auth)")
+	}
+	// 环境盖章（授权按环境分别计数）：本实例给注册的设备打上自己的环境标识。
+	//
+	// 为什么覆盖 agent 上报的值：环境决定设备被计入哪笔授权额度，
+	// 若接受 agent 自报，被纳管主机可以自称属于别的环境把自己的用量挪出
+	// 本环境的额度。环境由**运维侧配置**（--environment）决定，不由设备侧决定。
+	if g.Cfg != nil {
+		dom.Environment = g.Cfg.Environment
+	}
+	// 商业授权设备容量闸（License.Devices 的技术执行点）。
+	//
+	// 只在"本次注册会**新增**一台已纳管设备"时占用名额：
+	//   - agent 已在库（重启/重连重注册）→ 不新增设备，放行；
+	//   - 新 agent → store.Register 会落一条 managed=1 的设备行（新 agent 走
+	//     dev-<agentID> 占位；携带 OnboardDeviceID 的自动纳管走候选翻转），
+	//     两者都新增一台已纳管设备，须占用授权名额。
+	//
+	// 存量设备不受影响（只拦新增，不做破坏性锁死），口径与闸门语义见
+	// internal/licensing 与 internal/controlplane/license_quota.go。
+	if g.DeviceQuota != nil && g.DeviceQuota.Limit() > 0 {
+		known := dom.AgentID != "" && g.svc().Agent(dom.AgentID) != nil
+		if !known {
+			if err := g.DeviceQuota.Admit(); err != nil {
+				g.Audit(ctx, &proto.AuditEvent{
+					TenantID: dom.TenantID,
+					Action:   "license_device_limit_exceeded",
+					Target:   dom.AgentID,
+					Detail:   err.Error(),
+				})
+				return nil, status.Error(codes.ResourceExhausted, err.Error())
+			}
+		}
 	}
 	registered := g.svc().Register(domain.AgentToProto(dom))
 	if registered == nil {

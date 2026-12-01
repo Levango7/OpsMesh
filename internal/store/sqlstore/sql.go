@@ -892,6 +892,9 @@ func (s *SQLStore) applyLegacyColumnFixups(ctx context.Context) {
 	s.alterColumnIfMissing(ctx, "devices", "hostname", "VARCHAR(255)")
 	s.alterColumnIfMissing(ctx, "devices", "os", "VARCHAR(32)")
 	s.alterColumnIfMissing(ctx, "devices", "arch", "VARCHAR(32)")
+	// 设备所属环境（生产/灾备等）：授权设备数按环境分别计算，灾备不与生产合并。
+	// 空串=未标注（存量设备），计数时按"属于本实例环境"保守计入（宁可早拦，不可少算）。
+	s.alterColumnIfMissing(ctx, "devices", "environment", "VARCHAR(64) DEFAULT ''")
 	// 安全债：users 表增加 must_change_password 列，预置弱口令首登强制改密。
 	s.alterColumnIfMissing(ctx, "users", "must_change_password", "BOOLEAN DEFAULT 0")
 	// gRPC agent 身份绑定：agents 表增加 secret 列存储 HMAC 签名密钥。

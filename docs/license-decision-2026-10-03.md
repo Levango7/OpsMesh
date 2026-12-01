@@ -177,14 +177,43 @@ Open-Core 要成立，技术上必须有"企业版功能不是白给"的闸门�
 - 密钥轮转：**未实现**（`internal/secrets/` 有 Vault/KMS provider 但无 rotate）
 - 多租户 schema 隔离：已实现但**当前归内核免费**——是否收费是产品决策，不在技术侧预设
 
-### 5.4 设备数上限：暂不强制，并显式声明
+### 5.4 设备数上限：已强制执行（2026-12-01 起）
 
-`License.Devices` 同样只被解析不被执行。**不擅自补强制逻辑**，因为"超限后降级什么"
-（阻断企业前端？拒绝下发任务？只告警？）是产品决策而非技术决策。
+> **本节结论已变更。** 原文写"暂不强制，并显式声明"，理由是"超限后降级什么
+> （阻断企业前端？拒绝下发任务？只告警？）是产品决策而非技术决策"。
+> 该悬而未决的产品决策已于 2026-12-01 拍板（D-9=A 按设备数分档定价）：
+> **超限降级 = 拒绝新增纳管，不动存量。**
 
-未定义前，选择**如实披露**而非沉默：`GET /api/v1/license` 在 `devices > 0` 时返回
-`devicesEnforced: false`。理由是"承诺了但没实现"比明确说"暂不强制"更糟——
-运维真到超限时才发现拦不住，已经晚了。
+`License.Devices` 现在**有执行点**：
+
+| 维度 | 口径 |
+|---|---|
+| 执行入口 | agent 注册（`internal/controlplane/grpc/grpc.go` 的 `Register`）——注册会新增一台**已纳管**设备，是唯一需占用名额的入口 |
+| 计数口径 | 已纳管设备（`Managed=true`）。网段发现的候选设备（`Managed=false`）**不计入**——发现 ≠ 纳管 |
+| 计数范围 | **按环境分别计算（2026-12-01 追加）**：生产与灾备各自独立额度，灾备不与生产合并。环境由控制面按 `--environment` 给其注册的设备打标（生产控制面与灾备控制面各打各的，**共用同一数据库也不互相计入**）；凭据可携带按环境额度表（`devicesByEnvironment`），未列出的环境回退通用额度 |
+| 存量设备 | 升级前已纳管、未标注环境的设备**保守计入**每个环境——宁可提前触顶，不可少算 |
+| 超限行为 | 拒绝该环境的**新增**纳管，返回 gRPC `codes.ResourceExhausted`；**存量设备与其他环境不受影响**（不做破坏性锁死，避免"扩容到上限后 agent 重启即失联"） |
+| 重注册豁免 | 已在库的 agent 重注册不新增设备 ⇒ 放行 |
+| 社区版 | 无凭据或凭据未写设备数 ⇒ 不限 |
+| 降级开关 | `--license-enforce-devices=false`（`OPSMESH_LICENSE_ENFORCE_DEVICES`）降级为只观测不拦截 |
+| 观测 | `GET /api/v1/license` 回显 `devicesUsed` / `devicesRemaining` / `devicesEnforced` / `environment` / `devicesByEnvironment` |
+
+**为什么按环境拆**：金融/政企客户的采购形态是"生产 N 台 + 灾备 M 台"，两笔额度
+本应各自独立。合并计数会让实际用量看起来约为购买量的两倍（客户按总额采购时），
+或让灾备侧提前触顶（客户按环境采购时）。环境维度同时要求生产与灾备各部署一套
+控制面 —— 这本就是灾备独立性的要求（灾备不能与生产的控制面同生共死）。
+
+实现见 `internal/licensing`（计数口径与闸门规则，有独立单测）、
+`internal/controlplane/license_quota.go`（接线）与
+`internal/controlplane/grpc/grpc.go`（执行点）；
+存储侧见 `internal/store/sqlstore/migrations/041_devices_environment.sql`
+（devices.environment 列）与 PG 轨 `migrations/pg/003_devices_environment.sql`。
+
+**为什么现在做**：合同上写"授权 N 台设备"、实际签出去 N 台后还能继续纳管任意多台，
+计价与交付脱钩 ⇒ 商业条款不可执行。这是定价落地的前置条件，不是"加个功能"。
+
+**仍然是许可控制、不是安全边界**（见 §5.6.1）：计数与拦截都在客户手里的二进制内，
+改二进制即可绕过。其价值在于让合同条款有明确的技术语义与可审计凭据。
 
 ### 5.5 已验证的关键行为
 
@@ -202,7 +231,8 @@ Open-Core 要成立，技术上必须有"企业版功能不是白给"的闸门�
 | 授权端点权限点必须真实存在于 RBAC 规格 | `TestHandleLicenseStatus_PermissionPointExists` |
 | 功能清单三态语义（含老凭据兼容、大小写、去重、未知能力 fail-closed） | `TestFeatureEnabled_ThreeStates`（8 子用例）+ `_UnknownFeatureIsDenied` |
 | 快照回显 features；无清单返回空数组而非 nil | `TestLicenseSnapshot_ExposesFeatures` |
-| 设备上限如实标注 `devicesEnforced: false` | `TestLicenseSnapshot_DevicesEnforcementIsDisclosed` |
+| 设备上限如实披露是否强制 + 回显已用/剩余 | `TestLicenseSnapshot_DevicesEnforcementIsDisclosed` |
+| 设备上限**真的**在注册入口执行（超限拒绝 + 存量不受影响 + 重注册豁免） | `internal/controlplane/grpc/license_quota_test.go`（6 用例）+ `internal/licensing/quota_test.go`（8 用例） |
 | 功能清单**真的**作用在外壳交付上（不是没接线的字段） | `TestEnterpriseUI_FeatureListGatesShell` |
 | 签发器产出 → 服务端解析链的格式契约 | `TestIssueToVerifyRoundTrip` |
 

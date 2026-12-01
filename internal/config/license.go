@@ -32,6 +32,12 @@ import (
 // LicenseEditionEnterprise 企业版标识。社区版（无 license）为空字符串。
 const LicenseEditionEnterprise = "enterprise"
 
+// DefaultEnvironment 默认环境标识（--environment 的默认值）。
+//
+// 单列常量而非散落字面量：环境标识同时用于「设备打标」与「授权计数口径」，
+// 两处不一致会导致口径错位（设备打标 production、闸门却按空环境统计）。
+const DefaultEnvironment = "production"
+
 // License 授权载荷。序列化为 JSON 后由厂商私钥签名。
 //
 // 字段均为可公开信息——授权凭据不含机密，机密在"私钥不离开签发端"这件事上。
@@ -41,7 +47,17 @@ type License struct {
 	// Customer 客户标识（用于审计与技术支持定位，不参与验签决策）。
 	Customer string `json:"customer"`
 	// Devices 授权设备数上限；0 = 不限。
+	//
+	// 口径：按**环境**分别计算（见 DevicesByEnvironment）。本字段是"每个环境
+	// 的额度"，不是整个安装的合计额度——灾备环境的已纳管设备不与生产合并。
 	Devices int `json:"devices"`
+	// DevicesByEnvironment 按环境给出的设备数额度（可选）。
+	//
+	// 客户按"生产 N 台 + 灾备 M 台"采购时，两笔额度各自独立：
+	//   {"production": 5000, "dr": 2000}
+	// 未列出的环境回退到 Devices（每环境额度相同）。
+	// 为空/缺失时行为与只有 Devices 的老凭据一致（向后兼容）。
+	DevicesByEnvironment map[string]int `json:"devicesByEnvironment,omitempty"`
 	// Expires 到期时间；零值 = 永久授权。
 	Expires time.Time `json:"expires"`
 	// IssuedAt 签发时间（审计用）。

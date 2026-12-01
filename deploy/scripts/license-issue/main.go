@@ -50,6 +50,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/config"
@@ -64,15 +66,16 @@ func main() {
 	ttl := flag.Duration("ttl", 365*24*time.Hour, "授权有效期")
 	perpetual := flag.Bool("perpetual", false, "永久授权（不设 expires）；优先于 -ttl")
 	features := flag.String("features", "", "授权功能清单（逗号分隔）；空=该档位下全部功能")
+	devicesByEnv := flag.String("devices-by-environment", "", "按环境的设备数额度（逗号分隔 key=数量，如 production=5000,dr=2000）；未列出的环境回退 -devices；空=不按环境区分")
 	flag.Parse()
 
-	if err := run(*genKey, *privPath, *outDir, *customer, *devices, *ttl, *perpetual, *features); err != nil {
+	if err := run(*genKey, *privPath, *outDir, *customer, *devices, *ttl, *perpetual, *features, *devicesByEnv); err != nil {
 		fmt.Fprintf(os.Stderr, "license-issue: %v\n", err)
 		os.Exit(1)
 	}
 }
 
-func run(genKey bool, privPath, outDir, customer string, devices int, ttl time.Duration, perpetual bool, features string) error {
+func run(genKey bool, privPath, outDir, customer string, devices int, ttl time.Duration, perpetual bool, features string, devicesByEnv string) error {
 	if !genKey && privPath == "" {
 		return errors.New("需指定 -priv-key（已有厂商私钥）或 -gen-key（首次生成）；两者都不给则无法签发")
 	}
@@ -132,6 +135,16 @@ func run(genKey bool, privPath, outDir, customer string, devices int, ttl time.D
 	}
 	if features != "" {
 		lic.Features = splitComma(features)
+	}
+	// 按环境的设备数额度（可选）：客户按"生产 N 台 + 灾备 M 台"采购时两笔额度各自独立。
+	// 解析失败必须报错而不是静默忽略——静默忽略会签出一张额度比预期小的凭据，
+	// 客户侧表现为"明明买了 5000 台却在 3000 台被拦"，且无从排查。
+	byEnv, err := parseEnvQuotas(devicesByEnv)
+	if err != nil {
+		return err
+	}
+	if len(byEnv) > 0 {
+		lic.DevicesByEnvironment = byEnv
 	}
 
 	token, err := config.SignLicense(lic, priv)
@@ -247,4 +260,59 @@ func trimSpace(s string) string {
 		end--
 	}
 	return s[start:end]
+}
+
+// parseEnvQuotas 解析 "-devices-by-environment" 的 key=数量 列表。
+//
+// 格式：production=5000,dr=2000
+//   - key：环境标识，按控制面 --environment 的归一化口径处理（去空白、小写、
+//     只保留 [a-z0-9_-]），与凭据里 DevicesByEnvironment 的键一致才能命中；
+//   - 数量：非负整数，0 表示该环境不限。
+//
+// 解析失败一律报错，不静默跳过：静默跳过会签出一张额度比预期小的凭据，
+// 客户侧表现为"明明买了 5000 台却在 3000 台被拦"，且无从排查。
+func parseEnvQuotas(s string) (map[string]int, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, nil
+	}
+	out := map[string]int{}
+	for _, item := range strings.Split(s, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		key, val, ok := strings.Cut(item, "=")
+		if !ok {
+			return nil, fmt.Errorf("-devices-by-environment 项 %q 格式非法（应为 环境=数量，如 production=5000）", item)
+		}
+		key = normalizeEnvKey(key)
+		if key == "" {
+			return nil, fmt.Errorf("-devices-by-environment 项 %q 的环境标识非法（只允许 a-z0-9_-）", item)
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(val))
+		if err != nil {
+			return nil, fmt.Errorf("-devices-by-environment 项 %q 的数量非法: %w", item, err)
+		}
+		if n < 0 {
+			return nil, fmt.Errorf("-devices-by-environment 项 %q 的数量不能为负", item)
+		}
+		out[key] = n
+	}
+	return out, nil
+}
+
+// normalizeEnvKey 归一化环境标识键（与 config.normalizeEnvironment 同口径）。
+func normalizeEnvKey(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '_', r == '-':
+			b.WriteRune(r)
+		}
+		if b.Len() >= 32 {
+			break
+		}
+	}
+	return b.String()
 }

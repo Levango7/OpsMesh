@@ -44,6 +44,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/k8slifecycle"
 	"github.com/Levango7/OpsMesh/internal/knowledge"
 	"github.com/Levango7/OpsMesh/internal/lakehouse"
+	"github.com/Levango7/OpsMesh/internal/licensing"
 	"github.com/Levango7/OpsMesh/internal/logstore"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/metrics"
@@ -308,6 +309,11 @@ type Server struct {
 	// nil=未初始化；测试直接构造 Server 而不经 NewServer 时为 nil，
 	// 此时 licensed() 返回 false、企业版闸门按未授权处理（fail-closed）。
 	lic *licenseState
+
+	// deviceQuota 商业授权的设备容量闸（License.Devices 的技术执行点）。
+	// 由 NewServer 依据授权凭据与配置构造；nil=未接线（测试直构 Server 时），
+	// 此时不做任何容量限制。规则见 license_quota.go 与 internal/licensing。
+	deviceQuota *licensing.Quota
 
 	// automationEvalInterval 自动化引擎评估周期（来自 cfg.AutomationEvalInterval）。
 	// server_lifecycle.go Start 中 startAutomationEvalLoop(ctx, automationEvalInterval)
@@ -624,6 +630,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	}
 	// 批次47：启动时从 store 全量恢复 ABAC 策略镜像（重启不丢；store 为空则保持内存态语义）。
 	s.initABACPoliciesFromStore()
+	// 商业授权设备容量闸：按已解析的授权凭据（License.Devices）与配置构造。
+	// 必须在 s.lic 定稿之后构造（限额来自凭据载荷）。
+	s.deviceQuota = newDeviceQuota(cfg, s.lic, st)
 	// 默认基础设施预警规则（CPU/内存/磁盘阈值），租户隔离用 "system"。
 	// 规则启用后，alertEngineLoop 会对设备指标周期评估并触发告警事件。
 	if s.alertEngine != nil {

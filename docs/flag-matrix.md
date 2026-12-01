@@ -43,6 +43,20 @@
 |---|---|---|
 | `--license-public-key` | 厂商 Ed25519 公钥（PEM 文本 / 文件路径 / 裸 base64 / 裸 hex） | **不配即社区版**。不是配置错误——Apache-2.0 内核本就无需授权 |
 | `--license-key` | 授权凭据（`base64url(payloadJSON).base64url(signature)`） | 配了公钥但没配凭据 → 社区版，`GET /api/v1/license` 的 `reason` 会说明缺失 |
+| `--license-enforce-devices` | 是否强制执行凭据里的设备数上限（默认 **true**） | 置 `false` 降级为**只观测不拦截**（`/api/v1/license` 仍回显已用/剩余），用于存量客户平滑切换或应急放行；社区版无凭据本就不受限 |
+| `--environment` | 本实例的环境标识（默认 **production**） | 授权设备数**按环境分别计算**（灾备不与生产合并）。生产控制面与灾备控制面各设各的（`OPSMESH_ENVIRONMENT`）；归一化为小写、只保留 `[a-z0-9_-]`、最长 32 字符，空则回退 `production` |
+
+设备容量执行要点（2026-12-01 起，详见 `docs/license-decision-2026-10-03.md` §5.4）：
+
+| 维度 | 行为 |
+|---|---|
+| 执行入口 | agent 注册（新增纳管的唯一入口） |
+| 计数口径 | 只算**已纳管**设备（`Managed=true`）；网段发现的候选主机不计入 |
+| 环境维度 | **按环境分别计算**：生产与灾备各自独立额度，灾备不与生产合并；环境由控制面盖章（`devices.environment` 列），**共用同一数据库的 prod/dr 两套控制面也互不计入** |
+| 存量设备 | 未标注环境的存量设备**保守计入**每个环境（宁可提前触顶，不可少算） |
+| 超限行为 | 拒绝该环境的**新增**纳管（gRPC `ResourceExhausted`）；**存量与其他环境不受影响** |
+| 重注册 | 已在库的 agent 重注册不新增设备 → 放行（避免"扩容到上限后 agent 重启即失联"） |
+| 观测 | `GET /api/v1/license` 回显 `devicesUsed` / `devicesRemaining` / `devicesEnforced` / `environment` / `devicesByEnvironment` |
 
 关键约束（与 §3 高危组合表风格一致，此处为**不阻止启动**的刻意设计）：
 

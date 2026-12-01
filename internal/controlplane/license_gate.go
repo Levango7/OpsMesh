@@ -10,7 +10,10 @@ package controlplane
 //     （社区用户仍能看到能力清单与获取路径，转化不阻断）；
 //  2. 资源层：未授权时 /enterprise/assets/* 返回 402，防止直接拉走分包自行拼壳；
 //  3. 查询层：GET /api/v1/license 无需授权即可查（但需登录）——
-//     未授权的用户恰恰最需要知道"为什么没授权"，该端点若也上闸就成了死锁。
+//     未授权的用户恰恰最需要知道"为什么没授权"，该端点若也上闸就成了死锁；
+//  4. 容量层：授权凭据的设备数上限（License.Devices）**真的会被执行**——
+//     超限时拒绝新增纳管，存量不受影响。计数口径与闸门规则见 internal/licensing，
+//     接线见 license_quota.go，执行点在 agent 注册入口（controlplane/grpc）。
 //
 // 刻意**没有**做的事：不按 API 路径前缀大面积设闸。内核 API（/api/v1/**）按
 // Apache-2.0 对所有人开放，这是开源内核的价值所在；把它们闸掉会让社区版形同残废，
@@ -217,11 +220,28 @@ func (s *Server) licenseSnapshot() map[string]any {
 			feats = []string{}
 		}
 		out["features"] = feats
-		// devices 目前是**告知性**字段，未做强制（超过设备数不阻断任何功能）。
-		// 理由：强制策略需先定义"超限后降级什么"（阻断企业前端？拒绝下发任务？），
-		// 那是产品决策不是技术决策。在定义之前如实标注，避免运维误以为已生效。
+		// 设备容量：回显"已用/剩余"，让授权是否真的在生效**可被观测**。
+		// 这一段过去只写 devicesEnforced=false（纯告知、不拦截），
+		// 意味着合同上的设备数上限无技术约束 ⇒ 计价与交付脱钩。
+		// 现在上限已真正执行（见 license_quota.go / internal/licensing），
+		// 观测字段同步改为真实值，避免运维看到过期的"未强制"结论。
 		if s.lic.devices > 0 {
-			out["devicesEnforced"] = false
+			q := s.deviceQuotaOf()
+			if q != nil {
+				out["devicesUsed"] = q.Used()
+				out["devicesRemaining"] = q.Remaining()
+				out["devicesEnforced"] = q.Enforced()
+				// 环境维度：额度按环境分别计算，灾备不与生产合并。
+				// devices 回显**本环境适用的额度**（凭据未给该环境专属额度时即通用额度）。
+				out["devices"] = q.Limit()
+				out["environment"] = q.Environment()
+				if s.lic.license != nil && len(s.lic.license.DevicesByEnvironment) > 0 {
+					out["devicesByEnvironment"] = s.lic.license.DevicesByEnvironment
+				}
+			} else {
+				// 未接线容量闸（测试直构 Server）：如实标注不强制、不虚报用量。
+				out["devicesEnforced"] = false
+			}
 		}
 	} else {
 		out["reason"] = s.lic.reason

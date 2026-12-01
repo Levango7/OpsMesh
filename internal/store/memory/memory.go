@@ -559,6 +559,7 @@ func (m *MemoryStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 					d.State = "online"
 					d.AgentID = a.AgentID
 					d.TenantID = a.TenantID
+					d.Environment = a.Environment // 候选翻转时打上控制面盖章的环境
 					break outer
 				}
 			}
@@ -582,17 +583,18 @@ func (m *MemoryStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 		}
 		if !exists {
 			m.segments[a.Segment] = append(m.segments[a.Segment], &proto.DeviceInfo{
-				DeviceID:  "dev-" + a.AgentID,
-				Segment:   a.Segment,
-				TenantID:  a.TenantID,
-				IP:        a.Addr,
-				AgentID:   a.AgentID,
-				State:     "online",
-				TaskState: "idle",
-				Managed:   true, // agent 主动注册 = 真正纳管（闭环：discovered 候选才 false）
-				Hostname:  a.Hostname,
-				OS:        a.OS,
-				Arch:      a.Arch,
+				DeviceID:    "dev-" + a.AgentID,
+				Segment:     a.Segment,
+				TenantID:    a.TenantID,
+				IP:          a.Addr,
+				AgentID:     a.AgentID,
+				State:       "online",
+				TaskState:   "idle",
+				Managed:     true, // agent 主动注册 = 真正纳管（闭环：discovered 候选才 false）
+				Hostname:    a.Hostname,
+				OS:          a.OS,
+				Arch:        a.Arch,
+				Environment: a.Environment, // 控制面盖章的环境标识（授权按环境分别计数）
 			})
 		}
 	}

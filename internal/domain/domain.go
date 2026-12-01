@@ -45,6 +45,9 @@ type Agent struct {
 	// 目标机基础元信息（agent 注册时上报）。
 	OS   string // 操作系统：windows / linux / darwin
 	Arch string // CPU 架构：amd64 / arm64
+	// Environment 环境标识（生产/灾备等），由控制面盖章（--environment）。
+	// 用于授权设备数按环境分别计算；不接受 agent 自报。
+	Environment string
 }
 
 // Device 被纳管的网段内设备（服务部署后整段网络打通，设备自动纳管）。
@@ -61,10 +64,11 @@ type Device struct {
 	Managed      bool      `json:"managed"`    // true=agent 已注册纳管；false=网段发现候选（待装 agent）
 	LastResult   string    `json:"lastResult"` // success / failed（失败回写看板）
 	LastResultAt time.Time `json:"lastResultAt"`
-	Retired      bool      `json:"retired"`  // F5 设备退役
-	Hostname     string    `json:"hostname"` // 主机名
-	OS           string    `json:"os"`       // 操作系统：windows / linux / darwin
-	Arch         string    `json:"arch"`     // CPU 架构：amd64 / arm64
+	Retired      bool      `json:"retired"`     // F5 设备退役
+	Hostname     string    `json:"hostname"`    // 主机名
+	OS           string    `json:"os"`          // 操作系统：windows / linux / darwin
+	Arch         string    `json:"arch"`        // CPU 架构：amd64 / arm64
+	Environment  string    `json:"environment"` // 环境标识（生产/灾备等）：授权按环境分别计数
 }
 
 // Task 下发给 agent 的自动化任务。
