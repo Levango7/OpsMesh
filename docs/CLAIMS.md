@@ -1619,6 +1619,8 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-11-30T02:06:56Z from=zcode ttl=4h scope=docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=补齐 API/认证/outbox/评估权限/证据出网五项实施默认决定，不改执行代码
 [DONE] 2026-11-30T02:36:13Z from=zcode scope=docs/adr/2026-11-30-ai-change-contract.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md,CHANGELOG.md note=API/认证/outbox/评估权限/证据出网默认值已写入 ADR/计划；coord-gate 与 internal/gates 通过；无执行代码变更
 [RELEASE] 2026-11-30T22:08:34Z from=kilo scope=internal/controlplane/auth_users.go,internal/controlplane/tenant.go,docs/CLAIMS.md reason=close expired claim; prior release omitted docs/CLAIMS.md from scope
+[CLAIM] 2026-11-30T23:10:00Z from=kilo ttl=8h scope=docs/ note=B4 文档漂移收口（DELIVERY/API reference 数字与实测对账）
+[RELEASE] 2026-11-30T23:20:00Z from=kilo scope=docs/ reason=B4 doc drift numbers refreshed
 [CLAIM] 2026-11-30T18:54:28Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁红点：运行时层显式升级 libzstd1 到 Debian 修复版，堵住 CVE-2026-124851；不豁免、不放宽 Trivy 阈值
 [RELEASE] 2026-11-30T19:03:50Z from=qoder scope=Dockerfile,docs/CLAIMS.md note=过期认领释放：核得 main 已由 #188 定点修复 libzstd1（merge commit 904fe0ed），本线不再重复改动
 [CLAIM] 2026-11-30T19:03:50Z from=qoder ttl=8h scope=Dockerfile,docs/CLAIMS.md note=修 main 镜像门禁新红点：运行时层显式升级 zlib1g 到 Debian 修复版，堵住 CVE-2026-85091；不豁免、不放宽 Trivy 阈值
