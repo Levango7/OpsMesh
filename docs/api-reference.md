@@ -5178,6 +5178,16 @@ aio-svc 的 5 个引擎（异常检测 / 根因 / 降噪 / 预测 / 巡检）+ G
 - ⚠️ 控制面的服务代理**没有** aio 域规则（`service_proxy.go` 的 `serviceProxyRules` 里无 aio），
   所以这些端点只能直连 `aio-svc:8100`，企业版前端也没有调用它们的视图。
 
+#### `POST /api/v1/aiops/propose`：生成 ChangeProposal（ai-change/v1）
+
+根据 `plan` 与真实 `alert`（或显式 `evidence`）生成统一 `ChangeProposal`，**不创建 OpsMesh 任务，也不返回 TaskID**。请求可含 `tenantID`、`incidentID`、`environment`；`X-Tenant-ID` 会覆盖请求体租户，`X-User-Id` 记录为请求主体。
+
+- **证据必填**：`alert` 与 `evidence` 至少一项；没有证据、证据/提案过期、目标为空、所有命令被禁止、包含连接串凭据/私钥等情况返回 `422`，不是可忽略的内部错误。
+- **响应**：`proposal`（完整 v1 对象）、`proposal_digest`、确定性 `risk`、`approvalRequired=true` 与被拦截命令数 `blocked`。`proposal_digest=SHA-256(JCS(proposal))`，不是可伪造的执行授权。
+- **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。P0-3 的持久 outbox、LEVEE 提交和重试尚未在本切片交付。
+- **草稿**：`workflow_draft` 仅含确定性过滤后的命令，`rollback_draft` 未提供可信回滚时明确为 `MANUAL_ROLLBACK_REQUIRED`，不会伪造可自动回滚能力。
+- **兼容**：`POST /api/v1/aiops/execute` 仍只做预检，`autoExecute=true` 返回 `auto_execute_removed`，不会被解释成审批或 L3。
+
 ### 自动扩缩容（代理到 autoscaler-svc）
 
 - `GET /api/v1/autoscaler/rules` — 扩缩容规则列表

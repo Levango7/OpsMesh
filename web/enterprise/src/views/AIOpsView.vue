@@ -186,6 +186,16 @@
         <p class="hint">{{ $t('aiops.execute_hint') }}</p>
       </div>
 
+      <div v-if="proposalResult" class="result-box" data-testid="aiops-change-proposal-result">
+        <h4>ChangeProposal: {{ proposalResult.proposal.proposal_id }}</h4>
+        <div class="result-row"><span>{{ $t('aiops.proposal_digest') }}:</span> <code>{{ proposalResult.proposal_digest }}</code></div>
+        <div class="result-row"><span>{{ $t('aiops.route') }}:</span> {{ proposalResult.proposal.routing_context.route }}</div>
+        <div class="result-row"><span>{{ $t('aiops.risk_floor') }}:</span> {{ proposalResult.proposal.routing_context.risk_floor }}</div>
+        <div class="result-row"><span>{{ $t('aiops.evidence') }}:</span> {{ proposalResult.proposal.evidence.length }}</div>
+        <div class="result-row"><span>{{ $t('aiops.target_count') }}:</span> {{ proposalResult.proposal.target_scope.targets.length }}</div>
+        <div class="result-row"><span>{{ $t('aiops.expires_at') }}:</span> {{ proposalResult.proposal.expires_at }}</div>
+      </div>
+
       <div v-if="executeResults.length" class="result-box">
         <h4>{{ $t('aiops.execute_results') }}</h4>
         <div class="result-row"><span>{{ $t('aiops.total') }}:</span> {{ executeResults.length }}</div>
@@ -303,20 +313,16 @@ const remediationPlan = ref(null)
 const nlLoading = ref(false)
 const nlInput = ref('')
 const nlPlan = ref(null)
+const proposalResult = ref(null)
 
 // 执行状态
 const executeResults = reactive([])
 const executeStats = reactive({ dispatched: 0, total: 0 })
-// 执行会真实下发命令：请求未完成前禁用两个执行入口，并在函数入口防重入，
-// 覆盖确认框连点与程序化重复调用，不能只靠按钮 disabled。
+// 提案提交期间禁用两个入口，并在函数入口防重入，覆盖确认框连点与程序化重复调用。
 const executing = ref(false)
 
-// P0-0 安全止血（2026-12-02）：AI 修复不再有直达执行的路径。
-//
-// 此前这里有"autoExecute"勾选 + "执行修复"按钮，按钮的可用性还取决于
-// **模型输出的 requiresConfirm** —— 等于模型可以自己解除确认要求。
-// 现在：AI 只产出方案；提交后落为**待审批任务**（后端强制 ApprovalRequired），
-// 由管理员在任务审批页批准后才执行。
+// P0-2：AI 输出统一为 ai-change/v1 ChangeProposal，包含证据、目标、风险路由和摘要，
+// 不再把待审批任务当成跨产品提案，也不在页面上伪造 TaskID。
 const executeConfirm = reactive({ show: false, plan: null })
 function askPropose(plan) {
   executeConfirm.plan = plan
@@ -406,24 +412,24 @@ async function runNL() {
   }
 }
 
-// proposePlan 提交 AI 修复提案为待审批任务。
-//
-// 不再下发可执行任务：后端强制 ApprovalRequired=true ⇒ pending_approval，
-// agent 领不到；执行只能由人经原生任务审批触发。
+// proposePlan 生成 ai-change/v1 ChangeProposal，不创建任务。
+// analyzeReq.alert 是机器事实来源，后端据此生成有界证据引用。
 async function proposePlan(plan) {
   if (executing.value) return
   executing.value = true
   try {
-    const resp = await proposeRemediation({ plan })
-    executeResults.splice(0, executeResults.length, ...(resp.tasks || []).map((t) => ({
-      commandID: t.taskID,
-      taskID: t.taskID,
-      agentID: t.agentID,
-      status: t.status,
-      reason: t.reason
-    })))
-    executeStats.dispatched = (resp.tasks || []).length
-    executeStats.total = (resp.tasks || []).length + (resp.blocked || 0)
+    const resp = await proposeRemediation({ plan, alert: analyzeReq.alert })
+    proposalResult.value = resp
+    const proposal = resp.proposal
+    executeResults.splice(0, executeResults.length, {
+      commandID: proposal.proposal_id,
+      taskID: '',
+      agentID: '',
+      status: proposal.routing_context.route,
+      reason: `${resp.risk.level} · ${resp.proposal_digest}`
+    })
+    executeStats.dispatched = 0
+    executeStats.total = 1 + (resp.blocked || 0)
     if (activeTab.value !== 'execute') activeTab.value = 'execute'
     toast.success(t('aiops.propose_success'))
   } catch (e) {
@@ -456,7 +462,7 @@ onMounted(() => {
 .form-field textarea { resize: vertical; min-height: 80px; }
 .result-box { margin-top: 12px; padding: 12px; background: var(--muted-soft); border-radius: var(--radius-sm); }
 
-/* P0-0：提交待审批的语义提示 —— AI 不自动执行，需人工批准。 */
+/* P0-2：ChangeProposal 的证据与治理语义提示，不创建任务。 */
 .proposal-hint { margin-top: 6px; font-size: 12px; color: var(--text-2); }
 .result-row { display: flex; justify-content: space-between; margin: 4px 0; font-size: 13px; }
 .result-row span:first-child { color: var(--text-2); }

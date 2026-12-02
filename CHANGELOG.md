@@ -10,6 +10,12 @@
 - **提案租户只认可信上下文**：`/aiops/propose` 无条件以 `X-Tenant-ID` 覆盖请求体自报租户，新增 tenant-a 头 + tenant-b 体的负例，禁止跨租户创建待审批任务。
 - **撤销生成路径的 autoExecute 残留**：`/aiops/remediate` 对 `constraints.autoExecute=true` 同样返回 `400 auto_execute_removed` 和迁移路径，且在调用模型前拒绝；提示词不再携带自动执行意图。
 - **风险与审批字段 fail-closed**：缺失、空白、未知模型风险统一归为 high，`RiskAssessment.ApprovalRequired` 恒为 true；常规只读命令仍可保持 low，避免审批噪音。
+## [Unreleased] — 2026-12-03（P0-2：统一 ChangeProposal 契约）
+
+- **双仓契约正本**：OpsMesh 与 LEVEE 共用 `ai-change/v1 ChangeProposal` schema/example，完成封闭字段、重复键、revision、目标环境、过期证据、路由和凭据材料校验；`proposal_digest=SHA-256(JCS(proposal))` 固定为 `a8c4f6db5dd3fc42b75ac8919553945d28e3397e1b8bae6e2b306432e03ce22e`，文件 SHA 与来源提交同步钉住。
+- **AI 输出不再是任务**：`SubmitRemediationProposal` 复用 #195 的确定性风险裁决，生成含真实 Alert/Evidence、目标、模型元数据、workflow/rollback 草稿的 Proposal，不再调用 `CreateTask`；缺证据、全拦截、过期和凭据材料均返回 422。高危路由 `levee`，其余 `opsmesh_local`，P0-3 outbox/重试尚未交付。
+- **幂等与证据**：Plan 持久化 `generatedAt`，同一份 Plan/Evidence 重试保持 `proposal_id` 与摘要稳定；Alert 只形成有界证据引用和摘要，不把原始日志、Params、stdout 或 Secret 放入提案。真实 builder 生成的 LEVEELang 已通过 LEVEE 解析器。
+- **前后端一致**：HTTP 与自动化规则共用同一 builder，前端提交真实 Alert，展示 `proposal_id`、摘要、路由、风险下限、证据/目标数和过期时间，不再映射 `tasks[]` 或伪造 `taskID`；中英文案同步，Vitest 验证防重入和零任务创建。
 
 ## [Unreleased] — 2026-12-02（AI 变更路径 P0-0 安全止血）
 
