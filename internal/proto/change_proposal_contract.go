@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -135,11 +136,47 @@ func (p *ChangeProposal) validateSemantic(now time.Time) error {
 func sensitiveProposalKey(key string) bool {
 	normalized := strings.NewReplacer("_", "", "-", "", ".", "").Replace(strings.ToLower(key))
 	switch normalized {
-	case "password", "passwd", "token", "secret", "apikey", "privatekey", "accesskey", "secretkey", "connectionstring", "dsn", "credential", "credentials":
+	case "password", "passwd", "token", "secret", "apikey", "privatekey", "accesskey", "secretkey", "connectionstring", "dsn", "credential", "credentials",
+		"clientsecret", "awsaccesskeyid", "awssecretaccesskey", "accesstoken", "refreshtoken", "sessiontoken", "authorization", "bearer":
 		return true
 	default:
 		return false
 	}
+}
+
+var credentialAssignmentPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)authorization\s*:\s*bearer\s+([A-Za-z0-9._~+/=-]{8,})`),
+	regexp.MustCompile(`(?i)(?:^|[\s;])(?:--)?(?:password|passwd|pwd)\s*(?:[:=]|\s)\s*["']?([^\s"';]{1,})`),
+	regexp.MustCompile(`(?i)\b(?:api[_-]?key|access[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\s*[:=]\s*["']?([^\s"';]{6,})`),
+	regexp.MustCompile(`(?i)\b(?:aws_access_key_id|aws_secret_access_key)\s*[:=]\s*["']?([^\s"';]{6,})`),
+	regexp.MustCompile(`(?i)\b[A-Z0-9_]*(?:PASSWORD|PASSWD|TOKEN|SECRET|API[_-]?KEY|ACCESS[_-]?KEY)[A-Z0-9_]*\s*=\s*["']?([^\s"';]{4,})`),
+	regexp.MustCompile(`(?i)\b(?:mysql|mysqldump|mariadb|psql|pg_dump)\b[^\n]{0,200}?\s-p["']?([^\s"';]{3,})`),
+}
+
+func placeholderCredential(value string) bool {
+	value = strings.Trim(value, "\"'`;,()[]{}")
+	if value == "" {
+		return true
+	}
+	if strings.HasPrefix(value, "$") || strings.HasPrefix(value, "{{") || strings.HasPrefix(value, "<") {
+		return true
+	}
+	switch strings.ToLower(value) {
+	case "redacted", "placeholder", "changeme", "***":
+		return true
+	}
+	return strings.Contains(value, "${") || strings.Contains(value, "{{")
+}
+
+func containsCredentialAssignment(text string) bool {
+	for _, pattern := range credentialAssignmentPatterns {
+		for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+			if len(match) > 1 && !placeholderCredential(match[1]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func containsCredentialURL(text string) bool {
@@ -148,6 +185,9 @@ func containsCredentialURL(text string) bool {
 	})
 	for _, token := range tokens {
 		token = strings.Trim(token, "\"'`;,()[]{}")
+		if strings.HasPrefix(strings.ToLower(token), "jdbc:") {
+			token = token[len("jdbc:"):]
+		}
 		if !strings.Contains(token, "://") {
 			continue
 		}
@@ -182,7 +222,7 @@ func rejectProposalSecretValues(value interface{}) error {
 		if strings.Contains(typed, "-----BEGIN") && strings.Contains(typed, "PRIVATE KEY-----") {
 			return ErrProposalSecret
 		}
-		if containsCredentialURL(typed) {
+		if containsCredentialURL(typed) || containsCredentialAssignment(typed) {
 			return ErrProposalSecret
 		}
 	}

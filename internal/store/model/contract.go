@@ -836,10 +836,10 @@ type BillingStore interface {
 }
 
 // Store 控制面注册表的可插拔持久化组合接口。
-// 由 35 个领域小接口组合而成（拆分 6 + 用户中心扩展 5 + K8s 集群管理 1 + OS/中间件模板 1 +
+// 由 36 个领域小接口组合而成（拆分 6 + 用户中心扩展 5 + K8s 集群管理 1 + OS/中间件模板 1 +
 // 刷新令牌 1 + 静默/通知 3 + agent 日志 1 + 配额 1 + P0.3 服务发现/配置/密钥 3 +
 // P1 工单/SLO 2 + P2 流量/流水线/ArgoCD 3 + P3 合规/灾备 2 + P4 网络/自动化 2 +
-// P5 Webhook/脚本 2 + P6 租户/APIKey/插件/计费 4），
+// P5 Webhook/脚本 2 + P6 租户/APIKey/插件/计费 4 + AI 提案 outbox 1），
 // 方法签名刻意与旧版内存 Registry 保持一致，便于平滑替换。
 // 数据本地化，默认 memory；生产可切换 mysql（MySQL/Redis 私有部署）。
 //
@@ -849,6 +849,7 @@ type Store interface {
 	DeviceStore
 	TaskStore
 	AlertStore
+	AIChangeOutboxStore // AI 提案 outbox：幂等、TTL 租约与 fencing epoch
 	AuditStore
 	TokenStore
 	LeaderStore

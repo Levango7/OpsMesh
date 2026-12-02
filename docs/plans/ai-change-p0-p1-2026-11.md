@@ -74,6 +74,19 @@ P0-0 可用 feature flag 临时兜底，但默认值必须是关闭/仅提案；
 
 **P0-1 退出**：OpsMesh 只能把 AI 变更作为提案交给 LEVEE，且失败可见、可重试、不丢。
 
+### 4.1 P0-1 第一刀实施状态（2026-12-03）
+
+Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直接复用该实现，不再维护第二套 Proposal 类型或校验器，只补持久化 outbox 与创建/查询 API。
+
+| ID | 实施结果与证据 |
+| --- | --- |
+| OPS-CTC-P0-01 | **已实施（main #199）**：vendor 官方 schema/样例，严格字段、revision/target/route、过期和凭据材料校验；服务端 JCS 摘要。本刀在存储层再次复核 `SHA256(JCS(payload))`，不接受仅格式正确的伪摘要。 |
+| OPS-OUT-P0-01 | **基座已实施**：`ai_change_outbox` 双库迁移、幂等、TTL+fencing epoch（数据库时钟判断到期）、陈旧写拒绝、unknown 保留和 `/api/v1/aiops/outbox` 创建/查询；真库覆盖 8 路并发领取唯一赢家。**真实 LEVEE 5xx/超时重试、worker、每租户配额与终态清理尚未实施**，真实 5xx/超时语义不在本刀宣称。 |
+| OPS-DEDUPE-P0-01 | **outbox 内已实施**：同 `(tenant, kind, key)` 同 revision+摘要重放不产生第二条；不同内容 409。跨产品 Change 不重复仍需下一刀 worker 验证。 |
+| OPS-ROUTE-P0-01 / OPS-AUTH-P0-01 | **尚未实施**：确定性完整路由、mTLS/短期服务令牌与证书 claim 映射是下一刀边界；当前 API 只入队不出网。 |
+
+下一刀顺序：服务身份 → LEVEE 提交 worker 的有界重试/退避 → 告警详情投递状态。未通过这些验收前，P0-1 不能退出。
+
 ## 5. P0-2：Resolution 与评估
 
 | ID | 任务 | 依赖 | 验收 |

@@ -51,6 +51,12 @@ type Dialect interface {
 	ReleaseMigrationLock(ctx context.Context, conn *sql.Conn, name string) error
 	// CurrentDatabaseQuery 返回当前库名查询（用于构造按库隔离的锁名）。
 	CurrentDatabaseQuery() string
+	// NowExpr 返回数据库侧的 UTC 当前时间表达式。租约到期与重试时间必须由
+	// 数据库时钟计算，不能拿调用方时钟与库内绝对时间比较（多副本时钟漂移
+	// 会让未过期租约被提前抢占）。
+	NowExpr() string
+	// TimestampAfterExpr 返回数据库侧「当前时间 + d」表达式；d 必须是正时长。
+	TimestampAfterExpr(d time.Duration) string
 	// MigrationFS 返回该方言的迁移文件 embed.FS（双轨：migrations/ 与 migrations/pg/）。
 	MigrationFS() fs.FS
 	// HasLegacyFixups 是否执行 applyLegacyColumnFixups 老库补列补丁。
@@ -131,6 +137,12 @@ func (mysqlDialect) ReleaseMigrationLock(ctx context.Context, conn *sql.Conn, na
 
 func (mysqlDialect) CurrentDatabaseQuery() string { return `SELECT DATABASE()` }
 
+func (mysqlDialect) NowExpr() string { return "UTC_TIMESTAMP(6)" }
+
+func (mysqlDialect) TimestampAfterExpr(d time.Duration) string {
+	return fmt.Sprintf("DATE_ADD(UTC_TIMESTAMP(6), INTERVAL %d MICROSECOND)", d.Microseconds())
+}
+
 func (mysqlDialect) MigrationFS() fs.FS { return mysqlMigrationsFS }
 
 func (mysqlDialect) HasLegacyFixups() bool { return true }
@@ -197,6 +209,12 @@ func (postgresDialect) PrepareDSN(dsn string) string {
 
 func (postgresDialect) ConvertPlaceholders(query string) string {
 	return convertPlaceholdersPG(query)
+}
+
+func (postgresDialect) NowExpr() string { return "(CURRENT_TIMESTAMP(6) AT TIME ZONE 'UTC')" }
+
+func (postgresDialect) TimestampAfterExpr(d time.Duration) string {
+	return fmt.Sprintf("((CURRENT_TIMESTAMP(6) AT TIME ZONE 'UTC') + INTERVAL '%d microseconds')", d.Microseconds())
 }
 
 func (postgresDialect) InsertIgnore(table string, cols []string) string {
