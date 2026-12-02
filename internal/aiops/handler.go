@@ -16,7 +16,8 @@ import (
 //	POST /api/v1/aiops/analyze      告警根因分析
 //	POST /api/v1/aiops/remediate    生成修复方案
 //	POST /api/v1/aiops/remediate-nl 自然语言转结构化任务
-//	POST /api/v1/aiops/execute      自动执行修复（下发任务到 agent）
+//	POST /api/v1/aiops/execute      修复提案预检（不创建任务）
+//	POST /api/v1/aiops/propose      提交修复提案为待审批任务
 //	GET  /api/v1/aiops/status        引擎状态（启用/模型/统计）
 //	GET  /api/v1/aiops/executions    执行历史（最近 100 条）
 type Handler struct {
@@ -103,7 +104,7 @@ func (h *Handler) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRemediate 生成修复方案。
-// Body: {"rootCause":{"category":"软件","component":"nginx","description":"nginx 进程异常退出","confidence":0.9},"deviceContext":{...},"constraints":{"maxSteps":5,"riskTolerance":"low","requireApproval":false,"timeoutSec":30,"autoExecute":false}}
+// Body: {"rootCause":{"category":"软件","component":"nginx","description":"nginx 进程异常退出","confidence":0.9},"deviceContext":{...},"constraints":{"maxSteps":5,"riskTolerance":"low","requireApproval":true,"timeoutSec":30}}
 func (h *Handler) handleRemediate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		h.respondError(w, http.StatusMethodNotAllowed, "POST required")
@@ -123,9 +124,17 @@ func (h *Handler) handleRemediate(w http.ResponseWriter, r *http.Request) {
 
 	plan, err := h.eng.GenerateRemediation(r.Context(), &req)
 	if err != nil {
-		if err == ErrDisabled {
+		switch {
+		case errors.Is(err, ErrDisabled):
 			h.respondError(w, http.StatusServiceUnavailable, "aiops engine not enabled")
-		} else {
+		case errors.Is(err, ErrAutoExecuteRemoved):
+			h.respondJSON(w, http.StatusBadRequest, map[string]interface{}{
+				"error":      err.Error(),
+				"code":       "auto_execute_removed",
+				"replacedBy": "POST /api/v1/aiops/propose",
+				"hint":       "AI 只产出提案；修复命令须提交为待审批任务，由管理员在任务审批页批准后执行",
+			})
+		default:
 			h.respondError(w, http.StatusInternalServerError, err.Error())
 		}
 		return
@@ -252,10 +261,8 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, http.StatusBadRequest, "plan is required")
 		return
 	}
-	// 租户只认网关注入/请求上下文，不认请求体自报（避免越权写到别的租户）。
-	if req.TenantID == "" {
-		req.TenantID = r.Header.Get("X-Tenant-ID")
-	}
+	// 租户只认网关注入/请求上下文；必须覆盖请求体自报值，避免越权写到别的租户。
+	req.TenantID = r.Header.Get("X-Tenant-ID")
 
 	result, err := h.eng.SubmitRemediationProposal(r.Context(), &req)
 	if err != nil {

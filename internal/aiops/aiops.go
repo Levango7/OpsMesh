@@ -142,6 +142,9 @@ func (e *Engine) GenerateRemediation(ctx context.Context, req *RemediationReques
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
 	}
+	if req != nil && req.Constraints.AutoExecute {
+		return nil, ErrAutoExecuteRemoved
+	}
 	plan, err := e.gen.Generate(ctx, req)
 	if err != nil {
 		e.setLastErr(err.Error())

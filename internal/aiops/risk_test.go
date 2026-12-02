@@ -1,6 +1,9 @@
 package aiops
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 // planWith 构造一个只含给定命令的修复方案（模型等级由 modelLevel 指定）。
 func planWith(modelLevel string, requiresConfirm bool, cmds ...RemediationCommand) *RemediationPlan {
@@ -145,5 +148,33 @@ func TestAssessPlan_SafeCommandIsLow(t *testing.T) {
 	}
 	if len(res.BlockedCommands) != 0 {
 		t.Fatalf("常规命令不应被拦截：%+v", res.BlockedCommands)
+	}
+	if !res.ApprovalRequired {
+		t.Fatal("AI 源动作的 risk.approvalRequired 必须恒为 true")
+	}
+}
+
+func TestAssessPlan_MissingOrUnknownRiskFailsClosed(t *testing.T) {
+	for _, level := range []string{"", "  ", "harmless"} {
+		t.Run(level, func(t *testing.T) {
+			res := AssessPlan(planWith(level, false,
+				RemediationCommand{AgentID: "a1", Command: "systemctl status nginx"},
+			), 5)
+			if res.Level != RiskHigh {
+				t.Fatalf("Level=%q, want high for missing/unknown model risk %q", res.Level, level)
+			}
+		})
+	}
+}
+
+func TestGenerateRemediationMissingRiskFailsClosed(t *testing.T) {
+	llm := &mockLLM{respContent: `{"title":"status","commands":[{"agentID":"a1","command":"systemctl status nginx"}],"safety":{}}`}
+	gen := NewRemediationGenerator(llm, DefaultConfig())
+	plan, err := gen.Generate(context.Background(), &RemediationRequest{RootCause: &RootCause{Description: "nginx stopped"}})
+	if err != nil {
+		t.Fatalf("Generate() error=%v", err)
+	}
+	if plan.Safety.RiskLevel != RiskHigh {
+		t.Fatalf("RiskLevel=%q, want high when model omits risk", plan.Safety.RiskLevel)
 	}
 }

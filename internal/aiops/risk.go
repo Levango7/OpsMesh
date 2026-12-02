@@ -37,26 +37,40 @@ const (
 	RiskHigh   = "high"
 )
 
+// normalizeRiskLevel 把缺失、空白和未知等级 fail-closed 为 high。
+func normalizeRiskLevel(level string) string {
+	switch strings.ToLower(strings.TrimSpace(level)) {
+	case RiskLow:
+		return RiskLow
+	case RiskMedium:
+		return RiskMedium
+	case RiskHigh:
+		return RiskHigh
+	default:
+		return RiskHigh
+	}
+}
+
 // riskRank 等级排序，供"只升不降"取最大值。
 func riskRank(level string) int {
-	switch strings.ToLower(strings.TrimSpace(level)) {
+	switch normalizeRiskLevel(level) {
 	case RiskHigh:
 		return 3
 	case RiskMedium:
 		return 2
-	case RiskLow:
-		return 1
 	default:
-		return 0
+		return 1
 	}
 }
 
-// maxRiskLevel 取两者中更高的等级。
+// maxRiskLevel 取两者中更高的等级，返回规范枚举而非原始模型文本。
 func maxRiskLevel(a, b string) string {
+	a = normalizeRiskLevel(a)
+	b = normalizeRiskLevel(b)
 	if riskRank(a) >= riskRank(b) {
-		return strings.ToLower(strings.TrimSpace(a))
+		return a
 	}
-	return strings.ToLower(strings.TrimSpace(b))
+	return b
 }
 
 // destructiveCmdPatterns 破坏性/不可逆命令模式。
@@ -143,7 +157,7 @@ func AssessPlan(plan *RemediationPlan, maxCommands int) RiskAssessment {
 	if maxCommands <= 0 {
 		maxCommands = defaultMaxPlanCommands
 	}
-	res := RiskAssessment{Level: RiskLow, Reasons: []string{}}
+	res := RiskAssessment{Level: RiskLow, ApprovalRequired: true, Reasons: []string{}}
 
 	if plan == nil {
 		res.Reasons = append(res.Reasons, "无修复方案")
