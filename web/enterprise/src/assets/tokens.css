@@ -3,86 +3,59 @@
  * 通过 [data-theme="dark"] 切换；组件样式由各 .vue scoped 控制
  * =========================================================================== */
 :root {
-  /* 背景与表面 — 浅色主题提亮（2026-08-30 UX 调优）：
-     背景 #e8ecf7 灰纱感重、卡片 #f7f8fd 与背景仅差 4% 亮度导致层次扁平；
-     现背景降饱和、卡片纯白、次级表面同步提亮，整体更清爽明亮 */
-  --bg: #f2f4f9; --bg-soft: #f6f8fb; --surface: #ffffff; --surface-2: #ffffff; --surface-3: #f7f9fd;
-  --border: #e6eaf3; --border-2: #d3d9e8;
-  --text: #1c2340; --text-2: #4e5674; --text-3: #67708f;
+  /* ===========================================================================
+   * legacy 兼容别名 —— 颜色真值唯一来源是 styles/design-tokens.css。
+   *
+   * 收敛前的事实（实测，勿回退）：
+   *   ① main.js 的 import 顺序为 tokens.css → design-tokens.css，后者靠后 ⇒
+   *      **同名变量早已由新轨覆盖**。legacy 侧的 --text / --border / --surface /
+   *      --radius-sm(9px→4px) / --shadow / --space-* 等声明是**死代码**，
+   *      本次删除它们属零视觉变化。
+   *   ② 真正并存分叉的是 legacy **独有**的名字（--accent / --bg / --border-2 /
+   *      --teal / --amber / --rose / --indigo / --sky / --appbar-bg …）：它们与
+   *      新轨的 --color-* / --surface-* 是两套真值 —— 这才是「同一产品不同页面
+   *      颜色不同源」的根因。下面把它们改为 var() 别名，颜色真值只剩新轨一处。
+   *   ③ legacy 原有的整套 [data-theme="dark"] 覆盖等于两套暗色调并存；
+   *      别名化后颜色自动跟随新轨的暗色覆盖 ⇒ 该整块删除。
+   *
+   * 视觉变化（实测值，仅这几种真实变化）：
+   *   --accent      #5b5ef0 → #4f46e5（靛蓝略深，76 处引用，肉眼几乎不可见）
+   *   --bg          #f2f4f9 → #e4e9f2（页面底布略深）
+   *   --border-2    #d3d9e8 → #bcc7da（次级边框略深）
+   *   --rose        #e11d48 → #dc2626（红，微差）
+   *   --appbar-bg   rgba(255,255,255,.86) → var(--glass-topbar-bg)（顶栏玻璃更透）
+   *   其余别名（teal/amber/indigo/sky/green）与新轨取值相同或仅差一档。
+   *
+   * 迁移期保留（legacy 专属刻度，新轨无对应，随页面迁移到 ui/* 组件后删除）：
+   *   --fs-*  新轨字号是 rem 基准（16px），legacy 是 px 基准（13.5px）；
+   *          直接别名会把 legacy 页面字号整体放大约 19% —— 属产品级视觉变更，
+   *          不在本次「收敛真值」范围内。
+   *   --font  新轨字体族以 Inter 开头（含 Noto Sans SC），legacy 以 system-ui 开头，
+   *          中文回退顺序不同，直接别名可能改变中文渲染字体。
+   * =========================================================================== */
 
-  /* 主色（靛蓝）— 用于操作/作业编排；soft 提亮让按钮软背景更透气 */
-  --accent: #5b5ef0; --accent-2: #6366f1; --accent-soft: #edeffc;
+  /* === legacy 兼容别名（颜色真值在 styles/design-tokens.css）=== */
+  --accent:       var(--color-primary);
+  --accent-2:     var(--color-primary-hover);
+  --bg:           var(--surface-canvas);
+  --border-2:     var(--border-secondary);
+  --teal:         var(--color-teal-600);
+  --teal-soft:    var(--color-teal-50);
+  --amber:        var(--color-amber-600);
+  --amber-soft:   var(--color-amber-50);
+  --rose:         var(--color-red-600);
+  --rose-soft:    var(--color-red-50);
+  --indigo:       var(--color-primary-500);
+  --indigo-soft:  var(--color-primary-lighter);
+  --sky:          var(--color-info-hover);
+  --sky-soft:     var(--color-info-light);
+  --green:        var(--color-success);
+  --green-soft:   var(--color-success-soft);
+  --appbar-bg:    var(--glass-topbar-bg);
 
-  /* 四色搭配：靛蓝 / 青 / 琥珀 / 玫红 */
-  --indigo: #6366f1; --indigo-soft: #edeffc;
-  --teal: #0d9488;   --teal-soft: #dcf5f1;
-  --amber: #d97706;  --amber-soft: #fef5e6;
-  --rose: #e11d48;   --rose-soft: #ffe8ef;
-  --sky: #0284c7;    --sky-soft: #e4f4fe;
-  --green: #059669;  --green-soft: #daf5ea;
-
-  /* 状态色 */
-  --ok: #059669; --ok-bg: #daf5ea; --ok-soft: #ecfbf4;
-  --fail: #e11d48; --fail-bg: #ffe8ef; --fail-soft: #fff3f7;
-  --warn: #d97706; --warn-bg: #fef5e6; --warn-soft: #fef8ee;
-  --info: #6366f1; --info-bg: #edeffc;
-
-  /* 圆角 / 阴影 / 间距 / 字号 */
-  --radius: 14px; --radius-sm: 9px;
-  --shadow: 0 1px 2px rgba(28,35,64,.04), 0 6px 20px rgba(28,35,64,.08);
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px;
+  /* === legacy 专属刻度（新轨无对应；随页面迁移到 ui/* 组件后删除）=== */
   --fs-xs: 11.5px; --fs-sm: 12.5px; --fs-base: 13.5px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
-
-  /* 顶栏背景（带透明度的玻璃质感；对齐提亮后的表面色） */
-  --appbar-bg: rgba(255,255,255,.86);
-  /* 抽屉阴影 */
-  --drawer-shadow: -8px 0 30px rgba(28,35,64,.12);
-  /* code 文字色 */
-  --code-color: #4338ca;
-  /* 模态遮罩：浅色背景下深灰半透明 */
-  --modal-mask: rgba(31,37,64,.42);
-}
-
-/* ===========================================================================
- * 深色主题 — 深蓝灰背景（非纯黑），保持靛蓝主色但降低亮度
- * 通过 document.documentElement.setAttribute('data-theme', 'dark') 启用
- * =========================================================================== */
-[data-theme="dark"] {
-  /* 背景与表面：深蓝灰，层次分明 */
-  --bg: #0f1424; --bg-soft: #161c30; --surface: #1a2138; --surface-2: #232b45; --surface-3: #1e2640;
-  --border: #2a3454; --border-2: #364266;
-  --text: #e6ebf5; --text-2: #a8b1cc; --text-3: #7a8499;
-
-  /* 主色（靛蓝降低亮度） */
-  --accent: #7c81f5; --accent-2: #8b8ff7; --accent-soft: #2a2f55;
-
-  /* 四色搭配：降低饱和度适配暗背景 */
-  --indigo: #818cf8; --indigo-soft: #2a2f55;
-  --teal: #2dd4bf;   --teal-soft: #134e4a;
-  --amber: #fbbf24;  --amber-soft: #78350f;
-  --rose: #fb7185;   --rose-soft: #4c1d2f;
-  --sky: #38bdf8;    --sky-soft: #0c4a6e;
-  --green: #34d399;  --green-soft: #064e3b;
-
-  /* 状态色：提高亮度保证暗背景可读 */
-  --ok: #34d399; --ok-bg: #064e3b; --ok-soft: #0a3d2c;
-  --fail: #fb7185; --fail-bg: #4c1d2f; --fail-soft: #3a1623;
-  --warn: #fbbf24; --warn-bg: #78350f; --warn-soft: #5c2a0c;
-  --info: #818cf8; --info-bg: #2a2f55;
-
-  /* 阴影：暗色背景下减弱 */
-  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.4);
-
-  /* 顶栏背景 */
-  --appbar-bg: rgba(26,33,56,.86);
-  /* 抽屉阴影 */
-  --drawer-shadow: -8px 0 30px rgba(0,0,0,.5);
-  /* code 文字色 */
-  --code-color: #a5b4fc;
-  /* 模态遮罩：暗色背景下加深，保证对比度 */
-  --modal-mask: rgba(0,0,0,.6);
 }
 
 * { box-sizing: border-box; }
@@ -132,12 +105,12 @@ button {
 button:hover { background: var(--bg-soft); color: var(--text); }
 button:active { transform: translateY(1px); }
 button:disabled { opacity: .55; cursor: not-allowed; }
-button.primary { background: var(--accent); color: #fff; box-shadow: 0 2px 8px rgba(91,94,240,.32); }
-button.primary:hover { background: var(--accent-2); color: #fff; }
-button.teal { background: var(--teal); color: #fff; box-shadow: 0 2px 8px rgba(13,148,136,.3); }
-button.teal:hover { background: #0a8076; color: #fff; }
-button.danger { background: var(--fail); color: #fff; }
-button.danger:hover { background: #be1230; color: #fff; }
+button.primary { background: var(--accent); color: var(--color-white); box-shadow: var(--shadow-brand); }
+button.primary:hover { background: var(--accent-2); color: var(--color-white); }
+button.teal { background: var(--teal); color: var(--color-white); box-shadow: var(--shadow-brand-teal); }
+button.teal:hover { background: var(--color-teal-700); color: var(--color-white); }
+button.danger { background: var(--fail); color: var(--color-white); }
+button.danger:hover { background: var(--color-red-700); color: var(--color-white); }
 button.xs { height: 26px; padding: 0 11px; font-size: var(--fs-sm); border-radius: 7px; }
 button.outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
 
