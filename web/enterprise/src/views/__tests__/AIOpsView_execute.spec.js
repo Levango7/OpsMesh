@@ -1,10 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-// P0-0 安全止血（2026-12-02）后的前端行为：
-//   - 不再有「自动执行」勾选，也不再有能让模型输出绕过确认的按钮禁用条件；
-//   - 「执行」改为「提交待审批」：调用 proposeRemediation，提交后落待审批任务，
-//     未获批准前不在设备上执行。
+// P0-2 后的前端行为：
+//   - proposeRemediation 携带真实 Alert 作为证据，返回 ai-change/v1 ChangeProposal；
+//   - 页面展示 proposal_id、摘要、治理路由、证据和目标数，不创建或伪造 TaskID；
 //   - 提交按钮的防重入语义保持不变（确认框连点只提交一次）。
 
 const { mockPropose, mockSuccess, mockError } = vi.hoisted(() => ({
@@ -79,9 +78,28 @@ describe('AIOps 提案提交防重入', () => {
     expect(wrapper.find('[data-testid="aiops-propose-nl-btn"]').attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('aiops.proposing')
 
-    resolvePropose({ tasks: [], risk: { level: 'low' }, approvalRequired: true, blocked: 0 })
+    expect(mockPropose).toHaveBeenCalledWith({ plan: wrapper.vm.nlPlan, alert: wrapper.vm.analyzeReq.alert })
+    resolvePropose({
+      proposal: {
+        proposal_id: 'proposal-test-1',
+        routing_context: { route: 'opsmesh_local', risk_floor: 'low' },
+        target_scope: { targets: [{ target_id: 'a1' }] },
+        evidence: [{ evidence_id: 'ev-alert-test' }],
+        expires_at: '2026-12-03T12:00:00Z'
+      },
+      proposal_digest: 'digest-test-1',
+      risk: { level: 'low' },
+      approvalRequired: true,
+      blocked: 0
+    })
     await flushPromises()
     expect(mockSuccess).toHaveBeenCalledWith('aiops.propose_success')
+    expect(wrapper.find('[data-testid="aiops-change-proposal-result"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('proposal-test-1')
+    expect(wrapper.text()).toContain('digest-test-1')
+    expect(wrapper.text()).toContain('opsmesh_local')
+    expect(wrapper.text()).not.toContain('taskID=')
+    expect(wrapper.vm.executeStats.dispatched).toBe(0)
     // 成功后视图切到提案结果 tab；切回 NL 验证提交锁已释放。
     wrapper.vm.activeTab = 'nl'
     await wrapper.vm.$nextTick()

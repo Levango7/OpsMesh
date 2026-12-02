@@ -22,8 +22,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Levango7/OpsMesh/internal/config"
+	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
 
@@ -42,7 +44,21 @@ func testPlan() *RemediationPlan {
 		Commands: []RemediationCommand{
 			{AgentID: "a1", Command: "systemctl restart nginx", Type: "shell", Timeout: 30},
 		},
-		Safety: RemediationSafety{RiskLevel: RiskLow},
+		Safety:      RemediationSafety{RiskLevel: RiskLow},
+		GeneratedAt: time.Now().UTC(),
+	}
+}
+
+func testProposalRequest(plan *RemediationPlan) ProposeRemediationRequest {
+	if plan.GeneratedAt.IsZero() {
+		plan.GeneratedAt = time.Now().UTC()
+	}
+	return ProposeRemediationRequest{
+		Plan:     plan,
+		TenantID: "t1",
+		Alert: &proto.Alert{
+			AlertID: "alert-test", TenantID: "t1", CreatedAt: plan.GeneratedAt,
+		},
 	}
 }
 
@@ -83,39 +99,32 @@ func TestP0_01_PreCheckCreatesNoTask(t *testing.T) {
 	}
 }
 
-// TestP0_01_ProposalTaskIsNotClaimable 是本组最关键的断言：
-// AI 提案产生的任务**不可被 agent 领取**（落 pending_approval），
-// 只能由人经原生审批接口批准后才会进入执行队列。
-func TestP0_01_ProposalTaskIsNotClaimable(t *testing.T) {
+// TestP0_01_ProposalIsNotATask AI 输出是 ChangeProposal，不是任务。
+func TestP0_01_ProposalIsNotATask(t *testing.T) {
 	eng, st := newTestEngine(t)
-
-	res, err := eng.SubmitRemediationProposal(context.Background(), &ProposeRemediationRequest{
-		Plan:     testPlan(),
-		TenantID: "t1",
-	})
+	req := testProposalRequest(testPlan())
+	res, err := eng.SubmitRemediationProposal(context.Background(), &req)
 	if err != nil {
 		t.Fatalf("提交提案失败：%v", err)
 	}
-	if !res.ApprovalRequired {
-		t.Fatal("AI 提案必须要求审批")
+	if !res.ApprovalRequired || res.Proposal == nil || res.ProposalDigest == "" {
+		t.Fatalf("提案结构不完整：%+v", res)
 	}
-	if len(res.Tasks) != 1 {
-		t.Fatalf("提案任务数 = %d, want 1", len(res.Tasks))
+	if res.Proposal.RoutingContext.Route != proto.ProposalRouteOpsMeshLocal {
+		t.Fatalf("低危提案路由 = %q", res.Proposal.RoutingContext.Route)
 	}
-	if res.Tasks[0].Status != "pending_approval" {
-		t.Fatalf("提案任务状态 = %q, want pending_approval", res.Tasks[0].Status)
+	if len(res.Proposal.TargetScope.Targets) != 1 || len(st.GetTasks("a1")) != 0 {
+		t.Fatalf("AI 提案不得创建任务：targets=%d tasks=%d", len(res.Proposal.TargetScope.Targets), len(st.GetTasks("a1")))
 	}
-
-	// agent 领取：必须拿不到（pending_approval 不在 ClaimTask 队列里）。
 	if claimed := st.ClaimTask("a1"); claimed != nil {
-		t.Fatalf("AI 提案任务不得被 agent 领取，实际领到了 %+v", claimed)
+		t.Fatalf("AI 提案不得被 agent 领取，实际领到了 %+v", claimed)
 	}
 }
 
 // TestP0_02_DangerousCommandsNeverEnterTasks 危险命令不得进入任务队列。
 // 只标"高危"却仍然下发，等于把风险从"自动执行"换成"诱导人工点击"，并未止血。
 func TestP0_02_DangerousCommandsNeverEnterTasks(t *testing.T) {
-	eng, _ := newTestEngine(t)
+	eng, st := newTestEngine(t)
 
 	plan := &RemediationPlan{
 		Title: "危险方案",
@@ -125,18 +134,19 @@ func TestP0_02_DangerousCommandsNeverEnterTasks(t *testing.T) {
 		},
 		Safety: RemediationSafety{RiskLevel: RiskLow},
 	}
-	res, err := eng.SubmitRemediationProposal(context.Background(), &ProposeRemediationRequest{Plan: plan})
+	req := testProposalRequest(plan)
+	res, err := eng.SubmitRemediationProposal(context.Background(), &req)
 	if err != nil {
 		t.Fatalf("提交提案失败：%v", err)
 	}
 	if res.Blocked != 1 {
 		t.Fatalf("被拦截命令数 = %d, want 1", res.Blocked)
 	}
-	if len(res.Tasks) != 1 {
-		t.Fatalf("提案任务数 = %d, want 1（危险命令不得成为任务）", len(res.Tasks))
+	if res.Proposal == nil || strings.Contains(res.Proposal.ProposedChange.WorkflowDraft, "rm -rf") {
+		t.Fatal("危险命令不得进入 workflow_draft")
 	}
-	if strings.Contains(res.Tasks[0].Command, "rm -rf") {
-		t.Fatal("危险命令不得进入任务")
+	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+		t.Fatalf("危险命令不得创建任务：%d", len(tasks))
 	}
 }
 
@@ -151,12 +161,16 @@ func TestP0_03_ModelCannotDowngradeDeterministicRisk(t *testing.T) {
 		// 模型自称 low —— 不得成为授权依据。
 		Safety: RemediationSafety{RiskLevel: RiskLow, RequiresConfirm: false},
 	}
-	res, err := eng.SubmitRemediationProposal(context.Background(), &ProposeRemediationRequest{Plan: plan})
+	req := testProposalRequest(plan)
+	res, err := eng.SubmitRemediationProposal(context.Background(), &req)
 	if err != nil {
 		t.Fatalf("提交提案失败：%v", err)
 	}
 	if res.Risk.Level != RiskHigh {
 		t.Fatalf("风险等级 = %q, want %q（模型无权降级）", res.Risk.Level, RiskHigh)
+	}
+	if res.Proposal.RoutingContext.Route != proto.ProposalRouteLEVEE || res.Proposal.RoutingContext.RiskFloor != RiskHigh {
+		t.Fatalf("高危提案未路由 LEVEE：%+v", res.Proposal.RoutingContext)
 	}
 }
 
@@ -286,13 +300,16 @@ func TestP0_04_RemediateRejectsAutoExecuteConstraint(t *testing.T) {
 	}
 }
 
-// TestP0_01_ProposeEndpointCreatesPendingApproval 提案端点：落 pending_approval。
-func TestP0_01_ProposeEndpointCreatesPendingApproval(t *testing.T) {
+// TestP0_01_ProposeEndpointReturnsChangeProposal 提案端点返回统一契约，不落任务。
+func TestP0_01_ProposeEndpointReturnsChangeProposal(t *testing.T) {
 	eng, st := newTestEngine(t)
 	h := NewHandler(eng)
 
-	body := `{"plan":{"title":"t","commands":[{"agentID":"a1","command":"systemctl status nginx","type":"shell"}],"safety":{"riskLevel":"low"}}}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", strings.NewReader(body))
+	body, err := json.Marshal(testProposalRequest(testPlan()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", strings.NewReader(string(body)))
 	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	h.handlePropose(rec, req)
@@ -304,16 +321,14 @@ func TestP0_01_ProposeEndpointCreatesPendingApproval(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("解析响应失败：%v", err)
 	}
-	if resp["approvalRequired"] != true {
-		t.Fatalf("approvalRequired = %v, want true", resp["approvalRequired"])
+	if resp["approvalRequired"] != true || resp["proposal"] == nil || resp["proposal_digest"] == "" {
+		t.Fatalf("提案响应不完整：%v", resp)
 	}
-	tasks, _ := resp["tasks"].([]any)
-	if len(tasks) != 1 {
-		t.Fatalf("提案任务数 = %d, want 1", len(tasks))
+	if _, hasTasks := resp["tasks"]; hasTasks {
+		t.Fatalf("响应不得包含任务数组：%v", resp)
 	}
-	// 关键：不可被 agent 领取。
 	if claimed := st.ClaimTask("a1"); claimed != nil {
-		t.Fatalf("提案任务不得被 agent 领取，实际领到了 %+v", claimed)
+		t.Fatalf("提案不得被 agent 领取，实际领到了 %+v", claimed)
 	}
 }
 
@@ -321,8 +336,13 @@ func TestP0_01_ProposeEndpointIgnoresBodyTenant(t *testing.T) {
 	eng, st := newTestEngine(t)
 	h := NewHandler(eng)
 
-	body := `{"tenantID":"tenant-b","plan":{"title":"t","commands":[{"agentID":"a1","command":"systemctl status nginx","type":"shell"}],"safety":{"riskLevel":"low"}}}`
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", strings.NewReader(body))
+	input := testProposalRequest(testPlan())
+	input.TenantID = "tenant-b"
+	body, err := json.Marshal(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", strings.NewReader(string(body)))
 	req.Header.Set("X-Tenant-ID", "tenant-a")
 	rec := httptest.NewRecorder()
 	h.handlePropose(rec, req)
@@ -330,12 +350,15 @@ func TestP0_01_ProposeEndpointIgnoresBodyTenant(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, body=%s", rec.Code, rec.Body.String())
 	}
-	if tasks := st.AllTasks("tenant-b"); len(tasks) != 0 {
-		t.Fatalf("请求体不得把提案写入他租户，tenant-b tasks=%d", len(tasks))
+	var result ProposalResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
 	}
-	tasks := st.AllTasks("tenant-a")
-	if len(tasks) != 1 || tasks[0].TenantID != "tenant-a" || tasks[0].Status != "pending_approval" {
-		t.Fatalf("可信头租户任务=%+v, want one pending_approval task in tenant-a", tasks)
+	if result.Proposal.TenantID != "tenant-a" {
+		t.Fatalf("请求体租户覆盖可信头：got %q", result.Proposal.TenantID)
+	}
+	if tasks := st.AllTasks(""); len(tasks) != 0 {
+		t.Fatalf("ChangeProposal 不得创建任务：%d", len(tasks))
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
+	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store"
 )
 
 // Handler 是 AIOps HTTP 处理器。
@@ -16,8 +18,8 @@ import (
 //	POST /api/v1/aiops/analyze      告警根因分析
 //	POST /api/v1/aiops/remediate    生成修复方案
 //	POST /api/v1/aiops/remediate-nl 自然语言转结构化任务
-//	POST /api/v1/aiops/execute      修复提案预检（不创建任务）
-//	POST /api/v1/aiops/propose      提交修复提案为待审批任务
+//	POST /api/v1/aiops/execute      修复方案预检（不创建任务）
+//	POST /api/v1/aiops/propose      生成 ai-change/v1 ChangeProposal
 //	GET  /api/v1/aiops/status        引擎状态（启用/模型/统计）
 //	GET  /api/v1/aiops/executions    执行历史（最近 100 条）
 type Handler struct {
@@ -241,11 +243,9 @@ func (h *Handler) handleExecute(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handlePropose 提交 AI 修复提案为**待审批任务**。
-// Body: {"plan":{...}}
-//
-// 后端强制 ApprovalRequired=true（不依赖请求体），任务落 pending_approval，
-// 不可被 agent 领取；执行只能由人经原生审批接口触发。
+// handlePropose 输出经 ai-change/v1 校验的 ChangeProposal，不创建任务。
+// Body: {"plan":{...},"alert":{...},"evidence":[...]}
+// Alert/Evidence 至少一项必填；租户以网关注入为准，不能由请求体覆盖。
 func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		h.respondError(w, http.StatusMethodNotAllowed, "POST required")
@@ -261,14 +261,25 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, http.StatusBadRequest, "plan is required")
 		return
 	}
-	// 租户只认网关注入/请求上下文；必须覆盖请求体自报值，避免越权写到别的租户。
+	// 必须覆盖请求体自报租户；空租户归一到 default，并记录请求主体。
 	req.TenantID = r.Header.Get("X-Tenant-ID")
+	if req.TenantID == "" {
+		req.TenantID = store.DefaultTenantID
+	}
+	if userID := r.Header.Get("X-User-Id"); userID != "" {
+		req.RequestedBy = &proto.ProposalPrincipal{PrincipalID: userID, PrincipalType: "human"}
+	}
 
 	result, err := h.eng.SubmitRemediationProposal(r.Context(), &req)
 	if err != nil {
-		if err == ErrDisabled {
+		switch {
+		case err == ErrDisabled:
 			h.respondError(w, http.StatusServiceUnavailable, "aiops engine not enabled")
-		} else {
+		case errors.Is(err, ErrProposalEvidenceRequired), errors.Is(err, ErrProposalNoExecutableChange),
+			errors.Is(err, proto.ErrProposalSemantic), errors.Is(err, proto.ErrProposalExpired),
+			errors.Is(err, proto.ErrEvidenceExpired), errors.Is(err, proto.ErrProposalSecret), errors.Is(err, proto.ErrInvalidProposal):
+			h.respondError(w, http.StatusUnprocessableEntity, err.Error())
+		default:
 			h.respondError(w, http.StatusInternalServerError, err.Error())
 		}
 		return

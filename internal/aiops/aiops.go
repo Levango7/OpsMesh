@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -35,7 +34,7 @@ import (
 //   // 修复方案预检（不创建任务；P0-0 后 AI 无直达执行路径）
 //   results, _ := eng.ExecuteRemediation(ctx, &ExecuteRemediationRequest{Plan: plan})
 //
-//   // 提交为待审批提案（任务落 pending_approval，agent 领不到）
+//   // 生成 ai-change/v1 ChangeProposal（不创建任务）
 //   proposal, _ := eng.SubmitRemediationProposal(ctx, &ProposeRemediationRequest{Plan: plan, TenantID: "t1"})
 
 // ExecutionRecord 单次执行记录（用于审计与追溯）。
@@ -277,45 +276,31 @@ func (e *Engine) ExecuteRemediation(ctx context.Context, req *ExecuteRemediation
 }
 
 // ProposeRemediationRequest AI 修复提案提交请求。
+// Alert/Evidence 至少提供一项，禁止无证据生成可提交变更。
 type ProposeRemediationRequest struct {
-	Plan     *RemediationPlan `json:"plan"`
-	TenantID string           `json:"tenantID,omitempty"`
+	Plan        *RemediationPlan              `json:"plan"`
+	TenantID    string                        `json:"tenantID,omitempty"`
+	Alert       *proto.Alert                  `json:"alert,omitempty"`
+	IncidentID  string                        `json:"incidentID,omitempty"`
+	Evidence    []proto.ResolutionEvidenceRef `json:"evidence,omitempty"`
+	RequestedBy *proto.ProposalPrincipal      `json:"requestedBy,omitempty"`
+	Environment string                        `json:"environment,omitempty"`
 }
 
-// ProposalTask 提案中的单个待审批任务。
-type ProposalTask struct {
-	TaskID    string `json:"taskID"`
-	AgentID   string `json:"agentID"`
-	Command   string `json:"command"`
-	Status    string `json:"status"` // 恒为 pending_approval
-	Reason    string `json:"reason,omitempty"`
-	RiskLevel string `json:"riskLevel,omitempty"`
-}
-
-// ProposalResult 提案提交结果。
+// ProposalResult 是完整 ChangeProposal 及其确定性路由/风险信息。
+// 它不包含 TaskID，也不创建 OpsMesh 任务。
 type ProposalResult struct {
-	// Tasks 本次提交的待审批任务（全部为 pending_approval，不可被 agent 领取）。
-	Tasks []*ProposalTask `json:"tasks"`
-	// Risk 确定性风险裁决结果（等级、理由、被拦截命令）。
-	Risk RiskAssessment `json:"risk"`
-	// ApprovalRequired 恒为 true —— AI 源动作一律进入审批。
-	ApprovalRequired bool `json:"approvalRequired"`
-	// Blocked 被拦截、**未**提交的命令数量。
-	Blocked int `json:"blocked"`
+	Proposal         *proto.ChangeProposal `json:"proposal"`
+	ProposalDigest   string                `json:"proposal_digest"`
+	Risk             RiskAssessment        `json:"risk"`
+	ApprovalRequired bool                  `json:"approvalRequired"`
+	Blocked          int                   `json:"blocked"`
 }
 
-// SubmitRemediationProposal 把 AI 修复方案提交为**待审批任务**。
-//
-// 三条不可让步的规则（P0-0 / OPS-AI-P0-01、P0-02、P0-03）：
-//  1. 创建的任务**恒为 ApprovalRequired=true** ⇒ 落 pending_approval，
-//     不进入 ClaimTask 队列，**没有任何 agent 能直接领取它**。
-//     这条由后端强制，不依赖调用方（前端）是否传了某个字段——
-//     若由前端决定，绕过一次前端就能再开一条旁路。
-//  2. 命中禁止执行清单的命令**不创建任务**（不是"标高危后照发"）。
-//  3. 风险等级由确定性裁决给出，模型等级只升不降；模型不得作为授权依据。
-//
-// 执行仍然只能由人触发：对 pending_approval 任务调用原生审批接口
-// （ApproveTask）才会翻为 pending 进入执行队列。
+// SubmitRemediationProposal 把 AI 修复方案编译为 ai-change/v1 ChangeProposal。
+// 不调用 CreateTask，不生成 TaskID，也不把提案当成审批或执行授权。
+// 风险等级只升不降；命中禁止清单的命令不会进入 workflow_draft。
+// Alert/Evidence 至少一项必填，缺证据或无可执行变更时明确拒绝。
 func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeRemediationRequest) (*ProposalResult, error) {
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
@@ -323,85 +308,31 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 	if req == nil || req.Plan == nil {
 		return nil, fmt.Errorf("aiops: proposal request or plan is nil")
 	}
-	if e.st == nil {
-		return nil, fmt.Errorf("aiops: task store not available")
-	}
-
 	plan := req.Plan
 	assessment := AssessPlan(plan, defaultMaxPlanCommands)
 	kept, blocked := FilterBlockedCommands(plan)
-
+	proposal, digest, err := buildChangeProposal(e, req, plan, assessment, kept)
+	if err != nil {
+		return nil, err
+	}
 	result := &ProposalResult{
-		Risk:             assessment,
-		ApprovalRequired: true,
-		Blocked:          len(blocked),
-		Tasks:            []*ProposalTask{},
+		Proposal: proposal, ProposalDigest: digest, Risk: assessment,
+		ApprovalRequired: true, Blocked: len(blocked),
 	}
-
-	for _, cmd := range kept {
-		if strings.TrimSpace(cmd.AgentID) == "" || strings.TrimSpace(cmd.Command) == "" {
-			continue
-		}
-		taskType := cmd.Type
-		if taskType == "" {
-			taskType = proto.TaskTypeShell
-		}
-		timeout := cmd.Timeout
-		if timeout <= 0 {
-			timeout = 30
-		}
-		priority := cmd.Priority
-		if priority <= 0 {
-			priority = 5
-		}
-		task := &proto.Task{
-			AgentID:    cmd.AgentID,
-			TenantID:   req.TenantID,
-			Type:       taskType,
-			Command:    cmd.Command,
-			Timeout:    timeout,
-			Priority:   priority,
-			MaxRetries: 3,
-			CreatedAt:  time.Now(),
-			// 硬闸：AI 源动作一律进入审批，恒为 true，不接受任何入参覆盖。
-			ApprovalRequired: true,
-		}
-		created, err := e.st.CreateTask(task)
-		if err != nil {
-			return nil, fmt.Errorf("aiops: submit proposal task: %w", err)
-		}
-		result.Tasks = append(result.Tasks, &ProposalTask{
-			TaskID:    created.TaskID,
-			AgentID:   cmd.AgentID,
-			Command:   cmd.Command,
-			Status:    created.Status,
-			Reason:    "AI 提案，待人工审批",
-			RiskLevel: assessment.Level,
-		})
-	}
-
-	// 提案留痕：与执行历史同一份记录，运维可在 /api/v1/aiops/executions 看到
-	// "AI 提出了什么、风险多高、谁还没批"。
-	results := make([]*ExecuteResult, 0, len(result.Tasks))
-	for _, t := range result.Tasks {
+	results := make([]*ExecuteResult, 0, len(kept)+len(blocked))
+	for i, cmd := range kept {
 		results = append(results, &ExecuteResult{
-			TaskID:    t.TaskID,
-			AgentID:   t.AgentID,
-			Status:    "pending_approval",
-			Reason:    t.Reason,
-			CommandID: t.TaskID,
+			CommandID: fmt.Sprintf("cmd-%d", i), AgentID: cmd.AgentID,
+			Status: "change_proposal", Reason: proposal.ProposalID,
 		})
 	}
 	for _, b := range blocked {
 		results = append(results, &ExecuteResult{
-			CommandID: b.CommandID,
-			AgentID:   b.AgentID,
-			Status:    "blocked",
-			Reason:    b.Reason,
+			CommandID: b.CommandID, AgentID: b.AgentID, Status: "blocked", Reason: b.Reason,
 		})
 	}
 	e.recordExecution(plan.Title, results)
-	e.incProposedRemediations(int64(len(result.Tasks)))
+	e.incProposedRemediations(1)
 	return result, nil
 }
 

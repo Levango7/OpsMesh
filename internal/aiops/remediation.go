@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // DangerousCmdPatterns 危险命令模式（匹配任一即拦截下发）。
@@ -75,6 +76,7 @@ type RemediationPlan struct {
 	DAGNodes      []DAGNodeSpec        `json:"dagNodes,omitempty"` // DAG 节点（复杂修复）
 	Safety        RemediationSafety    `json:"safety"`             // 安全建议
 	EstimatedTime string               `json:"estimatedTime"`      // 预估耗时
+	GeneratedAt   time.Time            `json:"generatedAt"`        // 模型实际生成时间（重试摘要保持稳定）
 }
 
 // RemediationStep 修复步骤（人工确认用）。
@@ -150,6 +152,7 @@ func (g *RemediationGenerator) Generate(ctx context.Context, req *RemediationReq
 	if plan.EstimatedTime == "" {
 		plan.EstimatedTime = "5-10m"
 	}
+	plan.GeneratedAt = time.Now().UTC()
 
 	return plan, nil
 }
