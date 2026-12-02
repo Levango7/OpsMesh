@@ -198,6 +198,23 @@
   --border-success: var(--color-success);
   --border-warning: var(--color-warning);
 
+  /* === 覆盖层与代码块（2026-12-02 双 token 轨收敛新增）===
+   *
+   * 这两个 token 此前只存在于 assets/tokens.css（legacy 轨），新轨没有对应项，
+   * 导致 legacy 无法被改写成纯别名（它得自己留一份颜色真值 ⇒ 双轨继续）。
+   * 收进新轨后，legacy 侧改为 var() 别名即可，颜色真值只剩新轨一处。
+   */
+  --modal-mask: rgba(31, 37, 64, 0.42);  /* 模态遮罩：浅色背景下深灰半透明 */
+  --code-color: var(--color-primary-700); /* 行内代码文字色 */
+
+  /* === 品牌外发光（2026-12-02 双 token 轨收敛新增）===
+   * legacy 基元样式里 button.primary / button.teal 的外发光此前是硬编码 rgba
+   * （#5b5ef0 / #0d9488 调）—— 那也是一份颜色真值。收进新轨后，legacy 侧改为
+   * var() 引用，legacy 文件不再含任何颜色字面量（门禁 design-tokens.test.js 断言）。
+   */
+  --shadow-brand: 0 2px 8px rgba(91, 94, 240, 0.32);
+  --shadow-brand-teal: 0 2px 8px rgba(13, 148, 136, 0.30);
+
   /* === 圆角系统 */
   --radius-xs: 2px;
   --radius-sm: 4px;
@@ -479,6 +496,14 @@
   --border-secondary: #39415a;
   --border-tertiary: #4a5470;
   --border-focus: var(--color-primary-500);
+
+  /* 覆盖层与代码块（暗色覆盖：与浅色同一语义，换深底值） */
+  --modal-mask: rgba(0, 0, 0, 0.6);
+  --code-color: var(--color-primary-300);
+
+  /* 品牌外发光（暗色：提亮主色/青色，辉光更贴深底） */
+  --shadow-brand: 0 2px 8px rgba(124, 129, 245, 0.35);
+  --shadow-brand-teal: 0 2px 8px rgba(45, 212, 191, 0.30);
 
   /* 文本颜色 */
   --text-primary: #f8fafc;
