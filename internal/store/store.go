@@ -28,6 +28,9 @@ type (
 	DeviceStore           = model.DeviceStore
 	TaskStore             = model.TaskStore
 	AlertStore            = model.AlertStore
+	AIChangeOutboxStore   = model.AIChangeOutboxStore
+	AIChangeOutboxRecord  = model.AIChangeOutboxRecord
+	AIChangeOutcome       = model.AIChangeOutcome
 	AuditStore            = model.AuditStore
 	TokenStore            = model.TokenStore
 	LeaderStore           = model.LeaderStore
@@ -80,6 +83,7 @@ var (
 	_ DeviceStore           = (*MemoryStore)(nil)
 	_ TaskStore             = (*MemoryStore)(nil)
 	_ AlertStore            = (*MemoryStore)(nil)
+	_ AIChangeOutboxStore   = (*MemoryStore)(nil)
 	_ AuditStore            = (*MemoryStore)(nil)
 	_ TokenStore            = (*MemoryStore)(nil)
 	_ LeaderStore           = (*MemoryStore)(nil)
@@ -122,6 +126,7 @@ var (
 	_ DeviceStore           = (*SQLStore)(nil)
 	_ TaskStore             = (*SQLStore)(nil)
 	_ AlertStore            = (*SQLStore)(nil)
+	_ AIChangeOutboxStore   = (*SQLStore)(nil)
 	_ AuditStore            = (*SQLStore)(nil)
 	_ TokenStore            = (*SQLStore)(nil)
 	_ LeaderStore           = (*SQLStore)(nil)
@@ -166,6 +171,7 @@ var (
 	_ DeviceStore           = (*MultiSchemaStore)(nil)
 	_ TaskStore             = (*MultiSchemaStore)(nil)
 	_ AlertStore            = (*MultiSchemaStore)(nil)
+	_ AIChangeOutboxStore   = (*MultiSchemaStore)(nil)
 	_ AuditStore            = (*MultiSchemaStore)(nil)
 	_ TokenStore            = (*MultiSchemaStore)(nil)
 	_ LeaderStore           = (*MultiSchemaStore)(nil)

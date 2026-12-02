@@ -20,16 +20,25 @@ import (
 //	POST /api/v1/aiops/remediate-nl 自然语言转结构化任务
 //	POST /api/v1/aiops/execute      修复方案预检（不创建任务）
 //	POST /api/v1/aiops/propose      生成 ai-change/v1 ChangeProposal
+//	POST /api/v1/aiops/outbox       v1 Proposal 幂等入队（不出网、不执行）
+//	GET  /api/v1/aiops/outbox       当前租户 outbox 状态查询
 //	GET  /api/v1/aiops/status        引擎状态（启用/模型/统计）
 //	GET  /api/v1/aiops/executions    执行历史（最近 100 条）
 type Handler struct {
-	eng   *Engine
-	authz func(w http.ResponseWriter, r *http.Request, perm string) (authctx.Context, bool)
+	eng    *Engine
+	outbox store.AIChangeOutboxStore
+	authz  func(w http.ResponseWriter, r *http.Request, perm string) (authctx.Context, bool)
 }
 
 // NewHandler 构造 AIOps HTTP 处理器。
 func NewHandler(eng *Engine) *Handler {
-	return &Handler{eng: eng}
+	h := &Handler{eng: eng}
+	if eng != nil {
+		if outbox, ok := eng.st.(store.AIChangeOutboxStore); ok {
+			h.outbox = outbox
+		}
+	}
+	return h
 }
 
 // SetAuthorize 设置鉴权回调。
@@ -44,6 +53,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/aiops/remediate-nl", h.authorize(h.handleRemediateNL, "aiops:read", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/execute", h.authorize(h.handleExecute, "aiops:write", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/propose", h.authorize(h.handlePropose, "aiops:write", "aiops:write"))
+	mux.HandleFunc("/api/v1/aiops/outbox", h.authorize(h.handleOutbox, "aiops:read", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/status", h.authorize(h.handleStatus, "aiops:read", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/executions", h.authorize(h.handleExecutions, "aiops:read", "aiops:read"))
 }

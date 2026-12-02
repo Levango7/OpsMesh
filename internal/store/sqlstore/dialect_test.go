@@ -258,7 +258,7 @@ func TestMigrationFS(t *testing.T) {
 		t.Error("mysql 迁移 FS 应含 down.sql 文件")
 	}
 	pNames := a31ReadDirNames(t, postgresDialect{}.MigrationFS())
-	if want := []string{"001_initial.sql", "002_ai_stores.sql", "003_devices_environment.sql", "004_alert_resolutions.sql"}; !reflect.DeepEqual(pNames, want) {
+	if want := []string{"001_initial.sql", "002_ai_stores.sql", "003_devices_environment.sql", "004_alert_resolutions.sql", "005_ai_change_outbox.down.sql", "005_ai_change_outbox.sql"}; !reflect.DeepEqual(pNames, want) {
 		t.Errorf("pg 迁移 FS 应依次含 001/002/003_devices/004_alert, got %v", pNames)
 	}
 }

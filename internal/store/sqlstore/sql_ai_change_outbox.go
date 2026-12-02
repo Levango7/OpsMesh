@@ -1,0 +1,246 @@
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/Levango7/OpsMesh/internal/store/model"
+)
+
+const aiChangeOutboxColumns = `tenant_id, kind, idempotency_key, revision, content_digest, payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
+
+// aiChangeOutboxListColumns keeps the list query out of the payload column.
+// A status query must not read 100 rows of up to 1 MiB each; single-record
+// reads still use aiChangeOutboxColumns.
+const aiChangeOutboxListColumns = `tenant_id, kind, idempotency_key, revision, content_digest, '' AS payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
+
+func scanAIChangeOutbox(scanner rowScanner) (*model.AIChangeOutboxRecord, error) {
+	var record model.AIChangeOutboxRecord
+	var payload []byte
+	var nextAttemptAt, leaseExpiresAt sql.NullTime
+	var leaseOwner, lastError sql.NullString
+	if err := scanner.Scan(
+		&record.TenantID, &record.Kind, &record.IdempotencyKey, &record.Revision,
+		&record.ContentDigest, &payload, &record.Status, &record.AttemptCount,
+		&nextAttemptAt, &leaseOwner, &record.LeaseEpoch, &leaseExpiresAt,
+		&lastError, &record.CreatedAt, &record.UpdatedAt,
+	); err != nil {
+		return nil, err
+	}
+	record.Payload = nil
+	if len(payload) > 0 {
+		record.Payload = append(json.RawMessage(nil), payload...)
+	}
+	if nextAttemptAt.Valid {
+		record.NextAttemptAt = nextAttemptAt.Time
+	}
+	if leaseOwner.Valid {
+		record.LeaseOwner = leaseOwner.String
+	}
+	if leaseExpiresAt.Valid {
+		record.LeaseExpiresAt = leaseExpiresAt.Time
+	}
+	if lastError.Valid {
+		record.LastError = lastError.String
+	}
+	return model.CloneAIChangeOutboxRecord(&record), nil
+}
+
+func (s *SQLStore) AIChangeOutbox(ctx context.Context, tenantID, kind, key string) (*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns; business values are bound
+		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=?`),
+		tenantID, kind, key))
+	if err == sql.ErrNoRows {
+		return nil, model.ErrAIChangeNotFound
+	}
+	return record, err
+}
+
+func (s *SQLStore) ListAIChangeOutbox(ctx context.Context, tenantID string, limit int) ([]*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if limit <= 0 || limit > 1000 {
+		limit = 100
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, // #nosec G701 -- fixed columns and ordering; business values are bound
+		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxListColumns+` FROM ai_change_outbox WHERE tenant_id=? ORDER BY created_at ASC, idempotency_key ASC LIMIT ?`),
+		tenantID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]*model.AIChangeOutboxRecord, 0)
+	for rows.Next() {
+		record, err := scanAIChangeOutbox(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, record)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLStore) EnqueueAIChange(ctx context.Context, record *model.AIChangeOutboxRecord) (*model.AIChangeOutboxRecord, bool, error) {
+	if s.db == nil {
+		return nil, false, fmt.Errorf("database not available")
+	}
+	if err := model.ValidateAIChangeRecord(record); err != nil {
+		return nil, false, err
+	}
+	cp := model.CloneAIChangeOutboxRecord(record)
+	now := time.Now().UTC()
+	cp.Status = model.AIChangeStatusPending
+	cp.AttemptCount = 0
+	cp.NextAttemptAt = time.Time{}
+	cp.LeaseOwner = ""
+	cp.LeaseEpoch = 0
+	cp.LeaseExpiresAt = time.Time{}
+	cp.LastError = ""
+	cp.CreatedAt = now
+	cp.UpdatedAt = now
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	for attempt := 0; attempt < 4; attempt++ {
+		stored, duplicate, err := s.enqueueAIChangeAttempt(ctx, cp)
+		if !isResolutionRetryableLockError(err) || attempt == 3 {
+			return stored, duplicate, err
+		}
+		backoff := time.Duration(10*(1<<attempt)) * time.Millisecond
+		select {
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		case <-time.After(backoff):
+		}
+	}
+	return nil, false, fmt.Errorf("unreachable outbox enqueue retry")
+}
+
+func (s *SQLStore) enqueueAIChangeAttempt(ctx context.Context, cp *model.AIChangeOutboxRecord) (*model.AIChangeOutboxRecord, bool, error) {
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	existing, err := scanAIChangeOutbox(tx.QueryRowContext(ctx, // #nosec G701 -- fixed columns and lock; values are bound
+		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=? FOR UPDATE`),
+		cp.TenantID, cp.Kind, cp.IdempotencyKey))
+	if err == nil {
+		if existing.Revision != cp.Revision || existing.ContentDigest != cp.ContentDigest {
+			return nil, false, model.ErrAIChangeConflict
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, false, err
+		}
+		return existing, true, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, false, err
+	}
+	insert := s.dialect.ConvertPlaceholders(`INSERT INTO ai_change_outbox (` + aiChangeOutboxColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if _, err := tx.ExecContext(ctx, insert, // #nosec G701 -- fixed columns; all values are bound
+		cp.TenantID, cp.Kind, cp.IdempotencyKey, cp.Revision, cp.ContentDigest, cp.Payload,
+		cp.Status, cp.AttemptCount, nullTime(cp.NextAttemptAt), nullString(cp.LeaseOwner), cp.LeaseEpoch,
+		nullTime(cp.LeaseExpiresAt), nullString(cp.LastError), cp.CreatedAt, cp.UpdatedAt); err != nil {
+		if isResolutionUniqueViolation(err) {
+			_ = tx.Rollback()
+			existing, readErr := s.AIChangeOutbox(ctx, cp.TenantID, cp.Kind, cp.IdempotencyKey)
+			if readErr == nil && existing.Revision == cp.Revision && existing.ContentDigest == cp.ContentDigest {
+				return existing, true, nil
+			}
+			return nil, false, model.ErrAIChangeConflict
+		}
+		return nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	return cp, false, nil
+}
+
+func (s *SQLStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key, owner string, expiresAt time.Time) (*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if owner == "" {
+		return nil, fmt.Errorf("lease owner is required")
+	}
+	now := time.Now().UTC()
+	if !expiresAt.After(now) {
+		return nil, fmt.Errorf("lease expiry must be in the future")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	existing, err := s.AIChangeOutbox(ctx, tenantID, kind, key)
+	if err != nil {
+		return nil, err
+	}
+	expectedEpoch := existing.LeaseEpoch + 1
+	nowExpr := s.dialect.NowExpr()
+	expiryExpr := s.dialect.TimestampAfterExpr(expiresAt.Sub(now))
+	result, err := s.db.ExecContext(ctx, // #nosec G701 -- fixed conditional update; clock expressions are dialect constants and business values are bound
+		s.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox SET lease_epoch=lease_epoch+1, lease_owner=?, lease_expires_at=`+expiryExpr+`, status='sending', updated_at=`+nowExpr+` WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_epoch=? AND status IN ('pending','retry','unknown','sending') AND (next_attempt_at IS NULL OR next_attempt_at<=`+nowExpr+`) AND (lease_owner IS NULL OR lease_expires_at IS NULL OR lease_expires_at<=`+nowExpr+`)`),
+		owner, tenantID, kind, key, expectedEpoch-1)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, model.ErrAIChangeLeaseConflict
+	}
+	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed owner+epoch read; values are bound
+		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_owner=? AND lease_epoch=?`),
+		tenantID, kind, key, owner, expectedEpoch))
+	if err == sql.ErrNoRows {
+		return nil, model.ErrAIChangeLeaseConflict
+	}
+	return record, err
+}
+
+func (s *SQLStore) CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, key, owner string, epoch int64, outcome model.AIChangeOutcome) (*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if err := model.ValidateAIChangeOutcome(outcome); err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	nextExpr := "NULL"
+	if outcome.Status == model.AIChangeStatusRetry || outcome.Status == model.AIChangeStatusUnknown {
+		ttl := outcome.NextAttemptAt.Sub(now)
+		if ttl < 0 {
+			ttl = 0
+		}
+		nextExpr = s.dialect.TimestampAfterExpr(ttl)
+	}
+	nowExpr := s.dialect.NowExpr()
+	result, err := s.db.ExecContext(ctx, // #nosec G701 -- fixed owner+epoch conditional update; clock expressions are dialect constants and business values are bound
+		s.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox SET attempt_count=attempt_count+1, status=?, last_error=?, next_attempt_at=`+nextExpr+`, lease_owner=NULL, lease_expires_at=NULL, updated_at=`+nowExpr+` WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_owner=? AND lease_epoch=? AND status='sending' AND lease_expires_at>`+nowExpr+``),
+		outcome.Status, nullString(outcome.LastError), tenantID, kind, key, owner, epoch)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, model.ErrAIChangeLeaseConflict
+	}
+	return s.AIChangeOutbox(ctx, tenantID, kind, key)
+}

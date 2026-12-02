@@ -13,9 +13,17 @@
 ## [Unreleased] — 2026-12-03（P0-2：统一 ChangeProposal 契约）
 
 - **双仓契约正本**：OpsMesh 与 LEVEE 共用 `ai-change/v1 ChangeProposal` schema/example，完成封闭字段、重复键、revision、目标环境、过期证据、路由和凭据材料校验；`proposal_digest=SHA-256(JCS(proposal))` 固定为 `a8c4f6db5dd3fc42b75ac8919553945d28e3397e1b8bae6e2b306432e03ce22e`，文件 SHA 与来源提交同步钉住。
-- **AI 输出不再是任务**：`SubmitRemediationProposal` 复用 #195 的确定性风险裁决，生成含真实 Alert/Evidence、目标、模型元数据、workflow/rollback 草稿的 Proposal，不再调用 `CreateTask`；缺证据、全拦截、过期和凭据材料均返回 422。高危路由 `levee`，其余 `opsmesh_local`，P0-3 outbox/重试尚未交付。
+- **AI 输出不再是任务**：`SubmitRemediationProposal` 复用 #195 的确定性风险裁决，生成含真实 Alert/Evidence、目标、模型元数据、workflow/rollback 草稿的 Proposal，不再调用 `CreateTask`；缺证据、全拦截、过期和凭据材料均返回 422。高危路由 `levee`，其余 `opsmesh_local`，LEVEE 提交/重试尚未交付（outbox 基座见下一节）。
 - **幂等与证据**：Plan 持久化 `generatedAt`，同一份 Plan/Evidence 重试保持 `proposal_id` 与摘要稳定；Alert 只形成有界证据引用和摘要，不把原始日志、Params、stdout 或 Secret 放入提案。真实 builder 生成的 LEVEELang 已通过 LEVEE 解析器。
 - **前后端一致**：HTTP 与自动化规则共用同一 builder，前端提交真实 Alert，展示 `proposal_id`、摘要、路由、风险下限、证据/目标数和过期时间，不再映射 `tasks[]` 或伪造 `taskID`；中英文案同步，Vitest 验证防重入和零任务创建。
+
+## [Unreleased] — 2026-12-03（AI P0-1 第一刀：Proposal 持久化 outbox）
+
+- **复用唯一 Proposal 契约**：直接消费 main 上 #199 已合并的 `ai-change/v1` 类型、JCS 摘要、严格字段/语义/凭据校验与生成链，不再维护第二套实现；outbox 接收的提案必须 `route=levee`、`source.system=opsmesh`，且 `tenant_id` 与可信租户一致。凭据检测补上 JDBC DSN、`mysql -p`/`--password`、`Authorization: Bearer`、`PASSWORD=`/云厂商 key 赋值等常见形态，同时保留 `$ENV`/`${VAR}` 占位引用。
+- **双库持久化 outbox**：新增 MySQL 043 / PG 005 的 `ai_change_outbox`，以 `(tenant_id, kind, idempotency_key)` 唯一约束去重，同 revision+摘要重放返回 duplicate，不同内容返回 `idempotency_conflict`。MySQL 的租户与幂等键显式 `utf8mb4_bin`，避免大小写不敏感租户名互相命中。Memory、MySQL、PostgreSQL、MultiSchema 路由均实现同一语义；真实双库验证第二实例读回和并发只有一条原记录。
+- **TTL + fencing epoch 租约**：`pending/retry/unknown → sending → delivered/retry/failed/unknown`，条件 UPDATE 原子领取与完成；过期判断用数据库时钟（MySQL `UTC_TIMESTAMP(6)` / PG `CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`），避免多副本时钟漂移提前抢占。过期租约可由另一实例接管，陈旧 owner/epoch 不得覆盖，unknown 保留且可重试，delivered/failed 为终态；真库测试覆盖 8 路并发领取唯一赢家、同 owner 过期完成拒绝和 failed 终态。
+- **创建/查询 API**：`POST /api/v1/aiops/outbox` 只把严格 v1 Proposal 落 outbox，重复返回 200、首次 201、冲突 409；`GET` 仅列可信租户记录，且列表是状态摘要、不读取/返回完整 payload（避免 100×1 MiB 放大），正文由 worker 按单条读取。请求体上限 1 MiB，租户不匹配 403，不调用 LEVEE、不创建任务，也没有 `autoExecute` 回退。
+- **边界**：本批只完成持久化 outbox 基座，尚未实现 mTLS、LEVEE 提交 worker、真实 5xx/超时重试、每租户配额/终态清理和跨产品 Change 去重验收；这些留在下一刀，不宣称完整 P0-1 或生产跨产品投递已完成。
 
 ## [Unreleased] — 2026-12-02（AI 变更路径 P0-0 安全止血）
 

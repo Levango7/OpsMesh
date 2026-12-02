@@ -33,6 +33,7 @@ const arityJudgedFloor = 128
 var arityWideExemptions = map[string]string{
 	"sql_cloud_resource.go#ListCloudResources#rows":        "SELECT 列在 fmt.Sprintf 运行时拼接（动态 WHERE 子句），静态不可判；消费侧 scanCloudResource=14",
 	"sql_alert_resolution.go#recordResolutionTx#latestRow": "SELECT 5 列字面量，ORDER BY + LIMIT + FOR UPDATE 组合使现有解析器无法识别；消费侧 scanAlertResolution=5，列清单与扫描逐项一致",
+	"sql_ai_change_outbox.go#ListAIChangeOutbox#rows":      "SELECT 列由包级常量 aiChangeOutboxListColumns 提供，且外层套了 ConvertPlaceholders；现有解析器不展开常量/包装调用；消费侧 scanAIChangeOutbox=15，常量列清单与扫描逐项一致",
 }
 
 // TestSelectColumnCountMatchesScanTargets 本包的对账门禁（TD-90）。

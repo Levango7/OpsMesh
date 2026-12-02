@@ -1,0 +1,278 @@
+package sqlstore
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
+)
+
+func sqlOutboxFixture(tenantID, key string) *model.AIChangeOutboxRecord {
+	payload := []byte(`{"schema_version":"ai-change/v1"}`)
+	digest, _ := proto.ComputeProposalDigest(payload)
+	return &model.AIChangeOutboxRecord{
+		TenantID: tenantID, Kind: model.AIChangeKindProposal, IdempotencyKey: key,
+		Revision: 1, ContentDigest: digest, Payload: payload,
+	}
+}
+
+func testAIChangeOutboxBackend(t *testing.T, dsn string) {
+	ctx := context.Background()
+	st, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Close() })
+	// Keep repeated local/CI runs deterministic: list assertions order by
+	// created_at ASC and would otherwise stop seeing this run's key.
+	if _, err := st.DB().ExecContext(ctx, "DELETE FROM ai_change_outbox WHERE tenant_id IN ('t-sql','CaseTenant')"); err != nil {
+		t.Fatalf("clean outbox test rows: %v", err)
+	}
+	key := fmt.Sprintf("proposal-%d", time.Now().UnixNano())
+	_, duplicate, err := st.EnqueueAIChange(ctx, sqlOutboxFixture("t-sql", key))
+	if err != nil || duplicate {
+		t.Fatalf("first enqueue duplicate=%v err=%v", duplicate, err)
+	}
+	st2, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st2.DB().Close() })
+	persisted, err := st2.AIChangeOutbox(ctx, "t-sql", model.AIChangeKindProposal, key)
+	if err != nil || persisted.Status != model.AIChangeStatusPending {
+		t.Fatalf("second instance read=%+v err=%v", persisted, err)
+	}
+	listed, err := st2.ListAIChangeOutbox(ctx, "t-sql", 10)
+	if err != nil {
+		t.Fatalf("list projection: %v", err)
+	}
+	var listedRecord *model.AIChangeOutboxRecord
+	for _, record := range listed {
+		if record.IdempotencyKey == key {
+			listedRecord = record
+			break
+		}
+	}
+	if listedRecord == nil || len(listedRecord.Payload) != 0 {
+		t.Fatalf("list projection did not include %s without payload", key)
+	}
+	if other, err := st2.ListAIChangeOutbox(ctx, "other-tenant", 10); err != nil || len(other) != 0 {
+		t.Fatalf("cross-tenant list=%d err=%v", len(other), err)
+	}
+	if _, duplicate, err := st2.EnqueueAIChange(ctx, sqlOutboxFixture("t-sql", key)); err != nil || !duplicate {
+		t.Fatalf("second instance replay duplicate=%v err=%v", duplicate, err)
+	}
+	conflict := sqlOutboxFixture("t-sql", key)
+	conflict.Revision = 2
+	if _, _, err := st.EnqueueAIChange(ctx, conflict); !errors.Is(err, model.ErrAIChangeConflict) {
+		t.Fatalf("revision conflict=%v", err)
+	}
+	conflict = sqlOutboxFixture("t-sql", key)
+	conflict.Payload = []byte(`{"schema_version":"ai-change/v1","changed":true}`)
+	conflict.ContentDigest, _ = proto.ComputeProposalDigest(conflict.Payload)
+	if _, _, err := st.EnqueueAIChange(ctx, conflict); !errors.Is(err, model.ErrAIChangeConflict) {
+		t.Fatalf("digest conflict=%v", err)
+	}
+	if got, err := st.AIChangeOutbox(ctx, "other-tenant", model.AIChangeKindProposal, key); !errors.Is(err, model.ErrAIChangeNotFound) || got != nil {
+		t.Fatalf("cross-tenant read=%+v err=%v", got, err)
+	}
+
+	leased, err := st.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-a", time.Now().Add(time.Second))
+	if err != nil || leased.LeaseEpoch != 1 {
+		t.Fatalf("lease=%+v err=%v", leased, err)
+	}
+	if _, err := st2.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-b", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("active lease shared across instances: %v", err)
+	}
+	if _, err := st2.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-b", 1, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("stale worker completed: %v", err)
+	}
+	completed, err := st.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-a", 1, model.AIChangeOutcome{
+		Status: model.AIChangeStatusRetry, LastError: "temporary", NextAttemptAt: time.Now().Add(1500 * time.Millisecond),
+	})
+	if err != nil || completed.Status != model.AIChangeStatusRetry || completed.AttemptCount != 1 {
+		t.Fatalf("retry completion=%+v err=%v", completed, err)
+	}
+	if _, err := st2.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-b", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("retry acquired early: %v", err)
+	}
+	time.Sleep(1700 * time.Millisecond)
+	leased, err = st2.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-b", time.Now().Add(time.Second))
+	if err != nil || leased.LeaseEpoch != 2 {
+		t.Fatalf("retry lease=%+v err=%v", leased, err)
+	}
+	if _, err := st2.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, key, "worker-b", 2, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); err != nil {
+		t.Fatalf("complete delivered: %v", err)
+	}
+
+	recoveryKey := key + "-recovery"
+	if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture("t-sql", recoveryKey)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, recoveryKey, "old-worker", time.Now().Add(1200*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1400 * time.Millisecond)
+	recovered, err := st2.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, recoveryKey, "new-worker", time.Now().Add(time.Second))
+	if err != nil || recovered.LeaseEpoch != 2 {
+		t.Fatalf("cross-instance recovery=%+v err=%v", recovered, err)
+	}
+	if _, err := st.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, recoveryKey, "old-worker", 1, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("stale recovery write: %v", err)
+	}
+	unknown, err := st2.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, recoveryKey, "new-worker", 2, model.AIChangeOutcome{
+		Status: model.AIChangeStatusUnknown, LastError: "timeout", NextAttemptAt: time.Now().Add(time.Minute),
+	})
+	if err != nil || unknown.Status != model.AIChangeStatusUnknown || unknown.LeaseOwner != "" {
+		t.Fatalf("unknown completion=%+v err=%v", unknown, err)
+	}
+
+	expiredKey := key + "-expired"
+	if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture("t-sql", expiredKey)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, expiredKey, "same-worker", time.Now().Add(1200*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1400 * time.Millisecond)
+	if _, err := st.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, expiredKey, "same-worker", 1, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("expired same-owner completion: %v", err)
+	}
+
+	failedKey := key + "-failed"
+	if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture("t-sql", failedKey)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, failedKey, "worker-f", time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteAIChangeAttempt(ctx, "t-sql", model.AIChangeKindProposal, failedKey, "worker-f", 1, model.AIChangeOutcome{Status: model.AIChangeStatusFailed, LastError: "permanent"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AcquireAIChangeLease(ctx, "t-sql", model.AIChangeKindProposal, failedKey, "worker-g", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
+		t.Fatalf("failed record was reacquired: %v", err)
+	}
+
+	caseKey := key + "-case"
+	if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture("CaseTenant", caseKey)); err != nil {
+		t.Fatalf("case-sensitive enqueue: %v", err)
+	}
+	if _, err := st.AIChangeOutbox(ctx, "casetenant", model.AIChangeKindProposal, caseKey); !errors.Is(err, model.ErrAIChangeNotFound) {
+		t.Fatalf("tenant lookup ignored case: %v", err)
+	}
+	if listed, err := st.ListAIChangeOutbox(ctx, "casetenant", 10); err != nil || len(listed) != 0 {
+		t.Fatalf("case-insensitive tenant list=%d err=%v", len(listed), err)
+	}
+}
+
+func testAIChangeOutboxConcurrentRetry(t *testing.T, dsn string) {
+	st, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Close() })
+	key := fmt.Sprintf("concurrent-%d", time.Now().UnixNano())
+	const callers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, callers)
+	originals := make(chan int, callers)
+	for i := 0; i < callers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, duplicate, err := st.EnqueueAIChange(context.Background(), sqlOutboxFixture("t-sql", key))
+			if err != nil {
+				errs <- err
+				return
+			}
+			if !duplicate {
+				originals <- 1
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	close(originals)
+	for err := range errs {
+		t.Error(err)
+	}
+	if len(originals) != 1 {
+		t.Fatalf("originals=%d, want 1", len(originals))
+	}
+}
+
+func testAIChangeOutboxConcurrentAcquire(t *testing.T, dsn string) {
+	st1, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st1.DB().Close() })
+	st2, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st2.DB().Close() })
+	key := fmt.Sprintf("lease-%d", time.Now().UnixNano())
+	if _, _, err := st1.EnqueueAIChange(context.Background(), sqlOutboxFixture("t-sql", key)); err != nil {
+		t.Fatal(err)
+	}
+	const callers = 8
+	start := make(chan struct{})
+	results := make(chan error, callers)
+	for i := 0; i < callers; i++ {
+		go func(i int) {
+			<-start
+			store := st1
+			if i%2 == 1 {
+				store = st2
+			}
+			_, err := store.AcquireAIChangeLease(context.Background(), "t-sql", model.AIChangeKindProposal, key, fmt.Sprintf("worker-%d", i), time.Now().Add(2*time.Second))
+			results <- err
+		}(i)
+	}
+	close(start)
+	successes, conflicts := 0, 0
+	for i := 0; i < callers; i++ {
+		switch err := <-results; {
+		case err == nil:
+			successes++
+		case errors.Is(err, model.ErrAIChangeLeaseConflict):
+			conflicts++
+		default:
+			t.Errorf("unexpected acquire error: %v", err)
+		}
+	}
+	if successes != 1 || conflicts != callers-1 {
+		t.Fatalf("lease winners=%d conflicts=%d", successes, conflicts)
+	}
+	record, err := st1.AIChangeOutbox(context.Background(), "t-sql", model.AIChangeKindProposal, key)
+	if err != nil || record.LeaseEpoch != 1 || record.Status != model.AIChangeStatusSending {
+		t.Fatalf("winner record=%+v err=%v", record, err)
+	}
+}
+
+func TestSQLAIChangeOutboxMySQL(t *testing.T) {
+	dsn := os.Getenv("OPSMESH_TEST_MYSQL_DSN")
+	if dsn == "" {
+		t.Skip("OPSMESH_TEST_MYSQL_DSN not set")
+	}
+	testAIChangeOutboxBackend(t, dsn)
+	testAIChangeOutboxConcurrentRetry(t, dsn)
+	testAIChangeOutboxConcurrentAcquire(t, dsn)
+}
+
+func TestSQLAIChangeOutboxPostgres(t *testing.T) {
+	dsn := os.Getenv("OPSMESH_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("OPSMESH_TEST_PG_DSN not set")
+	}
+	testAIChangeOutboxBackend(t, dsn)
+	testAIChangeOutboxConcurrentRetry(t, dsn)
+	testAIChangeOutboxConcurrentAcquire(t, dsn)
+}

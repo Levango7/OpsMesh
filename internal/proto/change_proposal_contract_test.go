@@ -159,6 +159,29 @@ func TestProposalRejectsUnknownDuplicateAndCredentialMaterial(t *testing.T) {
 	if _, err := ParseChangeProposal(withDSN, proposalFixtureTime); !errors.Is(err, ErrProposalSecret) {
 		t.Fatalf("expected DSN credential rejection, got %v", err)
 	}
+	credentialDrafts := map[string]string{
+		"jdbc DSN":            "jdbc:postgresql://replica:secret-password@db03.prod.internal:5432/orders",
+		"mysql password flag": "mysql -h db03 -u root -pS3cretValue -e 'SHOW SLAVE STATUS'",
+		"bearer token":        "curl -H 'Authorization: Bearer abcdef0123456789' https://opsmesh.internal/api",
+		"password assignment": "DB_PASSWORD=S3cretValue",
+		"cloud access key":    "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+	}
+	for name, draft := range credentialDrafts {
+		t.Run(name, func(t *testing.T) {
+			raw := proposalMutation(t, func(value map[string]interface{}) {
+				value["proposed_change"].(map[string]interface{})["workflow_draft"] = draft
+			})
+			if _, err := ParseChangeProposal(raw, proposalFixtureTime); !errors.Is(err, ErrProposalSecret) {
+				t.Fatalf("expected credential material rejection, got %v", err)
+			}
+		})
+	}
+	withPlaceholder := proposalMutation(t, func(value map[string]interface{}) {
+		value["proposed_change"].(map[string]interface{})["workflow_draft"] = "mysql -h db03 -u app -p$MYSQL_PASSWORD -e 'SHOW SLAVE STATUS'"
+	})
+	if _, err := ParseChangeProposal(withPlaceholder, proposalFixtureTime); err != nil {
+		t.Fatalf("credential reference should remain valid: %v", err)
+	}
 	withPrivateKey := proposalMutation(t, func(value map[string]interface{}) {
 		value["proposed_change"].(map[string]interface{})["rollback_draft"] = "-----BEGIN PRIVATE KEY-----\nnot-a-real-key\n-----END PRIVATE KEY-----"
 	})

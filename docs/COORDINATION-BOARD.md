@@ -120,7 +120,11 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  (无)
+  docs/CLAIMS.md,docs/COORDINATION-BOARD.md,CHANGELOG.md,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md <- zcode  (ttl=12h by zcode)
+  internal/aiops/handler.go,internal/aiops/outbox.go,internal/aiops/outbox_test.go <- zcode  (ttl=12h by zcode)
+  internal/proto/change_proposal_contract.go,internal/proto/change_proposal_contract_test.go,internal/store/sqlstore/migrations/043_ai_change_outbox.sql,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,internal/store/memory/ai_change_outbox.go,internal/store/memory/ai_change_outbox_test.go,internal/store/model/ai_change_outbox.go,internal/aiops/outbox.go,internal/aiops/outbox_test.go,docs/api-reference.md,CHANGELOG.md,docs/plans/ai-change-p0-p1-2026-11.md <- zcode  (ttl=12h by zcode)
+  internal/store/model/ai_change_outbox.go,internal/store/model/contract.go,internal/store/store.go,internal/store/memory/memory.go,internal/store/memory/ai_change_outbox.go,internal/store/memory/ai_change_outbox_test.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,internal/store/sqlstore/dialect_test.go,internal/store/sqlstore/migrations/043_ai_change_outbox.sql,internal/store/sqlstore/migrations/043_ai_change_outbox.down.sql,internal/store/sqlstore/migrations/pg/005_ai_change_outbox.sql,internal/store/sqlstore/migrations/pg/005_ai_change_outbox.down.sql,internal/store/multischema/ai_change_outbox.go,internal/store/multischema/ai_change_outbox_test.go,internal/store/sqlstore/nullable_scan_guard_test.go,internal/store/sqlstore/scan_arity_guard_test.go <- zcode  (ttl=12h by zcode)
+  internal/store/sqlstore/dialect.go,internal/store/model/contract.go,internal/store/sqlstore/scan_arity_guard_test.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,internal/store/memory/ai_change_outbox_test.go,internal/aiops/outbox.go,internal/aiops/outbox_test.go <- zcode  (ttl=12h by zcode)
 
 TASKS:
   (无)
