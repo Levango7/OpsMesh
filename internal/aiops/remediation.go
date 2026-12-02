@@ -64,7 +64,7 @@ type RemediationConstraints struct {
 	RiskTolerance   string `json:"riskTolerance"`   // low/medium/high
 	RequireApproval bool   `json:"requireApproval"` // 高风险操作是否需要审批
 	TimeoutSec      int    `json:"timeoutSec"`      // 单步超时（秒）
-	AutoExecute     bool   `json:"autoExecute"`     // 是否自动执行（false=仅生成计划）
+	AutoExecute     bool   `json:"autoExecute"`     // 已撤销：true 由 Engine.GenerateRemediation 明确拒绝
 }
 
 // RemediationPlan 修复方案。
@@ -158,11 +158,11 @@ func (g *RemediationGenerator) Generate(ctx context.Context, req *RemediationReq
 func systemPromptRemediation() string {
 	return `你是一名资深 SRE，负责生成生产环境故障修复方案。
 输入包含：根因分析结果、设备上下文、告警信息、修复约束。
-请输出可执行的修复方案，JSON 格式。
+请输出供确定性治理与人工审批的修复提案，JSON 格式；系统不会直接执行这些命令。
 字段：
 - title：修复标题（简洁）
-- steps：人工执行步骤，每条含 order/title/action/target/command/condition/verifyCmd
-- commands：待下发给 agent 的命令，每条含 agentID/command/type/timeout/priority
+- steps：建议执行步骤，每条含 order/title/action/target/command/condition/verifyCmd
+- commands：候选命令（提交审批前不执行），每条含 agentID/command/type/timeout/priority
 - dagNodes：多步骤修复的 DAG 节点（复杂场景）
 - safety：{requiresConfirm: bool, rollbackCmd: string, riskLevel: low|medium|high, notes: []}
 - estimatedTime：预估耗时（如 "5-10m"）
@@ -216,7 +216,7 @@ func (g *RemediationGenerator) buildRemediationPrompt(req *RemediationRequest) s
 	fmt.Fprintf(&sb, "- 风险容忍度: %s\n", req.Constraints.RiskTolerance)
 	fmt.Fprintf(&sb, "- 需要审批: %t\n", req.Constraints.RequireApproval)
 	fmt.Fprintf(&sb, "- 超时: %ds\n", req.Constraints.TimeoutSec)
-	fmt.Fprintf(&sb, "- 自动执行: %t\n", req.Constraints.AutoExecute)
+	sb.WriteString("- 输出仅供治理评审，不得自动执行\n")
 
 	sb.WriteString("\n## 输出格式 (JSON)\n")
 	sb.WriteString(`{
@@ -237,8 +237,8 @@ func (g *RemediationGenerator) sanitizePlan(plan *RemediationPlan, req *Remediat
 	}
 
 	// 补全缺失字段
-	if plan.Safety.RiskLevel == "" {
-		plan.Safety.RiskLevel = "low"
+	if strings.TrimSpace(plan.Safety.RiskLevel) == "" {
+		plan.Safety.RiskLevel = "high"
 	}
 
 	// 检查命令中的危险模式
@@ -352,8 +352,8 @@ func parseRemediationPlan(content string) (*RemediationPlan, error) {
 	}
 
 	// 设置默认值
-	if plan.Safety.RiskLevel == "" {
-		plan.Safety.RiskLevel = "low"
+	if strings.TrimSpace(plan.Safety.RiskLevel) == "" {
+		plan.Safety.RiskLevel = "high"
 	}
 	if plan.EstimatedTime == "" {
 		plan.EstimatedTime = "5-10m"

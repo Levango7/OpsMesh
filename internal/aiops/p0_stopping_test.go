@@ -257,6 +257,35 @@ func TestP0_04_HandlerRejectsAutoExecuteWithStableCode(t *testing.T) {
 	}
 }
 
+func TestP0_04_RemediateRejectsAutoExecuteConstraint(t *testing.T) {
+	eng, st := newTestEngine(t)
+	llm := &mockLLM{respContent: `{"title":"must not generate","commands":[],"safety":{"riskLevel":"low"}}`}
+	eng.gen = NewRemediationGenerator(llm, eng.cfg)
+	h := NewHandler(eng)
+
+	body := `{"rootCause":{"category":"软件","component":"nginx","description":"stopped"},"constraints":{"autoExecute":true}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/remediate", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	h.handleRemediate(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("解析响应失败：%v", err)
+	}
+	if resp["code"] != "auto_execute_removed" || resp["replacedBy"] != "POST /api/v1/aiops/propose" {
+		t.Fatalf("响应=%v, want stable removal code and migration path", resp)
+	}
+	if llm.callCount != 0 {
+		t.Fatalf("LLM calls=%d, want 0 when autoExecute constraint is rejected", llm.callCount)
+	}
+	if tasks := st.AllTasks(""); len(tasks) != 0 {
+		t.Fatalf("被拒绝的请求不得留下任务，实际 %d 条", len(tasks))
+	}
+}
+
 // TestP0_01_ProposeEndpointCreatesPendingApproval 提案端点：落 pending_approval。
 func TestP0_01_ProposeEndpointCreatesPendingApproval(t *testing.T) {
 	eng, st := newTestEngine(t)
@@ -285,6 +314,28 @@ func TestP0_01_ProposeEndpointCreatesPendingApproval(t *testing.T) {
 	// 关键：不可被 agent 领取。
 	if claimed := st.ClaimTask("a1"); claimed != nil {
 		t.Fatalf("提案任务不得被 agent 领取，实际领到了 %+v", claimed)
+	}
+}
+
+func TestP0_01_ProposeEndpointIgnoresBodyTenant(t *testing.T) {
+	eng, st := newTestEngine(t)
+	h := NewHandler(eng)
+
+	body := `{"tenantID":"tenant-b","plan":{"title":"t","commands":[{"agentID":"a1","command":"systemctl status nginx","type":"shell"}],"safety":{"riskLevel":"low"}}}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", strings.NewReader(body))
+	req.Header.Set("X-Tenant-ID", "tenant-a")
+	rec := httptest.NewRecorder()
+	h.handlePropose(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d, body=%s", rec.Code, rec.Body.String())
+	}
+	if tasks := st.AllTasks("tenant-b"); len(tasks) != 0 {
+		t.Fatalf("请求体不得把提案写入他租户，tenant-b tasks=%d", len(tasks))
+	}
+	tasks := st.AllTasks("tenant-a")
+	if len(tasks) != 1 || tasks[0].TenantID != "tenant-a" || tasks[0].Status != "pending_approval" {
+		t.Fatalf("可信头租户任务=%+v, want one pending_approval task in tenant-a", tasks)
 	}
 }
 
