@@ -41,6 +41,7 @@ const ALLOW = new Map([
 
   // ── 写操作能力未接（后端有写端点，前端只做了读）──
   ['cloud-account.js|getCloudAccount', '云账号详情：后端有端点，前端列表已含所需字段'],
+  ['aiops.js|executeRemediation', 'P0-0 止血后该端点只做**预检**（不创建任务）；UI 走 proposeRemediation 提交待审批，预检能力保留给脚本/外部调用方'],
 
   // ── 详情读取未做详情页（前端直接用列表数据）──
   ['apikeys.js|getAPIKey', '按 id 取单个 API Key：前端列表已含所需字段'],

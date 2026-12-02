@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 规划稿，随跨产品契约评审 |
+| 状态 | **P0-0 安全止血已实施**（2026-12-02，PR 待合）；P0-1 及以后仍为规划稿，随跨产品契约评审 |
 | 产品决策 | [`docs/ai-product-decision.md`](../ai-product-decision.md) |
 | 跨产品 ADR | Levango7/Levee `docs/adr/ADR-010-ai-change-cross-product-contract.md` |
 | 契约正本 | Levango7/Levee `contracts/ai-change/v1` |
@@ -21,12 +21,14 @@ OpsMesh 保持“私有化网段运维自动化控制面”的身份：
 
 ## 2. 当前关键缺口
 
-1. `internal/aiops.ExecuteRemediation` 可将模型生成的 `RemediationPlan.Commands` 直接写成任务；`ApprovalRequired` 默认为 false，`AutoExecute=true` 就形成执行旁路。
-2. `internal/controlplane/automation_eval.go` 的 AI 自动化路径以 `AutoExecute: true` 调用，绕过前端确认。
-3. 模型提供的 `Safety.RiskLevel`/`RequiresConfirm` 仍参与是否下发的判断；这不是确定性风险裁决。
-4. 告警域目前只有 `ack`/`silence`；LEVEE 的 `/resolution` 调用得到 404，无法闭环。
-5. `feat/alert-resolution` worktree 有未合并的 Resolution 端点草案；字段仍是旧 `success`/`outcome` 语义，需要按 v1 对齐，不能直接宣称完成。
-6. 前端 `autoExecute` 勾选与确认框只是交互，不是可审计审批。
+> **2026-12-02 更新**：缺口 1、2、3、6 已由 P0-0 止血收口（见 §3 的实施状态列）；4、5 属 P0-1/P0-2 范围，仍未实施。
+
+1. ~~`internal/aiops.ExecuteRemediation` 可将模型生成的 `RemediationPlan.Commands` 直接写成任务；`ApprovalRequired` 默认为 false，`AutoExecute=true` 就形成执行旁路。~~ **已收口**：`ExecuteRemediation` 只做预检（不创建任务），`autoExecute=true` 明确报错；提案走 `SubmitRemediationProposal` → 任务恒为 `ApprovalRequired=true`（落 `pending_approval`）。
+2. ~~`internal/controlplane/automation_eval.go` 的 AI 自动化路径以 `AutoExecute: true` 调用，绕过前端确认。~~ **已收口**：直接下发的函数 `executeRemediationPlan` 已**删除**（旁路结构上不存在），改为经同一条提案路径提交待审批任务。
+3. ~~模型提供的 `Safety.RiskLevel`/`RequiresConfirm` 仍参与是否下发的判断；这不是确定性风险裁决。~~ **已收口**：新增 `internal/aiops/risk.go` 确定性裁决器，模型等级只升不降；危险命令直接剔除而非"标高危照发"。
+4. 告警域目前只有 `ack`/`silence`；LEVEE 的 `/resolution` 调用得到 404，无法闭环。**（P0-2）**
+5. `feat/alert-resolution` worktree 有未合并的 Resolution 端点草案；字段仍是旧 `success`/`outcome` 语义，需要按 v1 对齐，不能直接宣称完成。**（P0-2）**
+6. ~~前端 `autoExecute` 勾选与确认框只是交互，不是可审计审批。~~ **已收口**：勾选框与"自动执行"按钮已移除，改为"提交待审批"；且按钮可用性不再取决于模型输出的 `requiresConfirm`（模型不能自己解除确认要求）。
 
 ## 3. P0-0：安全止血
 
@@ -41,6 +43,24 @@ OpsMesh 保持“私有化网段运维自动化控制面”的身份：
 | OPS-UI-P0-01 | 告警详情显示“AI 提案/证据/待治理”，不显示为已执行 | 用户能区分事实、推断、提案、审批状态 |
 
 P0-0 可用 feature flag 临时兜底，但默认值必须是关闭/仅提案；flag 不得被模型或请求体篡改。
+
+### 3.1 P0-0 实施状态（2026-12-02）
+
+| ID | 实施结果 | 证据 |
+| --- | --- | --- |
+| OPS-AI-P0-01 | **已实施**。AI 只有一条落地路径 `SubmitRemediationProposal`：创建的任务恒为 `ApprovalRequired=true` ⇒ 落 `pending_approval` ⇒ agent 领不到。`ExecuteRemediation` 降级为预检（不创建任务）；控制面里那个直接下发任务的 `executeRemediationPlan` 函数已**删除**（旁路结构上不存在，而非开关关着）。 | `internal/aiops/risk.go`、`internal/aiops/aiops.go`（`SubmitRemediationProposal`）、`internal/controlplane/automation_eval.go`（`submitRemediationProposal`）、测试 `TestP0_01_*`（提案任务不可被 `ClaimTask` 领取） |
+| OPS-AI-P0-02 | **已实施**。自动化规则的 AI 分支不再下发任何任务，改为提交待审批提案 + 落 `automation_executions` 记录（status=`proposed`）+ 审计事件 `ai_remediation_proposed`。 | `internal/controlplane/automation_eval.go`、测试 `TestP0_01_NoDirectDispatchHelperRemains`（结构断言：直接下发函数不得复活） |
+| OPS-AI-P0-03 | **已实施**。新增确定性裁决器 `internal/aiops/risk.go`：命令内容/类型/目标数由本地模式表判定；**模型等级只升不降**（模型 high 不会被降成 low，模型 low 也不能把确定性判定的高危降级）；`RequiresConfirm` 不再是"放行"条件（此前逻辑倒置：`RequiresConfirm=true` 反而要求 `AutoExecute=true` 才通过）。 | `internal/aiops/risk.go`、`internal/aiops/risk_test.go`（9 例）、测试 `TestP0_03_ModelCannotDowngradeDeterministicRisk` |
+| OPS-AI-P0-04 | **已实施**。API 收到 `autoExecute=true` 返回 **400 + 稳定错误码 `auto_execute_removed` + 替代路径 `POST /api/v1/aiops/propose`**（旧调用方得到可理解的失败，而不是静默降级）。前端移除"自动执行"勾选与"执行修复"按钮，改为"提交待审批"；按钮可用性不再依赖模型输出的 `requiresConfirm`。 | `internal/aiops/handler.go`、测试 `TestP0_04_HandlerRejectsAutoExecuteWithStableCode`；`web/enterprise/src/views/AIOpsView.vue`、`src/api/aiops.js` |
+| OPS-UI-P0-01 | **部分实施**。AIOps 页已区分"方案 / 提案 / 待审批"：结果区显示 `pending_approval` / `blocked` 状态，标题与提示改为"提交待审批"，执行历史按提案呈现（并修正了历史面板读 `rec.ID` 而后端返回 `rec.id` 的既有问题）。**告警详情页的"AI 提案/证据/待治理"分区仍待实施**（属 P0-2 的 OPS-RES-P0-03）。 | `web/enterprise/src/views/AIOpsView.vue`、`src/i18n/locales/{zh,en}/ai.json` |
+
+**新增护栏（超出计划表，作为防回归的门禁）**：
+
+- `TestP0_04_NoAutoExecuteTrueInProductionCode`：源码扫描全仓生产代码，出现 `AutoExecute: true` 即判红 —— 行为测试只覆盖已知调用点，扫描覆盖新增路径。
+- `TestP0_01_NoDirectDispatchHelperRemains`：直接下发函数不得复活。
+- 前端 `AIOpsView_execute.spec.js`：断言源码里不再出现 `v-model="*autoExecute"` 与 `autoExecute: true`。
+
+**未随 P0-0 一并收口（留给后续）**：`aiops.execute` 端点保留为预检（前端不调用，脚本/外部调用方可用）；`ExecuteRemediations` 统计项恒为 0（保留字段以示"自动执行已退役"），新增 `proposedRemediations` 作为主路径计数。
 
 ## 4. P0-1：路由与提案提交
 
