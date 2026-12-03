@@ -141,7 +141,14 @@ func TestSecretCryptoLegacyAndFailurePaths(t *testing.T) {
 	if _, _, err := secretcrypto.Decrypt(deriveKey("another-key"), enc); err == nil {
 		t.Fatal("错密钥解密应报错，却成功了")
 	}
-	tampered := enc[:len(enc)-2] + "AB"
+	tamperedSuffix := "AB"
+	if strings.HasSuffix(enc, tamperedSuffix) {
+		tamperedSuffix = "CD"
+	}
+	tampered := enc[:len(enc)-2] + tamperedSuffix
+	if tampered == enc {
+		t.Fatal("篡改用例必须真正改变密文")
+	}
 	if _, _, err := secretcrypto.Decrypt(key, tampered); err == nil {
 		t.Fatal("被篡改的密文解密应报错（GCM 认证失败），却成功了")
 	}
