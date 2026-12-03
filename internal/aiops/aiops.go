@@ -308,6 +308,10 @@ type ProposeRemediationRequest struct {
 	Evidence    []proto.ResolutionEvidenceRef `json:"evidence,omitempty"`
 	RequestedBy *proto.ProposalPrincipal      `json:"requestedBy,omitempty"`
 	Environment string                        `json:"environment,omitempty"`
+	// MySQLReplication optionally supplies a fresh SHOW SLAVE STATUS
+	// observation. It is converted into bounded evidence before planning;
+	// raw status text is never included in the proposal or outbox payload.
+	MySQLReplication *MySQLReplicationObservation `json:"mysqlReplication,omitempty"`
 }
 
 // ProposalResult 是完整 ChangeProposal 及其确定性路由/风险信息。
@@ -319,6 +323,10 @@ type ProposalResult struct {
 	ApprovalRequired bool                  `json:"approvalRequired"`
 	Blocked          int                   `json:"blocked"`
 	Delivery         *ProposalDeliveryInfo `json:"delivery,omitempty"`
+	// MySQLReplication is the bounded fact projection attached to the
+	// proposal, exposed so an operator can inspect lag/thread/GTID evidence
+	// without seeing raw connection details.
+	MySQLReplication *MySQLReplicationFacts `json:"mysqlReplication,omitempty"`
 }
 
 // ProposalDeliveryInfo is the observable outbox state for a high-risk
@@ -347,6 +355,29 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		return nil, fmt.Errorf("aiops: proposal request or plan is nil")
 	}
 	plan := req.Plan
+	var replicationFacts *MySQLReplicationFacts
+	if req.MySQLReplication != nil {
+		facts, item, err := NewMySQLReplicationEvidence(req.MySQLReplication)
+		if err != nil {
+			return nil, err
+		}
+		// Work on a copy: the caller's request and evidence slice must not be
+		// mutated by proposal assembly. Duplicate evidence IDs are collapsed.
+		reqCopy := *req
+		reqCopy.Evidence = append([]proto.ResolutionEvidenceRef(nil), req.Evidence...)
+		duplicate := false
+		for _, existing := range reqCopy.Evidence {
+			if existing.EvidenceID == item.EvidenceID {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			reqCopy.Evidence = append(reqCopy.Evidence, *item)
+		}
+		req = &reqCopy
+		replicationFacts = facts
+	}
 	assessment := AssessPlan(plan, defaultMaxPlanCommands)
 	kept, blocked := FilterBlockedCommands(plan)
 	proposal, digest, err := buildChangeProposal(e, req, plan, assessment, kept)
@@ -355,7 +386,7 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 	}
 	result := &ProposalResult{
 		Proposal: proposal, ProposalDigest: digest, Risk: assessment,
-		ApprovalRequired: true, Blocked: len(blocked),
+		ApprovalRequired: true, Blocked: len(blocked), MySQLReplication: replicationFacts,
 	}
 	if proposal.RoutingContext.Route == proto.ProposalRouteLEVEE {
 		delivery, derr := e.enqueueProposalDelivery(ctx, req, proposal, digest)
