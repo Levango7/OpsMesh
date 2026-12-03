@@ -12,6 +12,15 @@ import (
 
 const aiChangeOutboxColumns = `tenant_id, kind, idempotency_key, revision, content_digest, payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
 
+// aiChangeClaimablePredicate is shared by the candidate read and the fencing
+// UPDATE so both evaluate exactly the same eligibility rules.
+const aiChangeClaimablePredicate = `((status IN ('pending','retry','unknown') AND (next_attempt_at IS NULL OR next_attempt_at<=?))
+	OR (status='sending' AND (lease_expires_at IS NULL OR lease_expires_at<=?)))`
+
+// aiChangeClaimAttempts bounds the optimistic claim loop. A lost race means
+// another replica took this row, not that the queue is empty.
+const aiChangeClaimAttempts = 8
+
 // aiChangeOutboxListColumns keeps the list query out of the payload column.
 // A status query must not read 100 rows of up to 1 MiB each; single-record
 // reads still use aiChangeOutboxColumns.
@@ -222,51 +231,51 @@ func (s *SQLStore) ClaimNextAIChange(ctx context.Context, owner string, now, lea
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	record, err := scanAIChangeOutbox(tx.QueryRowContext(ctx, // #nosec G701 -- fixed columns/conditions; values are bound
-		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox
-		 WHERE (status IN ('pending','retry','unknown') AND (next_attempt_at IS NULL OR next_attempt_at<=?))
-		    OR (status='sending' AND (lease_expires_at IS NULL OR lease_expires_at<=?))
-		 ORDER BY created_at ASC, idempotency_key ASC LIMIT 1 FOR UPDATE SKIP LOCKED`),
-		now, now))
-	if err == sql.ErrNoRows {
-		if err := tx.Commit(); err != nil {
+	// Claim optimistically instead of `SELECT ... ORDER BY ... FOR UPDATE
+	// SKIP LOCKED`: MySQL may satisfy the ORDER BY with a filesort, and a
+	// locking read locks every candidate row it scans before LIMIT is
+	// applied. Concurrent claimers then SKIP all candidates, so a sweep only
+	// claims one row. The UPDATE below repeats the eligibility predicate and
+	// fences on lease_epoch, so a lost race is retried, never stolen.
+	selectStmt := s.dialect.ConvertPlaceholders(
+		`SELECT ` + aiChangeOutboxColumns + ` FROM ai_change_outbox WHERE ` + aiChangeClaimablePredicate +
+			` ORDER BY created_at ASC, idempotency_key ASC LIMIT 1`)
+	updateStmt := s.dialect.ConvertPlaceholders(
+		`UPDATE ai_change_outbox
+		 SET status='sending', lease_epoch=?, lease_owner=?, lease_expires_at=?, updated_at=?
+		 WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_epoch=? AND ` + aiChangeClaimablePredicate)
+	for attempt := 0; attempt < aiChangeClaimAttempts; attempt++ {
+		record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns/conditions; values are bound
+			selectStmt, now, now))
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		if err != nil {
 			return nil, err
 		}
-		return nil, nil
+		nextEpoch := record.LeaseEpoch + 1
+		updated, err := s.db.ExecContext(ctx, updateStmt, // #nosec G701 -- fixed conditional update; values are bound
+			nextEpoch, owner, leaseUntil, now, record.TenantID, record.Kind, record.IdempotencyKey, record.LeaseEpoch, now, now)
+		if err != nil {
+			return nil, err
+		}
+		affected, err := updated.RowsAffected()
+		if err != nil {
+			return nil, err
+		}
+		if affected != 1 {
+			// Another claimer won this candidate between the read and the
+			// epoch-fenced update; read the next candidate.
+			continue
+		}
+		record.Status = model.AIChangeStatusSending
+		record.LeaseEpoch = nextEpoch
+		record.LeaseOwner = owner
+		record.LeaseExpiresAt = leaseUntil.UTC()
+		record.UpdatedAt = now.UTC()
+		return record, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	nextEpoch := record.LeaseEpoch + 1
-	updated, err := tx.ExecContext(ctx, // #nosec G701 -- fixed conditional update; values are bound
-		s.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox
-		 SET status='sending', lease_epoch=?, lease_owner=?, lease_expires_at=?, updated_at=?
-		 WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_epoch=?`),
-		nextEpoch, owner, leaseUntil, now, record.TenantID, record.Kind, record.IdempotencyKey, record.LeaseEpoch)
-	if err != nil {
-		return nil, err
-	}
-	affected, err := updated.RowsAffected()
-	if err != nil {
-		return nil, err
-	}
-	if affected != 1 {
-		return nil, model.ErrAIChangeLeaseConflict
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	record.Status = model.AIChangeStatusSending
-	record.LeaseEpoch = nextEpoch
-	record.LeaseOwner = owner
-	record.LeaseExpiresAt = leaseUntil.UTC()
-	record.UpdatedAt = now.UTC()
-	return record, nil
+	return nil, nil
 }
 
 func (s *SQLStore) CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, key, owner string, epoch int64, outcome model.AIChangeOutcome) (*model.AIChangeOutboxRecord, error) {
