@@ -263,6 +263,21 @@ func (s *Server) handleUserRouting(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// userTenantVisible 判定目标用户是否对调用者可见/可操作，与 getUser 的租户口径一致：
+// 平台租户（default）可操作任意租户用户；非平台租户仅可操作本租户用户。
+// 调用方对不可见目标一律回 404，避免泄露他租户账号是否存在。
+// requirePermission 只校验权限不做租户比对，所有按 ID 操作用户的写路径都必须过这一层。
+func userTenantVisible(caller *store.User, target *store.User) bool {
+	if caller == nil || target == nil {
+		return false
+	}
+	callerTenant := tenantOrDefault(caller.TenantID)
+	if callerTenant == store.DefaultTenantID {
+		return true
+	}
+	return tenantOrDefault(target.TenantID) == callerTenant
+}
+
 // getUser 处理 GET /api/v1/users/{id}：返回单个用户（与列表用户项同字段形态，
 // PasswordHash 打码；需 user:read 权限）。
 //
@@ -307,6 +322,10 @@ func (s *Server) handleApproveUser(w http.ResponseWriter, r *http.Request, id st
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
+	if !userTenantVisible(caller, existing) {
+		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+		return
+	}
 	if existing.Status != "pending" {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "user is not pending (current status: " + existing.Status + ")"})
 		return
@@ -346,6 +365,10 @@ func (s *Server) handleRejectUser(w http.ResponseWriter, r *http.Request, id str
 	}
 	existing := s.store.GetUser(id)
 	if existing == nil {
+		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+		return
+	}
+	if !userTenantVisible(caller, existing) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
@@ -459,6 +482,11 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, id str
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
+	// 先校验原目标归属，再允许平台租户做租户迁移；否则非平台租户可读写他租户账号。
+	if !userTenantVisible(caller, existing) {
+		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+		return
+	}
 	// 租户迁移（P0-6）：与创建同规则——仅平台租户调用者可跨租户指派；非平台租户的调用者
 	// 只能把用户留在自己租户（显式指定他租户 → 403）。空值=不改租户。
 	if body.TenantID != "" {
@@ -496,6 +524,10 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, id str
 	}
 	target := s.store.GetUser(id)
 	if target == nil {
+		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
+		return
+	}
+	if !userTenantVisible(caller, target) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}

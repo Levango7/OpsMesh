@@ -316,6 +316,27 @@ func testAIChangeOutboxConcurrentClaim(t *testing.T, dsn string) {
 		}
 		seen[key] = struct{}{}
 	}
+	if len(seen) > 2 || errs != 0 {
+		t.Fatalf("unique claims=%d errs=%d, want at most 2/0", len(seen), errs)
+	}
+	// SKIP LOCKED 的合法时序：一个并发调用可以因为另一事务正持有行锁而
+	// 返回空，这不等于该记录永久不可领取。生产 worker 会在下一轮继续 drain；
+	// 测试也做同样的事，仍要求最终两条都各被领取一次且没有重复。
+	for len(seen) < 2 {
+		now := time.Now().UTC()
+		record, err := st1.ClaimNextAIChange(context.Background(), "claim-drain", now, now.Add(2*time.Second))
+		if err != nil {
+			t.Fatalf("drain claim error: %v", err)
+		}
+		if record == nil {
+			break
+		}
+		key := record.TenantID + "/" + record.IdempotencyKey
+		if _, dup := seen[key]; dup {
+			t.Errorf("record %s claimed twice (concurrent + drain)", key)
+		}
+		seen[key] = struct{}{}
+	}
 	if len(seen) != 2 || errs != 0 {
 		t.Fatalf("unique claims=%d errs=%d, want 2/0", len(seen), errs)
 	}
