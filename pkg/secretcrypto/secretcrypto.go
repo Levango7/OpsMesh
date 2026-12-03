@@ -83,7 +83,9 @@ func Decrypt(key []byte, stored string) (plaintext string, legacy bool, err erro
 	if err != nil {
 		return "", false, err
 	}
-	data, err := base64.StdEncoding.DecodeString(raw)
+	// Strict：拒绝 trailing padding bits 非零的 base64 变体，避免同一密文存在
+	// 多个合法字符串表示（密文可塑性），同时让篡改测试不再因尾字符变体而假绿。
+	data, err := base64.StdEncoding.Strict().DecodeString(raw)
 	if err != nil {
 		return "", false, fmt.Errorf("密文 base64 解码失败: %w", err)
 	}
@@ -114,7 +116,7 @@ func DecryptLegacyUnprefixed(key []byte, stored string) (plaintext string, ok bo
 	if err != nil {
 		return "", false
 	}
-	data, err := base64.StdEncoding.DecodeString(stored)
+	data, err := base64.StdEncoding.Strict().DecodeString(stored)
 	if err != nil {
 		return "", false
 	}

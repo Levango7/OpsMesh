@@ -62,9 +62,15 @@ func (s *Server) handleInstallSh(w http.ResponseWriter, r *http.Request) {
 		TenantID: "default", UserID: s.clientIP(r), Action: "bootstrap_install_sh", Target: "/install.sh",
 		Detail: "remote=" + r.RemoteAddr,
 	})
+	script, err := provision.InstallScript(s.cfg.AdvertiseAddr, version.Version)
+	if err != nil {
+		logx.Error(r.Context(), "controlplane: handleInstallSh 生成安装脚本失败（advertise/version 配置非法）", err)
+		paginate.JSONError(w, http.StatusInternalServerError, "install script configuration is invalid")
+		return
+	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	if _, err := w.Write([]byte(provision.InstallScript(s.cfg.AdvertiseAddr, version.Version))); err != nil {
+	if _, err := w.Write([]byte(script)); err != nil {
 		logx.Error(r.Context(), "controlplane: handleInstallSh 写安装脚本失败", err)
 	}
 }

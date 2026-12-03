@@ -774,9 +774,14 @@ func (g *Gateway) handleInstallSh(w http.ResponseWriter, r *http.Request) {
 	if advertise == "" {
 		advertise = "http://127.0.0.1:8081"
 	}
+	script, err := provision.InstallScript(advertise, "device-svc")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "install script configuration is invalid")
+		return
+	}
 	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(provision.InstallScript(advertise, "device-svc")))
+	_, _ = w.Write([]byte(script))
 }
 
 // handleProvisionRegister 处理 POST /api/v1/provision/register：token 消费注册端点（D3-d）。
