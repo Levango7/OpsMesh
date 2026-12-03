@@ -5184,16 +5184,18 @@ aio-svc 的 5 个引擎（异常检测 / 根因 / 降噪 / 预测 / 巡检）+ G
 
 - **证据必填**：`alert` 与 `evidence` 至少一项；没有证据、证据/提案过期、目标为空、所有命令被禁止、包含连接串凭据/私钥等情况返回 `422`，不是可忽略的内部错误。
 - **响应**：`proposal`（完整 v1 对象）、`proposal_digest`、确定性 `risk`、`approvalRequired=true` 与被拦截命令数 `blocked`。`proposal_digest=SHA-256(JCS(proposal))`，不是可伪造的执行授权。
-- **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。持久 outbox 已在本切片交付；LEVEE 提交 worker 与真实重试尚未交付。
+- **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。高危提案自动进入持久 outbox；响应的 `delivery={id,state,attempts,lastError?}` 描述投递事实，不代表审批或执行。
+- **投递 worker**：配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` + `OPSMESH_AIOPS_LEVEE_API_TOKEN` 后，控制面用租约 + fencing 领取 outbox 记录并提交 LEVEE；5xx/网络/408/425/429 指数退避，其余 4xx（含 302 重定向）终态失败。端点已配置但令牌缺失时 worker 不启动，记录保持 `pending`。可用 `OPSMESH_AIOPS_LEVEE_TIMEOUT|OUTBOX_INTERVAL|MAX_ATTEMPTS` 调整。**multi-schema 模式暂不启动 worker**：当前只有一个租户绑定的 LEVEE 令牌，跨租户领取会把其他租户记录打成失败；需按租户令牌支持后再开启，记录保持 pending，不会丢。
+- **审批人不许模型编造**：只有配置 `OPSMESH_AIOPS_LEVEE_APPROVERS=alice,bob`（至少两个人类身份）时，高危 workflow 才声明 `approval.level=high`；未配置时 LEVEE 返回 `needs_repair/approval_floor_unmet`，不会落成默认单人标准审批。
 - **草稿**：`workflow_draft` 仅含确定性过滤后的命令，`rollback_draft` 未提供可信回滚时明确为 `MANUAL_ROLLBACK_REQUIRED`，不会伪造可自动回滚能力。
 - **兼容**：`POST /api/v1/aiops/execute` 仍只做预检，`autoExecute=true` 返回 `auto_execute_removed`，不会被解释成审批或 L3。
 
-#### `POST /api/v1/aiops/outbox`：持久化 v1 Proposal（不出网）
+#### `POST /api/v1/aiops/outbox`：持久化 v1 Proposal（入队，worker 异步出网）
 
 把一份已生成的 `ai-change/v1` Proposal 写入当前租户的持久 outbox。**只入队**：不创建 OpsMesh 任务、不调用 LEVEE、不接受 `autoExecute` 或任何执行授权字段。请求体上限 1 MiB，必须是完整 Proposal；`X-Tenant-ID` 必须与提案 `tenant_id` 一致，且 `source.system` 必须为 `opsmesh`。当前只接收 `routing_context.route=levee` 的提案，`opsmesh_local` 提案不进入 LEVEE outbox。
 
 - **去重**：以 `(tenant_id, kind, idempotency_key)` 为唯一键。同 revision 且同 `SHA-256(JCS(proposal))` 的重放返回 `200` + `duplicate=true`，不会产生第二条；同键但 revision 或内容摘要不同返回 `409 idempotency_conflict`。
-- **状态**：首次写入返回 `201`，记录初始为 `pending`；租约与重试 worker 属下一刀，当前 API 不触发投递。`unknown` 会保留并可重试，`delivered`/`failed` 是终态。
+- **状态**：首次写入返回 `201`，记录初始为 `pending`；worker 领取时为 `sending`，成功后 `delivered`（LEVEE 返回合法 Acceptance，不等于审批/执行），不可重试错误或达到最大尝试次数为 `failed`，可重试错误为 `retry`，结果不确定为 `unknown` 并可在下一次租约后重试。HTTP 重定向一律拒绝，避免 bearer/body 被转发。
 - **错误**：租户不匹配 `403 tenant_mismatch`；过期/证据过期/凭据材料/契约不合法/超出 1 MiB `400`；outbox 未接线 `503`，数据库故障 `500`。错误响应不回显提案正文或数据库细节。
 
 #### `GET /api/v1/aiops/outbox`：查询当前租户投递状态

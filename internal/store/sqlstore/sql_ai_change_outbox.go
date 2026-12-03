@@ -210,6 +210,65 @@ func (s *SQLStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key
 	return record, err
 }
 
+func (s *SQLStore) ClaimNextAIChange(ctx context.Context, owner string, now, leaseUntil time.Time) (*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if owner == "" {
+		return nil, fmt.Errorf("lease owner is required")
+	}
+	if !leaseUntil.After(now) {
+		return nil, fmt.Errorf("lease expiry must be in the future")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	record, err := scanAIChangeOutbox(tx.QueryRowContext(ctx, // #nosec G701 -- fixed columns/conditions; values are bound
+		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox
+		 WHERE (status IN ('pending','retry','unknown') AND (next_attempt_at IS NULL OR next_attempt_at<=?))
+		    OR (status='sending' AND (lease_expires_at IS NULL OR lease_expires_at<=?))
+		 ORDER BY created_at ASC, idempotency_key ASC LIMIT 1 FOR UPDATE SKIP LOCKED`),
+		now, now))
+	if err == sql.ErrNoRows {
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	nextEpoch := record.LeaseEpoch + 1
+	updated, err := tx.ExecContext(ctx, // #nosec G701 -- fixed conditional update; values are bound
+		s.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox
+		 SET status='sending', lease_epoch=?, lease_owner=?, lease_expires_at=?, updated_at=?
+		 WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_epoch=?`),
+		nextEpoch, owner, leaseUntil, now, record.TenantID, record.Kind, record.IdempotencyKey, record.LeaseEpoch)
+	if err != nil {
+		return nil, err
+	}
+	affected, err := updated.RowsAffected()
+	if err != nil {
+		return nil, err
+	}
+	if affected != 1 {
+		return nil, model.ErrAIChangeLeaseConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	record.Status = model.AIChangeStatusSending
+	record.LeaseEpoch = nextEpoch
+	record.LeaseOwner = owner
+	record.LeaseExpiresAt = leaseUntil.UTC()
+	record.UpdatedAt = now.UTC()
+	return record, nil
+}
+
 func (s *SQLStore) CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, key, owner string, epoch int64, outcome model.AIChangeOutcome) (*model.AIChangeOutboxRecord, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("database not available")

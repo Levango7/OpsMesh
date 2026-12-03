@@ -194,6 +194,12 @@
         <div class="result-row"><span>{{ $t('aiops.evidence') }}:</span> {{ proposalResult.proposal.evidence.length }}</div>
         <div class="result-row"><span>{{ $t('aiops.target_count') }}:</span> {{ proposalResult.proposal.target_scope.targets.length }}</div>
         <div class="result-row"><span>{{ $t('aiops.expires_at') }}:</span> {{ proposalResult.proposal.expires_at }}</div>
+        <div v-if="proposalResult.delivery" class="result-row" data-testid="aiops-proposal-delivery">
+          <span>{{ $t('aiops.delivery_state') }}:</span> {{ proposalResult.delivery.state }}
+          <span v-if="proposalResult.delivery.id" class="muted"> · {{ $t('aiops.delivery_id') }}: </span>
+          <code v-if="proposalResult.delivery.id">{{ proposalResult.delivery.id }}</code>
+          <span v-if="proposalResult.delivery.lastError" class="muted"> · {{ proposalResult.delivery.lastError }}</span>
+        </div>
       </div>
 
       <div v-if="executeResults.length" class="result-box">

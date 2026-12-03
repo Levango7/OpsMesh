@@ -122,6 +122,54 @@ func TestAIChangeOutboxMemoryStaleLeaseRecovery(t *testing.T) {
 	}
 }
 
+func TestAIChangeOutboxMemoryClaimNextAcrossTenants(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	first := outboxFixture("tenant-a")
+	first.IdempotencyKey = "claim-a"
+	second := outboxFixture("tenant-b")
+	second.IdempotencyKey = "claim-b"
+	for _, rec := range []*model.AIChangeOutboxRecord{first, second} {
+		if _, _, err := st.EnqueueAIChange(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now().UTC().Add(time.Second)
+	a, err := st.ClaimNextAIChange(ctx, "worker-1", now, now.Add(time.Minute))
+	if err != nil || a == nil {
+		t.Fatalf("first claim=%+v err=%v", a, err)
+	}
+	b, err := st.ClaimNextAIChange(ctx, "worker-2", now.Add(time.Second), now.Add(2*time.Minute))
+	if err != nil || b == nil {
+		t.Fatalf("second claim=%+v err=%v", b, err)
+	}
+	if a.IdempotencyKey == b.IdempotencyKey {
+		t.Fatalf("two workers claimed the same record: %s", a.IdempotencyKey)
+	}
+	if a.TenantID == b.TenantID {
+		t.Fatalf("claim should cross tenants, got %s/%s", a.TenantID, b.TenantID)
+	}
+	none, err := st.ClaimNextAIChange(ctx, "worker-3", now.Add(2*time.Second), now.Add(3*time.Minute))
+	if err != nil || none != nil {
+		t.Fatalf("live leases must not be stolen: %+v err=%v", none, err)
+	}
+
+	// A retry scheduled into the future is not due until its next_attempt_at.
+	firstOutcome := model.AIChangeOutcome{Status: model.AIChangeStatusRetry,
+		LastError: "temporary", NextAttemptAt: now.Add(30 * time.Second)}
+	if _, err := st.CompleteAIChangeAttempt(ctx, a.TenantID, a.Kind, a.IdempotencyKey, "worker-1", a.LeaseEpoch, firstOutcome); err != nil {
+		t.Fatal(err)
+	}
+	early, err := st.ClaimNextAIChange(ctx, "worker-3", now.Add(5*time.Second), now.Add(2*time.Minute))
+	if err != nil || early != nil {
+		t.Fatalf("retry claimed before due: %+v err=%v", early, err)
+	}
+	due, err := st.ClaimNextAIChange(ctx, "worker-3", now.Add(31*time.Second), now.Add(2*time.Minute))
+	if err != nil || due == nil {
+		t.Fatalf("due retry not claimed: %+v err=%v", due, err)
+	}
+}
+
 func TestAIChangeOutboxMemoryValidation(t *testing.T) {
 	st := NewMemoryStore()
 	for _, record := range []*model.AIChangeOutboxRecord{

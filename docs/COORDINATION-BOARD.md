@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  (无)
+  internal/store/model/ai_change_outbox.go,internal/store/memory/ai_change_outbox.go,internal/store/memory/ai_change_outbox_test.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,internal/store/multischema/ai_change_outbox.go,internal/aiops/aiops.go,internal/aiops/llm.go,internal/aiops/change_proposal.go,internal/aiops/levee_client.go,internal/aiops/proposal_delivery_test.go,internal/controlplane/server.go,internal/controlplane/server_lifecycle.go,internal/controlplane/ai_proposal_outbox.go,internal/controlplane/ai_proposal_outbox_test.go,internal/config/config.go,web/enterprise/src/views/AIOpsView.vue,web/enterprise/src/views/__tests__/AIOpsView_execute.spec.js,web/enterprise/src/api/aiops.js,web/enterprise/src/i18n/,docs/api-reference.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md,docs/COORDINATION-BOARD.md <- zcode  (ttl=24h by zcode)
 
 TASKS:
   (无)

@@ -125,6 +125,8 @@
     "risk_floor": "风险下限",
     "target_count": "目标数",
     "expires_at": "过期时间",
+    "delivery_state": "LEVEE 投递状态",
+    "delivery_id": "投递记录",
     "nl_title": "自然语言转任务",
     "nl_run": "生成",
     "nl_input": "自然语言描述",
