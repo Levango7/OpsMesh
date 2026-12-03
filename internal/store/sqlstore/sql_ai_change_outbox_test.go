@@ -257,6 +257,70 @@ func testAIChangeOutboxConcurrentAcquire(t *testing.T, dsn string) {
 	}
 }
 
+func testAIChangeOutboxConcurrentClaim(t *testing.T, dsn string) {
+	st1, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st1.DB().Close() })
+	st2, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st2.DB().Close() })
+	if _, err := st1.DB().Exec(`DELETE FROM ai_change_outbox`); err != nil {
+		t.Fatalf("clear outbox: %v", err)
+	}
+	suffix := time.Now().UnixNano()
+	for i := 0; i < 2; i++ {
+		rec := sqlOutboxFixture("t-claim", fmt.Sprintf("claim-%d-%d", suffix, i))
+		if _, _, err := st1.EnqueueAIChange(context.Background(), rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const callers = 8
+	start := make(chan struct{})
+	type result struct {
+		record *model.AIChangeOutboxRecord
+		err    error
+	}
+	results := make(chan result, callers)
+	for i := 0; i < callers; i++ {
+		go func(i int) {
+			<-start
+			store := st1
+			if i%2 == 1 {
+				store = st2
+			}
+			now := time.Now().UTC()
+			record, err := store.ClaimNextAIChange(context.Background(), fmt.Sprintf("claim-worker-%d", i), now, now.Add(2*time.Second))
+			results <- result{record: record, err: err}
+		}(i)
+	}
+	close(start)
+	seen := map[string]struct{}{}
+	errs := 0
+	for i := 0; i < callers; i++ {
+		got := <-results
+		if got.err != nil {
+			t.Errorf("claim error: %v", got.err)
+			errs++
+			continue
+		}
+		if got.record == nil {
+			continue
+		}
+		key := got.record.TenantID + "/" + got.record.IdempotencyKey
+		if _, dup := seen[key]; dup {
+			t.Errorf("record %s claimed twice", key)
+		}
+		seen[key] = struct{}{}
+	}
+	if len(seen) != 2 || errs != 0 {
+		t.Fatalf("unique claims=%d errs=%d, want 2/0", len(seen), errs)
+	}
+}
+
 func TestSQLAIChangeOutboxMySQL(t *testing.T) {
 	dsn := os.Getenv("OPSMESH_TEST_MYSQL_DSN")
 	if dsn == "" {
@@ -265,6 +329,7 @@ func TestSQLAIChangeOutboxMySQL(t *testing.T) {
 	testAIChangeOutboxBackend(t, dsn)
 	testAIChangeOutboxConcurrentRetry(t, dsn)
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
+	testAIChangeOutboxConcurrentClaim(t, dsn)
 }
 
 func TestSQLAIChangeOutboxPostgres(t *testing.T) {
@@ -275,4 +340,5 @@ func TestSQLAIChangeOutboxPostgres(t *testing.T) {
 	testAIChangeOutboxBackend(t, dsn)
 	testAIChangeOutboxConcurrentRetry(t, dsn)
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
+	testAIChangeOutboxConcurrentClaim(t, dsn)
 }

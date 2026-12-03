@@ -65,6 +65,10 @@ type AIChangeOutboxStore interface {
 	ListAIChangeOutbox(ctx context.Context, tenantID string, limit int) ([]*AIChangeOutboxRecord, error)
 	// AcquireAIChangeLease atomically increments epoch only for an idle/expired record.
 	AcquireAIChangeLease(ctx context.Context, tenantID, kind, idempotencyKey, owner string, expiresAt time.Time) (*AIChangeOutboxRecord, error)
+	// ClaimNextAIChange leases the oldest due pending/retry/unknown record, or a
+	// sending record whose lease expired. It is the delivery worker's queue
+	// primitive: the worker does not know every tenant/key up front.
+	ClaimNextAIChange(ctx context.Context, owner string, now, leaseUntil time.Time) (*AIChangeOutboxRecord, error)
 	// CompleteAIChangeAttempt rejects stale owner/epoch writes. Unknown outcomes
 	// release the lease and remain persisted for a later retry.
 	CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, idempotencyKey, owner string, epoch int64, outcome AIChangeOutcome) (*AIChangeOutboxRecord, error)

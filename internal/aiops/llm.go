@@ -30,6 +30,9 @@ type Config struct {
 	Temperature float64  `json:"temperature"` // 默认 0.3
 	MaxTokens   int      `json:"maxTokens"`   // 默认 4096
 	Timeout     int      `json:"timeout"`     // 秒，默认 30
+	// LEVEEApprovers are operator-configured human approvers written into a
+	// high-risk proposal's workflow. The model never supplies these names.
+	LEVEEApprovers []string `json:"leveeApprovers,omitempty"`
 }
 
 // DefaultConfig 返回默认 AIOps 配置。

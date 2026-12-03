@@ -125,6 +125,8 @@
     "risk_floor": "Risk floor",
     "target_count": "Targets",
     "expires_at": "Expires at",
+    "delivery_state": "LEVEE delivery state",
+    "delivery_id": "Delivery record",
     "nl_title": "Natural Language to Task",
     "nl_run": "Generate",
     "nl_input": "Natural Language Description",

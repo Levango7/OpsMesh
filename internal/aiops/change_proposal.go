@@ -95,11 +95,21 @@ func proposalTargetBlock(hosts []string) string {
 	return fmt.Sprintf("target:\n  name: ai-remediation-targets\n  type: host\n  hosts: [%s]\n  min_count: 1\n  max_count: %d\n", strings.Join(quoted, ", "), len(hosts))
 }
 
-func proposalWorkflowDraft(plan *RemediationPlan, commands []RemediationCommand, hosts []string) string {
+func proposalWorkflowDraft(plan *RemediationPlan, commands []RemediationCommand, hosts []string, approvers []string) string {
 	var b strings.Builder
 	b.WriteString("name: " + strconv.Quote(plan.Title) + "\n")
 	b.WriteString("version: \"1.0\"\n")
 	b.WriteString(proposalTargetBlock(hosts))
+	if len(approvers) > 0 {
+		b.WriteString("approval:\n  level: high\n  approvers: [")
+		for i, name := range approvers {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(strconv.Quote(name))
+		}
+		b.WriteString("]\n")
+	}
 	b.WriteString("steps:\n")
 	for i, cmd := range commands {
 		fmt.Fprintf(&b, "  - name: %s\n", strconv.Quote(fmt.Sprintf("cmd-%d", i)))
@@ -187,9 +197,11 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 	proposalID := "proposal-" + hex.EncodeToString(identityHash[:])[:24]
 	route := proto.ProposalRouteOpsMeshLocal
 	reasonCodes := []string{"ai-generated-action", "risk-level-" + assessment.Level}
+	var workflowApprovers []string
 	if assessment.Level == RiskHigh {
 		route = proto.ProposalRouteLEVEE
 		reasonCodes = append(reasonCodes, "high-risk-change")
+		workflowApprovers = append([]string{}, e.cfg.LEVEEApprovers...)
 	}
 	riskHints := make([]proto.ProposalRiskHint, 0, len(assessment.Reasons))
 	for i, reason := range assessment.Reasons {
@@ -205,7 +217,7 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 			Model: proto.ProposalModelInfo{Provider: string(e.cfg.Provider), Model: e.cfg.Model, Version: "unspecified", PromptVersion: "remediation-v1",
 				PromptDigest: &proto.ResolutionDigest{Alg: "sha256", Value: hex.EncodeToString(promptHash[:])}, GeneratedAt: generatedAt},
 			ConfidenceSource: "model_self_report", ModelConfidence: nil, GeneratedAt: generatedAt},
-		ProposedChange: proto.ProposedChange{WorkflowDraft: proposalWorkflowDraft(plan, kept, hosts), RollbackDraft: proposalRollbackDraft(plan, hosts)},
+		ProposedChange: proto.ProposedChange{WorkflowDraft: proposalWorkflowDraft(plan, kept, hosts, workflowApprovers), RollbackDraft: proposalRollbackDraft(plan, hosts)},
 		RiskHints:      riskHints,
 		RoutingContext: proto.ProposalRoutingContext{Route: route, RiskFloor: assessment.Level, PolicyVersion: "opsmesh-ai-routing/2026-12-02", ReasonCodes: reasonCodes},
 		ExpiresAt:      expiresAt, IdempotencyKey: proposalID + "-v1",
