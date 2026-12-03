@@ -23,6 +23,11 @@ func (s *Server) startProposalOutboxLoop(ctx context.Context) {
 	if s.proposalOutbox == nil {
 		return
 	}
+	if s.cfg != nil && s.cfg.MultiSchema {
+		logx.Warn(ctx, "AI 高危提案 outbox 派发在 multi-schema 模式未启用：当前 LEVEE 客户端只有一个租户绑定令牌，跨租户领取会把其他租户记录打成失败",
+			"hint", "需要按租户配置各自的 service:opsmesh 令牌后再开启；记录保持 pending，不会丢")
+		return
+	}
 	if s.leveeClient == nil || !s.leveeClient.Configured() {
 		logx.Warn(ctx, "AI 高危提案 outbox 已持久化，但 LEVEE 端点或服务令牌未配置；提案会保持 pending，不会丢",
 			"hint", "设置 OPSMESH_AIOPS_LEVEE_ENDPOINT 与 OPSMESH_AIOPS_LEVEE_API_TOKEN 后重启即可续投")

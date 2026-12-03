@@ -5185,7 +5185,7 @@ aio-svc 的 5 个引擎（异常检测 / 根因 / 降噪 / 预测 / 巡检）+ G
 - **证据必填**：`alert` 与 `evidence` 至少一项；没有证据、证据/提案过期、目标为空、所有命令被禁止、包含连接串凭据/私钥等情况返回 `422`，不是可忽略的内部错误。
 - **响应**：`proposal`（完整 v1 对象）、`proposal_digest`、确定性 `risk`、`approvalRequired=true` 与被拦截命令数 `blocked`。`proposal_digest=SHA-256(JCS(proposal))`，不是可伪造的执行授权。
 - **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。高危提案自动进入持久 outbox；响应的 `delivery={id,state,attempts,lastError?}` 描述投递事实，不代表审批或执行。
-- **投递 worker**：配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` + `OPSMESH_AIOPS_LEVEE_API_TOKEN` 后，控制面用租约 + fencing 领取 outbox 记录并提交 LEVEE；5xx/网络/408/425/429 指数退避，其余 4xx（含 302 重定向）终态失败。端点已配置但令牌缺失时 worker 不启动，记录保持 `pending`。可用 `OPSMESH_AIOPS_LEVEE_TIMEOUT|OUTBOX_INTERVAL|MAX_ATTEMPTS` 调整。
+- **投递 worker**：配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` + `OPSMESH_AIOPS_LEVEE_API_TOKEN` 后，控制面用租约 + fencing 领取 outbox 记录并提交 LEVEE；5xx/网络/408/425/429 指数退避，其余 4xx（含 302 重定向）终态失败。端点已配置但令牌缺失时 worker 不启动，记录保持 `pending`。可用 `OPSMESH_AIOPS_LEVEE_TIMEOUT|OUTBOX_INTERVAL|MAX_ATTEMPTS` 调整。**multi-schema 模式暂不启动 worker**：当前只有一个租户绑定的 LEVEE 令牌，跨租户领取会把其他租户记录打成失败；需按租户令牌支持后再开启，记录保持 pending，不会丢。
 - **审批人不许模型编造**：只有配置 `OPSMESH_AIOPS_LEVEE_APPROVERS=alice,bob`（至少两个人类身份）时，高危 workflow 才声明 `approval.level=high`；未配置时 LEVEE 返回 `needs_repair/approval_floor_unmet`，不会落成默认单人标准审批。
 - **草稿**：`workflow_draft` 仅含确定性过滤后的命令，`rollback_draft` 未提供可信回滚时明确为 `MANUAL_ROLLBACK_REQUIRED`，不会伪造可自动回滚能力。
 - **兼容**：`POST /api/v1/aiops/execute` 仍只做预检，`autoExecute=true` 返回 `auto_execute_removed`，不会被解释成审批或 L3。

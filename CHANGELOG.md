@@ -9,7 +9,7 @@
 
 - **复用已合并 outbox 基座**：不新增第二套表/迁移；worker 通过 `ClaimNextAIChange` 领取 `pending/retry/unknown` 或租约过期的 `sending` 记录，使用既有 TTL + fencing epoch 完成/失败回写，旧 owner/epoch 无法覆盖。
 - **真实 LEVEE 提交**：配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` + `OPSMESH_AIOPS_LEVEE_API_TOKEN` 后异步提交；请求带 `X-Tenant-ID`，响应必须匹配 proposal_id/revision/tenant/digest，否则按失败处理。2xx 的 Acceptance 只记 `delivered`，不表示审批/执行。
-- **重试与终态**：5xx/网络/408/425/429 指数退避（上限 10m、默认 8 次），其余 4xx（含 302 重定向）终态 `failed`；端点已配置但令牌缺失时 worker 不启动，记录保持 `pending`。HTTP 重定向一律拒绝，避免 bearer/body 被转发。
+- **重试与终态**：5xx/网络/408/425/429 指数退避（上限 10m、默认 8 次），其余 4xx（含 302 重定向）终态 `failed`；端点已配置但令牌缺失时 worker 不启动，记录保持 `pending`。HTTP 重定向一律拒绝，避免 bearer/body 被转发。multi-schema 模式暂不启动 worker（当前只有一个租户绑定令牌），记录保持 pending。
 - **审批人**：`OPSMESH_AIOPS_LEVEE_APPROVERS` 配置的人类审批人才写入高危 workflow 的 `approval.level=high`；模型不编造审批人，未配置时 LEVEE 返回 `needs_repair`。
 - **前后端一致**：高风险 propose 响应增加 `delivery={id,state,attempts,lastError?}`；AIOps 页面展示投递状态与幂等记录 ID（outbox 状态查询仍走已合并的 `GET /api/v1/aiops/outbox`）。
 - **边界**：生产 mTLS claim 映射与 LEVEE `ApprovalManifest` 仍不在本切片；`delivery=delivered` 仅代表 LEVEE 返回合法 Acceptance。

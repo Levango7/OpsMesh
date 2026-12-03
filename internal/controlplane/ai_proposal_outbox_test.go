@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/aiops"
+	"github.com/Levango7/OpsMesh/internal/config"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -45,6 +46,23 @@ func proposalAcceptanceBody(rec *model.AIChangeOutboxRecord, state string) map[s
 		"errors":         []any{},
 		"received_at":    time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+func TestOutboxLoopSkipsMultiSchemaWithoutTenantTokens(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	_, _, err := st.EnqueueAIChange(ctx, proposalOutboxTestRecord())
+	require.NoError(t, err)
+	s := &Server{
+		cfg:            &config.Config{MultiSchema: true},
+		proposalOutbox: st,
+		leveeClient:    aiops.NewLEVEEClient("http://levee.invalid", "token", time.Second),
+	}
+	s.startProposalOutboxLoop(ctx)
+	got, err := st.AIChangeOutbox(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1-v1")
+	require.NoError(t, err)
+	assert.Equal(t, model.AIChangeStatusPending, got.Status,
+		"a single tenant-bound token must not drain other tenants' records")
 }
 
 func TestDrainProposalOutboxMarksDelivered(t *testing.T) {
