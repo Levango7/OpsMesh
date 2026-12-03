@@ -1665,3 +1665,6 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-12-04T21:48:36Z from=qoder scope=internal/controlplane/automation_eval.go,internal/controlplane/server.go,internal/controlplane/automation_test.go,docs/CLAIMS.md note=过期认领释放：核得 main 已落实 OPS-AI-P0-02（automation_eval 仅提交待审批提案，AutoExecute=false，submitRemediationProposal 不创建任务），本线不再重复改动
 [CLAIM] 2026-12-04T22:04:27Z from=qoder ttl=8h scope=internal/store/model/perm.go,internal/store/model/perm_aiops_semantics_test.go,docs/CLAIMS.md note=修正 aiops:write 权限描述仍宣称自动执行，与 P0-0 提案语义冲突；改为根因分析/修复方案生成/提案预检，并加结构守护测试
 [DONE] 2026-12-04T22:10:52Z from=qoder scope=internal/store/model/perm.go,internal/store/model/perm_aiops_semantics_test.go,docs/CLAIMS.md commit=7202ba554963a5406479b6227cced6c4d5e98f35 note=aiops:write 权限描述与 P0-0 提案语义对齐：去掉自动执行，改为根因分析/修复方案生成/提案预检；结构守护测试通过，变异反证（改回自动执行即判红）后恢复；internal/store/model 与 ./internal/store/... 全绿，go build ./... 通过
+[CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=internal/controlplane/ note=P4 anonymous route and empty-tenant fail-open closure
+[CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=services/ note=P4 tenant middleware fail-open closure across services
+[CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=pkg/provision/ note=B3 unblock Windows reserved port 9100 via dynamic listen port
