@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
@@ -46,6 +47,7 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/aiops/propose", h.authorize(h.handlePropose, "aiops:write", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/status", h.authorize(h.handleStatus, "aiops:read", "aiops:write"))
 	mux.HandleFunc("/api/v1/aiops/executions", h.authorize(h.handleExecutions, "aiops:read", "aiops:read"))
+	mux.HandleFunc("/api/v1/aiops/deliveries", h.authorize(h.handleDeliveries, "aiops:read", "aiops:read"))
 }
 
 func (h *Handler) authorize(fn http.HandlerFunc, readPerm, writePerm string) http.HandlerFunc {
@@ -280,7 +282,8 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, proto.ErrEvidenceExpired), errors.Is(err, proto.ErrProposalSecret), errors.Is(err, proto.ErrInvalidProposal):
 			h.respondError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			logx.Error(r.Context(), "AIOps 提案生成失败", err)
+			h.respondError(w, http.StatusInternalServerError, "proposal generation failed")
 		}
 		return
 	}
@@ -309,8 +312,41 @@ func (h *Handler) handleStatus(w http.ResponseWriter, r *http.Request) {
 			"proposedRemediations": stats.ProposedRemediations,
 		},
 		"lastErr": stats.LastErr,
+		"outbox": map[string]interface{}{
+			"available": h.eng.ProposalOutboxAvailable(),
+		},
 	}
 	h.respondJSON(w, http.StatusOK, resp)
+}
+
+// handleDeliveries returns the persisted high-risk proposal delivery queue.
+// State here describes transport only: accepted means LEVEE returned a
+// valid acceptance, not that a Change was approved or executed.
+func (h *Handler) handleDeliveries(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		h.respondError(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	tenantID := r.Header.Get("X-Tenant-ID")
+	if tenantID == "" {
+		tenantID = store.DefaultTenantID
+	}
+	limit := 100
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 500 {
+			limit = n
+		}
+	}
+	rows, err := h.eng.ProposalDeliveries(r.Context(), tenantID, limit)
+	if err != nil {
+		if errors.Is(err, ErrProposalOutboxUnavailable) {
+			h.respondError(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+		h.respondError(w, http.StatusInternalServerError, "list proposal deliveries failed")
+		return
+	}
+	h.respondJSON(w, http.StatusOK, map[string]interface{}{"deliveries": rows, "count": len(rows)})
 }
 
 // handleExecutions 返回执行历史。

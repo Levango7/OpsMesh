@@ -5184,9 +5184,16 @@ aio-svc 的 5 个引擎（异常检测 / 根因 / 降噪 / 预测 / 巡检）+ G
 
 - **证据必填**：`alert` 与 `evidence` 至少一项；没有证据、证据/提案过期、目标为空、所有命令被禁止、包含连接串凭据/私钥等情况返回 `422`，不是可忽略的内部错误。
 - **响应**：`proposal`（完整 v1 对象）、`proposal_digest`、确定性 `risk`、`approvalRequired=true` 与被拦截命令数 `blocked`。`proposal_digest=SHA-256(JCS(proposal))`，不是可伪造的执行授权。
-- **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。P0-3 的持久 outbox、LEVEE 提交和重试尚未在本切片交付。
+- **路由**：高危输出 `routing_context.route=levee`、`risk_floor=high`；其他为 `opsmesh_local`。
+- **高危投递（P0-3）**：`route=levee` 时响应增加 `delivery={id,state,attempts,lastError?}`。提案先写入持久 outbox（Memory/MySQL/PG 同一主键 `tenant+proposal_id+revision`），由控制面后台带租约与 fencing epoch 投递到 LEVEE；4xx（除 408/425/429）为终态 dead-letter，5xx/网络错误指数退避重试。`delivery.accepted` 只表示 LEVEE 返回了合法 Acceptance，不表示审批或执行。未配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` 时提案仍持久入队但不派发，状态保持 `pending`。
+- **审批人不得由模型虚构**：高危 `workflow_draft` 只有配置 `OPSMESH_AIOPS_LEVEE_APPROVERS=alice,bob`（至少两个人类身份）时才声明 `approval.level=high`；未配置时 LEVEE 返回 `needs_repair/approval_floor_unmet`，不会用默认单人标准审批把高危提案放过去。
+- **不要把“已生成提案”当成“已交给 LEVEE”**：投递状态从 `GET /api/v1/aiops/deliveries` 或响应中的 `delivery.state` 读取；`pending/retry/sending` 都不是已接收，`accepted` 后仍需查看 LEVEE Acceptance 的 `state/approval_state`。
 - **草稿**：`workflow_draft` 仅含确定性过滤后的命令，`rollback_draft` 未提供可信回滚时明确为 `MANUAL_ROLLBACK_REQUIRED`，不会伪造可自动回滚能力。
 - **兼容**：`POST /api/v1/aiops/execute` 仍只做预检，`autoExecute=true` 返回 `auto_execute_removed`，不会被解释成审批或 L3。
+
+#### `GET /api/v1/aiops/deliveries`：高危提案投递队列
+
+需要 `aiops:read`。按 `X-Tenant-ID` 过滤（缺省为 `default`），`limit` 1–500（默认 100）。响应 `{deliveries:[{id,proposalId,revision,proposalDigest,state,attempts,nextAttemptAt,lastError?,acceptanceState?,changeId?,planHash?,createdAt,updatedAt}], count}`。列表**不回吐**提案 payload 或原始 LEVEE 响应体。
 
 ### 自动扩缩容（代理到 autoscaler-svc）
 

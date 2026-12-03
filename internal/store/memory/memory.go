@@ -42,9 +42,12 @@ type MemoryStore struct {
 	resolutions           map[string]*proto.ResolutionReceipt
 	resolutionLatest      map[string]string
 	resolutionIdempotency map[string]string
-	seq                   int        // 自增序号，用于生成 agentID
-	bus                   events.Bus // 事件总线；可 nil（测试/默认 noop）
-	demo                  bool       // 演示模式：开启时注册预置 uname -a
+	// proposalDeliveries is the durable-in-memory outbox for high-risk AI
+	// proposals. Key = tenant|proposal|revision; SQL uses the same primary key.
+	proposalDeliveries map[string]*ProposalDelivery
+	seq                int        // 自增序号，用于生成 agentID
+	bus                events.Bus // 事件总线；可 nil（测试/默认 noop）
+	demo               bool       // 演示模式：开启时注册预置 uname -a
 	// 自动纳管闭环：install token 的 HMAC 签名密钥与已签发 token 登记表。
 	// secret 为空时由 NewMemoryStore 随机生成（单实例 MVP）；多副本须一致（经 WithSecret 注入）。
 	secret string
@@ -355,6 +358,7 @@ func NewMemoryStore() *MemoryStore {
 		resolutions:           make(map[string]*proto.ResolutionReceipt),
 		resolutionLatest:      make(map[string]string),
 		resolutionIdempotency: make(map[string]string),
+		proposalDeliveries:    make(map[string]*ProposalDelivery),
 		osTemplates:           make(map[string]*OSTemplate),
 		middlewareTemplates:   make(map[string]*MiddlewareTemplate),
 		refreshTokens:         make(map[string]*RefreshToken),

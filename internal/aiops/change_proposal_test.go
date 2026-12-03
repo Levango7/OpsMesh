@@ -110,6 +110,23 @@ func TestSubmitRemediationProposalRejectsCredentialMaterial(t *testing.T) {
 	}
 }
 
+func TestSubmitRemediationProposalRejectsCredentialAssignments(t *testing.T) {
+	for _, command := range []string{
+		"mysql -uroot -pS3cr3t -e 'select 1'",
+		`curl -H "Authorization: Bearer abc.def" https://example.invalid`,
+		"app --api-key=deadbeef",
+	} {
+		eng, _ := newTestEngine(t)
+		plan := testPlan()
+		plan.Commands[0].Command = command
+		req := testProposalRequest(plan)
+		_, err := eng.SubmitRemediationProposal(context.Background(), &req)
+		if !errors.Is(err, proto.ErrProposalSecret) {
+			t.Fatalf("command %q: expected credential rejection, got %v", command, err)
+		}
+	}
+}
+
 func TestProposeEndpointRejectsMissingEvidenceWith422(t *testing.T) {
 	eng, _ := newTestEngine(t)
 	h := NewHandler(eng)

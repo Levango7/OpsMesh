@@ -87,6 +87,8 @@ type ABACPolicyRecord = model.ABACPolicyRecord
 type ABACPolicyStore = model.ABACPolicyStore
 type ABACDecisionLog = model.ABACDecisionLog
 type ABACDecisionStore = model.ABACDecisionStore
+type ProposalDelivery = model.ProposalDelivery
+type ProposalOutboxStore = model.ProposalOutboxStore
 
 // ---- 随契约下沉上提的类型（3，批次 3） ----
 

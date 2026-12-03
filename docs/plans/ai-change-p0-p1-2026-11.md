@@ -72,6 +72,10 @@ P0-0 可用 feature flag 临时兜底，但默认值必须是关闭/仅提案；
 | OPS-AUTH-P0-01 | 服务身份：mTLS 或短期服务令牌；租户由身份 claim 推导 | 安全评审 | 跨租户请求 403；密钥不落日志/提案；轮换有文档 |
 | OPS-DEDUPE-P0-01 | 同 alert/提案 revision 去重，防止重复提案产生多个 Change | outbox | 重放不产生第二个 Change；revision 变化生成新审批 |
 
+**2026-12-03 实现状态（P0-3 切片）**：OPS-OUT-P0-01 已实施——`ai_proposal_outbox`（Memory/MySQL/PG 三后端，`tenant+proposal_id+revision` 与 idempotency key 双唯一）、租约 + fencing epoch、5xx/网络指数退避、4xx（除 408/425/429）终态、进程重启续投、`GET /api/v1/aiops/deliveries` 安全投影；真实跨进程已送达 LEVEE 并返回同一 `Change` 的幂等回执。配置两位审批人且 LEVEE 引擎/目标就绪时，Acceptance 为 `awaiting_approval`、计划摘要非空、审批等级 high；无审批人时不落弱审批而是 `needs_repair`。OPS-DEDUPE-P0-01 由同一主键与 LEVEE 接受快照双重保证。OPS-AUTH-P0-01 **仅部分完成**：命名 Bearer 服务令牌 + 凭据绑定租户已落地；mTLS/证书 claim 推导租户未实现，不得宣称完成。
+
+**边界**：`delivery=accepted` 只表示 LEVEE 返回合法 Acceptance；若 LEVEE 无执行引擎，Acceptance 为 `needs_repair`，OpsMesh 不会把它显示成已计划或已审批。
+
 **P0-1 退出**：OpsMesh 只能把 AI 变更作为提案交给 LEVEE，且失败可见、可重试、不丢。
 
 ## 5. P0-2：Resolution 与评估

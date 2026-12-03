@@ -380,6 +380,7 @@ var helperScanTables = map[string]string{
 	"scanABACPolicyRecord":   "abac_policies",
 	"scanAlertRule":          "alert_rules",
 	"scanAlertResolution":    "alert_resolutions",
+	"scanProposalDelivery":   "ai_proposal_outbox",
 	"scanAPIKey":             "api_keys",
 	"scanArgoCDApp":          "argocd_apps",
 	"scanAutomationRule":     "automation_rules",

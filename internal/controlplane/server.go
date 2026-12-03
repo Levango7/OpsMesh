@@ -56,6 +56,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/secrets"
 	"github.com/Levango7/OpsMesh/internal/store"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/sqlstore"
 	"github.com/Levango7/OpsMesh/internal/tlsutil"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
@@ -88,6 +89,10 @@ type Server struct {
 	orchHandler         *orchestration.Handler            // M5 作业编排中心处理器
 	aiopsHandler        *aiops.Handler                    // AIOps 故障分析与智能修复
 	aiopsEngine         *aiops.Engine                     // AIOps 引擎实例（供告警→根因分析集成调用）
+	proposalOutbox      model.ProposalOutboxStore         // 高危提案持久投递队列（nil=后端不支持）
+	leveeClient         *aiops.LEVEEClient                // LEVEE 提案接收客户端（nil=未配置端点）
+	leveeOutboxInterval time.Duration                     // outbox 派发轮询间隔
+	leveeMaxAttempts    int                               // 单条提案最大投递次数
 	aiGatewayHandler    *aigateway.AIGatewayHandler       // AI 网关处理器（chat/embed/RAG/prompts）
 	agentHandler        *agent.AgentHandler               // AI Agent 编排处理器
 	knowledgeHandler    *knowledge.KnowledgeHandler       // 知识库处理器
@@ -550,26 +555,52 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		return nil, fmt.Errorf("AI Gateway Provider 装配失败: %w", err)
 	}
 	s := &Server{
-		cfg:              cfg,
-		store:            st,
-		httpPort:         cfg.HTTPPort,
-		grpcPort:         cfg.GRPCPort,
-		metricsPort:      cfg.MetricsPort,
-		metricsCounts:    metricscache.AppCountsCache{TTL: cfg.MetricsCacheTTL},
-		requireAuth:      cfg.RequireAuth,
-		tlsCert:          cfg.TLSCert,
-		tlsKey:           cfg.TLSKey,
-		clientCA:         cfg.ClientCA,
-		securityHeaders:  &secHeaders,
-		shutdownWait:     cfg.ShutdownTimeout,
-		bus:              bus,
-		metrics:          metrics.New(),
-		cmdbHandler:      factory.NewCMDBHandler(st),
-		logHandler:       factory.NewLogHandler(st, cfg),
-		deployHandler:    deployHandler,
-		orchHandler:      orchHandler,
-		aiopsHandler:     aiops.NewHandler(aiops.NewEngine(cfg, st)),
-		aiopsEngine:      aiops.NewEngine(cfg, st),
+		cfg:             cfg,
+		store:           st,
+		httpPort:        cfg.HTTPPort,
+		grpcPort:        cfg.GRPCPort,
+		metricsPort:     cfg.MetricsPort,
+		metricsCounts:   metricscache.AppCountsCache{TTL: cfg.MetricsCacheTTL},
+		requireAuth:     cfg.RequireAuth,
+		tlsCert:         cfg.TLSCert,
+		tlsKey:          cfg.TLSKey,
+		clientCA:        cfg.ClientCA,
+		securityHeaders: &secHeaders,
+		shutdownWait:    cfg.ShutdownTimeout,
+		bus:             bus,
+		metrics:         metrics.New(),
+		cmdbHandler:     factory.NewCMDBHandler(st),
+		logHandler:      factory.NewLogHandler(st, cfg),
+		deployHandler:   deployHandler,
+		orchHandler:     orchHandler,
+		aiopsHandler:    aiops.NewHandler(aiops.NewEngine(cfg, st)),
+		aiopsEngine:     aiops.NewEngine(cfg, st),
+		proposalOutbox: func() model.ProposalOutboxStore {
+			ob, ok := st.(model.ProposalOutboxStore)
+			if !ok {
+				return nil
+			}
+			return ob
+		}(),
+		leveeClient: func() *aiops.LEVEEClient {
+			if strings.TrimSpace(cfg.AIOpsLEVEEEndpoint) == "" {
+				return nil
+			}
+			return aiops.NewLEVEEClient(cfg.AIOpsLEVEEEndpoint, cfg.AIOpsLEVEEAPIToken,
+				time.Duration(cfg.AIOpsLEVEETimeout)*time.Second)
+		}(),
+		leveeOutboxInterval: func() time.Duration {
+			if cfg.AIOpsLEVEEOutboxInterval <= 0 {
+				return 5 * time.Second
+			}
+			return time.Duration(cfg.AIOpsLEVEEOutboxInterval) * time.Second
+		}(),
+		leveeMaxAttempts: func() int {
+			if cfg.AIOpsLEVEEMaxAttempts <= 0 {
+				return 8
+			}
+			return cfg.AIOpsLEVEEMaxAttempts
+		}(),
 		costHandler:      newSharedCostHandler(st),
 		governanceStore:  governance.NewMemoryStore(),
 		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts, st),

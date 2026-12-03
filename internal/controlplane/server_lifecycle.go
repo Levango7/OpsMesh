@@ -611,6 +611,7 @@ func (s *Server) Start() error {
 	go s.startAutomationEvalLoop(ctx, s.automationEvalInterval)  // 自动化引擎评估循环：周期评估 enabled 规则并执行命中动作
 	s.startGatewayRouteRefresh(ctx, gatewayRouteRefreshInterval) // API 网关路由缓存：多副本周期回读 store 收敛（单 goroutine，ctx 取消即退出）
 	s.startABACPolicyRefresh(ctx, abacPolicyRefreshInterval)     // ABAC 策略缓存：多副本 5s 按 version 对齐（单 goroutine，ctx 取消即退出）
+	go s.startProposalOutboxLoop(ctx)                            // P0-3 高危提案 outbox：租约+fencing 投递 LEVEE（仅配置端点时启动）
 
 	errCh := make(chan error, 3)
 	go func() {

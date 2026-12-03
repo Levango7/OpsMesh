@@ -82,22 +82,25 @@ describe('AIOps 提案提交防重入', () => {
     resolvePropose({
       proposal: {
         proposal_id: 'proposal-test-1',
-        routing_context: { route: 'opsmesh_local', risk_floor: 'low' },
+        routing_context: { route: 'levee', risk_floor: 'high' },
         target_scope: { targets: [{ target_id: 'a1' }] },
         evidence: [{ evidence_id: 'ev-alert-test' }],
         expires_at: '2026-12-03T12:00:00Z'
       },
       proposal_digest: 'digest-test-1',
-      risk: { level: 'low' },
+      risk: { level: 'high' },
       approvalRequired: true,
-      blocked: 0
+      blocked: 0,
+      delivery: { id: 'proposal-delivery-test-1', state: 'pending', attempts: 0 }
     })
     await flushPromises()
     expect(mockSuccess).toHaveBeenCalledWith('aiops.propose_success')
     expect(wrapper.find('[data-testid="aiops-change-proposal-result"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('proposal-test-1')
     expect(wrapper.text()).toContain('digest-test-1')
-    expect(wrapper.text()).toContain('opsmesh_local')
+    expect(wrapper.text()).toContain('levee')
+    expect(wrapper.text()).toContain('pending')
+    expect(wrapper.find('[data-testid="aiops-proposal-delivery"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('taskID=')
     expect(wrapper.vm.executeStats.dispatched).toBe(0)
     // 成功后视图切到提案结果 tab；切回 NL 验证提交锁已释放。

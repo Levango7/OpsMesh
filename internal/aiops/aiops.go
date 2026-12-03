@@ -2,14 +2,17 @@ package aiops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/config"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // Engine AIOps 引擎：协调 LLM 客户端、分析器、修复生成器与自然语言解析器。
@@ -55,6 +58,10 @@ type Engine struct {
 	gen *RemediationGenerator
 	nl  *NLParser
 	st  store.TaskStore // 任务下发：将修复命令创建为 proto.Task，由 agent 拉取执行
+	// outbox is the durable LEVEE delivery queue. Nil when the configured
+	// backend cannot provide restart-safe submission; high-risk proposals then
+	// fail instead of reporting a delivery that was never persisted.
+	outbox model.ProposalOutboxStore
 
 	mu          sync.RWMutex
 	started     bool
@@ -76,6 +83,23 @@ func NewEngine(cfg *config.Config, st store.TaskStore) *Engine {
 		Timeout:     cfg.AIOpsTimeout,
 	}
 	e := &Engine{cfg: acfg, st: st}
+	if outbox, ok := st.(model.ProposalOutboxStore); ok {
+		e.outbox = outbox
+	}
+	if raw := strings.TrimSpace(cfg.AIOpsLEVEEApprovers); raw != "" {
+		seen := map[string]struct{}{}
+		for _, name := range strings.Split(raw, ",") {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if _, ok := seen[name]; ok {
+				continue
+			}
+			seen[name] = struct{}{}
+			e.cfg.LEVEEApprovers = append(e.cfg.LEVEEApprovers, name)
+		}
+	}
 	if e.cfg.MaxTokens <= 0 {
 		e.cfg.MaxTokens = 4096
 	}
@@ -295,7 +319,22 @@ type ProposalResult struct {
 	Risk             RiskAssessment        `json:"risk"`
 	ApprovalRequired bool                  `json:"approvalRequired"`
 	Blocked          int                   `json:"blocked"`
+	Delivery         *ProposalDeliveryInfo `json:"delivery,omitempty"`
 }
+
+// ProposalDeliveryInfo is the observable outbox state for a high-risk
+// proposal. It is a delivery fact only; it never implies approval/execution.
+type ProposalDeliveryInfo struct {
+	ID        string `json:"id"`
+	State     string `json:"state"`
+	Attempts  int    `json:"attempts"`
+	LastError string `json:"lastError,omitempty"`
+}
+
+var (
+	ErrProposalOutboxUnavailable = errors.New("aiops: high-risk proposal requires a durable LEVEE outbox, but this store does not provide one")
+	ErrProposalDeliveryConflict  = errors.New("aiops: proposal delivery idempotency key belongs to different content")
+)
 
 // SubmitRemediationProposal 把 AI 修复方案编译为 ai-change/v1 ChangeProposal。
 // 不调用 CreateTask，不生成 TaskID，也不把提案当成审批或执行授权。
@@ -319,6 +358,13 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		Proposal: proposal, ProposalDigest: digest, Risk: assessment,
 		ApprovalRequired: true, Blocked: len(blocked),
 	}
+	if proposal.RoutingContext.Route == proto.ProposalRouteLEVEE {
+		delivery, derr := e.enqueueProposalDelivery(ctx, req, proposal, digest)
+		if derr != nil {
+			return nil, derr
+		}
+		result.Delivery = delivery
+	}
 	results := make([]*ExecuteResult, 0, len(kept)+len(blocked))
 	for i, cmd := range kept {
 		results = append(results, &ExecuteResult{
@@ -334,6 +380,47 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 	e.recordExecution(plan.Title, results)
 	e.incProposedRemediations(1)
 	return result, nil
+}
+
+// enqueueProposalDelivery persists the exact payload LEVEE will receive. The
+// proposal response is returned only after this insert succeeds: for a
+// high-risk route, "proposal accepted" without a durable delivery row would be
+// a claim the process cannot keep across a restart.
+func (e *Engine) enqueueProposalDelivery(ctx context.Context, req *ProposeRemediationRequest, proposal *proto.ChangeProposal, digest string) (*ProposalDeliveryInfo, error) {
+	if e.outbox == nil {
+		return nil, ErrProposalOutboxUnavailable
+	}
+	payload, err := json.Marshal(proposal)
+	if err != nil {
+		return nil, fmt.Errorf("aiops: encode proposal for outbox: %w", err)
+	}
+	tenantID := req.TenantID
+	if tenantID == "" {
+		tenantID = model.DefaultTenantID
+	}
+	rec, created, err := e.outbox.EnqueueProposalDelivery(ctx, &model.ProposalDelivery{
+		TenantID:       tenantID,
+		ProposalID:     proposal.ProposalID,
+		Revision:       proposal.Revision,
+		IdempotencyKey: proposal.IdempotencyKey,
+		ProposalDigest: digest,
+		Payload:        string(payload),
+		State:          model.ProposalDeliveryPending,
+		NextAttemptAt:  time.Now().UTC(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("aiops: enqueue LEVEE proposal delivery: %w", err)
+	}
+	if rec == nil {
+		return nil, fmt.Errorf("aiops: outbox returned no delivery record")
+	}
+	if rec.ProposalDigest != digest || rec.IdempotencyKey != proposal.IdempotencyKey {
+		return nil, fmt.Errorf("%w: proposal_id=%s revision=%d", ErrProposalDeliveryConflict, proposal.ProposalID, proposal.Revision)
+	}
+	if !created && rec.Payload != string(payload) {
+		return nil, fmt.Errorf("%w: stored payload differs for proposal_id=%s revision=%d", ErrProposalDeliveryConflict, proposal.ProposalID, proposal.Revision)
+	}
+	return &ProposalDeliveryInfo{ID: rec.ID, State: rec.State, Attempts: rec.Attempts, LastError: rec.LastError}, nil
 }
 
 // recordExecution 记录一次执行到历史记录（最近 100 条）。

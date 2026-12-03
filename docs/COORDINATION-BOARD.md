@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  (无)
+  internal/aiops/,internal/store/model/contract.go,internal/store/memory/,internal/store/sqlstore/,internal/store/multischema/,internal/controlplane/,internal/config/,internal/proto/contracts/ai-change/v1/,web/enterprise/src/views/AIOpsView.vue,web/enterprise/src/views/__tests__/AIOpsView_execute.spec.js,web/enterprise/src/api/aiops.js,web/enterprise/src/i18n/,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md,docs/COORDINATION-BOARD.md <- zcode  (ttl=24h by zcode)
 
 TASKS:
   (无)

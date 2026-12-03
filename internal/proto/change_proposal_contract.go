@@ -135,11 +135,15 @@ func (p *ChangeProposal) validateSemantic(now time.Time) error {
 func sensitiveProposalKey(key string) bool {
 	normalized := strings.NewReplacer("_", "", "-", "", ".", "").Replace(strings.ToLower(key))
 	switch normalized {
-	case "password", "passwd", "token", "secret", "apikey", "privatekey", "accesskey", "secretkey", "connectionstring", "dsn", "credential", "credentials":
+	case "password", "passwd", "token", "secret", "apikey", "privatekey", "accesskey", "secretkey", "connectionstring", "dsn", "credential", "credentials", "authorization":
 		return true
-	default:
-		return false
 	}
+	for _, needle := range []string{"password", "passwd", "secret", "token", "apikey", "privatekey", "accesskey", "credential"} {
+		if strings.Contains(normalized, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func containsCredentialURL(text string) bool {
@@ -156,6 +160,37 @@ func containsCredentialURL(text string) bool {
 			if _, hasPassword := parsed.User.Password(); hasPassword {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+func containsCredentialMaterial(text string) bool {
+	lower := strings.ToLower(text)
+	for _, marker := range []string{
+		"password=", "passwd=", "pwd=", "api_key=", "apikey=", "secret=", "token=",
+		"--password", "--passwd", "--token", "--api-key", "--apikey", "--secret",
+		"authorization:",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	if strings.Contains(lower, "mysql") || strings.Contains(lower, "mariadb") {
+		for _, token := range strings.Fields(text) {
+			if strings.HasPrefix(token, "-p") && len(token) > 2 && !strings.HasPrefix(token, "-port") {
+				return true
+			}
+		}
+	}
+	for _, token := range strings.FieldsFunc(text, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune("\"'`;,()[]{}", r)
+	}) {
+		if strings.HasPrefix(token, "AKIA") && len(token) >= 20 {
+			return true
+		}
+		if strings.HasPrefix(token, "eyJ") && len(token) >= 40 {
+			return true
 		}
 	}
 	return false
@@ -182,7 +217,7 @@ func rejectProposalSecretValues(value interface{}) error {
 		if strings.Contains(typed, "-----BEGIN") && strings.Contains(typed, "PRIVATE KEY-----") {
 			return ErrProposalSecret
 		}
-		if containsCredentialURL(typed) {
+		if containsCredentialURL(typed) || containsCredentialMaterial(typed) {
 			return ErrProposalSecret
 		}
 	}
