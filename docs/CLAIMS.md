@@ -1679,3 +1679,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/http_infra.go reason=requireTenantContext already fail-closed; no change needed
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/server_lifecycle.go reason=anonymous routes are intended public/infra; broader handler-level fix deferred
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=services/ reason=tenant middleware rollout needs broader cross-service change; deferred
+[CLAIM] 2026-12-04T07:00:00Z from=zcode ttl=24h scope=.github/workflows/mysql-replication-lab.yml,scripts/drill/mysql_replication_lab.py,scripts/drill/test_mysql_replication_lab.py,docs/drill/mysql-replication-lab.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md note=P0-5b 替代 AWS：GitHub Actions hosted runner 三节点 MySQL 实验室（手动 dispatch、随机凭据、0600 env、独立网络、退出清理）；先证明 A/B/C GTID 与 relay backlog，再接 Proposal/LEVEE；不占本机、不使用生产故障注入
