@@ -107,7 +107,10 @@ func NewMySQLReplicationEvidence(obs *MySQLReplicationObservation) (*MySQLReplic
 		return nil, nil, fmt.Errorf("%w: expires_at must be after observed_at", ErrMySQLReplicationEvidenceInvalid)
 	}
 
-	fields := parseReplicationStatusFields(obs.RawStatus)
+	fields, err := parseReplicationStatusFields(obs.RawStatus)
+	if err != nil {
+		return nil, nil, err
+	}
 	facts, err := replicationFactsFromFields(resource, observedAt, fields)
 	if err != nil {
 		return nil, nil, err
@@ -127,10 +130,22 @@ func NewMySQLReplicationEvidence(obs *MySQLReplicationObservation) (*MySQLReplic
 }
 
 // parseReplicationStatusFields accepts both the older Master/Slave names and
-// the newer Source/Replica names. Only whitelisted fields are returned.
-func parseReplicationStatusFields(raw string) map[string]string {
+// the newer Source/Replica names. Only whitelisted fields are returned. A
+// single observation must describe exactly one row/channel: duplicate fields,
+// mixed aliases for the same fact and multiple row markers are all refused
+// rather than silently assembled into misleading machine evidence.
+func parseReplicationStatusFields(raw string) (map[string]string, error) {
 	fields := make(map[string]string)
+	rowMarkers := 0
 	for _, line := range strings.Split(raw, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "*") && strings.Contains(trimmed, ". row ") {
+			rowMarkers++
+			if rowMarkers > 1 {
+				return nil, fmt.Errorf("%w: multiple replication rows/channels are not one observation", ErrMySQLReplicationEvidenceInvalid)
+			}
+			continue
+		}
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
@@ -140,9 +155,12 @@ func parseReplicationStatusFields(raw string) map[string]string {
 		if !ok {
 			continue
 		}
+		if _, exists := fields[canonical]; exists {
+			return nil, fmt.Errorf("%w: duplicate field or mixed Source/Master alias", ErrMySQLReplicationEvidenceInvalid)
+		}
 		fields[canonical] = strings.TrimSpace(value)
 	}
-	return fields
+	return fields, nil
 }
 
 func replicationFactsFromFields(resource string, observedAt time.Time, fields map[string]string) (*MySQLReplicationFacts, error) {

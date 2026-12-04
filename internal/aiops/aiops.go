@@ -367,10 +367,14 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		reqCopy.Evidence = append([]proto.ResolutionEvidenceRef(nil), req.Evidence...)
 		duplicate := false
 		for _, existing := range reqCopy.Evidence {
-			if existing.EvidenceID == item.EvidenceID {
-				duplicate = true
-				break
+			if existing.EvidenceID != item.EvidenceID {
+				continue
 			}
+			if existing != *item {
+				return nil, fmt.Errorf("%w: evidence id %s conflicts with the fresh MySQL observation", proto.ErrInvalidProposal, item.EvidenceID)
+			}
+			duplicate = true
+			break
 		}
 		if !duplicate {
 			reqCopy.Evidence = append(reqCopy.Evidence, *item)

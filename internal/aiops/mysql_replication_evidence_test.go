@@ -151,3 +151,38 @@ func TestProposalRejectsExpiredReplicationObservation(t *testing.T) {
 	_, err := eng.SubmitRemediationProposal(context.Background(), &req)
 	require.ErrorIs(t, err, proto.ErrEvidenceExpired)
 }
+
+func TestProposalRejectsConflictingDuplicateEvidence(t *testing.T) {
+	eng, st := newTestEngine(t)
+	obs := replicationObservation()
+	_, item, err := NewMySQLReplicationEvidence(obs)
+	require.NoError(t, err)
+	req := testProposalRequest(highRiskProposalPlan())
+	req.Evidence = []proto.ResolutionEvidenceRef{*item}
+	req.MySQLReplication = obs
+	// The observation is now expired, while the caller-supplied item with the
+	// same evidence ID still has a future expiry. The conflict must not let the
+	// caller's fresher-looking copy launder the stale observation.
+	obs.ExpiresAt = time.Now().UTC().Add(-time.Second)
+
+	_, err = eng.SubmitRemediationProposal(context.Background(), &req)
+	require.ErrorIs(t, err, proto.ErrInvalidProposal)
+	rows, err := st.ListAIChangeOutbox(context.Background(), "t1", 10)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "a conflicting evidence ID must not produce an outbox record")
+}
+
+func TestMySQLReplicationEvidenceRejectsMultipleRowsAndAliasDuplicates(t *testing.T) {
+	t.Run("multiple rows", func(t *testing.T) {
+		obs := replicationObservation()
+		obs.RawStatus = replicationStatusV84 + "\n*************************** 2. row ***************************\n" + replicationStatusV84
+		_, _, err := NewMySQLReplicationEvidence(obs)
+		require.ErrorIs(t, err, ErrMySQLReplicationEvidenceInvalid)
+	})
+	t.Run("mixed aliases for one fact", func(t *testing.T) {
+		obs := replicationObservation()
+		obs.RawStatus = replicationStatusV84 + "\n               Master_Host: db-other\n"
+		_, _, err := NewMySQLReplicationEvidence(obs)
+		require.ErrorIs(t, err, ErrMySQLReplicationEvidenceInvalid)
+	})
+}

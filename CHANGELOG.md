@@ -8,7 +8,7 @@
 ## [Unreleased] — 2026-12-04（P0-5a：MySQL 复制延迟证据入口）
 
 - `/api/v1/aiops/propose` 新增可选 `mysqlReplication={rawStatus,resource,observedAt,expiresAt?}`，将真实 `SHOW SLAVE STATUS` 解析为 `mysql-replication-status/v1` 有界事实：Source/Replica 与 Master/Slave 别名、IO/SQL 线程、`NULL` 或数值延迟、relay 文件/位置/空间、GTID 集合与错误号。
-- 生成 `kind=metric`、`trust=machine_observed`、带 SHA-256 与过期时间的证据引用，复用既有 ChangeProposal 与高危 LEVEE outbox；证据去重、调用方请求不被修改，过期证据仍显式拒绝。
+- 生成 `kind=metric`、`trust=machine_observed`、带 SHA-256 与过期时间的证据引用，复用既有 ChangeProposal 与高危 LEVEE outbox；证据仅在完整内容一致时去重，同 ID 冲突拒绝，多行/重复字段/混合别名 fail closed，调用方请求不被修改，过期证据仍显式拒绝。
 - 原始状态文本、`Master_Password` 等非白名单字段不进入 Proposal、outbox 或错误信息；响应中的 `mysqlReplication` 只包含有界事实。
 - **边界**：本切片只完成证据入口，未实现拓扑/历史变更引用、复制专用模板、三节点实验室、审批后切换/验证与 Resolution，不宣称 P1 端到端完成。
 
