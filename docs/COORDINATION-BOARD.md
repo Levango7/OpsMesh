@@ -120,6 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
+  internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replication_evidence_test.go,internal/aiops/change_proposal.go,internal/aiops/aiops.go,internal/aiops/proposal_delivery_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
   internal/controlplane/auth_users.go,internal/controlplane/auth_users_tenant_test.go,pkg/provision/install.go,pkg/provision/install_test.go,pkg/secretcrypto/secretcrypto.go,pkg/secretcrypto/secretcrypto_test.go,internal/platform/tenant_test.go,docs/CLAIMS.md,CHANGELOG.md <- zcode  (ttl=24h by zcode)
   internal/store/sqlstore/sql_ai_change_outbox_test.go,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
 

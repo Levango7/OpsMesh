@@ -101,6 +101,8 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 
 ## 6. P1：MySQL 复制延迟证据包
 
+**2026-12-04 实现状态（P0-5a 证据入口）**：`POST /api/v1/aiops/propose` 已接受可选 `mysqlReplication` 观测，把真实 `SHOW SLAVE STATUS` 解析为 `mysql-replication-status/v1` 有界事实（Source/Replica 与 Master/Slave 别名、IO/SQL 线程、NULL/数值延迟、relay 位置/空间、GTID、错误号），生成带 SHA-256、机器观测信任和过期时间的 `metric` 证据，并复用现有 Proposal/outbox。原始文本和非白名单字段不进入 Proposal、outbox 或错误响应；相同证据仅在完整内容一致时去重，同 ID 冲突拒绝，多行/重复字段/混合别名 fail closed，调用方请求不被修改。当前只完成**证据入口**，拓扑/历史变更引用、复制专用 proposal 模板、三节点实验室、审批后执行/验证与 Resolution 仍未闭合，不宣称 P1 端到端完成。
+
 | ID | 任务 | 验收 |
 | --- | --- | --- |
 | OPS-P1-EVID-01 | 从真实监控/DB 采集：`Seconds_Behind_Master`、IO/SQL 线程、`Retrieved/Executed_Gtid_Set`、relay backlog、拓扑、最近变更 | 证据带来源、时间、摘要、过期时间；缺失/过期显式失败 |
