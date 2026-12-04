@@ -49,5 +49,11 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e "$RUNNER_TEMP/p05-lab/p05-lab.env"
-          ! docker ps -a --format '{{.Names}}' | grep -E "p05-${GITHUB_RUN_ID}-mysql-(a|b|c)"
-          ! grep -R -E 'MYSQL_ROOT_PASSWORD|MYSQL_REPLICATION_PASSWORD|Master_Password' "$RUNNER_TEMP/p05-lab/evidence"
+          if docker ps -a --format '{{.Names}}' | grep -E "p05-${GITHUB_RUN_ID}-mysql-(a|b|c)"; then
+            echo "lab container still exists"
+            exit 1
+          fi
+          if grep -R -E 'MYSQL_ROOT_PASSWORD|MYSQL_REPLICATION_PASSWORD|Master_Password' "$RUNNER_TEMP/p05-lab/evidence"; then
+            echo "credential material found in evidence"
+            exit 1
+          fi
