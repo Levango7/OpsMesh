@@ -169,6 +169,12 @@ class Lab:
                 return False
         return True
 
+    def pending_gtid(self) -> str:
+        return self.mysql("c", (
+            "SELECT GTID_SUBTRACT((SELECT RECEIVED_TRANSACTION_SET FROM "
+            "performance_schema.replication_connection_status WHERE CHANNEL_NAME=''), @@GLOBAL.gtid_executed)"
+        ))
+
     def backlog_and_recover(self) -> None:
         self.mysql("c", "STOP REPLICA SQL_THREAD")
         self.mysql("a", (
@@ -178,12 +184,8 @@ class Lab:
         self.wait_for("source and candidate to receive all rows", lambda: self.row_count("a") == 9 and self.row_count("b") == 9)
         if self.row_count("c") != 1:
             raise AssertionError("C applied rows while its SQL thread was stopped")
-        pending = self.mysql("c", (
-            "SELECT GTID_SUBTRACT((SELECT RECEIVED_TRANSACTION_SET FROM "
-            "performance_schema.replication_connection_status WHERE CHANNEL_NAME=''), @@GLOBAL.gtid_executed)"
-        ))
-        if not pending:
-            raise AssertionError("expected a real relay GTID backlog on C")
+        self.wait_for("relay GTID backlog on C", lambda: self.pending_gtid() != "")
+        pending = self.pending_gtid()
         raw_status = self.mysql("c", "SHOW REPLICA STATUS\\G")
         evidence = evidence_from_status(self.names["c"], raw_status, pending, recovered=False)
         (self.evidence_dir / "replication-backlog.json").write_text(
