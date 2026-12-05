@@ -188,14 +188,15 @@ func TestAutoProvision_MixedCIDRs(t *testing.T) {
 // 使用 127.0.0.1 + TCP 监听器让 Sweep 探测到存活主机
 // ============================================================
 
-// startTCPEcho 在 127.0.0.1:port 启动 TCP 监听器，返回清理函数。
-// Sweep 探测端口连通即视为存活，不需要真正的 SSH 服务。
-func startTCPEcho(t *testing.T, port int) func() {
+// startTCPEcho 在 127.0.0.1:0 启动 TCP 监听器（由系统分配空闲端口，规避 Windows 保留端口），
+// 返回清理函数与实际监听端口。Sweep 探测端口连通即视为存活，不需要真正的 SSH 服务。
+func startTCPEcho(t *testing.T) (func(), int) {
 	t.Helper()
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("listen tcp %d: %v", port, err)
+		t.Fatalf("listen tcp 127.0.0.1:0: %v", err)
 	}
+	port := ln.Addr().(*net.TCPAddr).Port
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -205,16 +206,17 @@ func startTCPEcho(t *testing.T, port int) func() {
 			conn.Close()
 		}
 	}()
-	return func() { ln.Close() }
+	return func() { ln.Close() }, port
 }
 
 // TestAutoProvision_DeviceRegistration 验证存活主机被登记为候选设备（UpsertDevice 被调用）。
 func TestAutoProvision_DeviceRegistration(t *testing.T) {
-	// 在 127.0.0.1:9100 启动 TCP 监听器，让 Sweep 探测到存活
-	cleanup := startTCPEcho(t, 9100)
+	// 在 127.0.0.1 启动 TCP 监听器（系统分配端口），让 Sweep 探测到存活
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
+	cfg.ScanPorts = []int{port}
 
 	var mu sync.Mutex
 	var upserted []struct{ DeviceID, IP, CIDR, TenantID string }
@@ -267,10 +269,11 @@ func TestAutoProvision_DeviceRegistration(t *testing.T) {
 
 // TestAutoProvision_ProvisionFailure 验证 Provision 失败记录到 Failures 但不影响设备登记。
 func TestAutoProvision_ProvisionFailure(t *testing.T) {
-	cleanup := startTCPEcho(t, 9100)
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
+	cfg.ScanPorts = []int{port}
 
 	deps := DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tenantID string) {},
@@ -299,11 +302,12 @@ func TestAutoProvision_ProvisionFailure(t *testing.T) {
 
 // TestAutoProvision_NoSSHKey_OnlyToken 验证未配置 SSH 私钥时仅签发 token，不触发 SSH 推送。
 func TestAutoProvision_NoSSHKey_OnlyToken(t *testing.T) {
-	cleanup := startTCPEcho(t, 9100)
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	// 不配置 ProvisionSSHKey
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
+	cfg.ScanPorts = []int{port}
 
 	sum, err := AutoProvision(context.Background(), noopDeps(), cfg, []string{"127.0.0.1/32"}, "t1")
 	if err != nil {
@@ -320,7 +324,7 @@ func TestAutoProvision_NoSSHKey_OnlyToken(t *testing.T) {
 // TestAutoProvision_ProductionNoKnownHostsRejected 验证生产模式 + 已配置 SSH 私钥但未配置 known_hosts 时
 // 跳过 SSH 推送并记录失败（M12 MITM 防护）。
 func TestAutoProvision_ProductionNoKnownHostsRejected(t *testing.T) {
-	cleanup := startTCPEcho(t, 9100)
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	// 生产模式 + HTTPS advertise + SSH 私钥但无 known_hosts
@@ -330,6 +334,7 @@ func TestAutoProvision_ProductionNoKnownHostsRejected(t *testing.T) {
 		ProvisionSSHKey:  "/tmp/fake-key", // 不需要真实文件，因为会在 known_hosts 检查时跳过
 		ProvisionSSHUser: "root",
 	}
+	cfg.ScanPorts = []int{port}
 
 	sum, err := AutoProvision(context.Background(), noopDeps(), cfg, []string{"127.0.0.1/32"}, "t1")
 	if err != nil {
@@ -357,7 +362,7 @@ func TestAutoProvision_ProductionNoKnownHostsRejected(t *testing.T) {
 // TestAutoProvision_SSHPushFailureRecorded 验证非生产模式下 SSH 推送失败被记录到 Failures。
 // 配置 SSH 私钥但指向不存在的文件，PushAndExec 会失败并记录。
 func TestAutoProvision_SSHPushFailureRecorded(t *testing.T) {
-	cleanup := startTCPEcho(t, 9100)
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	cfg := Config{
@@ -365,6 +370,7 @@ func TestAutoProvision_SSHPushFailureRecorded(t *testing.T) {
 		ProvisionSSHKey:  "/nonexistent/id_rsa", // 私钥文件不存在，PushAndExec 会失败
 		ProvisionSSHUser: "root",
 	}
+	cfg.ScanPorts = []int{port}
 
 	sum, err := AutoProvision(context.Background(), noopDeps(), cfg, []string{"127.0.0.1/32"}, "t1")
 	if err != nil {
@@ -399,10 +405,11 @@ func TestAutoProvision_SSHPushFailureRecorded(t *testing.T) {
 
 // TestAutoProvision_EmptyTenantID 验证 tenantID 为空时视为单租户（开发模式）。
 func TestAutoProvision_EmptyTenantID(t *testing.T) {
-	cleanup := startTCPEcho(t, 9100)
+	cleanup, port := startTCPEcho(t)
 	defer cleanup()
 
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
+	cfg.ScanPorts = []int{port}
 
 	var mu sync.Mutex
 	var upserted []struct{ DeviceID, IP, CIDR, TenantID string }
@@ -435,19 +442,20 @@ func TestAutoProvision_EmptyTenantID(t *testing.T) {
 }
 
 // TestAutoProvision_MultipleAliveHosts 验证扫描网段内所有存活主机都被登记。
-// 在 127.0.0.1:9100 启动监听器，扫描 127.0.0.1/32（单主机网段）。
+// 在 127.0.0.1 启动监听器（系统分配端口），扫描 127.0.0.1/32（单主机网段）。
 //
 // 历史问题：曾用 127.0.0.0/30（含 127.0.0.1 与 127.0.0.2）并断言 Scanned==1。
 // Linux 上整段 127/8 loopback 均路由到本机，CI runner（ubuntu-latest）上若有
-// 服务监听 0.0.0.0 的 22/9100 端口，127.0.0.2 的 TCP connect 也会成功，
+// 服务监听 0.0.0.0 的 22 等端口，127.0.0.2 的 TCP connect 也会成功，
 // 导致 Scanned==2 随机失败（本机 Windows 无此现象）。
 // 断言语义改为"发现的 host 数 >=1 且包含确定存活的 127.0.0.1"，
 // 网段收窄为 /32 只含确定存活主机，不再对环境做独占性假设。
 func TestAutoProvision_MultipleAliveHosts(t *testing.T) {
-	cleanup1 := startTCPEcho(t, 9100)
+	cleanup1, port := startTCPEcho(t)
 	defer cleanup1()
 
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
+	cfg.ScanPorts = []int{port}
 
 	var mu sync.Mutex
 	upserted := make(map[string]struct{ DeviceID, IP, CIDR, TenantID string })
@@ -462,7 +470,7 @@ func TestAutoProvision_MultipleAliveHosts(t *testing.T) {
 		},
 	}
 
-	// 127.0.0.1/32 只含 127.0.0.1，其 9100 端口有本测试启动的监听器（确定存活）。
+	// 127.0.0.1/32 只含 127.0.0.1，其动态端口有本测试启动的监听器（确定存活）。
 	// 不使用 127.0.0.0/30：Linux loopback 整段路由到本机，runner 上其它监听
 	// 0.0.0.0 的服务会让 127.0.0.2 也"存活"，Scanned==1 的硬断言随机失败。
 	sum, err := AutoProvision(context.Background(), deps, cfg, []string{"127.0.0.1/32"}, "t1")
