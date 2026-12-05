@@ -33,8 +33,13 @@ func ownershipTestServer(t *testing.T, requireAuth bool) *Server {
 	t.Helper()
 	s, _ := newBenchServer()
 	s.requireAuth = requireAuth
-	if !requireAuth {
-		s.cfg.TrustGatewayHeaders = true // 信任网关注入头（仅无需鉴权的测试用例）
+	if requireAuth {
+		// 生产模式：关闭 demo，不信任网关头，确保无凭证时返回 401/403
+		s.cfg.Demo = false
+		s.cfg.TrustGatewayHeaders = false
+	} else {
+		// demo 模式：信任网关注入头（仅无需鉴权的测试用例）
+		s.cfg.TrustGatewayHeaders = true
 	}
 	s.cfg.TaskSvcGRPCAddr = "task-svc:50052" // 本组用例验证外部 task-svc 的增量归属门
 	// 空名册（两个来源都空 = 合法）：task 闸门与名册无关，这里只要 router 存在。

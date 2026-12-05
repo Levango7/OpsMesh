@@ -32,7 +32,7 @@ func newK8sManageAuthTestServer() *Server {
 	ss := store.NewInProcessSessionStore()
 	return &Server{
 		store:        st,
-		cfg:          &config.Config{TaskMaxRetries: 3},
+		cfg:          &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true},
 		jwtSecret:    []byte("test-jwt-secret-for-k8s-manage-test-32!"),
 		sessionStore: ss,
 		loginGuard:   newLoginGuard(ss),

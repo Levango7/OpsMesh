@@ -20,7 +20,7 @@ func newM5TestServer(t *testing.T) *Server {
 	st := store.NewMemoryStore().WithDemo(true)
 	s := &Server{
 		store:          st,
-		cfg:            &config.Config{Demo: true},
+		cfg:            &config.Config{Demo: true, TrustGatewayHeaders: true},
 		requireAuth:    false,
 		batches:        newBatchStore(),
 		scheduleMgr:    cron.NewManager(),

@@ -26,7 +26,7 @@ func newK8sManageTestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true},
 		requireAuth: false,
 		clusterMgr:  k8s.NewClusterManager(),
 	}
