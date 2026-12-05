@@ -18,7 +18,7 @@ import (
 func TestHandleCreateTask_PreservesPathAndContent(t *testing.T) {
 	st := store.NewMemoryStore()
 	a := st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	cases := []struct {
 		name        string
@@ -69,7 +69,7 @@ func TestHandleCreateTask_PreservesPathAndContent(t *testing.T) {
 func TestHandleCreateTask_IdempotencyPreservesPathContent(t *testing.T) {
 	st := store.NewMemoryStore()
 	a := st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	body, _ := json.Marshal(map[string]string{
 		"agentID": a.AgentID, "type": "file", "command": "",
 		"path": "/tmp/opsmesh-idem.txt", "content": "idem-body", "idempotencyKey": "file-idem-1",

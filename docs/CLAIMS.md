@@ -23,4 +23,5 @@
 [CLAIM] 2026-12-05T13:20:00Z from=kilo ttl=8h scope=services/runbook-svc/cmd/runbook-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics public
 [DONE] 2026-12-05T13:45:00Z from=kilo scope=services/runbook-svc/cmd/runbook-svc/ commit=4fb3e3b8 note=P4 runbook-svc tenant middleware pilot done
 
+[CLAIM] 2026-12-05T11:20:56Z from=kilo ttl=8h scope=internal/controlplane/server_lifecycle.go,internal/controlplane/http_infra.go,internal/controlplane/server_tasks.go,internal/controlplane/server_devices.go,internal/controlplane/server_audits.go note=P4 anonymous route inventory closure + handler-level tenant fix
 (End of file - total 21 lines)

@@ -27,10 +27,15 @@ import (
 
 // ownershipTestServer 造一个带 cutoverRouter 的 Server（demo 模式：requireAuth=false，
 // 权限闸放行，从而单独考察归属闸门；鉴权顺序另用 requireAuth=true 的实例验）。
+// requireAuth=false 时启用 TrustGatewayHeaders 允许头直通；requireAuth=true 时不启用，
+// 以便验证鉴权先于归属闸门（无凭证应 401/403，而非 409）。
 func ownershipTestServer(t *testing.T, requireAuth bool) *Server {
 	t.Helper()
 	s, _ := newBenchServer()
 	s.requireAuth = requireAuth
+	if !requireAuth {
+		s.cfg.TrustGatewayHeaders = true // 信任网关注入头（仅无需鉴权的测试用例）
+	}
 	s.cfg.TaskSvcGRPCAddr = "task-svc:50052" // 本组用例验证外部 task-svc 的增量归属门
 	// 空名册（两个来源都空 = 合法）：task 闸门与名册无关，这里只要 router 存在。
 	r, err := cutover.LoadRoster("", "")

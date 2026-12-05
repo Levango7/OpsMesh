@@ -120,9 +120,9 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
+  internal/controlplane/server_lifecycle.go,internal/controlplane/http_infra.go,internal/controlplane/server_tasks.go,internal/controlplane/server_devices.go,internal/controlplane/server_audits.go <- kilo  (ttl=8h by kilo)
   internal/store/sqlstore/upsert_ast_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  services/runbook-svc/cmd/runbook-svc/          <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)

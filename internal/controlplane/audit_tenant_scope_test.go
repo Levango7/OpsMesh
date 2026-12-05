@@ -37,7 +37,7 @@ func newAuditScopeServer(t *testing.T) (*Server, *store.MemoryStore) {
 	st.Audit(&proto.AuditEvent{TenantID: "t2", Action: "scope-probe", Target: "t2-event"})
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}, // 信任网关注入头
 		requireAuth: false,
 	}, st
 }

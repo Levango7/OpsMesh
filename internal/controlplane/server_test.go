@@ -20,7 +20,7 @@ func TestHandleCreateTask_TenantIsolation(t *testing.T) {
 	// 注册两个不同租户的 agent
 	a1 := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	a2 := st.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}} // Demo 放行 RBAC，聚焦租户隔离验证
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头，聚焦租户隔离验证
 
 	post := func(tenant, agentID, cmd string) *httptest.ResponseRecorder {
 		body, _ := json.Marshal(map[string]string{
@@ -66,7 +66,7 @@ func TestHandleCreateTask_TenantIsolation(t *testing.T) {
 // 各按扩展名设 Content-Type，且 main.js 作为 ES module 入口含 import 语句。
 func TestHandleDashboard_ServesEmbedded(t *testing.T) {
 	st := store.NewMemoryStore()
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// --- GET / ：HTML 外壳 ---
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
@@ -131,7 +131,7 @@ func TestHandleDashboard_ServesEmbedded(t *testing.T) {
 // 内核产出 critical 告警，且 GET /api/v1/alerts 可查询、前端告警面板有数据源。
 func TestHandleAlerts_DeadLetter(t *testing.T) {
 	st := store.NewMemoryStore()
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 0, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 0, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 注册 agent + 创建一条 MaxRetries=0 的任务（一次失败即死信）
 	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
@@ -188,7 +188,7 @@ func TestHandleDashboard_RequireAuth(t *testing.T) {
 // TestHandleProvision_ReturnsToken ：handleProvision 返回 installToken 与 bootstrap 命令。
 func TestHandleProvision_ReturnsToken(t *testing.T) {
 	st := store.NewMemoryStore().WithSecret("opsmesh-test-secret")
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 先创建一个候选手动注册的设备
 	st.Register(&proto.AgentInfo{AgentID: "a1", Hostname: "h1", Segment: "seg-a", Addr: "10.0.0.6", TenantID: "t1"})
@@ -245,7 +245,7 @@ func TestHandleDeviceMetrics_GET(t *testing.T) {
 		Memory:   proto.MemMetrics{Total: 8192, Used: 4096},
 	})
 
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 正常返回
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/devices/"+deviceID+"/metrics", nil)
@@ -329,7 +329,7 @@ func TestHandleDeviceMetrics_RangeQuery(t *testing.T) {
 		})
 	}
 
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 1) ?range=2h 返回 MetricsSeries，含 3 条样本。
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/devices/"+deviceID+"/metrics?range=2h", nil)
