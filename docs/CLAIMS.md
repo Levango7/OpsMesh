@@ -17,3 +17,4 @@
 [CLAIM] 2026-12-05T12:00:00Z from=kilo ttl=8h scope=services/incident-svc/cmd/incident-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/metrics public
 [DONE] 2026-12-05T12:00:00Z from=kilo scope=services/incident-svc/cmd/incident-svc/ commit=ef0a7940 note=P4 incident-svc tenant middleware pilot done
 [CLAIM] 2026-12-05T13:00:00Z from=kilo ttl=8h scope=services/log-svc/cmd/log-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public
+[DONE] 2026-12-05T13:10:00Z from=kilo scope=services/log-svc/cmd/log-svc/ commit=daa003de note=P4 log-svc tenant middleware pilot done
