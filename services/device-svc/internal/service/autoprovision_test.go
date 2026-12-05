@@ -16,32 +16,42 @@ import (
 	"github.com/Levango7/OpsMesh/services/device-svc/internal/store"
 )
 
-// startTCPEcho9100 在 127.0.0.1:9100 起监听器让 Sweep 探测到存活（同 pkg/provision 测试模式）。
-func startTCPEcho9100(t *testing.T) func() {
+// startTCPEcho 在 127.0.0.1:0 起监听器（系统分配空闲端口，规避 Windows 保留端口
+// 与本机 9100 占用），返回清理函数、实际端口和连接信号。Sweep 探测端口连通即
+// 视为存活；连接信号用于证明扫描确实命中了这个动态端口，而不是默认端口。
+func startTCPEcho(t *testing.T) (func(), int, <-chan struct{}) {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:9100")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		t.Fatalf("listen 9100: %v", err)
+		t.Fatalf("listen tcp 127.0.0.1:0: %v", err)
 	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	accepted := make(chan struct{}, 64)
 	go func() {
 		for {
 			conn, err := ln.Accept()
 			if err != nil {
 				return
 			}
+			select {
+			case accepted <- struct{}{}:
+			default:
+			}
 			conn.Close()
 		}
 	}()
-	return func() { ln.Close() }
+	return func() { ln.Close() }, port, accepted
 }
 
 // newAutoProvisionTestSvc 构造启用自动纳管的 Service（SSHKey 不配=仅签发 token）。
-func newAutoProvisionTestSvc() (*Service, *store.MemoryStore) {
+// scanPorts 为空时由底层 provision 默认 [22, 9100]。
+func newAutoProvisionTestSvc(scanPorts []int) (*Service, *store.MemoryStore) {
 	st := store.NewMemoryStore()
 	svc := NewService(st, st, st, st, st, nil)
 	svc.SetAutoProvisionConfig(&AutoProvisionConfig{
 		Enabled:           true,
 		FallbackAdvertise: "http://127.0.0.1:8081",
+		ScanPorts:         scanPorts,
 	})
 	return svc, st
 }
@@ -86,14 +96,21 @@ func TestRunAutoProvision_CIDRWhitelist(t *testing.T) {
 
 // TestRunAutoProvision_FullLoop 验证编排闭环：扫描存活 → 设备入库 → token 签发 → Summary 计数。
 func TestRunAutoProvision_FullLoop(t *testing.T) {
-	cleanup := startTCPEcho9100(t)
+	cleanup, port, accepted := startTCPEcho(t)
 	defer cleanup()
 
-	svc, st := newAutoProvisionTestSvc()
+	svc, st := newAutoProvisionTestSvc([]int{port})
 
 	sum, err := svc.RunAutoProvision(context.Background(), []string{"127.0.0.1/32"}, "tenant-a")
 	if err != nil {
 		t.Fatalf("编排闭环不应报错: %v", err)
+	}
+	// 必须证明 Sweep 命中的是动态端口：本机 22 端口可能正好在监听，
+	// 仅看 Scanned=1 无法区分默认端口与 ScanPorts 注入是否生效。
+	select {
+	case <-accepted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Sweep 未连接测试监听端口：ScanPorts 未接线或端口推导错误")
 	}
 	if sum.Scanned != 1 {
 		t.Fatalf("Scanned 应为 1，got %d", sum.Scanned)
@@ -122,7 +139,7 @@ func TestRunAutoProvision_FullLoop(t *testing.T) {
 
 // TestRunAutoProvision_InvalidCIDR 验证无效 CIDR 记 Failures 不报错。
 func TestRunAutoProvision_InvalidCIDR(t *testing.T) {
-	svc, _ := newAutoProvisionTestSvc()
+	svc, _ := newAutoProvisionTestSvc(nil)
 
 	sum, err := svc.RunAutoProvision(context.Background(), []string{"invalid-cidr"}, "t1")
 	if err != nil {

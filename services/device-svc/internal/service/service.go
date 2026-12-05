@@ -82,6 +82,10 @@ type AutoProvisionConfig struct {
 	// SegmentCIDR 后台循环扫描的目标网段（空=循环不执行扫描，仅当显式触发时生效）。
 	// 与 controlplane --segment-cidr 同语义；AutoProvisionLoop 每轮对此网段做 Sweep→纳管。
 	SegmentCIDR string
+	// ScanPorts 存活扫描端口列表（空=底层 provision 默认 [22, 9100]）。
+	// 与 pkg/provision.Config.ScanPorts 对齐：生产默认不变；测试可传系统分配的
+	// 空闲端口，避免与 Windows 保留端口或本机 9100 服务冲突。
+	ScanPorts []int
 	// LoopMaxBackoff 退避上限（默认 30min）。AutoProvisionLoop 失败后间隔翻倍，
 	// 达到上限后保持上限；成功后恢复 LoopInterval。<=0 时取默认 30min。
 	LoopMaxBackoff time.Duration
@@ -117,6 +121,7 @@ func (s *Service) RunAutoProvision(ctx context.Context, cidrs []string, tenantID
 		ProvisionSSHKey:        s.autoProvisionCfg.SSHKey,
 		ProvisionSSHKP:         s.autoProvisionCfg.SSHKP,
 		ProvisionSSHKnownHosts: s.autoProvisionCfg.SSHKnownHosts,
+		ScanPorts:              s.autoProvisionCfg.ScanPorts,
 	}
 	deps := provision.DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tntID string) {
