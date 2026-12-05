@@ -25,3 +25,4 @@
 
 [CLAIM] 2026-12-05T11:20:56Z from=kilo ttl=8h scope=internal/controlplane/server_lifecycle.go,internal/controlplane/http_infra.go,internal/controlplane/server_tasks.go,internal/controlplane/server_devices.go,internal/controlplane/server_audits.go note=P4 anonymous route inventory closure + handler-level tenant fix
 (End of file - total 21 lines)
+[CLAIM] 2026-12-05T11:44:00Z from=opencode ttl=24h scope=internal/gates/authz_wiring_gate_test.go,docs/CLAIMS.md note=修复 main build-test 红点：tenant pilot 已把 pkg/tenant.RequireTenant 接到多个服务，authzWiringExempt 仍保留该符号导致门禁判“豁免过期”；删除台账行，不放宽判据，不新增豁免

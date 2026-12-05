@@ -57,7 +57,6 @@ var (
 
 // authzWiringExempt 是已知的「未接线」债务台账：每条必须写原因，且只在当前确实零调用点时有效。
 var authzWiringExempt = map[string]string{
-	"pkg/tenant.RequireTenant":             "裁决单 #4 方案 B 未拍：严格模式（无租户即 403）已实现但 12 个服务全挂宽松版 Middleware；切换会打死直连调用方，等 owner 定威胁模型后再动（docs/semantic-rulings-2026-11-01.md §三 方案 B）",
 	"pkg/tenant.(Manager).QuotaMiddleware": "与 TD-97① 同源：配额中间件已写好，但用量/扣减的计量入口（RecordUsage 类）在生产代码里零调用点，接它等于接一个空转的账本",
 	"pkg/auth.AuthMiddleware":              "pkg/auth 整套服务间鉴权中间件无人接：该包实际只被 pkg/tenant/auth_bridge.go 与 task-svc 用 ValidateServiceToken 一个符号；接线属裁决单 #4 的 A/B 方案范围",
 	"pkg/auth.RequirePermission":           "同上——一个按权限名把关的 RBAC 中间件躺在 pkg 里，而真正的权限闸是 controlplane 的 requireProd；两份定义并存本身就是漂移风险，待 owner 裁「合并到 pkg/auth」还是「删除避免误用」",
