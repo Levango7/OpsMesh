@@ -159,9 +159,9 @@ func TestHandleFederationForwardTask_BadJSON(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
 		requireAuth: false,
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/federation/forward/task", strings.NewReader("not json"))
@@ -178,9 +178,9 @@ func TestHandleFederationForwardTask_EmptyPeerURL(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
 		requireAuth: false,
 	}
 	body, _ := json.Marshal(map[string]interface{}{
@@ -201,9 +201,9 @@ func TestHandleFederationForwardTask_EmptyTaskFields(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
 		requireAuth: false,
 	}
 	body, _ := json.Marshal(map[string]interface{}{
