@@ -214,6 +214,13 @@ var PermSpecs = []PermSpec{
 	//   - abac:write（创建/删除策略会改变决策面）仅 admin，与 approve/delete 同策。
 	{"abac", "abac:read", "查看 ABAC 策略与执行评估"},
 	{"abac", "abac:write", "创建/删除 ABAC 策略"},
+	// AI 变更治理分权（ADR 2026-11-30-ai-change-contract §4A 第 4 条）：
+	// 人工 recommendation:assess 提交建议评估，人工 knowledge:curate 发布/回退
+	// 候选知识；均按租户和人类 principal 校验，Provider service identity 不得
+	// 写最终评估或发布知识。动作名 assess/curate 不在 read/write/execute 派生
+	// 集内，operator/viewer 均不持有，仅 admin（最小权限）。
+	{"recommendation", "recommendation:assess", "提交 AI 建议的人工评估"},
+	{"knowledge", "knowledge:curate", "发布/回退候选知识"},
 }
 
 // RolePermissions 返回预置角色名→权限集合映射，与 seedRBAC 的角色定义保持一致。
