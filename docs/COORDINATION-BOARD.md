@@ -120,17 +120,13 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
+  internal/controlplane/coverage_extra_test.go,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
   internal/gates/authz_wiring_gate_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   internal/store/sqlstore/upsert_ast_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：.github/workflows/mysql-replication-lab.yml,scripts/drill/mysql_replication_lab.py,scripts/drill/test_mysql_replication_lab.py,docs/drill/mysql-replication-lab.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
-  CLAIM 过期未闭环：docs/COORDINATION-BOARD.md（认领人 main，ttl 72h）
-  CLAIM 过期未闭环：internal/controlplane/server_lifecycle.go,internal/controlplane/http_infra.go,internal/controlplane/server_tasks.go,internal/controlplane/server_devices.go,internal/controlplane/server_audits.go（认领人 kilo，ttl 8h）
 ```
 
 ---
