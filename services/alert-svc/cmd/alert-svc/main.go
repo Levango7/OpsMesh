@@ -23,6 +23,7 @@ import (
 	"github.com/Levango7/OpsMesh/pkg/metrics"
 	"github.com/Levango7/OpsMesh/pkg/ratelimit"
 	"github.com/Levango7/OpsMesh/pkg/security"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/pkg/trace"
 	alertv1 "github.com/Levango7/OpsMesh/services/alert-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/engine"
@@ -155,7 +156,9 @@ func main() {
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
 
-	escHandler.RegisterRoutes(mux)
+	apiMux := http.NewServeMux()
+	escHandler.RegisterRoutes(apiMux)
+	mux.Handle("/api/", tenantAPIHandler(apiMux, os.Getenv("ALERT_SVC_JWT_SECRET")))
 
 	corsConfig := security.CORSConfig{
 		AllowedOrigins: []string{"https://opsmesh.io", "https://app.opsmesh.io"},
@@ -222,6 +225,12 @@ func main() {
 	}
 
 	lgr.Info(context.Background(), "Server stopped")
+}
+
+// tenantAPIHandler wraps API routes with tenant enforcement; infra routes
+// (/health, /ready, /metrics, /version) stay outside the wrapper.
+func tenantAPIHandler(api http.Handler, authSecret string) http.Handler {
+	return tenant.RequireTenant(authSecret)(api)
 }
 
 // maskRoutingKey returns a masked version of the routing key for logging.

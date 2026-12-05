@@ -1679,3 +1679,4 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/http_infra.go reason=requireTenantContext already fail-closed; no change needed
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/server_lifecycle.go reason=anonymous routes are intended public/infra; broader handler-level fix deferred
 [RELEASE] 2026-12-05T01:35:00Z from=kilo scope=services/ reason=tenant middleware rollout needs broader cross-service change; deferred
+[CLAIM] 2026-12-05T04:30:00Z from=kilo ttl=8h scope=services/alert-svc/cmd/alert-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics public
