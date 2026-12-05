@@ -100,3 +100,7 @@ deploy/docker/generated/
 
 # #152 故障恢复矩阵的本地产物（报告/原始日志/会话与口令临时文件，绝不入库）
 chaos-artifacts/
+
+# Python 编译缓存
+__pycache__/
+*.py[cod]

@@ -103,6 +103,8 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 
 **2026-12-04 实现状态（P0-5a 证据入口）**：`POST /api/v1/aiops/propose` 已接受可选 `mysqlReplication` 观测，把真实 `SHOW SLAVE STATUS` 解析为 `mysql-replication-status/v1` 有界事实（Source/Replica 与 Master/Slave 别名、IO/SQL 线程、NULL/数值延迟、relay 位置/空间、GTID、错误号），生成带 SHA-256、机器观测信任和过期时间的 `metric` 证据，并复用现有 Proposal/outbox。原始文本和非白名单字段不进入 Proposal、outbox 或错误响应；相同证据仅在完整内容一致时去重，同 ID 冲突拒绝，多行/重复字段/混合别名 fail closed，调用方请求不被修改。当前只完成**证据入口**，拓扑/历史变更引用、复制专用 proposal 模板、三节点实验室、审批后执行/验证与 Resolution 仍未闭合，不宣称 P1 端到端完成。
 
+**2026-12-05 P0-5b 资源方案调整**：AWS 暂不使用，三节点实验室改为 GitHub Actions hosted runner 的手动 `mysql-replication-lab` workflow。A/B/C 三个 MySQL 8.4 容器使用随机凭据、0600 env、独立 network、768MiB/1CPU 限额，成功/失败均自动清理并上传脱敏证据。当前实现覆盖初始 GTID 复制、C 停 SQL 线程形成真实 relay backlog、恢复排空与健康检查；**不执行 failover，不声称 L2 审批执行或 Resolution 已完成**。后续把该证据接入 Proposal 与 LEVEE 审批执行。
+
 | ID | 任务 | 验收 |
 | --- | --- | --- |
 | OPS-P1-EVID-01 | 从真实监控/DB 采集：`Seconds_Behind_Master`、IO/SQL 线程、`Retrieved/Executed_Gtid_Set`、relay backlog、拓扑、最近变更 | 证据带来源、时间、摘要、过期时间；缺失/过期显式失败 |

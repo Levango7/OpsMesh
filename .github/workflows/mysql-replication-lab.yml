@@ -1,0 +1,59 @@
+name: mysql-replication-lab
+
+# Manually dispatched three-node MySQL lab. It runs on GitHub-hosted runners,
+# not on developers' machines and not on production. No AWS resources are used.
+on:
+  workflow_dispatch:
+    inputs:
+      mysql_image:
+        description: MySQL image used for the isolated lab
+        required: true
+        default: mysql:8.4
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  replication-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Unit-check lab helpers
+        run: python scripts/drill/test_mysql_replication_lab.py
+
+      - name: Run three-node replication and recovery lab
+        env:
+          MYSQL_IMAGE: ${{ inputs.mysql_image }}
+        run: python scripts/drill/mysql_replication_lab.py run --work-dir "$RUNNER_TEMP/p05-lab"
+
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-replication-lab-evidence
+          path: ${{ runner.temp }}/p05-lab/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove containers, network and credential file
+        if: always()
+        run: python scripts/drill/mysql_replication_lab.py cleanup --work-dir "$RUNNER_TEMP/p05-lab"
+
+      - name: Verify cleanup and no credential artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/p05-lab/p05-lab.env"
+          if docker ps -a --format '{{.Names}}' | grep -E "p05-${GITHUB_RUN_ID}-mysql-(a|b|c)"; then
+            echo "lab container still exists"
+            exit 1
+          fi
+          if grep -R -E 'MYSQL_ROOT_PASSWORD|MYSQL_REPLICATION_PASSWORD|Master_Password' "$RUNNER_TEMP/p05-lab/evidence"; then
+            echo "credential material found in evidence"
+            exit 1
+          fi
