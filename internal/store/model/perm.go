@@ -184,7 +184,7 @@ var PermSpecs = []PermSpec{
 	// 含 POST /aiops/execute（把修复方案直接下发成 agent 任务）。接线与补目录必须同批，
 	// 只做其一要么仍是匿名（不接线），要么变成对所有人 403（不补目录）。
 	{"aiops", "aiops:read", "查看 AIOps 分析结果、引擎状态与执行历史"},
-	{"aiops", "aiops:write", "触发 AIOps 根因分析/修复方案生成/自动执行"},
+	{"aiops", "aiops:write", "触发 AIOps 根因分析/修复方案生成/提案预检"},
 	{"knowledge", "knowledge:read", "查看知识库文档、检索结果与同步配置"},
 	{"knowledge", "knowledge:write", "同步/导入/删除知识库文档与同步配置"},
 	{"cost", "cost:read", "查看成本报表、预算与模型路由"},
