@@ -24,3 +24,4 @@
 
 (End of file - total 21 lines)
 [CLAIM] 2026-12-05T11:44:00Z from=opencode ttl=24h scope=internal/gates/authz_wiring_gate_test.go,docs/CLAIMS.md note=修复 main build-test 红点：tenant pilot 已把 pkg/tenant.RequireTenant 接到多个服务，authzWiringExempt 仍保留该符号导致门禁判“豁免过期”；删除台账行，不放宽判据，不新增豁免
+[CLAIM] 2026-12-05T14:31:08Z from=qoder ttl=8h scope=internal/store/model/perm.go,internal/store/model/perm_recommendation_knowledge_test.go,docs/CLAIMS.md note=补 ADR 2026-11-30 第 4A 节第 4 条强制的人工分权权限点 recommendation:assess 与 knowledge:curate；仅目录与结构守护，不建评估/策展端点
