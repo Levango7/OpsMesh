@@ -14,6 +14,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/version"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/handler"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/service"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/store"
@@ -53,7 +54,8 @@ func main() {
 	h := handler.NewHandler(svc)
 
 	mux := http.NewServeMux()
-	h.RegisterRoutes(mux)
+	apiMux := http.NewServeMux()
+	h.RegisterRoutes(apiMux)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -80,6 +82,9 @@ func main() {
 		})
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
+
+	authSecret := os.Getenv("PORTAL_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
 
 	httpServer := &http.Server{
 		ReadHeaderTimeout: 15 * time.Second, // G112 Slowloris 防护

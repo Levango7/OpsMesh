@@ -1,4 +1,4 @@
-[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=services/ reason=expired before work started
+﻿[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=services/ reason=expired before work started
 [RELEASE] 2026-12-05T01:15:00Z from=kilo scope=pkg/provision/ reason=expired before work started
 [CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=internal/controlplane/http_infra.go note=P4 close empty-tenant fail-open in requireTenantContext
 [CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=internal/controlplane/server_lifecycle.go note=P4 anonymous route inventory closure (non-auth public routes only)
@@ -18,3 +18,6 @@
 [DONE] 2026-12-05T12:00:00Z from=kilo scope=services/incident-svc/cmd/incident-svc/ commit=ef0a7940 note=P4 incident-svc tenant middleware pilot done
 [CLAIM] 2026-12-05T13:00:00Z from=kilo ttl=8h scope=services/log-svc/cmd/log-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public
 [DONE] 2026-12-05T13:10:00Z from=kilo scope=services/log-svc/cmd/log-svc/ commit=daa003de note=P4 log-svc tenant middleware pilot done
+[CLAIM] 2026-12-05T13:10:00Z from=kilo ttl=8h scope=services/portal-svc/cmd/portal-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public
+
+(End of file - total 21 lines)
