@@ -23,3 +23,4 @@
 [CLAIM] 2026-12-05T13:20:00Z from=kilo ttl=8h scope=services/runbook-svc/cmd/runbook-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics public
 
 (End of file - total 21 lines)
+[CLAIM] 2026-12-05T11:44:00Z from=opencode ttl=24h scope=internal/gates/authz_wiring_gate_test.go,docs/CLAIMS.md note=修复 main build-test 红点：tenant pilot 已把 pkg/tenant.RequireTenant 接到多个服务，authzWiringExempt 仍保留该符号导致门禁判“豁免过期”；删除台账行，不放宽判据，不新增豁免
