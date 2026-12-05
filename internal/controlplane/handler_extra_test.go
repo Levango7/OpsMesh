@@ -103,8 +103,11 @@ func TestHandleCancelTask_NotCancellable(t *testing.T) {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// 领取后上报成功结果，任务变 done（状态守卫：仅 running 接受上报）
-	s.store.ClaimTask(a.AgentID)
-	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
+	claimed := s.store.ClaimTask(a.AgentID)
+	if claimed == nil {
+		t.Fatal("ClaimTask returned nil")
+	}
+	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+tk.TaskID+"/cancel", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -120,7 +123,7 @@ func TestHandleCancelTask_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/x/cancel", nil)
-	req.Header.Set("X-Tenant-ID", "t1")
+	// 故意不设 X-Tenant-ID：测试 requireAuth 下无身份头返回 401
 	rec := httptest.NewRecorder()
 	s.handleCancelTask(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -221,7 +224,7 @@ func TestHandleRetireDevice_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/x", nil)
-	req.Header.Set("X-Tenant-ID", "t1")
+	// 故意不设 X-Tenant-ID：测试 requireAuth 下无身份头返回 401
 	rec := httptest.NewRecorder()
 	s.handleRetireDevice(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -306,7 +309,7 @@ func TestHandleAckAlert_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/x/ack", nil)
-	req.Header.Set("X-Tenant-ID", "t1")
+	// 故意不设 X-Tenant-ID：测试 requireAuth 下无身份头返回 401
 	rec := httptest.NewRecorder()
 	s.handleAckAlert(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -612,7 +615,7 @@ func TestHandleAutoProvision_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/provision/auto", strings.NewReader(`{}`))
-	req.Header.Set("X-Tenant-ID", "t1")
+	// 故意不设 X-Tenant-ID：测试 requireAuth 下无身份头返回 401
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -657,7 +660,7 @@ func TestHandleProvision_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/x/provision", nil)
-	req.Header.Set("X-Tenant-ID", "t1")
+	// 故意不设 X-Tenant-ID：测试 requireAuth 下无身份头返回 401
 	rec := httptest.NewRecorder()
 	s.handleProvision(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -864,6 +867,7 @@ func TestHandleAudits_TimeWindow(t *testing.T) {
 
 	future := time.Now().Add(1 * time.Hour).UTC().Format(time.RFC3339)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?from="+future, nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAudits(rec, req)
 	if rec.Code != http.StatusOK {
@@ -885,6 +889,7 @@ func TestHandleAudits_Limit(t *testing.T) {
 		s.store.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?limit=2", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAudits(rec, req)
 	if rec.Code != http.StatusOK {
@@ -959,6 +964,7 @@ func TestHandleApproveTask_Happy(t *testing.T) {
 func TestHandleApproveTask_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/nope/approve", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleApproveTask(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -1062,6 +1068,7 @@ func TestHandleRejectTask_Happy(t *testing.T) {
 func TestHandleRejectTask_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/nope/reject", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleRejectTask(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {

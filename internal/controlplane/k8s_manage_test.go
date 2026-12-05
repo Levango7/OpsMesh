@@ -104,6 +104,7 @@ func TestHandleK8sResourceRouting_ClusterNotFound(t *testing.T) {
 	s := newK8sManageTestServer()
 	// 集群不在 store 中。
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/k8s/clusters/no-such/namespaces", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleK8sResourceRouting(rec, req, "no-such", "namespaces", "")
 	if rec.Code != http.StatusNotFound {
@@ -129,6 +130,7 @@ func TestHandleK8sResourceRouting_NotConnected(t *testing.T) {
 	// 集群在 store 中但未连接（clusterMgr 为空 manager）。
 	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/k8s/clusters/c1/namespaces", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleK8sResourceRouting(rec, req, "c1", "namespaces", "")
 	if rec.Code != http.StatusNotFound {

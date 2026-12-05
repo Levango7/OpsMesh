@@ -229,6 +229,7 @@ func TestDeriveMiddlewareInstances_TenantIsolation(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {

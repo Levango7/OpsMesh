@@ -82,6 +82,7 @@ func TestHandleListOSTemplates_Empty(t *testing.T) {
 func TestHandleListOSTemplates_CategoryFilter(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates?category=kernel", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 
@@ -106,6 +107,7 @@ func TestHandleListOSTemplates_CategoryFilter(t *testing.T) {
 func TestHandleListOSTemplates_RiskFilter(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates?risk=high", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -126,6 +128,7 @@ func TestHandleListOSTemplates_RiskFilter(t *testing.T) {
 func TestHandleListOSTemplates_OSFilter(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates?os=centos", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -162,6 +165,7 @@ func TestHandleListOSTemplates_MethodNotAllowed(t *testing.T) {
 func TestHandleOSTemplateByID_Found(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates/kernel-tune", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusOK {
@@ -186,6 +190,7 @@ func TestHandleOSTemplateByID_Found(t *testing.T) {
 func TestHandleOSTemplateByID_NotFound(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates/non-existent-id", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -214,6 +219,7 @@ func TestHandleCreateOSTemplate_Happy(t *testing.T) {
 	body := `{"name":"custom-tune","category":"kernel","commands":"echo hi","risk":"low"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -237,6 +243,7 @@ func TestHandleCreateOSTemplate_MissingName(t *testing.T) {
 	body := `{"commands":"echo hi"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -250,6 +257,7 @@ func TestHandleCreateOSTemplate_MissingCommands(t *testing.T) {
 	body := `{"name":"x"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -262,6 +270,7 @@ func TestHandleCreateOSTemplate_InvalidJSON(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(`{not json`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -275,6 +284,7 @@ func TestHandleCreateOSTemplate_RiskNormalized(t *testing.T) {
 	body := `{"name":"x","commands":"echo hi","risk":"bogus"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -302,6 +312,7 @@ func TestHandleUpdateOSTemplate_Happy(t *testing.T) {
 	body := `{"name":"new-name","commands":"new-cmd"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/upd-1", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusOK {
@@ -322,6 +333,7 @@ func TestHandleUpdateOSTemplate_NotFound(t *testing.T) {
 	body := `{"name":"x","commands":"y"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/no-such-id", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -335,6 +347,7 @@ func TestHandleUpdateOSTemplate_PresetUpsert(t *testing.T) {
 	body := `{"name":"updated","commands":"new-cmd"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/kernel-tune", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusOK {
@@ -348,6 +361,7 @@ func TestHandleUpdateOSTemplate_MissingName(t *testing.T) {
 	body := `{"commands":"x"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/kernel-tune", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -365,6 +379,7 @@ func TestHandleDeleteOSTemplate_Happy(t *testing.T) {
 	s.store.SaveOSTemplate(&store.OSTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","commands":"y"}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/del-1", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -379,6 +394,7 @@ func TestHandleDeleteOSTemplate_Happy(t *testing.T) {
 func TestHandleDeleteOSTemplate_NotFound(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/no-such", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -390,6 +406,7 @@ func TestHandleDeleteOSTemplate_NotFound(t *testing.T) {
 func TestHandleDeleteOSTemplate_PresetUnseeded(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/kernel-tune", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -410,6 +427,7 @@ func TestHandleExecuteOSTemplate_Happy(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":["myhost"]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/hostname-set/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -433,6 +451,7 @@ func TestHandleExecuteOSTemplate_NotFound(t *testing.T) {
 	body := `{"agentID":"a1"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/no-such/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -446,6 +465,7 @@ func TestHandleExecuteOSTemplate_MissingAgentID(t *testing.T) {
 	body := `{}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -459,6 +479,7 @@ func TestHandleExecuteOSTemplate_AgentNotFound(t *testing.T) {
 	body := `{"agentID":"ghost-agent"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -474,6 +495,7 @@ func TestHandleExecuteOSTemplate_DefaultParamFilled(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/disk-io-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	// 应成功（用默认值）。
@@ -490,6 +512,7 @@ func TestHandleExecuteOSTemplate_ShellUnsafeParam(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"dns1":"8.8.8.8;reboot","dns2":"114.114.114.114"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/dns-config/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -516,6 +539,7 @@ func TestHandleExecuteOSTemplate_MethodNotAllowed(t *testing.T) {
 func TestHandleOSTemplateRouting_EmptyID(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates/", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	// 兜底转给 list handler，应返回 200 + 列表。
@@ -827,6 +851,7 @@ func TestHandleExecuteOSTemplate_InvalidJSON(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(`{bad`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -842,6 +867,7 @@ func TestHandleExecuteOSTemplate_NewModeIntParam(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"nofile":"not-int"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/limits-config/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -856,6 +882,7 @@ func TestHandleExecuteOSTemplate_NewModeHappy(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"ntpserver":"pool.ntp.org"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/ntp-setup/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -885,6 +912,7 @@ func TestHandleCreateOSTemplate_AuditLogged(t *testing.T) {
 	body := `{"name":"audit-test","commands":"echo hi"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -909,6 +937,7 @@ func TestHandleDeleteOSTemplate_AuditLogged(t *testing.T) {
 	s.store.SaveOSTemplate(&store.OSTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","commands":"y"}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/aud-del", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -935,6 +964,7 @@ func TestHandleUpdateOSTemplate_AuditLogged(t *testing.T) {
 	body := `{"name":"new","commands":"y"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/aud-upd", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusOK {
@@ -960,6 +990,7 @@ func TestHandleExecuteOSTemplate_AuditLogged(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleOSTemplateRouting(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -983,6 +1014,7 @@ func TestHandleListOSTemplates_WithSeed(t *testing.T) {
 	s := newOSTestServer()
 	s.seedPresetOSTemplates()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -1002,6 +1034,7 @@ func TestHandleListOSTemplates_BadJSONBody(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates", bytes.NewReader(nil))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
