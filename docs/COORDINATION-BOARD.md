@@ -121,6 +121,9 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 LEAD: kilo
 ACTIVE CLAIMS:
   internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replication_evidence_test.go,internal/aiops/change_proposal.go,internal/aiops/aiops.go,internal/aiops/proposal_delivery_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
+  internal/controlplane/http_infra.go            <- kilo  (ttl=8h by kilo)
+  internal/controlplane/server_lifecycle.go      <- kilo  (ttl=8h by kilo)
+  services/                                      <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)

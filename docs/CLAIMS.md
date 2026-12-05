@@ -1,4 +1,4 @@
-﻿# CLAIMS.md — 领地与任务单一追加日志（v2 起）
+# CLAIMS.md — 领地与任务单一追加日志（v2 起）
 
 > 协议见 ./COORDINATION-BOARD.md。追加式、勿改历史行、一律 LF 行尾、每行一条 [KIND]。
 > 2026-10-15 前的旧记录留在 docs/INBOX-ZCODE.md 与 docs/INBOX-LEVANGO.md（只读档案，门禁照常解析）。
@@ -1671,3 +1671,8 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [RELEASE] 2026-12-05T01:15:00Z from=kilo scope=internal/controlplane/ reason=expired before work started
 [RELEASE] 2026-12-05T01:15:00Z from=kilo scope=services/ reason=expired before work started
 [RELEASE] 2026-12-05T01:15:00Z from=kilo scope=pkg/provision/ reason=expired before work started
+[CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=internal/controlplane/http_infra.go note=P4 close empty-tenant fail-open in requireTenantContext
+[CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=internal/controlplane/server_lifecycle.go note=P4 anonymous route inventory closure (non-auth public routes only)
+[CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=services/ note=P4 mount tenant middleware in service HTTP chains
+[CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=pkg/provision/ note=B3 replace fixed port 9100 with dynamic listen port in tests
+[DONE] 2026-12-05T01:25:00Z from=kilo scope=pkg/provision/ commit=98a0226a6db518e2fcebdde2e04ac48281982100 note=B3 dynamic listen port (127.0.0.1:0) replaces Windows-reserved 9100; go test ./pkg/provision/... green
