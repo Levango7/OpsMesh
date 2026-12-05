@@ -1676,3 +1676,6 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=services/ note=P4 mount tenant middleware in service HTTP chains
 [CLAIM] 2026-12-05T01:20:00Z from=kilo ttl=8h scope=pkg/provision/ note=B3 replace fixed port 9100 with dynamic listen port in tests
 [DONE] 2026-12-05T01:25:00Z from=kilo scope=pkg/provision/ commit=98a0226a6db518e2fcebdde2e04ac48281982100 note=B3 dynamic listen port (127.0.0.1:0) replaces Windows-reserved 9100; go test ./pkg/provision/... green
+[RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/http_infra.go reason=requireTenantContext already fail-closed; no change needed
+[RELEASE] 2026-12-05T01:35:00Z from=kilo scope=internal/controlplane/server_lifecycle.go reason=anonymous routes are intended public/infra; broader handler-level fix deferred
+[RELEASE] 2026-12-05T01:35:00Z from=kilo scope=services/ reason=tenant middleware rollout needs broader cross-service change; deferred
