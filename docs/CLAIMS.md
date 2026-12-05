@@ -193,6 +193,7 @@
 [CLAIM] 2026-10-28T21:32:42Z from=workbuddy ttl=4h scope=services/autoscaler-svc/internal/models/
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/incident-svc/internal/models/ commit=976133d note=MemoryStore 全行为（nil 入参、时间戳补全/保留、更新不存在返回 nil、删除级联清时间线、状态+严重度过滤矩阵、时间线返回副本、8 并发）：状态/严重度字面值；Incident omitempty 与 JSON 往返；ResponseMetrics duration 纳秒。
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/portal-svc/internal/models/ commit=976133d note=6 状态字面值 + IsTerminal 全矩阵（含空/未知）；ResourceRequest/QuotaUsage/DashboardStats 键与 omitempty。
+[CLAIM] 2026-12-05T08:50:00Z from=kilo ttl=8h scope=services/aio-svc/cmd/aio-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics/version/ready public
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/device-svc/internal/models/ commit=976133d note=Device/Agent/CI/CIRelation/DiscoveryJob/DeviceStatus 的 camelCase 键集合与 Device 往返。
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/runbook-svc/internal/models/ commit=976133d note=Runbook（content omitempty、嵌套 steps/triggers、timeout 纳秒）、ExecutionRecord/StepResult（error_message/error omitempty）、WebhookPayload。
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/autoscaler-svc/internal/models/ commit=976133d note=ScaleRule cooldown 纳秒、ScaleDecision executor omitempty、Evaluate/Metrics 键集合。反向自测：去状态过滤、时间线共享切片、draft 判终态、tenantID 改 snake_case、去 executor omitempty 均判红后恢复。五模块 gofmt/vet/测试/-race 绿、lint 0 issues。

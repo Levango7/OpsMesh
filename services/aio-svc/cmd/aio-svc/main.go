@@ -17,6 +17,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/version"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/aio-svc/internal/anomaly"
 	"github.com/Levango7/OpsMesh/services/aio-svc/internal/gpuanomaly"
 	"github.com/Levango7/OpsMesh/services/aio-svc/internal/inspection"
@@ -68,6 +69,9 @@ func main() {
 
 	mux := http.NewServeMux()
 
+	apiMux := http.NewServeMux()
+	// Move all /api/v1/* handlers to apiMux (keep health/ready/version/metrics on main mux)
+
 	// 健康检查。
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "healthy"})
@@ -108,8 +112,11 @@ func main() {
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
 
+	authSecret := os.Getenv("AIO_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
+
 	// 异常检测。
-	mux.HandleFunc("/api/v1/anomaly/detect", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/anomaly/detect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -135,7 +142,7 @@ func main() {
 	})
 
 	// 批量异常检测。
-	mux.HandleFunc("/api/v1/anomaly/batch", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/anomaly/batch", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -165,7 +172,7 @@ func main() {
 	})
 
 	// 根因分析。
-	mux.HandleFunc("/api/v1/rootcause/analyze", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/rootcause/analyze", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -183,7 +190,7 @@ func main() {
 	})
 
 	// 告警聚类。
-	mux.HandleFunc("/api/v1/noise/cluster", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/noise/cluster", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -200,7 +207,7 @@ func main() {
 	})
 
 	// 抖动检测。
-	mux.HandleFunc("/api/v1/noise/flapping", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/noise/flapping", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -223,7 +230,7 @@ func main() {
 	})
 
 	// 告警压缩。
-	mux.HandleFunc("/api/v1/noise/compress", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/noise/compress", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -244,7 +251,7 @@ func main() {
 	})
 
 	// 容量预测。
-	mux.HandleFunc("/api/v1/prediction/capacity", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prediction/capacity", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -270,7 +277,7 @@ func main() {
 	})
 
 	// 趋势预测。
-	mux.HandleFunc("/api/v1/prediction/trend", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prediction/trend", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -289,7 +296,7 @@ func main() {
 	})
 
 	// 智能巡检。
-	mux.HandleFunc("/api/v1/inspection/run", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/inspection/run", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -307,7 +314,7 @@ func main() {
 	})
 
 	// 风险评分。
-	mux.HandleFunc("/api/v1/inspection/risk", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/inspection/risk", func(w http.ResponseWriter, r *http.Request) {
 		deviceID := r.URL.Query().Get("device_id")
 		tenantID := r.URL.Query().Get("tenant_id")
 		score := inspector.GetRiskScore(tenantID, deviceID)
@@ -315,7 +322,7 @@ func main() {
 	})
 
 	// SLO 评估。
-	mux.HandleFunc("/api/v1/slo/evaluate", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/slo/evaluate", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -338,13 +345,13 @@ func main() {
 	})
 
 	// SLO 状态总览。
-	mux.HandleFunc("/api/v1/slo/status", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/slo/status", func(w http.ResponseWriter, r *http.Request) {
 		overview := sloManager.GetStatusOverview()
 		writeJSON(w, http.StatusOK, overview)
 	})
 
 	// SLO 错误预算计算。
-	mux.HandleFunc("/api/v1/slo/error-budget", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/slo/error-budget", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -366,13 +373,13 @@ func main() {
 	})
 
 	// SLO 消耗速率趋势。
-	mux.HandleFunc("/api/v1/slo/burn-rate", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/slo/burn-rate", func(w http.ResponseWriter, r *http.Request) {
 		trends := sloManager.GetBurnRateTrends()
 		writeJSON(w, http.StatusOK, map[string]interface{}{"burn_rate_trends": trends})
 	})
 
 	// GPU 异常检测。
-	mux.HandleFunc("/api/v1/gpu/anomaly/detect", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/gpu/anomaly/detect", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -389,7 +396,7 @@ func main() {
 	})
 
 	// GPU 异常历史。
-	mux.HandleFunc("/api/v1/gpu/anomaly/history", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/gpu/anomaly/history", func(w http.ResponseWriter, r *http.Request) {
 		history := gpuDetector.GetHistory()
 		writeJSON(w, http.StatusOK, map[string]interface{}{
 			"history": history, "count": len(history),
@@ -397,7 +404,7 @@ func main() {
 	})
 
 	// GPU 健康报告。
-	mux.HandleFunc("/api/v1/gpu/health/", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/gpu/health/", func(w http.ResponseWriter, r *http.Request) {
 		nodeID := r.URL.Path[len("/api/v1/gpu/health/"):]
 		if nodeID == "" {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "node_id is required"})
@@ -408,7 +415,7 @@ func main() {
 	})
 
 	// GPU 指标摄入。
-	mux.HandleFunc("/api/v1/gpu/metrics/ingest", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/gpu/metrics/ingest", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -425,7 +432,7 @@ func main() {
 	})
 
 	// Prometheus 状态。
-	mux.HandleFunc("/api/v1/prometheus/status", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/status", func(w http.ResponseWriter, r *http.Request) {
 		status := map[string]interface{}{
 			"available": promClient.Available(),
 			"simulated": !promClient.Available(),
@@ -437,7 +444,7 @@ func main() {
 	})
 
 	// Prometheus 节点 CPU 查询。
-	mux.HandleFunc("/api/v1/prometheus/cpu", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/cpu", func(w http.ResponseWriter, r *http.Request) {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetCPUUsage(nodeID)
 		if err != nil {
@@ -448,7 +455,7 @@ func main() {
 	})
 
 	// Prometheus 节点内存查询。
-	mux.HandleFunc("/api/v1/prometheus/memory", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/memory", func(w http.ResponseWriter, r *http.Request) {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetMemoryUsage(nodeID)
 		if err != nil {
@@ -459,7 +466,7 @@ func main() {
 	})
 
 	// Prometheus 节点磁盘查询。
-	mux.HandleFunc("/api/v1/prometheus/disk", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/disk", func(w http.ResponseWriter, r *http.Request) {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetDiskUsage(nodeID)
 		if err != nil {
@@ -470,7 +477,7 @@ func main() {
 	})
 
 	// Prometheus GPU 利用率查询。
-	mux.HandleFunc("/api/v1/prometheus/gpu", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/gpu", func(w http.ResponseWriter, r *http.Request) {
 		samples, err := promClient.GetGPUUtilization()
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -480,7 +487,7 @@ func main() {
 	})
 
 	// Prometheus 自定义 PromQL 查询。
-	mux.HandleFunc("/api/v1/prometheus/query", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/prometheus/query", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return

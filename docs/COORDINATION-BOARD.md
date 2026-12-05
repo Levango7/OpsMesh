@@ -120,12 +120,13 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: kilo
 ACTIVE CLAIMS:
-  internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replication_evidence_test.go,internal/aiops/change_proposal.go,internal/aiops/aiops.go,internal/aiops/proposal_delivery_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
+  services/aio-svc/cmd/aio-svc/                  <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)
 
 ISSUES:
+  CLAIM 过期未闭环：internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replication_evidence_test.go,internal/aiops/change_proposal.go,internal/aiops/aiops.go,internal/aiops/proposal_delivery_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
   CLAIM 过期未闭环：internal/controlplane/auth_users.go,internal/controlplane/auth_users_tenant_test.go,pkg/provision/install.go,pkg/provision/install_test.go,pkg/secretcrypto/secretcrypto.go,pkg/secretcrypto/secretcrypto_test.go,internal/platform/tenant_test.go,docs/CLAIMS.md,CHANGELOG.md（认领人 zcode，ttl 24h）
   CLAIM 过期未闭环：internal/store/sqlstore/sql_ai_change_outbox_test.go,docs/CLAIMS.md（认领人 zcode，ttl 24h）
 ```
