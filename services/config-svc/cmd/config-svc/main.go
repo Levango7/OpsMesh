@@ -22,6 +22,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/version"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/pkg/trace"
 	configv1 "github.com/Levango7/OpsMesh/services/config-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/config-svc/internal/drift"
@@ -98,6 +99,7 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
@@ -123,8 +125,11 @@ func main() {
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
 
-	registerDriftHandlers(mux, det)
-	registerRotationHandlers(mux, rot)
+	authSecret := os.Getenv("CONFIG_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
+
+	registerDriftHandlers(apiMux, det)
+	registerRotationHandlers(apiMux, rot)
 
 	var handler http.Handler = mux
 	handler = metrics.HTTPMiddleware(handler)
@@ -172,8 +177,8 @@ func main() {
 	logx.Info(context.Background(), "Server stopped", "service", "config-svc")
 }
 
-func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
-	mux.HandleFunc("/api/v1/drift/rules", func(w http.ResponseWriter, r *http.Request) {
+func registerDriftHandlers(apiMux *http.ServeMux, det *drift.Detector) {
+	apiMux.HandleFunc("/api/v1/drift/rules", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
 			var req struct {
@@ -207,7 +212,7 @@ func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
 		}
 	})
 
-	mux.HandleFunc("/api/v1/drift/rules/", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/drift/rules/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -224,7 +229,7 @@ func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 	})
 
-	mux.HandleFunc("/api/v1/drift/check", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/drift/check", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -237,7 +242,7 @@ func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
 		writeJSON(w, http.StatusOK, results)
 	})
 
-	mux.HandleFunc("/api/v1/drift/history", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/drift/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -246,7 +251,7 @@ func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
 		writeJSON(w, http.StatusOK, history)
 	})
 
-	mux.HandleFunc("/api/v1/drift/status", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/drift/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -256,8 +261,8 @@ func registerDriftHandlers(mux *http.ServeMux, det *drift.Detector) {
 	})
 }
 
-func registerRotationHandlers(mux *http.ServeMux, rot *rotation.Manager) {
-	mux.HandleFunc("/api/v1/rotation/policies", func(w http.ResponseWriter, r *http.Request) {
+func registerRotationHandlers(apiMux *http.ServeMux, rot *rotation.Manager) {
+	apiMux.HandleFunc("/api/v1/rotation/policies", func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodPost:
 			var req struct {
@@ -302,7 +307,7 @@ func registerRotationHandlers(mux *http.ServeMux, rot *rotation.Manager) {
 		}
 	})
 
-	mux.HandleFunc("/api/v1/rotation/policies/", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/rotation/policies/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -319,7 +324,7 @@ func registerRotationHandlers(mux *http.ServeMux, rot *rotation.Manager) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 	})
 
-	mux.HandleFunc("/api/v1/rotation/rotate/", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/rotation/rotate/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -337,7 +342,7 @@ func registerRotationHandlers(mux *http.ServeMux, rot *rotation.Manager) {
 		writeJSON(w, http.StatusOK, result)
 	})
 
-	mux.HandleFunc("/api/v1/rotation/status", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/rotation/status", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return
@@ -346,7 +351,7 @@ func registerRotationHandlers(mux *http.ServeMux, rot *rotation.Manager) {
 		writeJSON(w, http.StatusOK, status)
 	})
 
-	mux.HandleFunc("/api/v1/rotation/due", func(w http.ResponseWriter, r *http.Request) {
+	apiMux.HandleFunc("/api/v1/rotation/due", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 			return

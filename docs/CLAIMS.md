@@ -192,6 +192,7 @@
 [CLAIM] 2026-10-28T21:32:42Z from=workbuddy ttl=4h scope=services/runbook-svc/internal/models/
 [CLAIM] 2026-10-28T21:32:42Z from=workbuddy ttl=4h scope=services/autoscaler-svc/internal/models/
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/incident-svc/internal/models/ commit=976133d note=MemoryStore 全行为（nil 入参、时间戳补全/保留、更新不存在返回 nil、删除级联清时间线、状态+严重度过滤矩阵、时间线返回副本、8 并发）：状态/严重度字面值；Incident omitempty 与 JSON 往返；ResponseMetrics duration 纳秒。
+[CLAIM] 2026-12-05T10:00:00Z from=kilo ttl=8h scope=services/config-svc/cmd/config-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/portal-svc/internal/models/ commit=976133d note=6 状态字面值 + IsTerminal 全矩阵（含空/未知）；ResourceRequest/QuotaUsage/DashboardStats 键与 omitempty。
 [CLAIM] 2026-12-05T08:50:00Z from=kilo ttl=8h scope=services/aio-svc/cmd/aio-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics/version/ready public
 [DONE] 2026-10-28T21:45:47Z from=workbuddy scope=services/device-svc/internal/models/ commit=976133d note=Device/Agent/CI/CIRelation/DiscoveryJob/DeviceStatus 的 camelCase 键集合与 Device 往返。
