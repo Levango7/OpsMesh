@@ -11,6 +11,7 @@ import (
 
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/incident-svc/internal/aggregate"
 	"github.com/Levango7/OpsMesh/services/incident-svc/internal/handler"
 	"github.com/Levango7/OpsMesh/services/incident-svc/internal/models"
@@ -54,7 +55,12 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.GetHandler())
-	h.RegisterRoutes(mux)
+
+	apiMux := http.NewServeMux()
+	h.RegisterRoutes(apiMux)
+
+	authSecret := os.Getenv("INCIDENT_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
 
 	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
