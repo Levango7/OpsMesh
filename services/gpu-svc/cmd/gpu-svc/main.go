@@ -16,6 +16,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/version"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	pkgmetrics "github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/pkg/trace"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/gpu"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/handler"
@@ -83,7 +84,8 @@ func main() {
 	h := handler.NewHandler(svc)
 
 	mux := http.NewServeMux()
-	h.RegisterRoutes(mux)
+	apiMux := http.NewServeMux()
+	h.RegisterRoutes(apiMux)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -110,6 +112,9 @@ func main() {
 		})
 	})
 	mux.Handle("/metrics", pkgmetrics.GetHandler())
+
+	authSecret := os.Getenv("GPU_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
 
 	var handler http.Handler = mux
 	handler = pkgmetrics.HTTPMiddleware(handler)
