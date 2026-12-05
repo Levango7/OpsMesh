@@ -40,7 +40,14 @@ func sqlstoreScanRoot(t *testing.T) string {
 // internal/store/sqlstore，返回全部非 _test.go 的生产 .go 文件。
 func sqlstoreProductionFiles(t *testing.T) []string {
 	t.Helper()
-	root := sqlstoreScanRoot(t)
+	return productionGoFiles(t, sqlstoreScanRoot(t))
+}
+
+// productionGoFiles 递归扫描 root，返回全部非 _test.go 的生产 .go 文件。
+// root 显式传入，便于用隔离临时树证明递归行为，而不是在真实仓库树里
+// 创建探针目录。
+func productionGoFiles(t *testing.T, root string) []string {
+	t.Helper()
 	var files []string
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -236,9 +243,15 @@ func TestSqlstoreProductionFiles(t *testing.T) {
 		}
 	}
 
-	// 行为性证明“不得只扫当前目录”：在 sqlstore 树下临时放入一个嵌套
-	// 子目录的生产 .go 文件，收集器必须能扫到它（扫描后立即清理）。
-	probeDir := filepath.Join(root, "zz_upsert_ast_probe")
+	// 行为性证明“不得只扫当前目录”：在隔离的临时树里放入一个嵌套
+	// 子目录的生产 .go 文件，收集器必须能扫到它。
+	//
+	// 不能在真实仓库树里建探针：`go test ./...` 会并行运行其他包，
+	// internal/gates 等仓库级扫描器可能正好走过创建/删除窗口，把瞬时
+	// 路径消失当成扫描失败（Windows 上实测为 GetFileAttributesEx ...
+	// cannot find the file specified）。
+	probeRoot := t.TempDir()
+	probeDir := filepath.Join(probeRoot, "nested", "deeper")
 	if err := os.MkdirAll(probeDir, 0o755); err != nil {
 		t.Fatalf("mkdir probe dir: %v", err)
 	}
@@ -246,9 +259,8 @@ func TestSqlstoreProductionFiles(t *testing.T) {
 	if err := os.WriteFile(probe, []byte("package sqlstore\n"), 0o644); err != nil {
 		t.Fatalf("write probe file: %v", err)
 	}
-	t.Cleanup(func() { os.RemoveAll(probeDir) })
 
-	files = sqlstoreProductionFiles(t)
+	files = productionGoFiles(t, probeRoot)
 	found := false
 	for _, f := range files {
 		if f == probe {
@@ -256,7 +268,7 @@ func TestSqlstoreProductionFiles(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("sqlstoreProductionFiles did not recurse into %q (nested file %q missing)", probeDir, probe)
+		t.Fatalf("productionGoFiles did not recurse into %q (nested file %q missing)", probeDir, probe)
 	}
 }
 
