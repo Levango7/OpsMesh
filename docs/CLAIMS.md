@@ -16,3 +16,4 @@
 [CLAIM] 2026-12-05T08:49:18Z from=opencode ttl=24h scope=services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md note=修复 device-svc 自动纳管测试硬编码 127.0.0.1:9100：服务层透传 pkg/provision.Config.ScanPorts（空值仍默认 [22,9100]），测试改用系统分配端口并断言监听器实际收到探测连接；不变更生产默认行为
 [CLAIM] 2026-12-05T12:00:00Z from=kilo ttl=8h scope=services/incident-svc/cmd/incident-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/metrics public
 [DONE] 2026-12-05T12:00:00Z from=kilo scope=services/incident-svc/cmd/incident-svc/ commit=ef0a7940 note=P4 incident-svc tenant middleware pilot done
+[CLAIM] 2026-12-05T13:00:00Z from=kilo ttl=8h scope=services/log-svc/cmd/log-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public

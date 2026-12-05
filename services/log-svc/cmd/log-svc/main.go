@@ -24,6 +24,7 @@ import (
 
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // 版本信息（TD-76）：log-svc 模块路径是 opsmesh.io/log-svc（历史命名），
@@ -208,6 +209,7 @@ func resolveHealthAddr(fallback string, lgr *applog.Logger) string {
 // 旧路径计划在下个版本摘除，摘除前请先确认无外部依赖（见 docs/tech-debt.md TD-77）。
 func newHealthServer(addr string, store logstore.LogStore) *http.Server {
 	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
 	handleHealth := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
@@ -254,6 +256,9 @@ func newHealthServer(addr string, store logstore.LogStore) *http.Server {
 		})
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
+
+	authSecret := os.Getenv("LOG_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
 
 	return &http.Server{
 		Addr:              addr,

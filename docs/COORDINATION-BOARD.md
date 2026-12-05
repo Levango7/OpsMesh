@@ -122,7 +122,7 @@ LEAD: ?
 ACTIVE CLAIMS:
   internal/store/sqlstore/upsert_ast_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  services/incident-svc/cmd/incident-svc/        <- kilo  (ttl=8h by kilo)
+  services/log-svc/cmd/log-svc/                  <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)
