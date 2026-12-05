@@ -10,6 +10,7 @@
 - AWS 暂不使用，新增手动 `mysql-replication-lab` workflow：在 GitHub-hosted runner 上创建 A/B/C 三个 MySQL 8.4 容器，不占本机内存，不需要云账号。
 - 初始 GTID 复制后停止 C 的 SQL 线程，源继续写入形成真实 relay backlog；随后恢复线程并验证排空与 IO/SQL 健康。artifact 保存 backlog、原始状态与恢复结果，不含密码。
 - 随机 root/replication 凭据写入 0600 env，独立 network，容器限额 768MiB/1CPU；成功/失败均清理，最终断言无容器/凭据残留。
+- 实跑修复：B/C 先完成镜像初始化再启用 `super_read_only`，避免 root 初始化被 ERROR 1290 拒绝；复制使用 `SOURCE_SSL=1` 满足 `caching_sha2_password`；仅标量查询使用 `mysql -N`，避免状态字段丢失；失败时同时输出复制状态和容器日志。
 - **边界**：本切片不执行 failover、不调用 `mysql.replica_switch`，不声称 L2 审批执行或 Resolution 已完成；后续接入 Proposal 与 LEVEE 审批执行。
 
 ## [Unreleased] — 2026-12-04（P0-5a：MySQL 复制延迟证据入口）
