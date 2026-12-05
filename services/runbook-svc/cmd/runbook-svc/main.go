@@ -11,6 +11,7 @@ import (
 
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/runbook-svc/internal/handler"
 	"github.com/Levango7/OpsMesh/services/runbook-svc/internal/runner"
 	"github.com/Levango7/OpsMesh/services/runbook-svc/internal/service"
@@ -46,8 +47,12 @@ func main() {
 	h := handler.NewHandler(svc)
 
 	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.GetHandler())
-	h.RegisterRoutes(mux)
+	h.RegisterRoutes(apiMux)
+
+	authSecret := os.Getenv("RUNBOOK_SVC_JWT_SECRET")
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
 
 	httpServer := &http.Server{
 		ReadHeaderTimeout: 15 * time.Second, // G112 Slowloris 防护

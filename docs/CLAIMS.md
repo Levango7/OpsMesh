@@ -20,5 +20,6 @@
 [DONE] 2026-12-05T13:10:00Z from=kilo scope=services/log-svc/cmd/log-svc/ commit=daa003de note=P4 log-svc tenant middleware pilot done
 [CLAIM] 2026-12-05T13:10:00Z from=kilo ttl=8h scope=services/portal-svc/cmd/portal-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/ready/version/metrics public
 [DONE] 2026-12-05T13:15:00Z from=kilo scope=services/portal-svc/cmd/portal-svc/ commit=74aa717b note=P4 portal-svc tenant middleware pilot done
+[CLAIM] 2026-12-05T13:20:00Z from=kilo ttl=8h scope=services/runbook-svc/cmd/runbook-svc/ note=P4 tenant middleware pilot: require tenant on /api only, keep health/metrics public
 
 (End of file - total 21 lines)
