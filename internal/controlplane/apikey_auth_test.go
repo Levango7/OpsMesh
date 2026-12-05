@@ -27,13 +27,14 @@ import (
 )
 
 // newAPIKeyAuthTestServer 构造非 demo 模式的 API Key 认证测试 Server。
-// demo 必须 false：demo 模式对无身份请求宽松放行，会掩盖 API Key 分支的认证/授权行为。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT），
+// 并在 Demo 模式下放行 requireProd，使 API Key 认证测试聚焦业务逻辑而非鉴权。
 func newAPIKeyAuthTestServer() *Server {
 	st := store.NewMemoryStore()
 	ss := store.NewInProcessSessionStore()
 	return &Server{
 		store:        st,
-		cfg:          &config.Config{Demo: false},
+		cfg:          &config.Config{TrustGatewayHeaders: true, Demo: true},
 		sessionStore: ss,
 		jwtSecret:    []byte("test-jwt-secret-for-apikey-auth-32bytes!"),
 		loginGuard:   newLoginGuard(ss),

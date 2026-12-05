@@ -36,24 +36,26 @@ import (
 
 // newM4TestServer 构造 M4 handler 测试用 Server（demo 模式、无 auth、无预置任务）。
 // 与 newExtraTestServer 同语义，独立命名以区分 M4 测试上下文。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func newM4TestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true},
 		requireAuth: false,
 	}
 }
 
 // newM4AuthTestServer 构造带 JWT 能力的测试 Server，用于需要 Bearer token 鉴权的 handler
 // （如 K8s deployment scale/rollback 的 requirePermission 路径）。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func newM4AuthTestServer(t *testing.T) *Server {
 	t.Helper()
 	st := store.NewMemoryStore()
 	ss := store.NewInProcessSessionStore()
 	return &Server{
 		store:        st,
-		cfg:          &config.Config{TaskMaxRetries: 3, Demo: true, PublicRegister: true, AllowPublicRegister: true},
+		cfg:          &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true, PublicRegister: true, AllowPublicRegister: true},
 		jwtSecret:    []byte("m4-jwt-secret-for-handler-test-32bytes!"),
 		sessionStore: ss,
 		loginGuard:   newLoginGuard(ss),

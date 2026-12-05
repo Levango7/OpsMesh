@@ -32,7 +32,7 @@ func newMWTestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true},
 		requireAuth: false,
 	}
 }
@@ -44,6 +44,7 @@ func newMWTestServer() *Server {
 func TestHandleListMiddlewareTemplates_Empty(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -68,6 +69,7 @@ func TestHandleListMiddlewareTemplates_Empty(t *testing.T) {
 func TestHandleListMiddlewareTemplates_CategoryFilter(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates?category=database", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -90,6 +92,7 @@ func TestHandleListMiddlewareTemplates_CategoryFilter(t *testing.T) {
 func TestHandleListMiddlewareTemplates_RiskFilter(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates?risk=medium", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusOK {
@@ -123,6 +126,7 @@ func TestHandleListMiddlewareTemplates_MethodNotAllowed(t *testing.T) {
 func TestHandleMiddlewareTemplateByID_Found(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates/mysql", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusOK {
@@ -146,6 +150,7 @@ func TestHandleMiddlewareTemplateByID_Found(t *testing.T) {
 func TestHandleMiddlewareTemplateByID_NotFound(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates/non-existent-id", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -172,6 +177,7 @@ func TestHandleCreateMiddlewareTemplate_Happy(t *testing.T) {
 	body := `{"name":"custom-mw","category":"database","scripts":{"docker":{"deploy":"echo hi"}},"risk":"low"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -194,6 +200,7 @@ func TestHandleCreateMiddlewareTemplate_MissingName(t *testing.T) {
 	body := `{"scripts":{"docker":{"deploy":"echo hi"}}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -206,6 +213,7 @@ func TestHandleCreateMiddlewareTemplate_MissingScripts(t *testing.T) {
 	body := `{"name":"x"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -217,6 +225,7 @@ func TestHandleCreateMiddlewareTemplate_InvalidJSON(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(`{not json`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -229,6 +238,7 @@ func TestHandleCreateMiddlewareTemplate_RiskNormalized(t *testing.T) {
 	body := `{"name":"x","scripts":{"docker":{"deploy":"echo hi"}},"risk":"bogus"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -254,6 +264,7 @@ func TestHandleUpdateMiddlewareTemplate_Happy(t *testing.T) {
 	body := `{"name":"new-name","scripts":{"docker":{"deploy":"new-cmd"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/upd-1", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusOK {
@@ -273,6 +284,7 @@ func TestHandleUpdateMiddlewareTemplate_NotFound(t *testing.T) {
 	body := `{"name":"x","scripts":{"docker":{"deploy":"y"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/no-such-id", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -285,6 +297,7 @@ func TestHandleUpdateMiddlewareTemplate_PresetUpsert(t *testing.T) {
 	body := `{"name":"updated","scripts":{"docker":{"deploy":"new-cmd"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/mysql", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusOK {
@@ -297,6 +310,7 @@ func TestHandleUpdateMiddlewareTemplate_MissingName(t *testing.T) {
 	body := `{"scripts":{"docker":{"deploy":"x"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/mysql", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -313,6 +327,7 @@ func TestHandleDeleteMiddlewareTemplate_Happy(t *testing.T) {
 	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/del-1", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -326,6 +341,7 @@ func TestHandleDeleteMiddlewareTemplate_Happy(t *testing.T) {
 func TestHandleDeleteMiddlewareTemplate_NotFound(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/no-such", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -336,6 +352,7 @@ func TestHandleDeleteMiddlewareTemplate_NotFound(t *testing.T) {
 func TestHandleDeleteMiddlewareTemplate_PresetUnseeded(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/mysql", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -354,6 +371,7 @@ func TestHandleDeployMiddlewareTemplate_Happy(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","deployType":"docker","params":{"name":"mydb","port":"3306","password":"secret123","datadir":"/data/mysql"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -376,6 +394,7 @@ func TestHandleDeployMiddlewareTemplate_NotFound(t *testing.T) {
 	body := `{"agentID":"a1"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/no-such/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -388,6 +407,7 @@ func TestHandleDeployMiddlewareTemplate_MissingAgentID(t *testing.T) {
 	body := `{}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -401,6 +421,7 @@ func TestHandleDeployMiddlewareTemplate_UnsupportedDeployType(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","deployType":"bogus"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -415,6 +436,7 @@ func TestHandleDeployMiddlewareTemplate_DefaultParamFilled(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw123"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -429,6 +451,7 @@ func TestHandleDeployMiddlewareTemplate_RequiredParamMissing(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -442,6 +465,7 @@ func TestHandleDeployMiddlewareTemplate_ShellUnsafeParam(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"name":"db;reboot","port":"3306","password":"pw","datadir":"/data/mysql"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -455,6 +479,7 @@ func TestHandleDeployMiddlewareTemplate_InvalidPort(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"port":"99999","password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -467,6 +492,7 @@ func TestHandleDeployMiddlewareTemplate_AgentNotFound(t *testing.T) {
 	body := `{"agentID":"ghost-agent","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusForbidden {
@@ -492,6 +518,7 @@ func TestHandleDeployMiddlewareTemplate_InvalidJSON(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(`{bad`))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -502,6 +529,7 @@ func TestHandleDeployMiddlewareTemplate_InvalidJSON(t *testing.T) {
 func TestHandleDeployMiddlewareTemplate_MethodNotAllowed(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates/mysql/deploy", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -516,6 +544,7 @@ func TestHandleDeployMiddlewareTemplate_MethodNotAllowed(t *testing.T) {
 func TestHandleMiddlewareInstances_Empty(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec, req)
 	if rec.Code != http.StatusOK {
@@ -533,6 +562,7 @@ func TestHandleMiddlewareInstances_Empty(t *testing.T) {
 func TestHandleMiddlewareInstances_MethodNotAllowed(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -550,6 +580,7 @@ func TestHandleUninstallMiddlewareInstance_Happy(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","templateID":"mysql","deployType":"docker","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -569,6 +600,7 @@ func TestHandleUninstallMiddlewareInstance_MissingAgentID(t *testing.T) {
 	body := `{"templateID":"mysql"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -582,6 +614,7 @@ func TestHandleUninstallMiddlewareInstance_MissingTemplateID(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -595,6 +628,7 @@ func TestHandleUninstallMiddlewareInstance_TemplateNotFound(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","templateID":"no-such"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -605,6 +639,7 @@ func TestHandleUninstallMiddlewareInstance_TemplateNotFound(t *testing.T) {
 func TestHandleUninstallMiddlewareInstance_MethodNotAllowed(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances/inst-1/uninstall", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -619,6 +654,7 @@ func TestHandleUninstallMiddlewareInstance_MethodNotAllowed(t *testing.T) {
 func TestHandleMiddlewareTemplateDetail_EmptyID(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates/", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusOK {
@@ -629,6 +665,7 @@ func TestHandleMiddlewareTemplateDetail_EmptyID(t *testing.T) {
 func TestHandleMiddlewareTemplateDetail_UnknownSubPath(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates/mysql/unknown", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -639,6 +676,7 @@ func TestHandleMiddlewareTemplateDetail_UnknownSubPath(t *testing.T) {
 func TestHandleMiddlewareInstanceRouting_EmptyID(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances/", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusOK {
@@ -649,6 +687,7 @@ func TestHandleMiddlewareInstanceRouting_EmptyID(t *testing.T) {
 func TestHandleMiddlewareInstanceRouting_UnknownSubPath(t *testing.T) {
 	s := newMWTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances/inst-1/unknown", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
@@ -839,6 +878,7 @@ func TestHandleCreateMiddlewareTemplate_AuditLogged(t *testing.T) {
 	body := `{"name":"audit-test","scripts":{"docker":{"deploy":"echo hi"}}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -862,6 +902,7 @@ func TestHandleDeleteMiddlewareTemplate_AuditLogged(t *testing.T) {
 	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/aud-del", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusNoContent {
@@ -887,6 +928,7 @@ func TestHandleUpdateMiddlewareTemplate_AuditLogged(t *testing.T) {
 	body := `{"name":"new","scripts":{"docker":{"deploy":"y"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/aud-upd", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusOK {
@@ -911,6 +953,7 @@ func TestHandleDeployMiddlewareTemplate_AuditLogged(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -933,6 +976,7 @@ func TestHandleListMiddlewareTemplates_WithSeed(t *testing.T) {
 	s := newMWTestServer()
 	s.seedPresetMiddlewareTemplates()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-templates", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplates(rec, req)
 	if rec.Code != http.StatusOK {

@@ -1598,7 +1598,7 @@ func newCreateUserTestServer() *Server {
 	ss := store.NewInProcessSessionStore()
 	return &Server{
 		store:        st,
-		cfg:          &config.Config{Demo: true},
+		cfg:          &config.Config{TrustGatewayHeaders: true, Demo: true},
 		jwtSecret:    []byte("test-jwt-secret-32-chars-long!!!!"),
 		sessionStore: ss,
 		loginGuard:   newLoginGuard(ss),

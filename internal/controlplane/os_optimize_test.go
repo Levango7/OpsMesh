@@ -35,13 +35,13 @@ import (
 
 // newOSTestServer 构造 OS 模板 API 测试用 Server：
 //   - memory store；
-//   - Demo=true 放宽认证（未携带 X-Tenant-ID 头时自动填充 default 租户）；
+//   - TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）；
 //   - requireAuth=false。
 func newOSTestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true},
 		requireAuth: false,
 	}
 }
@@ -54,6 +54,7 @@ func newOSTestServer() *Server {
 func TestHandleListOSTemplates_Empty(t *testing.T) {
 	s := newOSTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/os-templates", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListOSTemplates(rec, req)
 

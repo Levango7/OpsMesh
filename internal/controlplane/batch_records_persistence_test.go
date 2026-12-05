@@ -45,9 +45,10 @@ func seedAgents(st *memory.MemoryStore, tenantID string, n int) {
 
 // r6Server 造一个与生产同形的 Server：带 cutoverRouter（空名册）与**共享 store**。
 // 第二个参数即"重启"——同一个 store 交给新 Server。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func r6Server(t *testing.T, st *memory.MemoryStore) *Server {
 	t.Helper()
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true}}
 	s.batches = newBatchStore()
 	r, err := cutover.LoadRoster("", "")
 	if err != nil {

@@ -66,6 +66,7 @@ func TestDeriveMiddlewareInstances_Deploy(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -74,6 +75,7 @@ func TestDeriveMiddlewareInstances_Deploy(t *testing.T) {
 
 	// 查询实例
 	req2 := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances", nil)
+	req2.Header.Set("X-Tenant-ID", "default")
 	rec2 := httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec2, req2)
 	if rec2.Code != http.StatusOK {
@@ -105,6 +107,7 @@ func TestDeriveMiddlewareInstances_Uninstall(t *testing.T) {
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -118,6 +121,7 @@ func TestDeriveMiddlewareInstances_Uninstall(t *testing.T) {
 	uninstallBody := `{"agentID":"` + a.AgentID + `","templateID":"mysql","deployType":"docker"}`
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/"+instID+"/uninstall", strings.NewReader(uninstallBody))
 	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("X-Tenant-ID", "default")
 	rec2 := httptest.NewRecorder()
 	s.handleMiddlewareInstanceRouting(rec2, req2)
 	if rec2.Code != http.StatusCreated {
@@ -126,6 +130,7 @@ func TestDeriveMiddlewareInstances_Uninstall(t *testing.T) {
 
 	// 查询实例（默认不显示 uninstalling）
 	req3 := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances", nil)
+	req3.Header.Set("X-Tenant-ID", "default")
 	rec3 := httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec3, req3)
 	if rec3.Code != http.StatusOK {
@@ -148,6 +153,7 @@ func TestHandleUninstallMiddlewareInstance_InvalidInstanceID(t *testing.T) {
 		t.Run(id, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/"+url.PathEscape(id)+"/uninstall", strings.NewReader(body))
 			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Tenant-ID", "default")
 			rec := httptest.NewRecorder()
 			s.handleMiddlewareInstanceRouting(rec, req)
 			if rec.Code != http.StatusBadRequest {
@@ -167,6 +173,7 @@ func TestMiddlewareInstanceKey_DeployUninstallConsistent(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(agentBody))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -184,6 +191,7 @@ func TestMiddlewareInstanceKey_DeployUninstallConsistent(t *testing.T) {
 	// 直接调用 handler 且不传 URL 实例键，模拟请求体推导路径。
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances//uninstall", strings.NewReader(agentBody))
 	req2.Header.Set("Content-Type", "application/json")
+	req2.Header.Set("X-Tenant-ID", "default")
 	rec2 := httptest.NewRecorder()
 	s.handleUninstallMiddlewareInstance(rec2, req2, "")
 	if rec2.Code != http.StatusCreated {

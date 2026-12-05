@@ -36,13 +36,13 @@ import (
 
 // newExtraTestServer 构造一个最小测试控制面（无 demo 预置任务、无 auth、无总线），便于精确断言。
 // 与 endpoint_test.go 的 newTestServer（开 demo 预置任务）区分开，避免预置告警/任务干扰断言。
-// cfg.Demo=true 仅用于认证放宽（未携带 X-Tenant-ID 头时自动填充默认租户），不播种预置任务
-// （store 未 WithDemo(true)），认证防御后非 demo 模式会拒绝空租户头。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT），
+// 并在 Demo 模式下放行 requireProd，使 handler 测试聚焦业务逻辑而非鉴权。
 func newExtraTestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:         &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true},
 		requireAuth: false,
 	}
 }
@@ -86,6 +86,7 @@ func TestHandleCancelTask_Happy(t *testing.T) {
 func TestHandleCancelTask_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/nope/cancel", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleCancelTask(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -106,6 +107,7 @@ func TestHandleCancelTask_NotCancellable(t *testing.T) {
 	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+tk.TaskID+"/cancel", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleCancelTask(rec, req, tk.TaskID)
 	if rec.Code != http.StatusNotFound {
@@ -118,6 +120,7 @@ func TestHandleCancelTask_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/x/cancel", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleCancelTask(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -147,10 +150,11 @@ func TestHandleTaskRouting_CancelDispatch(t *testing.T) {
 func TestHandleTaskRouting_UnknownSubPath(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/foo/bar", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleTaskRouting(rec, req)
 	if rec.Code != http.StatusNotFound {
-		t.Fatalf("unknown subpath=%d, want 404", rec.Code)
+		t.Fatalf("unknown subpath = %d, want 404", rec.Code)
 	}
 }
 
@@ -189,6 +193,7 @@ func TestHandleRetireDevice_Happy(t *testing.T) {
 func TestHandleRetireDevice_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/nope", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleRetireDevice(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -216,6 +221,7 @@ func TestHandleRetireDevice_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/x", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleRetireDevice(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -273,6 +279,7 @@ func TestHandleAckAlert_Happy(t *testing.T) {
 func TestHandleAckAlert_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/nope/ack", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAckAlert(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -299,6 +306,7 @@ func TestHandleAckAlert_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/x/ack", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAckAlert(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
@@ -357,6 +365,7 @@ func TestHandleSilenceAlert_DefaultDuration(t *testing.T) {
 func TestHandleSilenceAlert_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/nope/silence", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleSilenceAlert(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -414,6 +423,7 @@ func TestHandleAlertRouting_AckAndSilence(t *testing.T) {
 func TestHandleHealthz_Happy(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleHealthz(rec, req)
 	if rec.Code != http.StatusOK {
@@ -440,6 +450,7 @@ func TestHandleHealthz_Happy(t *testing.T) {
 func TestHandleHealthz_MethodNotAllowed(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/healthz", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleHealthz(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -459,6 +470,7 @@ func TestHandleHealthz_MethodNotAllowed(t *testing.T) {
 func TestHandleReadyz_Happy(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleReadyz(rec, req)
 	if rec.Code != http.StatusOK {
@@ -477,6 +489,7 @@ func TestHandleReadyz_Happy(t *testing.T) {
 func TestHandleReadyz_MethodNotAllowed(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/readyz", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleReadyz(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -493,6 +506,7 @@ func TestHandleReadyz_NotLeader(t *testing.T) {
 	// 不匹配已知实现走 default 分支返回 nil（视为可用），从而隔离 leader 检查路径。
 	s.store = &notLeaderMockStore{Store: s.store}
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleReadyz(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
@@ -534,6 +548,7 @@ func TestHandleAutoProvision_Happy(t *testing.T) {
 	s := newExtraTestServer()
 	body := strings.NewReader(`{"cidrs":["127.0.0.1/32"],"tenantID":"t1"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/provision/auto", body)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 
@@ -559,6 +574,7 @@ func TestHandleAutoProvision_Happy(t *testing.T) {
 func TestHandleAutoProvision_NoCIDRs(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/provision/auto", strings.NewReader(`{}`))
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -571,6 +587,7 @@ func TestHandleAutoProvision_FallbackSegmentCIDR(t *testing.T) {
 	s := newExtraTestServer()
 	s.cfg.SegmentCIDR = "127.0.0.1/32"
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/provision/auto", strings.NewReader(`{}`))
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 	if rec.Code != http.StatusOK {
@@ -582,6 +599,7 @@ func TestHandleAutoProvision_FallbackSegmentCIDR(t *testing.T) {
 func TestHandleAutoProvision_MethodNotAllowed(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/provision/auto", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 	if rec.Code != http.StatusMethodNotAllowed {
@@ -594,6 +612,7 @@ func TestHandleAutoProvision_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/provision/auto", strings.NewReader(`{}`))
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleAutoProvision(rec, req)
 	if rec.Code != http.StatusUnauthorized {
@@ -609,6 +628,7 @@ func TestHandleAutoProvision_RequireAuth(t *testing.T) {
 func TestHandleProvision_NotFound(t *testing.T) {
 	s := newExtraTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/nope/provision", strings.NewReader(`{}`))
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleProvision(rec, req, "nope")
 	if rec.Code != http.StatusNotFound {
@@ -637,6 +657,7 @@ func TestHandleProvision_RequireAuth(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/devices/x/provision", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
 	s.handleProvision(rec, req, "x")
 	if rec.Code != http.StatusUnauthorized {
