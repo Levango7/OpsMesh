@@ -118,20 +118,18 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 （由 `python scripts/coord-gate.py` 解析 CLAIMS.md + INBOX-*.md 回写）
 
 ```
-LEAD: kilo
+LEAD: ?
 ACTIVE CLAIMS:
   internal/store/sqlstore/upsert_ast_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  services/aio-svc/cmd/aio-svc/                  <- kilo  (ttl=8h by kilo)
-  services/gpu-svc/cmd/gpu-svc/                  <- kilo  (ttl=8h by kilo)
+  services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/incident-svc/cmd/incident-svc/        <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)
 
 ISSUES:
   CLAIM 过期未闭环：.github/workflows/mysql-replication-lab.yml,scripts/drill/mysql_replication_lab.py,scripts/drill/test_mysql_replication_lab.py,docs/drill/mysql-replication-lab.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
-  CLAIM 过期未闭环：internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replication_evidence_test.go,internal/aiops/change_proposal.go,internal/aiops/aiops.go,internal/aiops/proposal_delivery_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
-  CLAIM 过期未闭环：internal/controlplane/auth_users.go,internal/controlplane/auth_users_tenant_test.go,pkg/provision/install.go,pkg/provision/install_test.go,pkg/secretcrypto/secretcrypto.go,pkg/secretcrypto/secretcrypto_test.go,internal/platform/tenant_test.go,docs/CLAIMS.md,CHANGELOG.md（认领人 zcode，ttl 24h）
-  CLAIM 过期未闭环：internal/store/sqlstore/sql_ai_change_outbox_test.go,docs/CLAIMS.md（认领人 zcode，ttl 24h）
+  CLAIM 过期未闭环：docs/COORDINATION-BOARD.md（认领人 main，ttl 72h）
 ```
 
 ---
