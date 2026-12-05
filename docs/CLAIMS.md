@@ -1668,3 +1668,6 @@ b3adaa6f (docs(claims): 批次80 DONE 回执)
 [CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=internal/controlplane/ note=P4 anonymous route and empty-tenant fail-open closure
 [CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=services/ note=P4 tenant middleware fail-open closure across services
 [CLAIM] 2026-12-03T22:30:00Z from=kilo ttl=8h scope=pkg/provision/ note=B3 unblock Windows reserved port 9100 via dynamic listen port
+[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=internal/controlplane/ reason=expired before work started
+[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=services/ reason=expired before work started
+[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=pkg/provision/ reason=expired before work started
