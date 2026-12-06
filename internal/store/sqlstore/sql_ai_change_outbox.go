@@ -312,3 +312,18 @@ func (s *SQLStore) CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, 
 	}
 	return s.AIChangeOutbox(ctx, tenantID, kind, key)
 }
+
+func (s *SQLStore) DeleteTerminalAIChangeBefore(ctx context.Context, tenantID string, cutoff time.Time) (int64, error) {
+	if s.db == nil {
+		return 0, fmt.Errorf("database not available")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	result, err := s.db.ExecContext(ctx, // #nosec G701 -- fixed terminal-state cleanup; values are bound
+		s.dialect.ConvertPlaceholders(`DELETE FROM ai_change_outbox WHERE tenant_id=? AND status IN ('delivered','failed') AND updated_at<?`),
+		tenantID, cutoff.UTC())
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}

@@ -184,3 +184,24 @@ func (m *MemoryStore) CompleteAIChangeAttempt(_ context.Context, tenantID, kind,
 	record.UpdatedAt = now
 	return model.CloneAIChangeOutboxRecord(record), nil
 }
+
+func (m *MemoryStore) DeleteTerminalAIChangeBefore(_ context.Context, tenantID string, cutoff time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var deleted int64
+	for key, record := range m.aiOutbox {
+		if record.TenantID != tenantID {
+			continue
+		}
+		switch record.Status {
+		case model.AIChangeStatusDelivered, model.AIChangeStatusFailed:
+		default:
+			continue
+		}
+		if record.UpdatedAt.Before(cutoff) {
+			delete(m.aiOutbox, key)
+			deleted++
+		}
+	}
+	return deleted, nil
+}

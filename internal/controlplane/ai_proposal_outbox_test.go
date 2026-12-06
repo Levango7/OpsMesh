@@ -126,6 +126,39 @@ func TestDrainProposalOutboxTerminal4xxBecomesFailed(t *testing.T) {
 	assert.Equal(t, 1, got.AttemptCount)
 }
 
+// TestCleanupTerminalAIChangeKeepsFreshDelivered 守护 worker 终态清理：
+// 保留窗口内的 delivered 记录不被清理（清理只删过期终态，不动在途/新鲜记录）。
+func TestCleanupTerminalAIChangeKeepsFreshDelivered(t *testing.T) {
+	ctx := context.Background()
+	st := store.NewMemoryStore()
+	rec, duplicate, err := st.EnqueueAIChange(ctx, proposalOutboxTestRecord())
+	require.NoError(t, err)
+	require.False(t, duplicate)
+
+	// 走生产路径送达，使记录进入 delivered 终态。
+	levee := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(proposalAcceptanceBody(rec, "awaiting_approval"))
+	}))
+	defer levee.Close()
+	s := &Server{proposalOutbox: st, leveeClient: aiops.NewLEVEEClient(levee.URL, "token", time.Second),
+		leveeMaxAttempts: 3, leveeOutboxInterval: time.Millisecond}
+	s.drainProposalOutbox(ctx)
+
+	// 保留窗口为 7 天，新鲜 delivered 记录不得被清理。
+	s.cleanupTerminalAIChange(ctx, "tenant-a")
+
+	got, err := st.AIChangeOutbox(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1-v1")
+	require.NoError(t, err)
+	assert.Equal(t, model.AIChangeStatusDelivered, got.Status,
+		"保留窗口内的 delivered 记录不得被清理")
+
+	// 显式 future cutoff 验证清理路径确实会删除终态记录（与存储层测试对账）。
+	deleted, err := st.DeleteTerminalAIChangeBefore(ctx, "tenant-a", time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), deleted, "future cutoff 应删除 delivered 终态记录")
+}
+
 func TestDrainProposalOutboxRetries5xx(t *testing.T) {
 	ctx := context.Background()
 	st := store.NewMemoryStore()

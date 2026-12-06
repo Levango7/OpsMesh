@@ -351,6 +351,7 @@ func TestSQLAIChangeOutboxMySQL(t *testing.T) {
 	testAIChangeOutboxConcurrentRetry(t, dsn)
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
 	testAIChangeOutboxConcurrentClaim(t, dsn)
+	testAIChangeOutboxTerminalCleanup(t, dsn)
 }
 
 func TestSQLAIChangeOutboxPostgres(t *testing.T) {
@@ -362,4 +363,75 @@ func TestSQLAIChangeOutboxPostgres(t *testing.T) {
 	testAIChangeOutboxConcurrentRetry(t, dsn)
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
 	testAIChangeOutboxConcurrentClaim(t, dsn)
+	testAIChangeOutboxTerminalCleanup(t, dsn)
+}
+
+// testAIChangeOutboxTerminalCleanup 守护 outbox 终态清理的 SQL 路径：
+// 仅删除 delivered/failed 且 updated_at 早于 cutoff 的记录；
+// pending/retry/sending 与跨租户记录一律保留。
+func testAIChangeOutboxTerminalCleanup(t *testing.T, dsn string) {
+	ctx := context.Background()
+	st, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Close() })
+	if _, err := st.DB().ExecContext(ctx, "DELETE FROM ai_change_outbox WHERE tenant_id IN ('t-clean-a','t-clean-b')"); err != nil {
+		t.Fatalf("clean outbox test rows: %v", err)
+	}
+
+	old := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	fresh := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	cutoff := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+	seed := func(tenant, key, status string, updated time.Time) {
+		t.Helper()
+		if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture(tenant, key)); err != nil {
+			t.Fatalf("enqueue %s/%s: %v", tenant, key, err)
+		}
+		if _, err := st.DB().ExecContext(ctx,
+			"UPDATE ai_change_outbox SET status=?, updated_at=? WHERE tenant_id=? AND idempotency_key=?",
+			status, updated, tenant, key); err != nil {
+			t.Fatalf("seed %s/%s: %v", tenant, key, err)
+		}
+	}
+
+	seed("t-clean-a", "delivered-old", model.AIChangeStatusDelivered, old)
+	seed("t-clean-a", "failed-old", model.AIChangeStatusFailed, old)
+	seed("t-clean-a", "delivered-fresh", model.AIChangeStatusDelivered, fresh)
+	seed("t-clean-a", "pending-old", model.AIChangeStatusPending, old)
+	seed("t-clean-a", "retry-old", model.AIChangeStatusRetry, old)
+	seed("t-clean-a", "sending-old", model.AIChangeStatusSending, old)
+	seed("t-clean-b", "delivered-old", model.AIChangeStatusDelivered, old)
+
+	deleted, err := st.DeleteTerminalAIChangeBefore(ctx, "t-clean-a", cutoff)
+	if err != nil {
+		t.Fatalf("delete failed: %v", err)
+	}
+	if deleted != 2 {
+		t.Fatalf("deleted=%d, want 2（t-clean-a 的旧 delivered+failed）", deleted)
+	}
+
+	remaining, err := st.ListAIChangeOutbox(ctx, "t-clean-a", 100)
+	if err != nil {
+		t.Fatalf("list failed: %v", err)
+	}
+	if len(remaining) != 4 {
+		t.Fatalf("t-clean-a remaining=%d, want 4（fresh delivered + pending + retry + sending）", len(remaining))
+	}
+	for _, r := range remaining {
+		switch r.IdempotencyKey {
+		case "delivered-old", "failed-old":
+			t.Fatalf("终态旧记录 %s 应被清理", r.IdempotencyKey)
+		}
+	}
+
+	// 跨租户隔离：t-clean-b 的旧 delivered 必须仍在
+	bRemaining, err := st.ListAIChangeOutbox(ctx, "t-clean-b", 100)
+	if err != nil {
+		t.Fatalf("list t-clean-b failed: %v", err)
+	}
+	if len(bRemaining) != 1 {
+		t.Fatalf("t-clean-b remaining=%d, want 1（跨租户不得被清理）", len(bRemaining))
+	}
 }
