@@ -41,3 +41,4 @@
 [DONE] 2026-12-05T21:10:00Z from=kilo scope=deploy/scripts/ commit=validation note=P5 local validate-deploy-assets exit=0 PASS=100 FAIL=0 SKIP=1; go test ./pkg/provision/... -count=1 pass
 [CLAIM] 2026-12-06T20:15:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 本地 selftest 批量验证：chaos/airgap/soak/install/artifact/changelog
 [DONE] 2026-12-06T20:30:00Z from=kilo scope=deploy/scripts/ commit=selftest note=P5 selftest all green: chaos/airgap/soak/install/verify-release/changelog/docker-pull-retry
+[CLAIM] 2026-12-06T20:31:39Z from=qoder ttl=8h scope=internal/store/model/ai_change_outbox.go,internal/store/memory/ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/multischema/ai_change_outbox.go,internal/aiops/ai_proposal_outbox.go,internal/aiops/outbox_cleanup_test.go,docs/CLAIMS.md note=闭合 OPS-OUT-P0-01 未实施部分：outbox 终态清理。worker 投递完成后按保留期删除 delivered/failed 终态记录，防 outbox 无界增长；不建每租户配额（另项）；三存储实现 + 结构守护测试
