@@ -41,3 +41,5 @@
 [DONE] 2026-12-05T21:10:00Z from=kilo scope=deploy/scripts/ commit=validation note=P5 local validate-deploy-assets exit=0 PASS=100 FAIL=0 SKIP=1; go test ./pkg/provision/... -count=1 pass
 [CLAIM] 2026-12-06T20:15:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 本地 selftest 批量验证：chaos/airgap/soak/install/artifact/changelog
 [DONE] 2026-12-06T20:30:00Z from=kilo scope=deploy/scripts/ commit=selftest note=P5 selftest all green: chaos/airgap/soak/install/verify-release/changelog/docker-pull-retry
+[CLAIM] 2026-12-06T21:45:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 race evidence: touched packages -race all green
+[DONE] 2026-12-06T21:50:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=touched packages -race green: 0 DATA RACE, 0 FAIL

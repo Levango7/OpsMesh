@@ -1,0 +1,29 @@
+# Race Sweep — 2026-12-06 (touched packages)
+
+## Environment
+- OS: Windows amd64
+- Go: go1.26.6 windows/amd64
+- CGO_ENABLED=1
+- gcc: msys64 ucrt64
+
+## Command
+go test -race ./pkg/tenant/... ./pkg/provision/... ./services/alert-svc/... ./services/aio-svc/... ./services/config-svc/... ./services/gpu-svc/... ./services/incident-svc/... ./services/log-svc/... ./services/portal-svc/... ./services/runbook-svc/... -count=1 -timeout 20m
+
+## Results
+| Package | Result |
+|---|---|
+| pkg/tenant | ok 5.994s |
+| pkg/provision | ok 39.248s |
+| alert-svc (11 pkgs) | all ok |
+| aio-svc (9 pkgs) | all ok |
+| config-svc (9 pkgs) | 8 ok; cmd no test files |
+| gpu-svc (14 pkgs) | 12 ok; cmd + internal/models no test files |
+| incident-svc (8 pkgs) | 7 ok; cmd no test files |
+| log-svc (7 pkgs) | all ok |
+| portal-svc (8 pkgs) | 7 ok; cmd no test files |
+| runbook-svc (7 pkgs) | 6 ok; cmd no test files |
+
+## Conclusion
+- 0 `WARNING: DATA RACE`
+- 0 `--- FAIL:`
+- internal/controlplane full -race deferred (not run in this sweep)
