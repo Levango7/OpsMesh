@@ -124,10 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：.github/workflows/mysql-replication-lab.yml,scripts/drill/mysql_replication_lab.py,scripts/drill/test_mysql_replication_lab.py,docs/drill/mysql-replication-lab.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
-  CLAIM 过期未闭环：docs/COORDINATION-BOARD.md（认领人 main，ttl 72h）
 ```
 
 ---
