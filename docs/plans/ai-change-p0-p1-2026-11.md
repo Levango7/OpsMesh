@@ -107,6 +107,8 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 
 | ID | 任务 | 验收 |
 | --- | --- | --- |
+**2026-12-07 P0-5c 复制专用 Proposal**：`replicaSwitch={targetHost,newPrimary}` 已接入现有 builder。必须同时提供新鲜复制证据，目标/新主非空且不同；workflow 生成 `mysql.replica_switch`、`irreversible: true`、`confirm: "yes"`，风险强制 high，目标拓扑纳入 Proposal ID。审批执行仍走 LEVEE 既有 L2，不在 OpsMesh 复制第二套高危执行系统。
+
 | OPS-P1-EVID-01 | 从真实监控/DB 采集：`Seconds_Behind_Master`、IO/SQL 线程、`Retrieved/Executed_Gtid_Set`、relay backlog、拓扑、最近变更 | 证据带来源、时间、摘要、过期时间；缺失/过期显式失败 |
 | OPS-P1-EVID-02 | 生成有界 EvidenceBundle，不把原始日志全量交给模型；脱敏与租户边界 | 不出现密码/令牌/连接串；跨租户不可见 |
 | OPS-P1-PROP-01 | 基于证据生成提案；禁止无证据生成可执行切换 | 证据不足时只诊断不提案；提案带 `risk_floor` |
