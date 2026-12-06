@@ -17,12 +17,13 @@ import (
 //   - handleCMDBChangeRouting / cmdbChangeGet / cmdbChangeApprove / cmdbChangeReject
 
 // newCMDBApprovalTestServer 构造带 CMDB 审批管理器的测试控制面。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func newCMDBApprovalTestServer() *Server {
 	st := store.NewMemoryStore()
 	ci := cmdb.NewMemoryCiStore()
 	return &Server{
 		store:           st,
-		cfg:             &config.Config{Demo: true},
+		cfg:             &config.Config{TrustGatewayHeaders: true, Demo: true},
 		requireAuth:     false,
 		cmdbApprovalMgr: NewCMDBApprovalManager(st, ci),
 	}

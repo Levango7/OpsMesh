@@ -33,13 +33,13 @@ import (
 // http.Get 获取流式 resp.Body，bufio.Reader 逐帧读取（帧以空行 \n 结束）。
 
 // newSSETestServer 构造最小测试控制面（仅 SSE 相关字段初始化）。
-// Demo=true：空租户连接由 requireTenantContext 自动填充 "default"，
+// TrustGatewayHeaders=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT），
 // 使底层 SSE 机制测试（响应头/握手/广播等）聚焦功能而非鉴权；
 // 空租户拒绝路径由 TestSSE_EmptyTenantRejected 单独覆盖。
 func newSSETestServer() *Server {
 	return &Server{
 		store:     store.NewMemoryStore(),
-		cfg:       &config.Config{Demo: true},
+		cfg:       &config.Config{TrustGatewayHeaders: true},
 		eventSubs: make(map[chan SSEEvent]struct{}),
 	}
 }
@@ -67,7 +67,12 @@ func TestSSE_ContentTypeAndHeaders(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -93,7 +98,12 @@ func TestSSE_HelloHandshake(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -119,7 +129,12 @@ func TestSSE_EventPushFormat(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -170,12 +185,23 @@ func TestSSE_BroadcastToMultiple(t *testing.T) {
 	defer ts.Close()
 
 	// 建立两个 SSE 连接
-	r1, err := http.Get(ts.URL)
+	req1, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest r1: %v", err)
+	}
+	req1.Header.Set("X-Tenant-ID", "test-tenant")
+	r1, err := http.DefaultClient.Do(req1)
 	if err != nil {
 		t.Fatalf("GET SSE r1: %v", err)
 	}
 	defer r1.Body.Close()
-	r2, err := http.Get(ts.URL)
+
+	req2, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest r2: %v", err)
+	}
+	req2.Header.Set("X-Tenant-ID", "test-tenant")
+	r2, err := http.DefaultClient.Do(req2)
 	if err != nil {
 		t.Fatalf("GET SSE r2: %v", err)
 	}
@@ -222,7 +248,12 @@ func TestSSE_UnsubscribeOnClose(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -349,15 +380,19 @@ func TestSSE_RequireAuthRejectsMissingTenant(t *testing.T) {
 	}
 }
 
-// TestSSE_DemoFillsDefaultTenant 验证 demo 模式下缺失身份头填充默认租户（不 401）。
-func TestSSE_DemoFillsDefaultTenant(t *testing.T) {
+// TestSSE_TrustGatewayHeadersFillsTenant 验证 trust-gateway-headers 模式下仅凭 X-Tenant-ID 头放行（不 401）。
+func TestSSE_TrustGatewayHeadersFillsTenant(t *testing.T) {
 	s := newSSETestServer()
-	s.cfg = &config.Config{Demo: true}
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	// 不携带 X-Tenant-ID 头，demo 模式应放行（填充 "default"）
-	resp, err := http.Get(ts.URL)
+	// 携带 X-Tenant-ID 头，trust-gateway-headers 模式应放行
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -369,7 +404,7 @@ func TestSSE_DemoFillsDefaultTenant(t *testing.T) {
 		t.Fatalf("read hello frame: %v", err)
 	}
 	if !strings.Contains(frame, "event: hello") {
-		t.Fatalf("demo mode should allow connection (got frame: %q)", frame)
+		t.Fatalf("trust-gateway-headers mode should allow connection (got frame: %q)", frame)
 	}
 }
 
@@ -391,13 +426,18 @@ func TestSSE_EmptyTenantRejected(t *testing.T) {
 // ============================================================================
 
 // TestSSE_EventCarriesTraceID 验证 publishEvent 从 ctx 提取 trace_id 注入 SSEEvent.TraceID。
-// 这是 的核心保证：SSE 事件与后端链路追踪关联。
+// 这是 分布式可观测性的核心保证：SSE 事件与后端链路追踪关联。
 func TestSSE_EventCarriesTraceID(t *testing.T) {
 	s := newSSETestServer()
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}
@@ -447,7 +487,12 @@ func TestSSE_EventNoTraceIDWhenNoSpan(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(s.handleEventsStream))
 	defer ts.Close()
 
-	resp, err := http.Get(ts.URL)
+	req, err := http.NewRequest(http.MethodGet, ts.URL, nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.Header.Set("X-Tenant-ID", "test-tenant")
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET SSE: %v", err)
 	}

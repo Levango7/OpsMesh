@@ -19,12 +19,13 @@ import (
 // admin 角色权限 + 用 JWT 路径（requirePermission 从 store.GetRole 动态读取）。
 
 // newQuotaTestServer 构造带 quotaMgr 的测试 Server。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func newQuotaTestServer() *Server {
 	st := store.NewMemoryStore()
 	ss := store.NewInProcessSessionStore()
 	s := &Server{
 		store:        st,
-		cfg:          &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:          &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true},
 		quotaMgr:     NewQuotaManager(st, true, &store.QuotaConfig{MaxDevices: 100, MaxTasks: 1000, MaxAlerts: 500}),
 		sessionStore: ss,
 		jwtSecret:    []byte("test-jwt-secret-for-quota-test-32b!"),

@@ -68,6 +68,7 @@ func deployAcceptanceMiddleware(t *testing.T, s *Server, agentID string) (int, m
 	body := fmt.Sprintf(`{"agentID":%q,"params":{"password":"pw-accept"}}`, agentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareTemplateDetail(rec, req)
 	var resp map[string]interface{}
@@ -146,6 +147,7 @@ func TestMiddlewareUninstall_UnknownAndRepeated(t *testing.T) {
 	uninstall := func(id string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/"+id+"/uninstall", strings.NewReader(uninstallBody))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", "default")
 		rec := httptest.NewRecorder()
 		s.handleMiddlewareInstanceRouting(rec, req)
 		return rec
@@ -179,6 +181,7 @@ func TestMiddlewareUninstall_UnknownAndRepeated(t *testing.T) {
 
 	// includeRemoved=1：唯一实例、状态 uninstalling、无重复行。
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances?includeRemoved=1", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec, req)
 	if rec.Code != http.StatusOK {
@@ -197,6 +200,7 @@ func TestMiddlewareUninstall_UnknownAndRepeated(t *testing.T) {
 
 	// 默认视图：不显示已卸载实例（0 行，不会出现负数/重复计数）。
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/middleware-instances", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec = httptest.NewRecorder()
 	s.handleMiddlewareInstances(rec, req)
 	var visible []middlewareInstance

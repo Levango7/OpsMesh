@@ -250,8 +250,8 @@ func TestHandleAlertResolutionValidationAndAuth(t *testing.T) {
 	}
 	s = resolutionTestServer()
 	s.requireAuth = true
-	if rec := postResolution(t, s, validHTTPResolution(), "t1", "a1"); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("unauthenticated status=%d", rec.Code)
+	if rec := postResolution(t, s, validHTTPResolution(), "t1", "a1"); rec.Code != http.StatusForbidden {
+		t.Fatalf("missing service credential status=%d", rec.Code)
 	}
 }
 

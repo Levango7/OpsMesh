@@ -23,7 +23,7 @@ import (
 func newBatchTestServer() *Server {
 	return &Server{
 		store:       store.NewMemoryStore(),
-		cfg:         &config.Config{Demo: true, TaskMaxRetries: 3},
+		cfg:         &config.Config{Demo: true, TaskMaxRetries: 3, TrustGatewayHeaders: true}, // 信任网关注入头
 		requireAuth: false,
 		batches:     newBatchStore(),
 	}

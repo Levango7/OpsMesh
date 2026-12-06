@@ -57,7 +57,7 @@ func TestSignFederationRequest_WithSecret(t *testing.T) {
 	peerSt.Register(&proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent"})
 	peerSrv := &Server{
 		store:       peerSt,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, FederationSecret: secret},
+		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, FederationSecret: secret, TrustGatewayHeaders: true},
 		requireAuth: false,
 	}
 	peerMux := http.NewServeMux()
@@ -159,9 +159,10 @@ func TestHandleFederationForwardTask_BadJSON(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		requireAuth: false,
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/federation/forward/task", strings.NewReader("not json"))
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -177,9 +178,10 @@ func TestHandleFederationForwardTask_EmptyPeerURL(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		requireAuth: false,
 	}
 	body, _ := json.Marshal(map[string]interface{}{
 		"peerURL": "",
@@ -199,9 +201,10 @@ func TestHandleFederationForwardTask_EmptyTaskFields(t *testing.T) {
 	peer := newPeerTestServer(t)
 	defer peer.Close()
 	s := &Server{
-		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true},
-		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		store:       store.NewMemoryStore(),
+		cfg:         &config.Config{FederationPeers: []string{peer.URL}, Demo: true, TrustGatewayHeaders: true},
+		fed:         NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), "", nil),
+		requireAuth: false,
 	}
 	body, _ := json.Marshal(map[string]interface{}{
 		"peerURL": peer.URL,
@@ -1149,7 +1152,7 @@ func TestHandleAlerts_Pagination(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		st.AddAlert(&proto.Alert{AlertID: "a" + string(rune('0'+i)), TenantID: "t1", Severity: "warning"})
 	}
-	s := &Server{store: st, cfg: &config.Config{Demo: true}, requireAuth: false}
+	s := &Server{store: st, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts?page=1&pageSize=2", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
@@ -1163,7 +1166,7 @@ func TestHandleAlerts_Pagination(t *testing.T) {
 func TestListAlertRules_Pagination(t *testing.T) {
 	st := store.NewMemoryStore()
 	st.CreateAlertRule(&store.AlertRule{ID: "r1", TenantID: "t1", Metric: "cpu", Op: ">", Threshold: 90, Enabled: true})
-	s := &Server{store: st, cfg: &config.Config{Demo: true}, requireAuth: false}
+	s := &Server{store: st, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alert-rules?page=1&pageSize=10", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
@@ -1179,7 +1182,7 @@ func TestListAlertRules_Pagination(t *testing.T) {
 
 // TestHandleNetworkConnectivity_EmptySourceAgent 验证空 sourceAgentId 返回 400。
 func TestHandleNetworkConnectivity_EmptySourceAgent(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}, requireAuth: false}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	body := `{"sourceAgentId":"","targets":[{"ip":"10.0.0.1"}]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/connectivity", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -1192,7 +1195,7 @@ func TestHandleNetworkConnectivity_EmptySourceAgent(t *testing.T) {
 
 // TestHandleNetworkConnectivity_EmptyTargets 验证空 targets 返回 400。
 func TestHandleNetworkConnectivity_EmptyTargets(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}, requireAuth: false}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	body := `{"sourceAgentId":"a1","targets":[]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/connectivity", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -1205,7 +1208,7 @@ func TestHandleNetworkConnectivity_EmptyTargets(t *testing.T) {
 
 // TestHandleNetworkConnectivity_AgentNotFound 验证 agent 不存在返回 404。
 func TestHandleNetworkConnectivity_AgentNotFound(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}, requireAuth: false}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	body := `{"sourceAgentId":"nope","targets":[{"ip":"10.0.0.1"}]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/connectivity", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -1598,7 +1601,7 @@ func newCreateUserTestServer() *Server {
 	ss := store.NewInProcessSessionStore()
 	return &Server{
 		store:        st,
-		cfg:          &config.Config{Demo: true},
+		cfg:          &config.Config{TrustGatewayHeaders: true, Demo: true},
 		jwtSecret:    []byte("test-jwt-secret-32-chars-long!!!!"),
 		sessionStore: ss,
 		loginGuard:   newLoginGuard(ss),

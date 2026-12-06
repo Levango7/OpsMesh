@@ -70,9 +70,14 @@ func TestSignFederationRequest_Nonce(t *testing.T) {
 func newFederationDeviceTestServer(t *testing.T, secret string, requireAuth bool) *Server {
 	t.Helper()
 	st := store.NewMemoryStore()
+	cfg := &config.Config{FederationSecret: secret, FederationPeers: []string{"http://peer.example:8080"}}
+	if !requireAuth {
+		cfg.Demo = true
+		cfg.TrustGatewayHeaders = true
+	}
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{FederationSecret: secret, FederationPeers: []string{"http://peer.example:8080"}},
+		cfg:         cfg,
 		fed:         NewFederationManager([]string{"http://peer.example:8080"}, st, secret, nil),
 		requireAuth: requireAuth,
 	}

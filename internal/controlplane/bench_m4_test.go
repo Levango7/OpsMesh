@@ -31,7 +31,7 @@ import (
 // 与 server_test.go 中构造方式一致。
 func newBenchServer() (*Server, *store.MemoryStore) {
 	st := store.NewMemoryStore()
-	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true}}
+	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	return s, st
 }
 

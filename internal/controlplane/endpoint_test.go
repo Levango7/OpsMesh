@@ -16,11 +16,12 @@ import (
 // newTestServer 构造一个无总线/无指标的测试控制面（白盒，直接装配 Registry）。
 // cfg.Demo=true：demo 模式放宽认证，未携带 X-Tenant-ID 头时自动填充默认租户，
 // 便于测试在不显式注入网关头的情况下调用 handler（认证防御后非 demo 模式会拒绝空租户头）。
+// TrustGatewayHeaders=true：测试用例通过 X-Tenant-ID 头注入租户身份，需显式开启信任。
 func newTestServer() *Server {
 	st := store.NewMemoryStore().WithDemo(true)
 	return &Server{
 		store:       st,
-		cfg:         &config.Config{Demo: true},
+		cfg:         &config.Config{Demo: true, TrustGatewayHeaders: true},
 		requireAuth: false,
 	}
 }

@@ -39,6 +39,17 @@ gh workflow run mysql-replication-lab.yml
 
 这些证据可继续用于 P0-5 的 Proposal/审批/执行验证。它们不包含连接密码、session token 或云凭据。
 
+## 实跑修复记录（2026-12-05）
+
+首次 GitHub-hosted 与本地 WSL 实跑暴露了三个只有真容器才能发现的问题，均已修复：
+
+1. MySQL 官方镜像初始化期要修改 root 密码，不能在 `docker run` 时直接带 `--super-read-only=ON`（ERROR 1290）。现在先完成初始化，再设置 `read_only/super_read_only`。
+2. `caching_sha2_password` 要求安全连接，复制链路使用 `SOURCE_SSL=1`，不降级认证插件。
+3. `mysql -N` 会去掉 `SHOW REPLICA STATUS` 的字段名，导致健康检查永远失败。现在仅行数、pending GTID 等标量查询使用 `-N`，状态查询保留字段名。
+4. 失败诊断会同时输出 `SHOW REPLICA STATUS` 和容器日志；pending GTID 使用有界轮询，避免 IO 尚未到达时假红。
+
+本地 WSL 实跑已通过：初始 GTID 复制、真实 relay backlog、恢复排空与健康检查全部成立；生成证据含非空 pending GTID、恢复标记，不含密码字段。
+
 ## 后续切片
 
 1. 将 backlog 证据喂入 P0-5a 的 `mysqlReplication` 入口，生成真实 Proposal；

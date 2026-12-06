@@ -27,7 +27,7 @@ import (
 func newApprovalTestServer() *Server {
 	return &Server{
 		store:          store.NewMemoryStore(),
-		cfg:            &config.Config{Demo: true},
+		cfg:            &config.Config{Demo: true, TrustGatewayHeaders: true}, // 信任网关注入头
 		requireAuth:    false,
 		approvalEngine: approval.New(),
 	}

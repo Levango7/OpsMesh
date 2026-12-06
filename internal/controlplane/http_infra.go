@@ -101,16 +101,15 @@ const sessionExpiredHint = "session may have expired; please log in again"
 
 // requireTenantContext 提取并校验网关注入的租户身份上下文（认证防御）。
 //
-// 行为矩阵（修复 1+2 + CI E2E-sec 越权漏洞真修 + 修复 3 用户交叉校验）：
+// 行为矩阵（修复 1+2 + CI E2E-sec 越权漏洞真修 + 修复 3 用户交叉校验 + 修复 4 头非空强制凭证）：
 //   - 头非空（X-Tenant-ID 已注入）：
 //   - token 也携带 tenant_id 且一致 → 返回 actx, true
 //   - token 也携带 tenant_id 但不一致 → 403 Forbidden（防绕过网关伪造租户头）
-//   - 无 token 且 requireAuth=true 且未开 --trust-gateway-headers → 401（防只伪造头冒充租户）
-//   - 无 token 且（requireAuth=false 或显式 --trust-gateway-headers=true）→ 返回 actx, true
+//   - 无 token 且 --trust-gateway-headers=true → 返回 actx, true（受信网关模式）
+//   - 无 token 且 --trust-gateway-headers=false → 401 Unauthorized（**无论 requireAuth 如何设置**，头非空必须有凭证）
 //   - 头为空且 token 携带 tenant_id → 回退到 token 中的 tenant_id，返回 actx, true
 //   - 头为空且 token 无 tenant_id 且 requireAuth=true → 401 Unauthorized
-//   - 头为空且 token 无 tenant_id 且 requireAuth=false 且 demo=true → 自动填充 default/demo
-//   - 头为空且 token 无 tenant_id 且 requireAuth=false 且 demo=false → 400 Bad Request
+//   - 头为空且 token 无 tenant_id 且 requireAuth=false → 400 Bad Request（不再有 demo 自动填充）
 //   - X-User-Id 头与 token user 不一致（两者均非空且未开 --trust-gateway-headers）→ 403，
 //     在租户分支判定之前执行（租户头空/非空两条路径都覆盖）。
 //
@@ -119,11 +118,10 @@ const sessionExpiredHint = "session may have expired; please log in again"
 //   - Bearer token 中的 user（user_id claim）与 X-User-Id 头交叉校验：已认证客户端
 //     携本租户有效令牌 + 伪造用户头时下游会记录被伪用户（同租户内审计伪造），故不一致
 //     即 403；--trust-gateway-headers 模式跳过（该模式下网关注入头为权威声明）。
-//   - **头非空但无任何凭证**：requireAuth 开启时拒绝（CI E2E-sec 实测捕获的越权——
-//     此前该分支直接放行，攻击者只发 X-Tenant-ID: victim 头即可冒充任意租户。
-//     信任边界：requireAuth=true 意味着"所有请求必须携带可验证身份"（网关注入头
-//     须由可信网关剥离重发+配合网关层认证，或直接走 Bearer token）；requireAuth=false
-//     保留头直通（内网信任环境原有语义，由部署方自行保证网关前置）。
+//   - **头非空但无任何凭证**：**始终拒绝**（修复 4：无论 requireAuth 如何设置）。
+//     攻击者只发 X-Tenant-ID: victim 头即可冒充任意租户的越权漏洞已彻底封堵。
+//     仅 --trust-gateway-headers=true 显式声明有可信网关前置认证时才放行。
+//   - demo 模式不再自动填充 default/demo 身份，所有环境统一要求可验证凭证。
 //
 // 调用方应在 ok=false 时直接 return（响应已写入）。
 func (s *Server) requireTenantContext(w http.ResponseWriter, r *http.Request) (authctx.Context, bool) {
@@ -139,15 +137,8 @@ func (s *Server) requireTenantContext(w http.ResponseWriter, r *http.Request) (a
 			return actx, false
 		}
 		if actx.TenantID == "" {
-			if s.cfg != nil && s.cfg.Demo {
-				actx.TenantID = "default"
-				if actx.UserID == "" {
-					actx.UserID = "demo"
-				}
-			} else {
-				paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing X-Tenant-ID header (federation tenant scope required)"})
-				return actx, false
-			}
+			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing X-Tenant-ID header (federation tenant scope required)"})
+			return actx, false
 		}
 		return actx, true
 	}
@@ -168,13 +159,12 @@ func (s *Server) requireTenantContext(w http.ResponseWriter, r *http.Request) (a
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch between X-Tenant-ID header and JWT claims"})
 			return actx, false
 		}
-		// 头非空但无凭证（无 token/cookie）——CI E2E-sec 实测捕获的越权漏网分支：
-		// 此前直接放行，攻击者只发 X-Tenant-ID: victim 头即可冒充任意租户。
-		// 处置：requireAuth 下默认拒绝；仅当部署方显式 --trust-gateway-headers=true
-		// （声明有可信网关认证后剥离凭证只留头转发，即 README IAM 路径 B）才放行。
-		// requireAuth=false 保留内网头直通（部署方自行保证前置）。
-		if tokenTenant == "" && s.requireAuth && !trustGateway {
-			paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "identity header without verifiable credential (require-auth; enable --trust-gateway-headers if behind a trusted gateway); " + sessionExpiredHint})
+		// 头非空但无凭证（无 token/cookie）——必须拥有可验证凭证或显式信任网关。
+		// 无论 requireAuth 如何设置，只要发了 X-Tenant-ID 头就必须有凭证证明身份。
+		// 仅当部署方显式 --trust-gateway-headers=true（声明有可信网关认证后剥离凭证只留头转发）
+		// 才允许无本地凭证的头直通。这是防止攻击者伪造 X-Tenant-ID 冒充任意租户的核心防线。
+		if tokenTenant == "" && !trustGateway {
+			paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "identity header without verifiable credential (enable --trust-gateway-headers if behind a trusted gateway); " + sessionExpiredHint})
 			return actx, false
 		}
 		// A2 修复（2026-10-12 模拟用户演练）：头非空时也要把**令牌里的身份**回填进来。
@@ -205,14 +195,6 @@ func (s *Server) requireTenantContext(w http.ResponseWriter, r *http.Request) (a
 	if s.requireAuth {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing identity context (gateway auth required); " + sessionExpiredHint})
 		return actx, false
-	}
-	if s.cfg != nil && s.cfg.Demo {
-		// demo 模式放宽：未携带身份头时填充默认租户/用户，便于本地一键体验。
-		actx.TenantID = "default"
-		if actx.UserID == "" {
-			actx.UserID = "demo"
-		}
-		return actx, true
 	}
 	// 非生产非 demo 模式：拒绝空租户头，防越权伪造。
 	paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "missing X-Tenant-ID header (tenant context required); " + sessionExpiredHint})

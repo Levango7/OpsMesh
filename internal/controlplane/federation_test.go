@@ -43,8 +43,7 @@ const federationLegacyTestSecret = "fed-legacy-test-secret"
 
 // newPeerTestServer 构造一个模拟 peer 控制面的 httptest.Server，复用真实 Server 的 handler。
 // 这样 peer 侧的任务创建/设备列表/健康检查走真实代码路径，测试更接近生产。
-// cfg.Demo=true：demo 模式放宽认证，便于测试在不显式注入网关头时调用 peer handler
-// （认证防御后非 demo 模式会拒绝空租户头）。
+// TrustGatewayHeaders=true + Demo=true：允许仅凭 X-Tenant-ID 头通过鉴权（无需 JWT）。
 func newPeerTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	st := store.NewMemoryStore()
@@ -52,7 +51,7 @@ func newPeerTestServer(t *testing.T) *httptest.Server {
 	st.Register(&proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent-1"})
 	srv := &Server{
 		store:       st,
-		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, FederationSecret: federationLegacyTestSecret},
+		cfg:         &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true, FederationSecret: federationLegacyTestSecret},
 		requireAuth: false,
 	}
 	mux := http.NewServeMux()
@@ -205,7 +204,7 @@ func TestHandleFederationPeers(t *testing.T) {
 
 	s := &Server{
 		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true}, // ：Demo 放行 requireProd
+		cfg:   &config.Config{FederationPeers: []string{peer.URL}, TrustGatewayHeaders: true, Demo: true},
 		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), federationLegacyTestSecret, nil),
 	}
 
@@ -233,7 +232,7 @@ func TestHandleFederationForwardTask(t *testing.T) {
 
 	s := &Server{
 		store: store.NewMemoryStore(),
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true}, // ：Demo 放行 requireProd
+		cfg:   &config.Config{FederationPeers: []string{peer.URL}, TrustGatewayHeaders: true, Demo: true},
 		fed:   NewFederationManager([]string{peer.URL}, store.NewMemoryStore(), federationLegacyTestSecret, nil),
 	}
 
@@ -309,7 +308,7 @@ func TestHandleFederationDevices(t *testing.T) {
 	localSt.Register(&proto.AgentInfo{Segment: "local-seg", TenantID: "t1", Hostname: "local-agent"})
 	s := &Server{
 		store: localSt,
-		cfg:   &config.Config{FederationPeers: []string{peer.URL}, Demo: true},
+		cfg:   &config.Config{FederationPeers: []string{peer.URL}, TrustGatewayHeaders: true, Demo: true},
 		fed:   NewFederationManager([]string{peer.URL}, localSt, federationLegacyTestSecret, nil),
 	}
 

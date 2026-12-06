@@ -71,7 +71,7 @@ func TestABACPersistence_CreateWritesStoreAndSurvivesRestart(t *testing.T) {
 	}
 
 	// 模拟重启：新 Server 共用同一 store，启动装载后 evaluate 仍命中。
-	s2 := &Server{store: s.store, cfg: &config.Config{Demo: true}}
+	s2 := &Server{store: s.store, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}}
 	s2.initABACPoliciesFromStore()
 	w = abacPostEvaluate(t, s2, abacPersistTenant, abacPersistEvalBody)
 	if w.Code != http.StatusOK {
@@ -86,8 +86,8 @@ func TestABACPersistence_CreateWritesStoreAndSurvivesRestart(t *testing.T) {
 // 副本 A 的创建/删除经周期刷新收敛到副本 B（B 只回读自己见过的租户）。
 func TestABACPersistence_CrossReplicaRefreshAndDelete(t *testing.T) {
 	shared := store.NewMemoryStore().WithDemo(true)
-	sA := &Server{store: shared, cfg: &config.Config{Demo: true}}
-	sB := &Server{store: shared, cfg: &config.Config{Demo: true}}
+	sA := &Server{store: shared, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}}
+	sB := &Server{store: shared, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}}
 
 	// B 先处理过一次该租户的评估（默认拒绝），刷新循环据此纳入该租户。
 	if allowed, _, _ := sB.evaluateABAC(abacPersistTenant, "alice", "vm:42", "read", ""); allowed {
@@ -133,7 +133,7 @@ func (s *abacUpsertFailStore) UpsertABACPolicyRecord(p store.ABACPolicyRecord) (
 // store 写失败必须 500，且缓存与 store 都不得出现该策略（不得假成功）。
 func TestABACPersistence_StoreFailureReturns500AndKeepsCache(t *testing.T) {
 	mem := store.NewMemoryStore().WithDemo(true)
-	s := &Server{store: &abacUpsertFailStore{Store: mem}, cfg: &config.Config{Demo: true}}
+	s := &Server{store: &abacUpsertFailStore{Store: mem}, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}}
 
 	w := abacPostEvaluate(t, s, abacPersistTenant, abacPersistCreateBody)
 	if w.Code != http.StatusInternalServerError {

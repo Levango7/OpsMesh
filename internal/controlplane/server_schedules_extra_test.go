@@ -22,7 +22,7 @@ import (
 func newScheduleTestServer() *Server {
 	return &Server{
 		store:       store.NewMemoryStore(),
-		cfg:         &config.Config{Demo: true},
+		cfg:         &config.Config{Demo: true, TrustGatewayHeaders: true}, // 信任网关注入头
 		requireAuth: false,
 		scheduleMgr: cron.NewManager(),
 	}

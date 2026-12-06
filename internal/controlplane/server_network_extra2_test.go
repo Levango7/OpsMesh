@@ -17,7 +17,7 @@ import (
 // =============================================================================
 
 func TestProbeEdges_EmptyDevs_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	edges := s.probeEdges("t1", nil)
 	if len(edges) != 0 {
 		t.Errorf("empty devs: got %d edges, want 0", len(edges))
@@ -25,7 +25,7 @@ func TestProbeEdges_EmptyDevs_Extra(t *testing.T) {
 }
 
 func TestProbeEdges_SingleDev_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	devs := []proto.DeviceInfo{{DeviceID: "d1", AgentID: "a1", IP: "10.0.0.1"}}
 	edges := s.probeEdges("t1", devs)
 	if len(edges) != 0 {
@@ -34,7 +34,7 @@ func TestProbeEdges_SingleDev_Extra(t *testing.T) {
 }
 
 func TestProbeEdges_TwoDevs_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	devs := []proto.DeviceInfo{
 		{DeviceID: "d1", AgentID: "a1", IP: "10.0.0.1"},
 		{DeviceID: "d2", AgentID: "a2", IP: "10.0.0.29"},
@@ -50,7 +50,7 @@ func TestProbeEdges_TwoDevs_Extra(t *testing.T) {
 // =============================================================================
 
 func TestNetworkDiagnoseResult_MethodNotAllowed_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose/x", nil)
 	rec := httptest.NewRecorder()
 	s.handleNetworkDiagnoseResult(rec, req)
@@ -60,7 +60,7 @@ func TestNetworkDiagnoseResult_MethodNotAllowed_Extra(t *testing.T) {
 }
 
 func TestNetworkDiagnoseResult_EmptyTaskID_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/network/diagnose/", nil)
 	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
@@ -71,7 +71,7 @@ func TestNetworkDiagnoseResult_EmptyTaskID_Extra(t *testing.T) {
 }
 
 func TestNetworkDiagnoseResult_TaskNotFound_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/network/diagnose/nope", nil)
 	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
@@ -82,7 +82,7 @@ func TestNetworkDiagnoseResult_TaskNotFound_Extra(t *testing.T) {
 }
 
 func TestNetworkDiagnoseResult_Pending_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
 	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {
@@ -98,7 +98,7 @@ func TestNetworkDiagnoseResult_Pending_Extra(t *testing.T) {
 }
 
 func TestNetworkDiagnoseResult_WithResult_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
 	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {
@@ -117,7 +117,7 @@ func TestNetworkDiagnoseResult_WithResult_Extra(t *testing.T) {
 }
 
 func TestNetworkDiagnoseResult_TenantMismatch_Extra(t *testing.T) {
-	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true}}
+	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
 	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {

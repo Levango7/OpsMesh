@@ -97,14 +97,18 @@ class Lab:
         self.repl_password = secrets.token_hex(16)
         REDACT.extend([self.root_password, self.repl_password])
 
-    def mysql(self, role: str, sql: str) -> str:
-        return run_cmd([
+    def mysql(self, role: str, sql: str, *, scalar: bool = False) -> str:
+        args = [
             "docker", "exec", "-e", f"MYSQL_PWD={self.root_password}",
-            self.names[role], "mysql", "-uroot", "-N", "-e", sql,
-        ])
+            self.names[role], "mysql", "-uroot",
+        ]
+        if scalar:
+            args.append("-N")
+        args.extend(["-e", sql])
+        return run_cmd(args)
 
     def row_count(self, role: str) -> int:
-        return int(self.mysql(role, "SELECT COUNT(*) FROM lab.events"))
+        return int(self.mysql(role, "SELECT COUNT(*) FROM lab.events", scalar=True).splitlines()[-1])
 
     def wait_for(self, description: str, predicate, timeout: int = 120) -> None:
         deadline = time.monotonic() + timeout
@@ -137,10 +141,13 @@ class Lab:
                 "--gtid-mode=ON", "--enforce-gtid-consistency=ON",
                 "--relay-log=relay-bin", "--performance-schema=ON",
             ]
-            if role != "a":
-                args.extend(["--read-only=ON", "--super-read-only=ON"])
             run_cmd(args)
         self.wait_for("MySQL containers to accept connections", self._containers_ready)
+        # The official image must finish root-password initialization before
+        # super_read_only is enabled; enabling it as a startup flag makes the
+        # entrypoint fail with ERROR 1290 and kills the container.
+        for role in ("b", "c"):
+            self.mysql(role, "SET GLOBAL read_only=ON; SET GLOBAL super_read_only=ON;")
         self.mysql("a", (
             f"CREATE USER IF NOT EXISTS 'repl'@'%' IDENTIFIED BY {sql_quote(self.repl_password)}; "
             "GRANT REPLICATION SLAVE ON *.* TO 'repl'@'%'; "
@@ -151,7 +158,7 @@ class Lab:
             self.mysql(role, (
                 f"CHANGE REPLICATION SOURCE TO SOURCE_HOST={sql_quote(self.names['a'])}, "
                 f"SOURCE_USER='repl', SOURCE_PASSWORD={sql_quote(self.repl_password)}, "
-                "SOURCE_AUTO_POSITION=1, SOURCE_SSL=0; START REPLICA;"
+                "SOURCE_AUTO_POSITION=1, SOURCE_SSL=1; START REPLICA;"
             ))
         self.wait_for("initial replica health", self._replicas_healthy)
         self.mysql("a", "INSERT INTO lab.events(payload) VALUES ('initial')")
@@ -173,7 +180,7 @@ class Lab:
         return self.mysql("c", (
             "SELECT GTID_SUBTRACT((SELECT RECEIVED_TRANSACTION_SET FROM "
             "performance_schema.replication_connection_status WHERE CHANNEL_NAME=''), @@GLOBAL.gtid_executed)"
-        ))
+        ), scalar=True)
 
     def backlog_and_recover(self) -> None:
         self.mysql("c", "STOP REPLICA SQL_THREAD")
@@ -201,6 +208,21 @@ class Lab:
         )
         print("lab passed: initial replication, real relay backlog, and recovery verified")
 
+    def diagnostics(self) -> None:
+        for role, name in self.names.items():
+            try:
+                status = self.mysql(role, "SHOW REPLICA STATUS\\G")
+                print(f"--- {role} replica status ---\n{safe(status)}", file=sys.stderr)
+            except Exception as exc:
+                print(f"--- {role} status query failed: {safe(str(exc))}", file=sys.stderr)
+            proc = subprocess.run(
+                ["docker", "logs", "--tail", "80", name],
+                text=True, capture_output=True, check=False, shell=False,
+            )
+            output = safe((proc.stdout + proc.stderr).strip())
+            if output:
+                print(f"--- {role} container logs ---\n{output}", file=sys.stderr)
+
     def cleanup(self) -> None:
         for name in self.names.values():
             subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False, shell=False)
@@ -224,6 +246,7 @@ def main() -> int:
         return 0
     except Exception as exc:
         print(f"lab failed: {safe(str(exc))}", file=sys.stderr)
+        lab.diagnostics()
         return 1
     finally:
         lab.cleanup()

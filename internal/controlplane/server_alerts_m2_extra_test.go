@@ -30,7 +30,7 @@ func newAlertsTestServer() *Server {
 	st := store.NewMemoryStore()
 	return &Server{
 		store:           st,
-		cfg:             &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:             &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}, // 信任网关注入头
 		requireAuth:     false,
 		alertEngine:     alertengine.NewEngine(nil, nil, nil),
 		alertSilencer:   alertengine.NewSilencer(nil),

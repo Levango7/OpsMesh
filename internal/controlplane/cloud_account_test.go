@@ -73,7 +73,7 @@ func newCloudSyncTestServer(t *testing.T, p cloudprovider.CloudProvider, acct *s
 	st := store.NewMemoryStore()
 	s := &Server{
 		store:                st,
-		cfg:                  &config.Config{TaskMaxRetries: 3, Demo: true},
+		cfg:                  &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true},
 		requireAuth:          false,
 		secretProvider:       secrets.NewEnvProvider(""),
 		cloudProviderFactory: cloudprovider.NewAdapterFactory(),
@@ -90,6 +90,7 @@ func newCloudSyncTestServer(t *testing.T, p cloudprovider.CloudProvider, acct *s
 func newSyncRequest(accountID, body string) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/cloud-accounts/"+accountID+"/sync", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
 	return req
 }
 
@@ -202,6 +203,7 @@ type regionsResponse struct {
 func getRegions(t *testing.T, s *Server, accountID string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/cloud-accounts/"+accountID+"/regions", nil)
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleListCloudAccountRegions(rec, req, accountID)
 	return rec
@@ -324,6 +326,7 @@ func TestCloudAccountRouting_MethodSemantics(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			s := newExtraTestServer()
 			req := httptest.NewRequest(c.method, c.path, nil)
+			req.Header.Set("X-Tenant-ID", "default")
 			rec := httptest.NewRecorder()
 			s.handleCloudAccountRouting(rec, req)
 
@@ -369,6 +372,7 @@ func TestCloudAccountRouting_CorrectMethodsUnaffected(t *testing.T) {
 	do := func(method, path, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", "default")
 		rec := httptest.NewRecorder()
 		s.handleCloudAccountRouting(rec, req)
 		return rec

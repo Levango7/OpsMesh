@@ -201,6 +201,7 @@ func TestFederationDeviceOp_AbnormalPayloads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, federationDeviceOpPath, strings.NewReader(tt.body))
+			req.Header.Set("X-Tenant-ID", "default")
 			rec := httptest.NewRecorder()
 			func() {
 				defer func() {
@@ -239,6 +240,7 @@ func TestFederationDeviceOp_UnknownPeerNoHTTP(t *testing.T) {
 		"payload": []byte(`{"deviceID":"d1"}`),
 	})
 	req := httptest.NewRequest(http.MethodPost, federationDeviceOpPath, bytes.NewReader(body))
+	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()
 	s.handleFederationForwardDeviceOp(rec, req)
 	if rec.Code != http.StatusBadRequest {
