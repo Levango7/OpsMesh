@@ -1,0 +1,100 @@
+name: mysql-replica-governance-lab
+
+# Manually dispatched end-to-end governance lab, on GitHub-hosted runners only.
+# It joins the real chain: OpsMesh evidence-backed proposal -> LEVEE high-risk
+# change -> two human approvals -> real mysql.replica_switch -> verification ->
+# OpsMesh Resolution receipt. No production systems and no AWS resources.
+on:
+  workflow_dispatch:
+    inputs:
+      mysql_image:
+        description: MySQL image used for the isolated lab
+        required: true
+        default: mysql:8.4
+        type: string
+      levee_ref:
+        description: LEVEE ref containing the lab driver (branch or SHA)
+        required: true
+        default: master
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  governance-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout OpsMesh
+        uses: actions/checkout@v5
+
+      - name: Checkout LEVEE driver
+        uses: actions/checkout@v5
+        with:
+          repository: Levango7/LEVEE
+          ref: ${{ inputs.levee_ref }}
+          path: levee
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          # LEVEE's module requires go1.26.11; OpsMesh's toolchain directive
+          # resolves to the same release.
+          go-version: '1.26.11'
+          cache: false
+
+      - name: Build OpsMesh
+        run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
+
+      - name: Install MySQL client
+        run: |
+          sudo apt-get update
+          # The server is MySQL 8.4 with caching_sha2_password; use the MySQL
+          # client rather than the default MariaDB client.
+          sudo apt-get install -y mysql-client-8.0
+          mysql --version
+
+      - name: Check lab helper unit tests
+        run: python scripts/drill/test_mysql_replication_lab.py
+
+      - name: Run governance lab
+        env:
+          MYSQL_IMAGE: ${{ inputs.mysql_image }}
+          OPSMESH_BIN: ${{ runner.temp }}/opsmesh
+        run: |
+          python scripts/drill/mysql_replica_governance_lab.py \
+            --work-dir "$RUNNER_TEMP/p05c-lab" \
+            --opsmesh-bin "$RUNNER_TEMP/opsmesh" \
+            --levee-dir levee
+
+      - name: Upload sanitized governance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mysql-replica-governance-lab-evidence
+          path: |
+            ${{ runner.temp }}/p05c-lab/evidence/
+            ${{ runner.temp }}/p05c-lab/levee/governance-result.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove containers, network and credential file
+        if: always()
+        run: python scripts/drill/mysql_replication_lab.py cleanup --work-dir "$RUNNER_TEMP/p05c-lab"
+
+      - name: Verify cleanup and no credential artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e "$RUNNER_TEMP/p05c-lab/p05-lab.env"
+          if docker ps -a --format '{{.Names}}' | grep -E "p05-${GITHUB_RUN_ID}-mysql-(a|b|c)"; then
+            echo "lab container still exists"
+            exit 1
+          fi
+          if grep -R -E 'MYSQL_ROOT_PASSWORD|MYSQL_REPLICATION_PASSWORD|Master_Password|password=' "$RUNNER_TEMP/p05c-lab/evidence"; then
+            echo "credential material found in evidence"
+            exit 1
+          fi

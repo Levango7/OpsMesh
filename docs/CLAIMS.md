@@ -44,3 +44,4 @@
 [DONE] 2026-12-06T20:30:00Z from=kilo scope=deploy/scripts/ commit=selftest note=P5 selftest all green: chaos/airgap/soak/install/verify-release/changelog/docker-pull-retry
 [CLAIM] 2026-12-06T21:45:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 race evidence: touched packages -race all green
 [DONE] 2026-12-06T21:50:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=touched packages -race green: 0 DATA RACE, 0 FAIL
+[CLAIM] 2026-12-06T22:15:00Z from=zcode ttl=8h scope=.github/workflows/mysql-replica-governance-lab.yml,scripts/drill/mysql_replica_governance_lab.py,docs/drill/mysql-replica-lab.md,CHANGELOG.md,docs/CLAIMS.md note=P0-5c end-to-end governance lab: OpsMesh proposal -> LEVEE two-person approval -> mysql.replica_switch -> verification -> Resolution; lab-only, manual workflow

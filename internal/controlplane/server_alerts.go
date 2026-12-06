@@ -211,8 +211,11 @@ func alertSubResourceAllow(parts []string) string {
 		return ""
 	}
 	switch parts[1] {
-	case "ack", "silence", "resolution":
+	case "ack", "silence":
 		return http.MethodPost
+	case "resolution":
+		// POST records a LEVEE resolution; GET reads the stored receipt back.
+		return "GET, POST"
 	}
 	return ""
 }
@@ -236,6 +239,8 @@ func (s *Server) handleAlertRouting(w http.ResponseWriter, r *http.Request) {
 		s.handleSilenceAlert(w, r, id)
 	case len(parts) == 2 && parts[1] == "resolution" && r.Method == http.MethodPost:
 		s.handleAlertResolution(w, r, id)
+	case len(parts) == 2 && parts[1] == "resolution" && r.Method == http.MethodGet:
+		s.handleGetAlertResolution(w, r, id)
 	default:
 		// 已知子资源 + 不支持的方法 → 405 + Allow；真正未知的子路径仍 404。
 		if allow := alertSubResourceAllow(parts); allow != "" {
