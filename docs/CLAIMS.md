@@ -39,3 +39,5 @@
 [RELEASE] 2026-12-05T21:00:00Z from=kilo scope=internal/controlplane/server_lifecycle.go,internal/controlplane/http_infra.go,internal/controlplane/server_tasks.go,internal/controlplane/server_devices.go,internal/controlplane/server_audits.go reason=expired; scope narrowing deferred
 [CLAIM] 2026-12-05T21:01:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 local validate-deploy-assets and provision tests
 [DONE] 2026-12-05T21:10:00Z from=kilo scope=deploy/scripts/ commit=validation note=P5 local validate-deploy-assets exit=0 PASS=100 FAIL=0 SKIP=1; go test ./pkg/provision/... -count=1 pass
+[CLAIM] 2026-12-06T20:15:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 本地 selftest 批量验证：chaos/airgap/soak/install/artifact/changelog
+[DONE] 2026-12-06T20:30:00Z from=kilo scope=deploy/scripts/ commit=selftest note=P5 selftest all green: chaos/airgap/soak/install/verify-release/changelog/docker-pull-retry
