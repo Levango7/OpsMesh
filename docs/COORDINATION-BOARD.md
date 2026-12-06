@@ -121,9 +121,6 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 LEAD: ?
 ACTIVE CLAIMS:
   internal/controlplane/coverage_extra_test.go,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
-  internal/gates/authz_wiring_gate_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  internal/store/sqlstore/upsert_ast_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  services/device-svc/internal/service/service.go,services/device-svc/internal/service/autoprovision_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
 
 TASKS:
   (无)
