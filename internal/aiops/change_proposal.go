@@ -217,6 +217,13 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 		riskHints = append(riskHints, proto.ProposalRiskHint{Code: fmt.Sprintf("risk-%03d", i+1), SeverityHint: assessment.Level, Rationale: reason})
 	}
 	promptHash := sha256.Sum256([]byte(systemPromptRemediation()))
+	rollbackDraft := proposalRollbackDraft(plan, hosts)
+	if req.ReplicaSwitch != nil {
+		// The deterministic replica-switch path must not smuggle caller
+		// RollbackCmd text into the proposal: a topology switch has no verified
+		// automatic inverse, so the honest artifact is a manual marker.
+		rollbackDraft = "MANUAL_ROLLBACK_REQUIRED: replica topology switch is irreversible; restore the previous replication source from the operator runbook"
+	}
 	proposal := &proto.ChangeProposal{
 		SchemaVersion: proto.AIChangeSchemaVersionV1, ProposalID: proposalID, Revision: 1, TenantID: tenantID,
 		Source:      proto.ProposalSource{System: "opsmesh", AlertID: alertID, IncidentID: req.IncidentID, CreatedAt: generatedAt, RequestedBy: requestedBy},
@@ -226,7 +233,7 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 			Model: proto.ProposalModelInfo{Provider: string(e.cfg.Provider), Model: e.cfg.Model, Version: "unspecified", PromptVersion: "remediation-v1",
 				PromptDigest: &proto.ResolutionDigest{Alg: "sha256", Value: hex.EncodeToString(promptHash[:])}, GeneratedAt: generatedAt},
 			ConfidenceSource: "model_self_report", ModelConfidence: nil, GeneratedAt: generatedAt},
-		ProposedChange: proto.ProposedChange{WorkflowDraft: workflowDraft, RollbackDraft: proposalRollbackDraft(plan, hosts)},
+		ProposedChange: proto.ProposedChange{WorkflowDraft: workflowDraft, RollbackDraft: rollbackDraft},
 		RiskHints:      riskHints,
 		RoutingContext: proto.ProposalRoutingContext{Route: route, RiskFloor: assessment.Level, PolicyVersion: "opsmesh-ai-routing/2026-12-02", ReasonCodes: reasonCodes},
 		ExpiresAt:      expiresAt, IdempotencyKey: proposalID + "-v1",

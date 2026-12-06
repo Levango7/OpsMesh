@@ -2,6 +2,7 @@ package aiops
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -17,6 +18,15 @@ type ReplicaSwitchProposalSpec struct {
 
 var ErrReplicaSwitchProposalInvalid = errors.New("aiops: invalid mysql replica switch proposal")
 
+// replicaHostPattern mirrors LEVEE's mysql module host validation. Accepting a
+// host LEVEE will refuse turns into an approved-then-failed change; reject it
+// at the producer boundary instead. Length is bounded separately.
+var replicaHostPattern = regexp.MustCompile(`^[A-Za-z0-9._:\-\[\]]+$`)
+
+func validateReplicaHost(value string) bool {
+	return len(value) <= 255 && replicaHostPattern.MatchString(value)
+}
+
 func validateReplicaSwitchProposal(req *ProposeRemediationRequest) error {
 	spec := req.ReplicaSwitch
 	if spec == nil {
@@ -25,12 +35,28 @@ func validateReplicaSwitchProposal(req *ProposeRemediationRequest) error {
 	if req.MySQLReplication == nil {
 		return ErrProposalEvidenceRequired
 	}
-	spec.TargetHost = strings.TrimSpace(spec.TargetHost)
-	spec.NewPrimary = strings.TrimSpace(spec.NewPrimary)
-	if spec.TargetHost == "" || spec.NewPrimary == "" {
+	// Require already-canonical values instead of trimming in place: the
+	// proposal path promises not to mutate the caller's request, and a value
+	// that needed trimming is not a hostname.
+	target := spec.TargetHost
+	newPrimary := spec.NewPrimary
+	if target != strings.TrimSpace(target) || newPrimary != strings.TrimSpace(newPrimary) {
 		return ErrReplicaSwitchProposalInvalid
 	}
-	if spec.TargetHost == spec.NewPrimary {
+	if target == "" || newPrimary == "" {
+		return ErrReplicaSwitchProposalInvalid
+	}
+	if !validateReplicaHost(target) || !validateReplicaHost(newPrimary) {
+		return ErrReplicaSwitchProposalInvalid
+	}
+	if strings.EqualFold(target, newPrimary) {
+		return ErrReplicaSwitchProposalInvalid
+	}
+	// Fresh evidence is not evidence for the target unless it observed the
+	// target. Without this check a fresh observation of a different replica
+	// would satisfy the "replication evidence" gate.
+	resource := strings.TrimSpace(req.MySQLReplication.Resource)
+	if resource == "" || !strings.EqualFold(resource, target) {
 		return ErrReplicaSwitchProposalInvalid
 	}
 	return nil
@@ -54,6 +80,8 @@ func replicaSwitchWorkflowDraft(spec *ReplicaSwitchProposalSpec, approvers []str
 		}
 		b.WriteString("]\n")
 	}
+	b.WriteString("allow_irreversible:\n")
+	b.WriteString("  - mysql.replica_switch\n")
 	b.WriteString("steps:\n")
 	b.WriteString("  - name: \"switch-replica\"\n")
 	b.WriteString("    action: mysql.replica_switch\n")
