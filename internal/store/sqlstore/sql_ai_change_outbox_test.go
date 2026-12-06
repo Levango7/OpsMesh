@@ -390,7 +390,7 @@ func testAIChangeOutboxTerminalCleanup(t *testing.T, dsn string) {
 			t.Fatalf("enqueue %s/%s: %v", tenant, key, err)
 		}
 		if _, err := st.DB().ExecContext(ctx,
-			"UPDATE ai_change_outbox SET status=?, updated_at=? WHERE tenant_id=? AND idempotency_key=?",
+			st.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox SET status=?, updated_at=? WHERE tenant_id=? AND idempotency_key=?`),
 			status, updated, tenant, key); err != nil {
 			t.Fatalf("seed %s/%s: %v", tenant, key, err)
 		}
