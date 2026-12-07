@@ -312,6 +312,9 @@ type ProposeRemediationRequest struct {
 	// observation. It is converted into bounded evidence before planning;
 	// raw status text is never included in the proposal or outbox payload.
 	MySQLReplication *MySQLReplicationObservation `json:"mysqlReplication,omitempty"`
+	// ReplicaSwitch, when present, selects LEVEE's deterministic
+	// mysql.replica_switch action instead of a generated shell command.
+	ReplicaSwitch *ReplicaSwitchProposalSpec `json:"replicaSwitch,omitempty"`
 }
 
 // ProposalResult 是完整 ChangeProposal 及其确定性路由/风险信息。
@@ -355,6 +358,9 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		return nil, fmt.Errorf("aiops: proposal request or plan is nil")
 	}
 	plan := req.Plan
+	if err := validateReplicaSwitchProposal(req); err != nil {
+		return nil, err
+	}
 	var replicationFacts *MySQLReplicationFacts
 	if req.MySQLReplication != nil {
 		facts, item, err := NewMySQLReplicationEvidence(req.MySQLReplication)
@@ -383,6 +389,10 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		replicationFacts = facts
 	}
 	assessment := AssessPlan(plan, defaultMaxPlanCommands)
+	if req.ReplicaSwitch != nil {
+		assessment.Level = RiskHigh
+		assessment.Reasons = append(assessment.Reasons, "mysql-replica-switch is an irreversible topology change")
+	}
 	kept, blocked := FilterBlockedCommands(plan)
 	proposal, digest, err := buildChangeProposal(e, req, plan, assessment, kept)
 	if err != nil {

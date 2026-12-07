@@ -286,6 +286,7 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 		case err == ErrDisabled:
 			h.respondError(w, http.StatusServiceUnavailable, "aiops engine not enabled")
 		case errors.Is(err, ErrProposalEvidenceRequired), errors.Is(err, ErrProposalNoExecutableChange),
+			errors.Is(err, ErrReplicaSwitchProposalInvalid),
 			errors.Is(err, proto.ErrProposalSemantic), errors.Is(err, proto.ErrProposalExpired),
 			errors.Is(err, proto.ErrEvidenceExpired), errors.Is(err, proto.ErrProposalSecret), errors.Is(err, proto.ErrInvalidProposal):
 			h.respondError(w, http.StatusUnprocessableEntity, err.Error())

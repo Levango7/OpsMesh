@@ -165,7 +165,9 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 		return nil, "", ErrProposalEvidenceRequired
 	}
 	hosts := proposalTargetHosts(kept)
-	if len(hosts) == 0 || len(kept) == 0 {
+	if req.ReplicaSwitch != nil {
+		hosts = []string{req.ReplicaSwitch.TargetHost}
+	} else if len(hosts) == 0 || len(kept) == 0 {
 		return nil, "", ErrProposalNoExecutableChange
 	}
 	targets := make([]proto.ProposalTarget, 0, len(hosts))
@@ -185,11 +187,12 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 		alertID = req.Alert.AlertID
 	}
 	identityRaw, err := json.Marshal(struct {
-		TenantID string           `json:"tenant_id"`
-		AlertID  string           `json:"alert_id"`
-		Title    string           `json:"title"`
-		Plan     *RemediationPlan `json:"plan"`
-	}{TenantID: tenantID, AlertID: alertID, Title: plan.Title, Plan: plan})
+		TenantID      string                     `json:"tenant_id"`
+		AlertID       string                     `json:"alert_id"`
+		Title         string                     `json:"title"`
+		Plan          *RemediationPlan           `json:"plan"`
+		ReplicaSwitch *ReplicaSwitchProposalSpec `json:"replica_switch,omitempty"`
+	}{TenantID: tenantID, AlertID: alertID, Title: plan.Title, Plan: plan, ReplicaSwitch: req.ReplicaSwitch})
 	if err != nil {
 		return nil, "", err
 	}
@@ -203,21 +206,34 @@ func buildChangeProposal(e *Engine, req *ProposeRemediationRequest, plan *Remedi
 		reasonCodes = append(reasonCodes, "high-risk-change")
 		workflowApprovers = append([]string{}, e.cfg.LEVEEApprovers...)
 	}
+	workflowDraft := proposalWorkflowDraft(plan, kept, hosts, workflowApprovers)
+	proposalClass := inferProposalClass(plan)
+	if req.ReplicaSwitch != nil {
+		workflowDraft = replicaSwitchWorkflowDraft(req.ReplicaSwitch, workflowApprovers)
+		proposalClass = "database"
+	}
 	riskHints := make([]proto.ProposalRiskHint, 0, len(assessment.Reasons))
 	for i, reason := range assessment.Reasons {
 		riskHints = append(riskHints, proto.ProposalRiskHint{Code: fmt.Sprintf("risk-%03d", i+1), SeverityHint: assessment.Level, Rationale: reason})
 	}
 	promptHash := sha256.Sum256([]byte(systemPromptRemediation()))
+	rollbackDraft := proposalRollbackDraft(plan, hosts)
+	if req.ReplicaSwitch != nil {
+		// The deterministic replica-switch path must not smuggle caller
+		// RollbackCmd text into the proposal: a topology switch has no verified
+		// automatic inverse, so the honest artifact is a manual marker.
+		rollbackDraft = "MANUAL_ROLLBACK_REQUIRED: replica topology switch is irreversible; restore the previous replication source from the operator runbook"
+	}
 	proposal := &proto.ChangeProposal{
 		SchemaVersion: proto.AIChangeSchemaVersionV1, ProposalID: proposalID, Revision: 1, TenantID: tenantID,
 		Source:      proto.ProposalSource{System: "opsmesh", AlertID: alertID, IncidentID: req.IncidentID, CreatedAt: generatedAt, RequestedBy: requestedBy},
-		Intent:      proto.ProposalIntent{Summary: plan.Title, ChangeClass: inferProposalClass(plan)},
+		Intent:      proto.ProposalIntent{Summary: plan.Title, ChangeClass: proposalClass},
 		TargetScope: proto.ProposalTargetScope{Environment: environment, Targets: targets}, Evidence: evidence,
 		Inference: proto.ProposalInference{Diagnosis: plan.Title, Assumptions: append([]string{}, plan.Safety.Notes...),
 			Model: proto.ProposalModelInfo{Provider: string(e.cfg.Provider), Model: e.cfg.Model, Version: "unspecified", PromptVersion: "remediation-v1",
 				PromptDigest: &proto.ResolutionDigest{Alg: "sha256", Value: hex.EncodeToString(promptHash[:])}, GeneratedAt: generatedAt},
 			ConfidenceSource: "model_self_report", ModelConfidence: nil, GeneratedAt: generatedAt},
-		ProposedChange: proto.ProposedChange{WorkflowDraft: proposalWorkflowDraft(plan, kept, hosts, workflowApprovers), RollbackDraft: proposalRollbackDraft(plan, hosts)},
+		ProposedChange: proto.ProposedChange{WorkflowDraft: workflowDraft, RollbackDraft: rollbackDraft},
 		RiskHints:      riskHints,
 		RoutingContext: proto.ProposalRoutingContext{Route: route, RiskFloor: assessment.Level, PolicyVersion: "opsmesh-ai-routing/2026-12-02", ReasonCodes: reasonCodes},
 		ExpiresAt:      expiresAt, IdempotencyKey: proposalID + "-v1",
