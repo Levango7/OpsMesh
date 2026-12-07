@@ -40,9 +40,9 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          # LEVEE's module requires go1.26.11; OpsMesh's toolchain directive
-          # resolves to the same release.
-          go-version: '1.26.11'
+          # LEVEE's go.mod pins the toolchain the driver needs; reading it keeps
+          # the lab aligned with the checked-out LEVEE ref.
+          go-version-file: levee/go.mod
           cache: false
 
       - name: Build OpsMesh
