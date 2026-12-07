@@ -523,6 +523,14 @@ func securityHeadersFromEnv() securityHeadersConfig {
 	return cfg
 }
 
+// shouldEnforceInitialCredentials decides whether the seed-credential hardening
+// runs. Demo mode keeps the public admin123 for one-click use ONLY when the
+// operator supplied no credential channel; an explicit password/file must never
+// be ignored.
+func shouldEnforceInitialCredentials(cfg *config.Config) bool {
+	return !cfg.Demo || cfg.AdminPassword != "" || cfg.AdminPasswordFile != ""
+}
+
 func NewServer(cfg *config.Config) (*Server, error) {
 	// Kafka brokers/topic 经参数传入事件总线（避免 os.Setenv 并发不安全）。
 	bus := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
@@ -992,9 +1000,11 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	s.seedPresetMiddlewareTemplates()
 	// 首启凭据加固：非 demo 模式下清除随源码公开的预置弱口令（admin 替换并按
 	// --admin-password/--admin-password-file 交付，operator/viewer 替换为随机不可知口令）。
-	// demo 模式保留 admin123 以维持本地一键体验（上方已打印强告警）。
+	// demo 模式默认保留 admin123 以维持本地一键体验（上方已打印强告警）；但运维若显式
+	// 提供了口令或口令文件，就必须生效——否则 --admin-password 被静默忽略，实验/演练
+	// 环境无法在不使用公开弱口令的前提下启动 demo 数据。
 	// 生产模式缺少口令交付通道时在此 fail-fast：管理员被静默锁死比启动失败更糟。
-	if !cfg.Demo {
+	if shouldEnforceInitialCredentials(cfg) {
 		if err := credentials.EnforceInitialCredentials(cfg, st); err != nil {
 			return nil, err
 		}

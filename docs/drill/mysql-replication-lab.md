@@ -50,8 +50,29 @@ gh workflow run mysql-replication-lab.yml
 
 本地 WSL 实跑已通过：初始 GTID 复制、真实 relay backlog、恢复排空与健康检查全部成立；生成证据含非空 pending GTID、恢复标记，不含密码字段。
 
+## 治理链路实验室（P0-5c）
+
+`mysql-replica-governance-lab` workflow 在同一隔离网络上把真实链路串起来：
+
+1. `mysql-replication-lab` 创建 A/B/C 并制造 C 的真实 relay backlog；
+2. OpsMesh `POST /api/v1/aiops/propose` 接收 backlog 证据 + `replicaSwitch` 规格，生成高风险 `ai-proposal/v1`（确定性 `mysql.replica_switch`，不含模型 shell）；
+3. LEVEE 本地实验驱动创建 change、计划到 C、由 alice 与 bob 各审批一次（high floor）、执行 `mysql.replica_switch` 到已提升的 B；
+4. 驱动回读 `SHOW REPLICA STATUS` 确认 C 跟随 B、relay 排空、再写 B 验证 C 收到新事务；
+5. OpsMesh 的 Resolution 端点必须返回 200，才写出 `governance-result.json`；否则整个 job 判红。
+
+artifact：`proposal.json`、`governance-verification.json`、`governance-result.json`，不含密码、token 或连接串。
+
+OpsMesh 以 `--demo` 启动只为预置 `alert-demo-1` 这条真实告警行；显式 `--admin-password`
+仍然生效（demo 默认弱口令不参与本实验），登录后完成强制改密，再用 admin JWT 创建两个最小
+scope 的 `om_` Key（写 `levee:resolution`）；回执读取是操作者读，使用 admin JWT（`alert:read`
++ 租户头）。Resolution 写端点只认服务 Key，不会因为 demo 模式放宽。
+
+驱动代码位于 LEVEE 仓 `scripts/drill/mysql_replica_governance.go` 与 `approval_store.go`；
+`levee_ref` 输入用于在 LEVEE 驱动尚未落入 master 前指定分支或 SHA。本实验只在
+GitHub-hosted Linux runner 上运行：LEVEE 的 local 通道在 Windows 上按设计拒绝执行命令。
+
 ## 后续切片
 
-1. 将 backlog 证据喂入 P0-5a 的 `mysqlReplication` 入口，生成真实 Proposal；
-2. 在独立实验网络中经 LEVEE L2 审批执行 `mysql.replica_switch`，验证 GTID 覆盖、候选可写性、目标 `super_read_only` 与 relay 排空；
-3. 验证切换结果并回传 Resolution；失败/回滚同样保留证据，不写成成功。
+1. mTLS 证书身份到 tenant 的映射（P0-3 剩余边界）；
+2. LEVEE ApprovalManifest 与 proposal revision 的绑定；
+3. 失败/回滚路径同样保留证据，不写成成功。

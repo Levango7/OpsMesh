@@ -121,7 +121,6 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 LEAD: ?
 ACTIVE CLAIMS:
   internal/aiops/aiops.go,internal/aiops/change_proposal.go,internal/aiops/mysql_replica_switch_proposal_test.go,docs/api-reference.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
-  internal/controlplane/coverage_extra_test.go,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
 
 TASKS:
   (无)

@@ -111,6 +111,23 @@ func TestHandleAlertResolutionV1SuccessReplayAndAckIsolation(t *testing.T) {
 	}
 }
 
+// The LEVEE client is a service caller: it sends only an om_ key and
+// X-Tenant-ID. Default deployments do not trust gateway headers, so requiring a
+// JWT here (or requiring trust-gateway-headers) made every real Resolution
+// report 401. The validated key is the verifiable credential and its tenant is
+// the tenant context; the scope check still gates the endpoint.
+func TestHandleAlertResolutionServiceKeyEstablishesTenantWithoutGatewayTrust(t *testing.T) {
+	s := resolutionTestServer()
+	s.cfg.TrustGatewayHeaders = false
+	rec := postResolution(t, s, validHTTPResolution(), "t1", "a1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("service-key resolution status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if got := s.store.Resolution("a1", "c1", "t1"); got == nil {
+		t.Fatal("resolution not persisted under the key's tenant")
+	}
+}
+
 func TestHandleAlertResolutionLegacySuccessDowngrades(t *testing.T) {
 	s := resolutionTestServer()
 	raw := []byte(`{"alert_id":"a1","success":true,"summary":"legacy unverified","workflow_id":"legacy-wf","duration":1000000000,"steps_total":2,"steps_failed":0,"rollback_used":false,"timestamp":"2026-11-30T09:00:00Z"}`)
@@ -323,12 +340,43 @@ func TestHandleAlertResolutionRequiresScopedServiceCredential(t *testing.T) {
 }
 
 func TestAlertResolutionMethodNotAllowed(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a1/resolution", nil)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/alerts/a1/resolution", nil)
 	rec := httptest.NewRecorder()
 	s := newExtraTestServer()
 	s.handleAlertRouting(rec, req)
-	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost {
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, POST" {
 		t.Fatalf("status=%d Allow=%q", rec.Code, rec.Header().Get("Allow"))
+	}
+}
+
+func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
+	s := resolutionTestServer()
+	if rec := postResolution(t, s, validHTTPResolution(), "t1", "a1"); rec.Code != http.StatusOK {
+		t.Fatalf("seed resolution status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a1/resolution?change_id=c1", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
+	req.Header.Set("X-User-Id", "u1")
+	rec := httptest.NewRecorder()
+	s.handleAlertRouting(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("read resolution status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var got proto.AlertResolution
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.ChangeID != "c1" || got.ResolutionID != "resolution-1" || got.TenantID != "t1" {
+		t.Fatalf("unexpected resolution: %+v", got)
+	}
+	// A different tenant must not read the receipt, even with the same IDs.
+	other := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a1/resolution?change_id=c1", nil)
+	other.Header.Set("X-Tenant-ID", "t2")
+	other.Header.Set("X-User-Id", "u2")
+	otherRec := httptest.NewRecorder()
+	s.handleAlertRouting(otherRec, other)
+	if otherRec.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant read status=%d body=%s", otherRec.Code, otherRec.Body.String())
 	}
 }
 
