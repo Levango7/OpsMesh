@@ -48,12 +48,14 @@ jobs:
       - name: Build OpsMesh
         run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
 
-      - name: Install MySQL client
+      - name: Ensure MySQL client
         run: |
-          sudo apt-get update
-          # The server is MySQL 8.4 with caching_sha2_password; use the MySQL
-          # client rather than the default MariaDB client.
-          sudo apt-get install -y mysql-client-8.0
+          if ! command -v mysql >/dev/null 2>&1; then
+            sudo apt-get update
+            # Ubuntu's current metapackage resolves to the distro's MySQL
+            # client; the hosted image may already ship one.
+            sudo apt-get install -y mysql-client
+          fi
           mysql --version
 
       - name: Check lab helper unit tests
