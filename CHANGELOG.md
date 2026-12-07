@@ -10,7 +10,7 @@
 - `/api/v1/aiops/propose` 新增 `replicaSwitch={targetHost,newPrimary}`：必须同时提供新鲜 `mysqlReplication` 证据且证据 `resource` 就是被切换目标；目标/新主须为 LEVEE 同款合法主机名、非空且大小写归一后不同，否则 422。复制拓扑纳入 Proposal ID，避免不同切换共享提案。
 - workflow 使用确定性的 `mysql.replica_switch`、`irreversible: true`、`confirm: "yes"` 和 LEVEE 强制的 `allow_irreversible: [mysql.replica_switch]`，风险强制 `high`，复用既有 LEVEE outbox；不再生成通用 `shell.exec`，rollback 固定为人工标记。
 - 新增手动 `mysql-replica-governance-lab` workflow：在三节点复制实验室之上，先用真实 relay backlog 证据生成高风险 Proposal，再由 LEVEE 实验驱动完成 create/plan、alice+bob 两次人工审批（high floor）、真实 `mysql.replica_switch`、GTID/relay/健康验证，最后读取 OpsMesh Resolution 回执。
-- Resolution 传输修复：带 `levee:resolution` scope 的 `om_` 服务 Key 现在是写端点的可验证凭据（默认部署此前会 401），并新增租户隔离的 GET 回执读取端点；写/读分别使用最小 scope 的服务 Key。
+- Resolution 传输修复：带 `levee:resolution` scope 的 `om_` 服务 Key 现在是写端点的可验证凭据（默认部署此前会 401），并新增租户隔离的 GET 回执读取端点；写用最小 scope 的服务 Key，读回执用操作者 JWT。
 - 实验室只在 GitHub-hosted Linux runner 上运行；LEVEE 的 local 通道在 Windows 上按设计拒绝执行命令，不在开发机伪装通过。artifact 保存 `proposal.json`、`governance-verification.json` 与 `governance-result.json`，不含密码/token/连接串。
 - 失败即判红：C 未跟随新主、relay 未排空、新主写入未被 C 收到、或 Resolution 回执不匹配，任一条件不成立都不会写出成功结果。
 

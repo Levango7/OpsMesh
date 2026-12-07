@@ -157,7 +157,6 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         wait_health(base_url + "/healthz")
         admin_token = authenticate(base_url, admin_password)
         service_key = create_api_key(base_url, tenant, "levee-resolution-lab", ["levee:resolution"], admin_token)
-        read_key = create_api_key(base_url, tenant, "levee-readback-lab", ["alert:read"], admin_token)
         observed = dt.datetime.now(dt.UTC)
         response = request_json(
             base_url + "/api/v1/aiops/propose", method="POST", token=admin_token,
@@ -198,7 +197,7 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
             "LEVEE_LAB_ALERT_ID": "alert-demo-1",
             "OPSMESH_URL": base_url,
             "OPSMESH_API_KEY": service_key,
-            "OPSMESH_READ_TOKEN": read_key,
+            "OPSMESH_READ_TOKEN": admin_token,
             "OPSMESH_TENANT": tenant,
         })
         subprocess.run([

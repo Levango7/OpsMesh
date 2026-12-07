@@ -64,8 +64,8 @@ artifact：`proposal.json`、`governance-verification.json`、`governance-result
 
 OpsMesh 以 `--demo` 启动只为预置 `alert-demo-1` 这条真实告警行；显式 `--admin-password`
 仍然生效（demo 默认弱口令不参与本实验），登录后完成强制改密，再用 admin JWT 创建两个最小
-scope 的 `om_` Key（写 `levee:resolution`、读 `alert:read`）。Resolution 写端点只认前者，
-不会因为 demo 模式放宽。
+scope 的 `om_` Key（写 `levee:resolution`）；回执读取是操作者读，使用 admin JWT（`alert:read`
++ 租户头）。Resolution 写端点只认服务 Key，不会因为 demo 模式放宽。
 
 驱动代码位于 LEVEE 仓 `scripts/drill/mysql_replica_governance.go` 与 `approval_store.go`；
 `levee_ref` 输入用于在 LEVEE 驱动尚未落入 master 前指定分支或 SHA。本实验只在
