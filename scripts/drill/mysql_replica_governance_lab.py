@@ -12,6 +12,7 @@ import datetime as dt
 import json
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
@@ -69,6 +70,36 @@ def free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def strong_password() -> str:
+    # ValidateStrongPassword: >=12 chars, upper, lower, digit and special.
+    return "Lab-" + secrets.token_hex(8) + "aA1!"
+
+
+def authenticate(base_url: str, admin_password: str) -> str:
+    login = request_json(
+        base_url + "/api/v1/auth/login", method="POST",
+        payload={"username": "admin", "password": admin_password},
+    )
+    token = login.get("token", "")
+    if token:
+        return token
+    change_token = login.get("changePasswordToken", "")
+    if not change_token:
+        raise RuntimeError("login returned neither a token nor a changePasswordToken")
+    changed = request_json(
+        base_url + "/api/v1/auth/change-password", method="POST",
+        payload={
+            "oldPassword": admin_password,
+            "newPassword": strong_password(),
+            "changePasswordToken": change_token,
+        },
+    )
+    token = changed.get("token", "")
+    if not token:
+        raise RuntimeError("password change did not return an access token")
+    return token
+
+
 def map_container_hosts(lab: Lab) -> None:
     for name in lab.names.values():
         proc = subprocess.run(
@@ -79,9 +110,9 @@ def map_container_hosts(lab: Lab) -> None:
         subprocess.run(["sudo", "tee", "-a", "/etc/hosts"], input=f"{ip} {name}\n", text=True, check=True)
 
 
-def create_api_key(base_url: str, tenant: str, name: str, scopes: list[str]) -> str:
+def create_api_key(base_url: str, tenant: str, name: str, scopes: list[str], token: str) -> str:
     resp = request_json(
-        base_url + "/api/v1/apikeys", method="POST",
+        base_url + "/api/v1/apikeys", method="POST", token=token,
         headers={"X-Tenant-ID": tenant},
         payload={"name": name, "scopes": scopes},
     )
@@ -111,23 +142,25 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         grpc_port = free_port()
         base_url = f"http://127.0.0.1:{http_port}"
         tenant = "default"
+        admin_password = strong_password()
         with opsmesh_log.open("wb") as log:
             opsmesh = subprocess.Popen([
                 opsmesh_bin,
                 f"--http-port={http_port}", f"--grpc-port={grpc_port}",
                 # Demo mode seeds alert-demo-1 (a real alert row for the
-                # Resolution contract); gateway headers are trusted only for
-                # lab setup calls. The Resolution write path still validates a
-                # scoped om_ service key.
-                "--demo", "--trust-gateway-headers=true",
+                # Resolution contract). The explicit password is honored in demo
+                # mode, so the lab never uses the public seed password, and all
+                # setup calls authenticate with a real JWT.
+                "--demo", "--admin-password=" + admin_password,
                 "--aiops-enabled", "--aiops-model=lab", "--aiops-levee-approvers=alice,bob",
             ], stdout=log, stderr=subprocess.STDOUT)
         wait_health(base_url + "/healthz")
-        service_key = create_api_key(base_url, tenant, "levee-resolution-lab", ["levee:resolution"])
-        read_key = create_api_key(base_url, tenant, "levee-readback-lab", ["alert:read"])
+        admin_token = authenticate(base_url, admin_password)
+        service_key = create_api_key(base_url, tenant, "levee-resolution-lab", ["levee:resolution"], admin_token)
+        read_key = create_api_key(base_url, tenant, "levee-readback-lab", ["alert:read"], admin_token)
         observed = dt.datetime.now(dt.UTC)
         response = request_json(
-            base_url + "/api/v1/aiops/propose", method="POST",
+            base_url + "/api/v1/aiops/propose", method="POST", token=admin_token,
             headers={"X-Tenant-ID": tenant},
             payload={
                 "plan": {
