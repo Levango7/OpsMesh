@@ -27,3 +27,9 @@ go test -race ./pkg/tenant/... ./pkg/provision/... ./services/alert-svc/... ./se
 - 0 `WARNING: DATA RACE`
 - 0 `--- FAIL:`
 - internal/controlplane full -race deferred (not run in this sweep)
+
+## Addendum — 2026-12-08
+- Command: `go test -race ./internal/controlplane/ -count=1 -timeout 30m`
+- Result: `ok github.com/Levango7/OpsMesh/internal/controlplane 740.247s`
+- WARNING: DATA RACE: none
+- --- FAIL:: none

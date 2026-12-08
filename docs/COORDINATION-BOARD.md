@@ -120,10 +120,13 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  internal/aiops/aiops.go,internal/aiops/change_proposal.go,internal/aiops/mysql_replica_switch_proposal_test.go,docs/api-reference.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
+  (无)
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：internal/aiops/aiops.go,internal/aiops/change_proposal.go,internal/aiops/mysql_replica_switch_proposal_test.go,docs/api-reference.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md（认领人 zcode，ttl 24h）
 ```
 
 ---
