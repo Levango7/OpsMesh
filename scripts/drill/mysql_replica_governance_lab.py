@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from mysql_replication_lab import Lab
+from mysql_replication_lab import Lab, parse_replica_status
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -216,10 +216,14 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
             raise AssertionError("C did not drain the relay backlog before repointing")
         lab.mysql("b", "INSERT INTO lab.events(payload) VALUES ('post-switch-proof')")
         lab.wait_for("C to receive a write from the new primary", lambda: lab.row_count("c") == 10)
+        post_fields = parse_replica_status(fields)
         verification = {
             "proposal_id": proposal["proposal_id"],
             "new_primary": lab.names["b"],
             "target": lab.names["c"],
+            "source_host_after_switch": post_fields.get("Source_Host", post_fields.get("Master_Host", "")),
+            "io_running_after_switch": post_fields.get("Replica_IO_Running", post_fields.get("Slave_IO_Running", "")),
+            "sql_running_after_switch": post_fields.get("Replica_SQL_Running", post_fields.get("Slave_SQL_Running", "")),
             "row_count_after_switch": lab.row_count("c"),
             "resolution": "delivered",
         }
