@@ -33,3 +33,17 @@ go test -race ./pkg/tenant/... ./pkg/provision/... ./services/alert-svc/... ./se
 - Result: `ok github.com/Levango7/OpsMesh/internal/controlplane 740.247s`
 - WARNING: DATA RACE: none
 - --- FAIL:: none
+
+## Addendum — 2026-12-08 store
+- Command: `go test -race ./internal/store/... -count=1 -timeout 25m`
+- Result: exit 0, all ok
+  - internal/store ok 106.737s
+  - internal/store/aiutil ok 1.821s
+  - internal/store/memory ok 531.686s
+  - internal/store/model ok 4.545s
+  - internal/store/multischema ok 250.856s
+  - internal/store/sqlstore ok 24.990s
+  - internal/store/storefail ok 2.288s
+  - internal/store/storekit ok 5.658s
+- WARNING: DATA RACE: none
+- --- FAIL:: none

@@ -50,3 +50,5 @@
 [RELEASE] 2026-12-07T14:42:00Z from=zcode scope=.github/workflows/mysql-replica-governance-lab.yml,scripts/drill/mysql_replica_governance_lab.py,docs/drill/mysql-replica-lab.md,CHANGELOG.md,docs/CLAIMS.md reason=claim scope contained a filename typo; the real paths are closed by the DONE entry above
 [CLAIM] 2026-12-08T02:50:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 internal/controlplane full -race evidence
 [DONE] 2026-12-08T02:55:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=internal/controlplane full -race ok 740.247s, 0 DATA RACE
+[CLAIM] 2026-12-08T03:25:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 internal/store full -race evidence
+[DONE] 2026-12-08T03:30:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=internal/store full -race ok, 0 DATA RACE
