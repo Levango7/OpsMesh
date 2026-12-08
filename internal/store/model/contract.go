@@ -150,6 +150,9 @@ type AlertStore interface {
 	// Resolution 返回 tenant+alert+change 下 sequence 最高的处理结果；
 	// 不存在或租户不匹配返回 nil。ack/silence 与该记录互不改写。
 	Resolution(alertID, changeID, tenantID string) *proto.AlertResolution
+	// LatestResolution 返回 tenant+alert 下跨 Change 最近完成（completed_at）
+	// 的处理结果，供告警详情读取；不存在返回 (nil, nil)，存储不可用返回 error。
+	LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error)
 	// CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
 	CreateAlertRule(*AlertRule) *AlertRule

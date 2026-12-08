@@ -369,6 +369,35 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 	if got.ChangeID != "c1" || got.ResolutionID != "resolution-1" || got.TenantID != "t1" {
 		t.Fatalf("unexpected resolution: %+v", got)
 	}
+	// Without change_id the alert drawer gets the newest result across Changes.
+	if rec := postResolution(t, s, validHTTPResolution(2), "t1", "a1"); rec.Code != http.StatusOK {
+		t.Fatalf("seed newer resolution status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	latestReq := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a1/resolution", nil)
+	latestReq.Header.Set("X-Tenant-ID", "t1")
+	latestReq.Header.Set("X-User-Id", "u1")
+	latestRec := httptest.NewRecorder()
+	s.handleAlertRouting(latestRec, latestReq)
+	if latestRec.Code != http.StatusOK {
+		t.Fatalf("latest resolution status=%d body=%s", latestRec.Code, latestRec.Body.String())
+	}
+	var latest proto.AlertResolution
+	if err := json.Unmarshal(latestRec.Body.Bytes(), &latest); err != nil {
+		t.Fatal(err)
+	}
+	if latest.Sequence != 2 || latest.ResolutionID != "resolution-2" {
+		t.Fatalf("unexpected latest resolution: %+v", latest)
+	}
+	// An alert without a receipt is a valid empty state, not a 404.
+	s.store.AddAlert(&proto.Alert{AlertID: "a-empty", TenantID: "t1", Status: proto.AlertStatusFiring})
+	emptyReq := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a-empty/resolution", nil)
+	emptyReq.Header.Set("X-Tenant-ID", "t1")
+	emptyReq.Header.Set("X-User-Id", "u1")
+	emptyRec := httptest.NewRecorder()
+	s.handleAlertRouting(emptyRec, emptyReq)
+	if emptyRec.Code != http.StatusOK || strings.TrimSpace(emptyRec.Body.String()) != "null" {
+		t.Fatalf("empty state status=%d body=%s", emptyRec.Code, emptyRec.Body.String())
+	}
 	// A different tenant must not read the receipt, even with the same IDs.
 	other := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a1/resolution?change_id=c1", nil)
 	other.Header.Set("X-Tenant-ID", "t2")

@@ -206,6 +206,7 @@
     "alertListFailed": "Failed to fetch alert list",
     "alertAckFailed": "Failed to ack alert",
     "alertSilenceFailed": "Failed to silence alert",
+    "alertResolutionFailed": "Failed to fetch alert handling result",
     "taskListFailed": "Failed to fetch task list",
     "k8sClustersFailed": "Failed to fetch K8s cluster list",
     "k8sResourcesFailed": "Failed to fetch K8s resource list",

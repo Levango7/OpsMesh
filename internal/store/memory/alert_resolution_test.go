@@ -127,6 +127,31 @@ func TestRecordResolutionRejectsCompetingSequenceAndBadDigest(t *testing.T) {
 	}
 }
 
+func TestLatestResolutionAcrossChangesAndTenants(t *testing.T) {
+	s := NewMemoryStore()
+	first := testResolution(1)
+	second := testResolution(4)
+	second.ChangeID = "c2"
+	if err := second.RefreshContentDigest(); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []*proto.AlertResolution{first, second} {
+		if _, err := s.RecordResolution(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.LatestResolution("a1", "t1")
+	if err != nil || got == nil || got.Sequence != 4 || got.ChangeID != "c2" {
+		t.Fatalf("latest=%+v err=%v", got, err)
+	}
+	if other, err := s.LatestResolution("a1", "t2"); err != nil || other != nil {
+		t.Fatalf("cross-tenant latest=%+v err=%v", other, err)
+	}
+	if missing, err := s.LatestResolution("missing", "t1"); err != nil || missing != nil {
+		t.Fatalf("missing latest=%+v err=%v", missing, err)
+	}
+}
+
 func TestRecordResolutionConcurrentRetryHasSingleOriginal(t *testing.T) {
 	s := NewMemoryStore()
 	r := testResolution(1)

@@ -745,6 +745,15 @@ func (m *MultiSchemaStore) Resolution(alertID, changeID, tenantID string) *proto
 	return s.Resolution(alertID, changeID, tenantID)
 }
 
+// LatestResolution 按 tenant 路由到对应 schema，返回该告警跨 Change 的最新结果。
+func (m *MultiSchemaStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return s.LatestResolution(alertID, tenantID)
+}
+
 // ============================================================================
 // QuotaStore 实现（多租户资源配额，2 方法）
 // ============================================================================
