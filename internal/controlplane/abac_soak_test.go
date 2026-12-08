@@ -50,7 +50,6 @@ func TestABACEnforceSoak_ConcurrentDenyAndAllow(t *testing.T) {
 	resultCh := make(chan abacEnforceSoakWorkerResult, workerCount)
 
 	for worker := 0; worker < workerCount; worker++ {
-		worker := worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -181,7 +180,6 @@ func TestABACEnforceSoak_ConcurrentPanicFailsClosed(t *testing.T) {
 	var wg sync.WaitGroup
 	errCh := make(chan error, workerCount)
 	for worker := 0; worker < workerCount; worker++ {
-		worker := worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -234,7 +232,6 @@ func TestABACEnforceSoak_ConcurrentMixedStatusAndAudit(t *testing.T) {
 	resultCh := make(chan abacEnforceSoakWorkerResult, workerCount)
 
 	for worker := 0; worker < workerCount; worker++ {
-		worker := worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
