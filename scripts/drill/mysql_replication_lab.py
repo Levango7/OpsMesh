@@ -182,7 +182,13 @@ class Lab:
             "performance_schema.replication_connection_status WHERE CHANNEL_NAME=''), @@GLOBAL.gtid_executed)"
         ), scalar=True)
 
-    def backlog_and_recover(self) -> None:
+    def create_backlog(self) -> str:
+        """Stop C's SQL thread, write eight source rows, and capture evidence.
+
+        Returns the raw SHOW REPLICA STATUS output so a caller (the governance
+        lab) can use it as proposal evidence while the relay backlog is still
+        real. Recovery is a separate method on purpose.
+        """
         self.mysql("c", "STOP REPLICA SQL_THREAD")
         self.mysql("a", (
             "INSERT INTO lab.events(payload) VALUES ('backlog-1'),('backlog-2'),('backlog-3'),"
@@ -199,6 +205,9 @@ class Lab:
             json.dumps(evidence, indent=2), encoding="utf-8",
         )
         (self.evidence_dir / "c-replica-status.txt").write_text(raw_status + "\n", encoding="utf-8")
+        return raw_status
+
+    def recover_backlog(self) -> None:
         self.mysql("c", "START REPLICA SQL_THREAD")
         self.wait_for("C to drain the relay backlog", lambda: self.row_count("c") == 9)
         self.wait_for("replica health after recovery", self._replicas_healthy)
@@ -207,6 +216,10 @@ class Lab:
             json.dumps(summary, indent=2), encoding="utf-8",
         )
         print("lab passed: initial replication, real relay backlog, and recovery verified")
+
+    def backlog_and_recover(self) -> None:
+        self.create_backlog()
+        self.recover_backlog()
 
     def diagnostics(self) -> None:
         for role, name in self.names.items():
