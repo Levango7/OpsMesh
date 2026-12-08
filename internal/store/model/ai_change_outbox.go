@@ -72,6 +72,10 @@ type AIChangeOutboxStore interface {
 	// CompleteAIChangeAttempt rejects stale owner/epoch writes. Unknown outcomes
 	// release the lease and remain persisted for a later retry.
 	CompleteAIChangeAttempt(ctx context.Context, tenantID, kind, idempotencyKey, owner string, epoch int64, outcome AIChangeOutcome) (*AIChangeOutboxRecord, error)
+	// DeleteTerminalAIChangeBefore removes a tenant's delivered/failed terminal
+	// records whose updated_at is older than cutoff. Returns the number of rows
+	// deleted. Pending/retry/sending/unknown records are never removed.
+	DeleteTerminalAIChangeBefore(ctx context.Context, tenantID string, cutoff time.Time) (int64, error)
 }
 
 func CloneAIChangeOutboxRecord(record *AIChangeOutboxRecord) *AIChangeOutboxRecord {

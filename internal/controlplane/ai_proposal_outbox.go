@@ -14,6 +14,11 @@ const (
 	proposalOutboxLease      = 2 * time.Minute
 	proposalOutboxBatch      = 20
 	proposalOutboxMaxBackoff = 10 * time.Minute
+	// proposalOutboxRetention bounds how long terminal (delivered/failed)
+	// outbox records are kept before cleanup. Terminal records are delivery
+	// facts; once the window passes they are pruned so the outbox does not
+	// grow without bound.
+	proposalOutboxRetention = 7 * 24 * time.Hour
 )
 
 // startProposalOutboxLoop drains persisted high-risk proposals to LEVEE. The
@@ -81,6 +86,7 @@ func (s *Server) drainProposalOutbox(ctx context.Context) {
 				"key", record.IdempotencyKey, "levEE_state", acceptance.State,
 				"change_id", acceptance.ChangeID, "approval_state", acceptance.ApprovalState,
 				"epoch", done.LeaseEpoch)
+			s.cleanupTerminalAIChange(ctx, record.TenantID)
 			continue
 		}
 		if ctx.Err() != nil {
@@ -131,11 +137,25 @@ func (s *Server) completeProposalFailure(ctx context.Context, record *model.AICh
 	if outcome.Status == model.AIChangeStatusFailed {
 		logx.Error(ctx, "AI proposal delivery moved to failed", submitErr,
 			"key", record.IdempotencyKey, "attempts", record.AttemptCount+1)
+		s.cleanupTerminalAIChange(ctx, record.TenantID)
 		return
 	}
 	logx.Warn(ctx, "AI proposal delivery failed; retry scheduled",
 		"key", record.IdempotencyKey, "attempts", record.AttemptCount+1, "next_attempt", next,
 		"err", outcome.LastError)
+}
+
+// cleanupTerminalAIChange prunes a tenant's terminal (delivered/failed)
+// outbox records older than the retention window. It is a bounded best-effort
+// maintenance call: a cleanup failure is logged and never fails delivery.
+func (s *Server) cleanupTerminalAIChange(ctx context.Context, tenantID string) {
+	if s.proposalOutbox == nil {
+		return
+	}
+	cutoff := time.Now().UTC().Add(-proposalOutboxRetention)
+	if _, err := s.proposalOutbox.DeleteTerminalAIChangeBefore(ctx, tenantID, cutoff); err != nil {
+		logx.Warn(ctx, "AI proposal outbox terminal cleanup failed", err, "tenant", tenantID)
+	}
 }
 
 func proposalOutboxBackoff(attempt int) time.Duration {

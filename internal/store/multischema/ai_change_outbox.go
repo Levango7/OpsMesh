@@ -63,3 +63,11 @@ func (m *MultiSchemaStore) CompleteAIChangeAttempt(ctx context.Context, tenantID
 	}
 	return s.CompleteAIChangeAttempt(ctx, tenantID, kind, key, owner, epoch, outcome)
 }
+
+func (m *MultiSchemaStore) DeleteTerminalAIChangeBefore(ctx context.Context, tenantID string, cutoff time.Time) (int64, error) {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return s.DeleteTerminalAIChangeBefore(ctx, tenantID, cutoff)
+}
