@@ -63,3 +63,14 @@ go test -race ./pkg/tenant/... ./pkg/provision/... ./services/alert-svc/... ./se
 - Result: ok 83.659s
 - WARNING: DATA RACE: none
 - --- FAIL:: none
+
+## Addendum — 2026-12-08 cmdb/k8slifecycle/ai/cost
+- Command: `go test -race ./internal/cmdb/... ./internal/k8slifecycle/... ./internal/ai/... ./internal/cost/... -count=1 -timeout 25m`
+- Result: exit 0, all 6 packages ok (cmdb 3.726s, k8slifecycle 1.325s, ai/agent 1.337s, ai/eval 1.303s, ai/gateway 1.295s, cost 1.233s)
+
+## Addendum — 2026-12-08 remaining internal packages
+- Command: `go test -race <70 remaining internal packages> -count=1 -timeout 25m`
+- Result: exit 0; 62 ok, 8 no test files, 0 FAIL
+- Slowest: controlplane/credentials 146.898s, controlplane/grpc 123.987s, gates 93.743s, controlplane/backup 78.068s, orchestration 62.676s, helm 46.340s
+- WARNING: DATA RACE: none
+- --- FAIL:: none
