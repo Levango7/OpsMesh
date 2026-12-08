@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from mysql_replication_lab import Lab
+from mysql_replication_lab import Lab, parse_replica_status
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -190,6 +190,10 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         levee_work.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({
+            # The LEVEE checkout is nested under the OpsMesh workspace, which
+            # has a go.work that does not include it. Without this, Go finds the
+            # parent workspace from levee/ and refuses every LEVEE import.
+            "GOWORK": "off",
             "LEVEE_LAB_WORKDIR": str(levee_work),
             "LEVEE_LAB_PROPOSAL": str(proposal_path),
             "LEVEE_LAB_TARGET": lab.names["c"],
@@ -212,10 +216,14 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
             raise AssertionError("C did not drain the relay backlog before repointing")
         lab.mysql("b", "INSERT INTO lab.events(payload) VALUES ('post-switch-proof')")
         lab.wait_for("C to receive a write from the new primary", lambda: lab.row_count("c") == 10)
+        post_fields = parse_replica_status(fields)
         verification = {
             "proposal_id": proposal["proposal_id"],
             "new_primary": lab.names["b"],
             "target": lab.names["c"],
+            "source_host_after_switch": post_fields.get("Source_Host", post_fields.get("Master_Host", "")),
+            "io_running_after_switch": post_fields.get("Replica_IO_Running", post_fields.get("Slave_IO_Running", "")),
+            "sql_running_after_switch": post_fields.get("Replica_SQL_Running", post_fields.get("Slave_SQL_Running", "")),
             "row_count_after_switch": lab.row_count("c"),
             "resolution": "delivered",
         }
@@ -224,6 +232,14 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         )
         print("governance lab passed: proposal, two approvals, switch, verification and resolution")
     except Exception:
+        # Bounded diagnostics: the exact GTID sets are the only way to explain a
+        # candidate-coverage refusal without guessing. No credentials involved.
+        for role in ("a", "b", "c"):
+            try:
+                gtid = lab.mysql(role, "SELECT @@GLOBAL.gtid_executed", scalar=True)
+                print(f"{role}: rows={lab.row_count(role)} gtid_executed={gtid}", file=sys.stderr)
+            except Exception as exc:
+                print(f"{role}: diagnostics unavailable: {exc}", file=sys.stderr)
         if opsmesh_log.exists():
             print(f"--- opsmesh log ---\n{opsmesh_log.read_text(errors='replace')[-4000:]}", file=sys.stderr)
         raise

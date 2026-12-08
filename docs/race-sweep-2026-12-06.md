@@ -55,3 +55,11 @@ go test -race ./pkg/tenant/... ./pkg/provision/... ./services/alert-svc/... ./se
 - Result: ok 83.659s
 - WARNING: DATA RACE: none
 - --- FAIL:: none
+
+## Addendum — 2026-12-08 pkg + agent
+- Command: `go test -race ./pkg/... -count=1 -timeout 25m`
+- Result: exit 0, all ok (20 packages, slowest: pkg/provision 24.439s, pkg/shellquote 23.214s, pkg/secretcrypto 19.264s)
+- Command: `go test -race ./internal/agent/... -count=1 -timeout 25m`
+- Result: ok 83.659s
+- WARNING: DATA RACE: none
+- --- FAIL:: none

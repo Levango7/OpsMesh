@@ -39,6 +39,12 @@ class LabHelpersTest(unittest.TestCase):
         self.assertEqual(safe("password=generated-secret"), "password=<redacted>")
         lab.REDACT.clear()
 
+    def test_backlog_is_split_into_create_and_recover(self):
+        # The governance lab needs the backlog left open after evidence capture;
+        # it calls create_backlog directly. Keep that seam present.
+        self.assertTrue(callable(getattr(lab.Lab, "create_backlog", None)))
+        self.assertTrue(callable(getattr(lab.Lab, "recover_backlog", None)))
+
 
 if __name__ == "__main__":
     unittest.main()
