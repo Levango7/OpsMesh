@@ -1,6 +1,6 @@
 // 告警 store
 import { defineStore } from 'pinia'
-import { getAlerts, ackAlert, silenceAlert } from '@/api/alert'
+import { getAlerts, getAlertResolution, ackAlert, silenceAlert } from '@/api/alert'
 import { t } from '@/i18n'
 
 export const useAlertStore = defineStore('alert', {
@@ -14,7 +14,8 @@ export const useAlertStore = defineStore('alert', {
     total: 0,
     hasMore: false,
     rootCauses: {}, // alertID -> {category, component, description, confidence, evidence}
-    traceIDs: {}    // alertID -> traceID (from SSE AIOps root cause analysis)
+    traceIDs: {},   // alertID -> traceID (from SSE AIOps root cause analysis)
+    resolutions: {} // alertID -> {loading, loaded, error, data}
   }),
   getters: {
     critical: (s) => s.list.filter((a) => a.severity === 'critical'),
@@ -39,6 +40,37 @@ export const useAlertStore = defineStore('alert', {
         this.error = e.j?.error || t('error.alertListFailed')
       } finally {
         this.loading = false
+      }
+    },
+    async fetchResolution(id) {
+      const current = this.resolutions[id]
+      if (current && current.loading) return current
+      this.resolutions[id] = {
+        loading: true,
+        loaded: false,
+        error: '',
+        data: current?.data ?? null
+      }
+      try {
+        const d = await getAlertResolution(id)
+        const ready = {
+          loading: false,
+          loaded: true,
+          error: '',
+          data: d || null
+        }
+        this.resolutions[id] = ready
+        return ready
+      } catch (e) {
+        const apiError = e.j?.error
+        const message = typeof apiError === 'string' ? apiError : (apiError?.message || '')
+        this.resolutions[id] = {
+          loading: false,
+          loaded: false,
+          error: message || t('error.alertResolutionFailed'),
+          data: current?.data ?? null
+        }
+        throw e
       }
     },
     setRootCause(alertID, rootCause) {

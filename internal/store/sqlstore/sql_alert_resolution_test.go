@@ -76,6 +76,16 @@ func testAlertResolutionBackend(t *testing.T, dsn string) {
 	if _, err := st.RecordResolution(newer); err != nil {
 		t.Fatal(err)
 	}
+	latest, err := st.LatestResolution(alertID, first.TenantID)
+	if err != nil || latest == nil || latest.Sequence != 3 {
+		t.Fatalf("latest resolution=%+v err=%v", latest, err)
+	}
+	if other, err := st.LatestResolution(alertID, "other-tenant"); err != nil || other != nil {
+		t.Fatalf("cross-tenant latest=%+v err=%v", other, err)
+	}
+	if missing, err := st.LatestResolution("missing-"+alertID, first.TenantID); err != nil || missing != nil {
+		t.Fatalf("missing latest=%+v err=%v", missing, err)
+	}
 	firstReplay, err := st.RecordResolution(proto.CloneAlertResolution(first))
 	if err != nil || !firstReplay.Duplicate || !firstReplay.Accepted || firstReplay.Stale || firstReplay.Current.Sequence != 3 {
 		t.Fatalf("accepted replay verdict changed: %+v err=%v", firstReplay, err)

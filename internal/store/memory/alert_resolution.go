@@ -2,6 +2,7 @@ package memory
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
@@ -93,4 +94,46 @@ func (m *MemoryStore) Resolution(alertID, changeID, tenantID string) *proto.Aler
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return proto.CloneAlertResolution(m.latestResolutionLocked(resolutionChangeKey(tenantID, alertID, changeID)))
+}
+
+// LatestResolution returns the most recently completed current result across
+// all Changes for one tenant+alert. sequence is only monotonic inside a Change,
+// so cross-Change ordering uses completed_at (updated_at as tie-break). The
+// memory store keeps only one current entry per Change, so the scan stays
+// proportional to the number of changed proposals for the alert.
+func (m *MemoryStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+	if tenantID == "" {
+		tenantID = DefaultTenantID
+	}
+	prefix := tenantID + "\x1f" + alertID + "\x1f"
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var best *proto.AlertResolution
+	for changeKey, latestKey := range m.resolutionLatest {
+		if !strings.HasPrefix(changeKey, prefix) {
+			continue
+		}
+		receipt := m.resolutions[latestKey]
+		if receipt == nil || receipt.Resolution == nil {
+			continue
+		}
+		current := receipt.Resolution
+		if best == nil || betterResolution(current, best) {
+			best = current
+		}
+	}
+	return proto.CloneAlertResolution(best), nil
+}
+
+func betterResolution(candidate, current *proto.AlertResolution) bool {
+	if !candidate.CompletedAt.Equal(current.CompletedAt) {
+		return candidate.CompletedAt.After(current.CompletedAt)
+	}
+	if !candidate.UpdatedAt.Equal(current.UpdatedAt) {
+		return candidate.UpdatedAt.After(current.UpdatedAt)
+	}
+	if candidate.Sequence != current.Sequence {
+		return candidate.Sequence > current.Sequence
+	}
+	return candidate.ResolutionID > current.ResolutionID
 }

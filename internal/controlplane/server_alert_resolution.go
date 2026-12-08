@@ -175,12 +175,13 @@ func (s *Server) handleAlertResolution(w http.ResponseWriter, r *http.Request, i
 	paginate.WriteJSON(w, http.StatusOK, receipt)
 }
 
-// handleGetAlertResolution reads back the stored resolution for one change.
-// Resolution is an independent entity, but the write side was the only surface
-// until now: neither operators nor the delivery lab could verify what LEVEE
-// reported without inspecting the store. Tenant scoping mirrors the write path
-// (alert tenant == authenticated tenant), and change_id is required because a
-// resolution is identified by (alert, change, tenant).
+// handleGetAlertResolution reads back a stored resolution. Resolution is an
+// independent entity, but the write side was the only surface until now:
+// neither operators nor the delivery lab could verify what LEVEE reported
+// without inspecting the store. Tenant scoping mirrors the write path (alert
+// tenant == authenticated tenant). change_id selects one Change; when omitted
+// the newest result across the alert's Changes is returned, and "no result" is
+// 200 + null so the drawer can show an empty state instead of an error.
 func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request, id string) {
 	actx, ok := s.requireTenantContext(w, r)
 	if !ok {
@@ -190,10 +191,6 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changeID := strings.TrimSpace(r.URL.Query().Get("change_id"))
-	if changeID == "" {
-		writeResolutionError(w, http.StatusBadRequest, "invalid_request", "change_id", "change_id query parameter is required", false)
-		return
-	}
 	alert := s.store.Alert(id)
 	if alert == nil {
 		writeResolutionError(w, http.StatusNotFound, "not_found", "alert_id", "alert not found", false)
@@ -211,9 +208,21 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 		writeResolutionError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "alert not found or tenant mismatch", false)
 		return
 	}
-	resolution := s.store.Resolution(id, changeID, tenant)
-	if resolution == nil {
-		writeResolutionError(w, http.StatusNotFound, "not_found", "change_id", "resolution not found", false)
+	if changeID != "" {
+		resolution := s.store.Resolution(id, changeID, tenant)
+		if resolution == nil {
+			writeResolutionError(w, http.StatusNotFound, "not_found", "change_id", "resolution not found", false)
+			return
+		}
+		paginate.WriteJSON(w, http.StatusOK, resolution)
+		return
+	}
+	// Without change_id the alert drawer needs the newest result across all
+	// Changes. No receipt is a valid empty state, not a 404: 200 + null lets the
+	// UI distinguish "no result yet" from "alert not found / tenant mismatch".
+	resolution, err := s.store.LatestResolution(id, tenant)
+	if err != nil {
+		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution store unavailable", true)
 		return
 	}
 	paginate.WriteJSON(w, http.StatusOK, resolution)

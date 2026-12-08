@@ -53,6 +53,12 @@
         <Button variant="ghost" size="sm" @click="goToTrace(a)" data-testid="alert-trace-link">{{ store.traceIDs[a.alertID] }}</Button>
       </div>
       <div class="alert-actions">
+        <Button
+          variant="ghost"
+          size="sm"
+          @click="openResolution(a)"
+          data-testid="alert-resolution-btn"
+        >{{ $t('alerts.resolution_view') }}</Button>
         <template v-if="(a.status || 'firing') === 'firing'">
           <Button
             variant="primary"
@@ -102,6 +108,110 @@
       :message="confirmState.message"
       info
     />
+    <!-- 告警处理结果抽屉：只读展示 LEVEE ai-change/v1 回执 -->
+    <DetailDrawer
+      :open="resolutionDrawer.open"
+      :title="$t('alerts.resolution_title')"
+      @close="closeResolution"
+    >
+      <template v-if="resolutionDrawer.alert">
+        <div class="res-head">
+          <div><b>[{{ resolutionDrawer.alert.severity }}]</b> {{ resolutionDrawer.alert.message }}</div>
+          <div class="res-sub muted">
+            {{ $t('alerts.device_label') }} {{ resolutionDrawer.alert.deviceID }} ｜
+            {{ $t('alerts.agent_label') }} {{ resolutionDrawer.alert.agentID }}
+          </div>
+          <div class="res-sub muted">{{ fmtTime(resolutionDrawer.alert.createdAt) }}</div>
+        </div>
+        <div class="res-note">{{ $t('alerts.resolution_ack_note') }}</div>
+
+        <div v-if="resolutionState.loading" class="muted" data-testid="alert-resolution-loading">{{ $t('common.loading') }}</div>
+        <div v-else-if="resolutionState.error" class="res-error" data-testid="alert-resolution-error">
+          <div>{{ resolutionState.error }}</div>
+          <Button variant="ghost" size="sm" @click="refreshResolution" data-testid="alert-resolution-retry">{{ $t('alerts.resolution_refresh') }}</Button>
+        </div>
+        <div v-else-if="!resolutionState.data" class="muted" data-testid="alert-resolution-none">
+          <div>{{ $t('alerts.resolution_none') }}</div>
+          <Button variant="ghost" size="sm" @click="refreshResolution" data-testid="alert-resolution-refresh">{{ $t('alerts.resolution_refresh') }}</Button>
+        </div>
+        <template v-else>
+          <div class="res-outcome" data-testid="alert-resolution-outcome">{{ resolutionOutcome(resolutionState.data) }}</div>
+          <div class="res-chips">
+            <span class="res-chip">{{ resolutionText('alert', resolutionState.data.alert_resolution) }}</span>
+            <span class="res-chip">{{ resolutionText('final', resolutionState.data.final_state) }}</span>
+            <span class="res-chip">{{ resolutionText('verify', resolutionState.data.verification && resolutionState.data.verification.status) }}</span>
+            <span class="res-chip">{{ resolutionText('rollback', resolutionState.data.rollback && resolutionState.data.rollback.status) }}</span>
+          </div>
+          <p v-if="resolutionState.data.summary" class="res-summary-text">{{ resolutionState.data.summary }}</p>
+
+          <table class="res-table">
+            <tbody>
+              <tr><th>{{ $t('alerts.resolution_change_id') }}</th><td>{{ resolutionState.data.change_id || '—' }}</td></tr>
+              <tr><th>{{ $t('alerts.resolution_proposal_id') }}</th><td>{{ resolutionState.data.proposal_id || '—' }}</td></tr>
+              <tr><th>{{ $t('alerts.resolution_id') }}</th><td>{{ resolutionState.data.resolution_id || '—' }}</td></tr>
+              <tr><th>{{ $t('alerts.resolution_started') }}</th><td>{{ fmtOptionalTime(resolutionState.data.started_at) }}</td></tr>
+              <tr><th>{{ $t('alerts.resolution_completed') }}</th><td>{{ fmtOptionalTime(resolutionState.data.completed_at) }}</td></tr>
+            </tbody>
+          </table>
+
+          <h4>{{ $t('alerts.resolution_execution') }}</h4>
+          <div class="res-grid">
+            <div><span class="muted">{{ $t('alerts.resolution_steps') }}</span> {{ executionPair(resolutionState.data.execution, 'steps') }}</div>
+            <div><span class="muted">{{ $t('alerts.resolution_targets') }}</span> {{ executionPair(resolutionState.data.execution, 'targets') }}</div>
+            <div><span class="muted">{{ $t('alerts.resolution_duration') }}</span> {{ executionDuration(resolutionState.data.execution) }}</div>
+          </div>
+
+          <h4>{{ $t('alerts.resolution_verification') }} · {{ resolutionText('verify', resolutionState.data.verification && resolutionState.data.verification.status) }}</h4>
+          <table v-if="resolutionState.data.verification && resolutionState.data.verification.checks && resolutionState.data.verification.checks.length" class="res-table">
+            <thead>
+              <tr>
+                <th>{{ $t('alerts.resolution_check_name') }}</th>
+                <th>{{ $t('alerts.resolution_check_status') }}</th>
+                <th>{{ $t('alerts.resolution_check_observed') }}</th>
+                <th>{{ $t('alerts.resolution_check_expected') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="c in resolutionState.data.verification.checks" :key="c.name">
+                <td>{{ c.name }}</td>
+                <td>{{ resolutionText('verify', c.status) }}</td>
+                <td>{{ c.observed || '—' }}</td>
+                <td>{{ c.expected || '—' }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div v-else class="muted">{{ $t('alerts.resolution_no_checks') }}</div>
+
+          <h4>{{ $t('alerts.resolution_rollback') }} · {{ resolutionText('rollback', resolutionState.data.rollback && resolutionState.data.rollback.status) }}</h4>
+          <div v-if="resolutionState.data.rollback && resolutionState.data.rollback.summary" class="res-summary-text">{{ resolutionState.data.rollback.summary }}</div>
+          <div v-else class="muted">{{ $t('alerts.resolution_no_rollback_summary') }}</div>
+
+          <h4>{{ $t('alerts.resolution_audit') }}</h4>
+          <table class="res-table">
+            <tbody>
+              <tr>
+                <th>{{ $t('alerts.resolution_audit_verified') }}</th>
+                <td>{{ resolutionState.data.audit && resolutionState.data.audit.verified ? $t('alerts.resolution_yes') : $t('alerts.resolution_no') }}</td>
+              </tr>
+              <tr><th>{{ $t('alerts.resolution_chain_id') }}</th><td>{{ (resolutionState.data.audit && resolutionState.data.audit.chain_id) || '—' }}</td></tr>
+              <tr><th>{{ $t('alerts.resolution_learning') }}</th><td>{{ resolutionState.data.learning_eligible ? $t('alerts.resolution_learning_eligible') : $t('alerts.resolution_learning_ineligible') }}</td></tr>
+            </tbody>
+          </table>
+
+          <template v-if="resolutionState.data.error">
+            <h4>{{ $t('alerts.resolution_error') }}</h4>
+            <table class="res-table">
+              <tbody>
+                <tr><th>{{ $t('alerts.resolution_error_code') }}</th><td>{{ resolutionState.data.error.code || '—' }}</td></tr>
+                <tr><th>{{ $t('alerts.resolution_error_message') }}</th><td>{{ resolutionState.data.error.message || '—' }}</td></tr>
+                <tr><th>{{ $t('alerts.resolution_error_retryable') }}</th><td>{{ resolutionState.data.error.retryable ? $t('alerts.resolution_yes') : $t('alerts.resolution_no') }}</td></tr>
+              </tbody>
+            </table>
+          </template>
+        </template>
+      </template>
+    </DetailDrawer>
+
     <!-- ADR-2026-11-15 §ADR-3：服务端分页 -->
     <Pagination
       v-if="store.total > store.pageSize"
@@ -125,6 +235,7 @@ import { t } from '@/i18n'
 import StatusBadge from '@/components/StatusBadge.vue'
 import Icon from '@/components/Icon.vue'
 import ConfirmModal from '@/components/ConfirmModal.vue'
+import DetailDrawer from '@/components/DetailDrawer.vue'
 import { fmtTime } from '@/composables/useFormatTime'
 import Button from "@/components/ui/Button.vue"
 import Pagination from '@/components/Pagination.vue'
@@ -149,6 +260,87 @@ function alertStatus(a) {
 function alertStatusText(a) {
   const s = a.status || 'firing'
   return s === 'acknowledged' ? t('alerts.status_acknowledged') : s === 'silenced' ? t('alerts.status_silenced') : t('alerts.status_firing')
+}
+
+// 告警处理结果抽屉：数据来自只读 GET /alerts/{id}/resolution。
+const resolutionDrawer = reactive({ open: false, alert: null })
+const resolutionState = computed(() => {
+  const alert = resolutionDrawer.alert
+  if (!alert) return { loading: false, loaded: false, error: '', data: null, recordedAt: null }
+  return store.resolutions[alert.alertID] || { loading: false, loaded: false, error: '', data: null, recordedAt: null }
+})
+
+const RESOLUTION_STATUS_KEYS = {
+  alert: {
+    resolved: 'alerts.resolution_alert_resolved',
+    mitigated: 'alerts.resolution_alert_mitigated',
+    not_resolved: 'alerts.resolution_alert_not_resolved',
+    unknown: 'alerts.resolution_alert_unknown'
+  },
+  final: {
+    succeeded: 'alerts.resolution_final_succeeded',
+    failed: 'alerts.resolution_final_failed',
+    partially_completed: 'alerts.resolution_final_partially_completed',
+    rolled_back: 'alerts.resolution_final_rolled_back',
+    cancelled: 'alerts.resolution_final_cancelled'
+  },
+  verify: {
+    passed: 'alerts.resolution_verify_passed',
+    failed: 'alerts.resolution_verify_failed',
+    not_run: 'alerts.resolution_verify_not_run',
+    unknown: 'alerts.resolution_verify_unknown'
+  },
+  rollback: {
+    not_needed: 'alerts.resolution_rollback_not_needed',
+    succeeded: 'alerts.resolution_rollback_succeeded',
+    failed: 'alerts.resolution_rollback_failed',
+    partial: 'alerts.resolution_rollback_partial'
+  }
+}
+
+function resolutionText(group, value) {
+  if (!value) return '—'
+  const key = RESOLUTION_STATUS_KEYS[group] && RESOLUTION_STATUS_KEYS[group][value]
+  return key ? t(key) : value
+}
+
+function resolutionOutcome(data) {
+  if (!data) return ''
+  const verification = data.verification ? data.verification.status : ''
+  if (data.alert_resolution === 'resolved' && data.final_state === 'succeeded' && verification === 'passed') {
+    return t('alerts.resolution_outcome_resolved')
+  }
+  if (data.final_state === 'rolled_back') return t('alerts.resolution_outcome_rolled_back')
+  if (data.alert_resolution === 'not_resolved') return t('alerts.resolution_outcome_not_resolved')
+  if (data.alert_resolution === 'unknown' || verification === 'unknown') return t('alerts.resolution_outcome_unknown')
+  return t('alerts.resolution_outcome_partial')
+}
+
+function openResolution(alert) {
+  resolutionDrawer.alert = alert
+  resolutionDrawer.open = true
+  store.fetchResolution(alert.alertID).catch(() => {})
+}
+function closeResolution() {
+  resolutionDrawer.open = false
+}
+function refreshResolution() {
+  if (resolutionDrawer.alert) store.fetchResolution(resolutionDrawer.alert.alertID).catch(() => {})
+}
+
+function fmtOptionalTime(value) {
+  if (!value || String(value).startsWith('0001-01-01')) return '—'
+  return fmtTime(value)
+}
+function executionPair(execution, prefix) {
+  if (!execution) return '—'
+  const ok = execution[prefix + '_succeeded'] || 0
+  const total = execution[prefix + '_total'] || 0
+  return `${ok}/${total}`
+}
+function executionDuration(execution) {
+  if (!execution || !execution.duration_seconds) return '0s'
+  return `${execution.duration_seconds}s`
 }
 
 // 获取告警的 AIOps 根因（SSE 推送后缓存到 store）
@@ -240,5 +432,31 @@ onMounted(() => { if (!store.list.length) store.fetchAlerts() })
 .root-cause .rc-label { color: var(--text-2); font-weight: 600; margin-right: 6px; }
 .root-cause .rc-desc { color: var(--text); margin-right: 8px; }
 .root-cause .rc-conf { color: var(--text-2); font-size: 11.5px; }
+
+.res-head { margin-bottom: 8px; }
+.res-sub { font-size: 12px; margin-top: 2px; }
+.res-note {
+  margin: 10px 0; padding: 8px 10px; background: var(--muted-soft);
+  border-radius: var(--radius-sm); font-size: 12.5px;
+}
+.res-outcome { font-weight: 600; margin: 10px 0 6px; }
+.res-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.res-chip {
+  padding: 2px 8px; border-radius: 999px; background: var(--muted-soft);
+  color: var(--text-2); font-size: 12px;
+}
+.res-summary-text { font-size: 12.5px; margin: 6px 0; }
+.res-table {
+  width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px;
+}
+.res-table th, .res-table td {
+  text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); vertical-align: top;
+}
+.res-table th { color: var(--text-2); font-weight: 600; width: 38%; }
+.res-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px; font-size: 12.5px; margin-top: 6px;
+}
+.res-error { color: var(--fail); font-size: 12.5px; display: grid; gap: 6px; justify-items: start; }
 @media (max-width: 768px) { .stats { grid-template-columns: repeat(2, 1fr); } }
 </style>

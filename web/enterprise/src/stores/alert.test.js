@@ -8,12 +8,13 @@ import { setActivePinia, createPinia } from 'pinia'
 // mock @/api/alert：避免真实网络请求，用 vi.fn 控制返回值
 vi.mock('@/api/alert', () => ({
   getAlerts: vi.fn(),
+  getAlertResolution: vi.fn(),
   ackAlert: vi.fn(),
   silenceAlert: vi.fn(),
 }))
 
 import { useAlertStore } from '@/stores/alert'
-import { getAlerts, ackAlert, silenceAlert } from '@/api/alert'
+import { getAlerts, getAlertResolution, ackAlert, silenceAlert } from '@/api/alert'
 
 describe('useAlertStore', () => {
   beforeEach(() => {
@@ -83,6 +84,67 @@ describe('useAlertStore', () => {
       await store.fetchAlerts()
 
       expect(store.error).toBe('告警列表拉取失败')
+    })
+  })
+
+  describe('fetchResolution 动作', () => {
+    it('成功时缓存完整结果', async () => {
+      const resolution = { sequence: 2, final_state: 'succeeded' }
+      getAlertResolution.mockResolvedValueOnce(resolution)
+
+      const store = useAlertStore()
+      await store.fetchResolution('a1')
+
+      expect(getAlertResolution).toHaveBeenCalledWith('a1')
+      expect(store.resolutions.a1).toEqual({
+        loading: false,
+        loaded: true,
+        error: '',
+        data: resolution
+      })
+    })
+
+    it('没有回执时 data 为 null 且 loaded=true', async () => {
+      getAlertResolution.mockResolvedValueOnce(null)
+
+      const store = useAlertStore()
+      await store.fetchResolution('a1')
+
+      expect(store.resolutions.a1.data).toBeNull()
+      expect(store.resolutions.a1.loaded).toBe(true)
+    })
+
+    it('失败时设置抽屉错误并向上抛出', async () => {
+      getAlertResolution.mockRejectedValueOnce({ j: { error: '结果存储不可用' } })
+
+      const store = useAlertStore()
+      await expect(store.fetchResolution('a1')).rejects.toEqual({ j: { error: '结果存储不可用' } })
+
+      expect(store.resolutions.a1.error).toBe('结果存储不可用')
+      expect(store.resolutions.a1.loading).toBe(false)
+    })
+
+    it('失败且无 error 字段时使用 i18n 默认错误码', async () => {
+      getAlertResolution.mockRejectedValueOnce({})
+
+      const store = useAlertStore()
+      await expect(store.fetchResolution('a1')).rejects.toEqual({})
+
+      expect(store.resolutions.a1.error).toBe('告警处理结果拉取失败')
+    })
+
+    it('同一告警请求在飞时不重复下发', async () => {
+      let resolveRequest
+      getAlertResolution.mockReturnValueOnce(new Promise((resolve) => { resolveRequest = resolve }))
+
+      const store = useAlertStore()
+      const first = store.fetchResolution('a1')
+      const second = await store.fetchResolution('a1')
+      expect(second.loading).toBe(true)
+      expect(getAlertResolution).toHaveBeenCalledTimes(1)
+
+      resolveRequest({ alertID: 'a1', resolution: null })
+      await first
     })
   })
 

@@ -216,3 +216,30 @@ func (s *SQLStore) Resolution(alertID, changeID, tenantID string) *proto.AlertRe
 	}
 	return receipt.Resolution
 }
+
+// LatestResolution returns the most recently completed accepted result across
+// all Changes for one tenant+alert without exposing another tenant's receipts.
+// sequence is only monotonic inside a Change, so cross-Change ordering uses
+// completed_at, then updated_at. A missing row is (nil, nil); query failures are
+// returned so the HTTP layer can fail closed.
+func (s *SQLStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if tenantID == "" {
+		tenantID = DefaultTenantID
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	receipt, err := scanAlertResolution(s.db.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
+		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND accepted=? ORDER BY completed_at DESC, updated_at DESC, sequence DESC LIMIT 1`),
+		tenantID, alertID, s.resolutionBool(true)))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		storefail.Record("[store] LatestResolution 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
+		return nil, err
+	}
+	return proto.CloneAlertResolution(receipt.Resolution), nil
+}
