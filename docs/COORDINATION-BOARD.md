@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  internal/store/model/ai_change_outbox.go,internal/store/memory/ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/multischema/ai_change_outbox.go,internal/aiops/outbox.go,internal/aiops/outbox_quota.go,internal/aiops/outbox_test.go,internal/store/memory/ai_change_outbox_quota_test.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,docs/CLAIMS.md <- qoder  (ttl=8h by qoder)
 
 TASKS:
   (无)

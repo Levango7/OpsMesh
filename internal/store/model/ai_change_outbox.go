@@ -76,6 +76,11 @@ type AIChangeOutboxStore interface {
 	// records whose updated_at is older than cutoff. Returns the number of rows
 	// deleted. Pending/retry/sending/unknown records are never removed.
 	DeleteTerminalAIChangeBefore(ctx context.Context, tenantID string, cutoff time.Time) (int64, error)
+	// CountNonTerminalAIChange returns the number of a tenant's records that
+	// still occupy delivery capacity (pending/sending/retry/unknown). It is
+	// the enqueue-side quota primitive: terminal delivered/failed records do
+	// not count.
+	CountNonTerminalAIChange(ctx context.Context, tenantID string) (int, error)
 }
 
 func CloneAIChangeOutboxRecord(record *AIChangeOutboxRecord) *AIChangeOutboxRecord {
