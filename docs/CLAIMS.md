@@ -61,3 +61,5 @@
 [DONE] 2026-12-08T06:30:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=pkg + agent full -race ok, 0 DATA RACE
 [CLAIM] 2026-12-08T07:40:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 remaining internal packages + cmdb/k8slifecycle/ai/cost -race evidence
 [DONE] 2026-12-08T07:45:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=remaining internal packages -race ok: 62 ok, 8 no test files, 0 DATA RACE
+[CLAIM] 2026-12-08T08:35:00Z from=kilo ttl=4h scope=internal/controlplane/abac_soak_test.go note=P2 ABAC 并发 soak：allow/deny/panic、审计与指标一致性
+[DONE] 2026-12-08T08:50:00Z from=kilo scope=internal/controlplane/abac_soak_test.go commit=soak note=ABAC concurrent deny/allow/panic soak: 0 DATA RACE
