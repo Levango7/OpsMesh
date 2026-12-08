@@ -52,3 +52,5 @@
 [DONE] 2026-12-08T02:55:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=internal/controlplane full -race ok 740.247s, 0 DATA RACE
 [CLAIM] 2026-12-08T03:25:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 internal/store full -race evidence
 [DONE] 2026-12-08T03:30:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=internal/store full -race ok, 0 DATA RACE
+[CLAIM] 2026-12-08T05:20:00Z from=kilo ttl=4h scope=docs/race-sweep-2026-12-06.md note=P3 pkg + agent full -race evidence
+[DONE] 2026-12-08T05:25:00Z from=kilo scope=docs/race-sweep-2026-12-06.md commit=race note=pkg + agent full -race ok, 0 DATA RACE
