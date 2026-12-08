@@ -71,3 +71,11 @@ func (m *MultiSchemaStore) DeleteTerminalAIChangeBefore(ctx context.Context, ten
 	}
 	return s.DeleteTerminalAIChangeBefore(ctx, tenantID, cutoff)
 }
+
+func (m *MultiSchemaStore) CountNonTerminalAIChange(ctx context.Context, tenantID string) (int, error) {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return s.CountNonTerminalAIChange(ctx, tenantID)
+}

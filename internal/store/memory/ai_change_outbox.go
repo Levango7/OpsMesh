@@ -205,3 +205,20 @@ func (m *MemoryStore) DeleteTerminalAIChangeBefore(_ context.Context, tenantID s
 	}
 	return deleted, nil
 }
+
+func (m *MemoryStore) CountNonTerminalAIChange(_ context.Context, tenantID string) (int, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	count := 0
+	for _, record := range m.aiOutbox {
+		if record.TenantID != tenantID {
+			continue
+		}
+		switch record.Status {
+		case model.AIChangeStatusPending, model.AIChangeStatusSending,
+			model.AIChangeStatusRetry, model.AIChangeStatusUnknown:
+			count++
+		}
+	}
+	return count, nil
+}

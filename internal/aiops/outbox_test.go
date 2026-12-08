@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/config"
+	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
@@ -227,5 +229,91 @@ func TestOutboxEndpointRejectsTenantMismatchExpiryAndAutoExecute(t *testing.T) {
 	rec = outboxRequest(t, muxAuto, http.MethodPost, "/api/v1/aiops/outbox", "tenant-acme", autoBody)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("autoExecute status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestOutboxEndpointEnqueueQuota 守护 outbox 每租户配额：
+// 单租户在途（pending/sending/retry/unknown）记录达到上限后，
+// 新提案 enqueue 返回 429 outbox_quota_exceeded；终态记录不占额度，
+// 跨租户互不影响。
+func TestOutboxEndpointEnqueueQuota(t *testing.T) {
+	mux, st := newOutboxMux()
+	ctx := context.Background()
+
+	fillPayload := []byte(`{"schema_version":"ai-change/v1"}`)
+	fillDigest, err := proto.ComputeProposalDigest(fillPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 填满 tenant-acme 的在途额度（终态记录不占额度）
+	for i := 0; i < MaxNonTerminalOutboxPerTenant; i++ {
+		rec := &model.AIChangeOutboxRecord{
+			TenantID:       "tenant-acme",
+			Kind:           model.AIChangeKindProposal,
+			IdempotencyKey: "quota-fill-" + strconv.Itoa(i),
+			Revision:       1,
+			ContentDigest:  fillDigest,
+			Payload:        fillPayload,
+		}
+		if _, _, err := st.EnqueueAIChange(ctx, rec); err != nil {
+			t.Fatalf("fill enqueue %d: %v", i, err)
+		}
+	}
+	inFlight, err := st.CountNonTerminalAIChange(ctx, "tenant-acme")
+	if err != nil || inFlight != MaxNonTerminalOutboxPerTenant {
+		t.Fatalf("inFlight=%d err=%v, want %d", inFlight, err, MaxNonTerminalOutboxPerTenant)
+	}
+
+	// 额度已满：新提案被 429 拒绝
+	rec := outboxRequest(t, mux, http.MethodPost, "/api/v1/aiops/outbox", "tenant-acme", validOutboxBody(t))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("quota status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var quota struct {
+		Code string `json:"code"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &quota); err != nil {
+		t.Fatal(err)
+	}
+	if quota.Code != "outbox_quota_exceeded" {
+		t.Fatalf("quota code=%q, want outbox_quota_exceeded", quota.Code)
+	}
+
+	// 终态记录不占额度：把一条在途记录经生产路径置为 delivered 后可再入队一条
+	listed, err := st.ListAIChangeOutbox(ctx, "tenant-acme", 1)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("list=%d err=%v", len(listed), err)
+	}
+	leased, err := st.AcquireAIChangeLease(ctx, "tenant-acme", model.AIChangeKindProposal,
+		listed[0].IdempotencyKey, "quota-worker", time.Now().Add(time.Second))
+	if err != nil {
+		t.Fatalf("acquire lease: %v", err)
+	}
+	if _, err := st.CompleteAIChangeAttempt(ctx, "tenant-acme", model.AIChangeKindProposal,
+		listed[0].IdempotencyKey, "quota-worker", leased.LeaseEpoch, model.AIChangeOutcome{
+			Status: model.AIChangeStatusDelivered,
+		}); err != nil {
+		t.Fatalf("complete delivered: %v", err)
+	}
+
+	accepted := outboxRequest(t, mux, http.MethodPost, "/api/v1/aiops/outbox", "tenant-acme", validOutboxBody(t))
+	if accepted.Code != http.StatusCreated {
+		t.Fatalf("after terminal delivery status=%d body=%s", accepted.Code, accepted.Body.String())
+	}
+
+	// 跨租户隔离：tenant-b 不受 tenant-acme 额度影响
+	bBody := validOutboxBody(t)
+	var bValue map[string]interface{}
+	if err := json.Unmarshal(bBody, &bValue); err != nil {
+		t.Fatal(err)
+	}
+	bValue["tenant_id"] = "tenant-b"
+	bBody, err = json.Marshal(bValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := outboxRequest(t, mux, http.MethodPost, "/api/v1/aiops/outbox", "tenant-b", bBody)
+	if other.Code != http.StatusCreated {
+		t.Fatalf("cross-tenant status=%d body=%s", other.Code, other.Body.String())
 	}
 }

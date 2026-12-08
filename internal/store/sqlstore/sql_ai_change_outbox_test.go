@@ -352,6 +352,7 @@ func TestSQLAIChangeOutboxMySQL(t *testing.T) {
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
 	testAIChangeOutboxConcurrentClaim(t, dsn)
 	testAIChangeOutboxTerminalCleanup(t, dsn)
+	testAIChangeOutboxCount(t, dsn)
 }
 
 func TestSQLAIChangeOutboxPostgres(t *testing.T) {
@@ -364,6 +365,7 @@ func TestSQLAIChangeOutboxPostgres(t *testing.T) {
 	testAIChangeOutboxConcurrentAcquire(t, dsn)
 	testAIChangeOutboxConcurrentClaim(t, dsn)
 	testAIChangeOutboxTerminalCleanup(t, dsn)
+	testAIChangeOutboxCount(t, dsn)
 }
 
 // testAIChangeOutboxTerminalCleanup 守护 outbox 终态清理的 SQL 路径：
@@ -433,5 +435,64 @@ func testAIChangeOutboxTerminalCleanup(t *testing.T, dsn string) {
 	}
 	if len(bRemaining) != 1 {
 		t.Fatalf("t-clean-b remaining=%d, want 1（跨租户不得被清理）", len(bRemaining))
+	}
+}
+
+// testAIChangeOutboxCount 守护 outbox 每租户配额的计数原语：
+// 只计 pending/sending/retry/unknown 在途记录；delivered/failed
+// 终态不计；跨租户隔离。
+func testAIChangeOutboxCount(t *testing.T, dsn string) {
+	ctx := context.Background()
+	st, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Close() })
+	if _, err := st.DB().ExecContext(ctx, "DELETE FROM ai_change_outbox WHERE tenant_id IN ('t-count-a','t-count-b')"); err != nil {
+		t.Fatalf("clean outbox test rows: %v", err)
+	}
+
+	seed := func(tenant, key, status string) {
+		t.Helper()
+		if _, _, err := st.EnqueueAIChange(ctx, sqlOutboxFixture(tenant, key)); err != nil {
+			t.Fatalf("enqueue %s/%s: %v", tenant, key, err)
+		}
+		if _, err := st.DB().ExecContext(ctx,
+			st.dialect.ConvertPlaceholders(`UPDATE ai_change_outbox SET status=? WHERE tenant_id=? AND idempotency_key=?`),
+			status, tenant, key); err != nil {
+			t.Fatalf("seed %s/%s: %v", tenant, key, err)
+		}
+	}
+
+	seed("t-count-a", "pending", model.AIChangeStatusPending)
+	seed("t-count-a", "sending", model.AIChangeStatusSending)
+	seed("t-count-a", "retry", model.AIChangeStatusRetry)
+	seed("t-count-a", "unknown", model.AIChangeStatusUnknown)
+	seed("t-count-a", "delivered", model.AIChangeStatusDelivered)
+	seed("t-count-a", "failed", model.AIChangeStatusFailed)
+	seed("t-count-b", "pending", model.AIChangeStatusPending)
+
+	count, err := st.CountNonTerminalAIChange(ctx, "t-count-a")
+	if err != nil {
+		t.Fatalf("count failed: %v", err)
+	}
+	if count != 4 {
+		t.Fatalf("t-count-a count=%d, want 4（pending+send+retry+unknown）", count)
+	}
+
+	bCount, err := st.CountNonTerminalAIChange(ctx, "t-count-b")
+	if err != nil {
+		t.Fatalf("count t-count-b failed: %v", err)
+	}
+	if bCount != 1 {
+		t.Fatalf("t-count-b count=%d, want 1（跨租户隔离）", bCount)
+	}
+
+	empty, err := st.CountNonTerminalAIChange(ctx, "t-count-absent")
+	if err != nil {
+		t.Fatalf("count absent tenant failed: %v", err)
+	}
+	if empty != 0 {
+		t.Fatalf("absent tenant count=%d, want 0", empty)
 	}
 }

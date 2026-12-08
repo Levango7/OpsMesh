@@ -43,6 +43,13 @@ func EnqueueChangeProposal(ctx context.Context, st store.AIChangeOutboxStore, ra
 	if err != nil {
 		return nil, false, fmt.Errorf("compute proposal digest: %w", err)
 	}
+	inFlight, err := st.CountNonTerminalAIChange(ctx, tenantID)
+	if err != nil {
+		return nil, false, fmt.Errorf("count non-terminal outbox records: %w", err)
+	}
+	if inFlight >= MaxNonTerminalOutboxPerTenant {
+		return nil, false, ErrOutboxQuotaExceeded
+	}
 	return st.EnqueueAIChange(ctx, &model.AIChangeOutboxRecord{
 		TenantID:       proposal.TenantID,
 		Kind:           model.AIChangeKindProposal,
@@ -156,6 +163,8 @@ func outboxRecordViewOf(record *model.AIChangeOutboxRecord, includePayload bool)
 
 func (h *Handler) respondOutboxError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, ErrOutboxQuotaExceeded):
+		h.respondJSON(w, http.StatusTooManyRequests, map[string]string{"code": "outbox_quota_exceeded", "error": "tenant has too many in-flight outbox proposals; retry after terminal cleanup"})
 	case errors.Is(err, model.ErrAIChangeConflict):
 		h.respondJSON(w, http.StatusConflict, map[string]string{"code": "idempotency_conflict", "error": "proposal idempotency key already exists with different content"})
 	case errors.Is(err, ErrOutboxTenantMismatch):

@@ -327,3 +327,19 @@ func (s *SQLStore) DeleteTerminalAIChangeBefore(ctx context.Context, tenantID st
 	}
 	return result.RowsAffected()
 }
+
+func (s *SQLStore) CountNonTerminalAIChange(ctx context.Context, tenantID string) (int, error) {
+	if s.db == nil {
+		return 0, fmt.Errorf("database not available")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var count int
+	err := s.db.QueryRowContext(ctx, // #nosec G701 -- fixed status set and tenant; values are bound
+		s.dialect.ConvertPlaceholders(`SELECT COUNT(*) FROM ai_change_outbox WHERE tenant_id=? AND status IN ('pending','sending','retry','unknown')`),
+		tenantID).Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
+}
