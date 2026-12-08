@@ -228,6 +228,14 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         )
         print("governance lab passed: proposal, two approvals, switch, verification and resolution")
     except Exception:
+        # Bounded diagnostics: the exact GTID sets are the only way to explain a
+        # candidate-coverage refusal without guessing. No credentials involved.
+        for role in ("a", "b", "c"):
+            try:
+                gtid = lab.mysql(role, "SELECT @@GLOBAL.gtid_executed", scalar=True)
+                print(f"{role}: rows={lab.row_count(role)} gtid_executed={gtid}", file=sys.stderr)
+            except Exception as exc:
+                print(f"{role}: diagnostics unavailable: {exc}", file=sys.stderr)
         if opsmesh_log.exists():
             print(f"--- opsmesh log ---\n{opsmesh_log.read_text(errors='replace')[-4000:]}", file=sys.stderr)
         raise
