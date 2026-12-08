@@ -190,6 +190,10 @@ def run(work_dir: Path, image: str, opsmesh_bin: str, levee_dir: Path) -> None:
         levee_work.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({
+            # The LEVEE checkout is nested under the OpsMesh workspace, which
+            # has a go.work that does not include it. Without this, Go finds the
+            # parent workspace from levee/ and refuses every LEVEE import.
+            "GOWORK": "off",
             "LEVEE_LAB_WORKDIR": str(levee_work),
             "LEVEE_LAB_PROPOSAL": str(proposal_path),
             "LEVEE_LAB_TARGET": lab.names["c"],
