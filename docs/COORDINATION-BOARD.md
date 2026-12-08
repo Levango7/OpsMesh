@@ -124,6 +124,9 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：internal/store/model/ai_change_outbox.go,internal/store/memory/ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/multischema/ai_change_outbox.go,internal/aiops/ai_proposal_outbox.go,internal/aiops/outbox_cleanup_test.go,docs/CLAIMS.md（认领人 qoder，ttl 8h）
 ```
 
 ---
