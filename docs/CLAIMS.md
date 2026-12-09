@@ -82,3 +82,6 @@
 [CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=internal/alertengine/lof.go,internal/alertengine/lof_test.go note=扩展异常检测算法：internal/alertengine 新增 LOF（局部离群因子）检测器，纯函数实现 + 表驱动单测，复用 AnomalyEngine 多规则评估；不改既有 BaselineDetector/EWMADetector
 [DONE] 2026-12-09T03:42:14Z from=qoder scope=docs/ai-authority-evaluation.md commit=19616ec2 note=AI 定位评估文档落 main：结论=大模型定位保守外围建议者（非中心决策者），读/检测类可自动、推荐类仅建议、生成/执行类一律待审批；信任分级矩阵 + 四道出错兜底闸 + 与 nightingale/钉钉/飞书定位对照（外部产品行为未核实不作事实断言）；全文 file:line 断言已逐条核对到代码
 [CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=internal/notify/channels.go note=PagerDuty 统一渠道接线：ChannelConfig 增 RoutingKey 字段，NewChannel/NewChannelWithSecret 注册 type=pagerduty 分支（配置驱动接入统一调度）
+[CLAIM] 2026-12-09T04:45:00Z from=kilo ttl=4h scope=web/enterprise/e2e/service-worker.spec.js note=修复 Windows bash 路径吞反斜杠：路径统一正斜杠
+
+[DONE] 2026-12-09T05:00:00Z from=kilo scope=web/enterprise/e2e/service-worker.spec.js commit=swfix note=E2E 81/81 passed: bash path POSIX-ified

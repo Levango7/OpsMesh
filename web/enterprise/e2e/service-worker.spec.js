@@ -1,18 +1,53 @@
 // 生产 Service Worker 缓存契约（真实控制面 + 真实登录，非 page.route mock）。
 import { test, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 
 const BASE = 'http://127.0.0.1:4190'
-const BACKEND_SCRIPT = path.resolve(process.cwd(), '../../deploy/scripts/e2e-service-worker-backend.sh')
+const REPO_ROOT = path.resolve(process.cwd(), '../..')
+
+const BACKEND_SCRIPT = path
+  .join(REPO_ROOT, 'deploy/scripts/e2e-service-worker-backend.sh')
+  .replaceAll('\\', '/')
+
+const BASH = (() => {
+  if (process.platform !== 'win32') return 'bash'
+  try {
+    const lines = execFileSync('where.exe', ['bash'], { encoding: 'utf8' })
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    const native = lines.find((p) => !p.toLowerCase().includes('system32'))
+    if (native) return native
+  } catch {
+    return 'bash'
+  }
+  return 'bash'
+})()
 
 // 默认 frontend job 只有 Vite；用固定环回脚本启动真实控制面，避免 ECONNREFUSED 假失败。
+// 源码 go build 内嵌的是占位页（bundleAvailable=false），SW 注册会因 MIME 拒绝，
+// 须先按 build-enterprise-web.sh 的组装步骤把 dist/ 拷入 embed 目录再启动。
+function assembleEnterpriseBundle() {
+  const distDir = path.join(REPO_ROOT, 'web/enterprise/dist')
+  const embedDir = path.join(REPO_ROOT, 'internal/controlplane/embed/enterprise')
+  if (!fs.existsSync(path.join(distDir, 'index.html'))) return
+  for (const entry of fs.readdirSync(embedDir)) {
+    if (entry !== 'placeholder.html' && entry !== '.gitignore') {
+      fs.rmSync(path.join(embedDir, entry), { recursive: true, force: true })
+    }
+  }
+  fs.cpSync(distDir, embedDir, { recursive: true })
+}
+
 test.beforeAll(() => {
-  execFileSync('bash', [BACKEND_SCRIPT, 'start'], { stdio: 'inherit' })
+  assembleEnterpriseBundle()
+  execFileSync(BASH, [BACKEND_SCRIPT, 'start'], { stdio: 'inherit' })
 })
 
 test.afterAll(() => {
-  execFileSync('bash', [BACKEND_SCRIPT, 'stop'], { stdio: 'inherit' })
+  execFileSync(BASH, [BACKEND_SCRIPT, 'stop'], { stdio: 'inherit' })
 })
 
 test.setTimeout(180_000)
