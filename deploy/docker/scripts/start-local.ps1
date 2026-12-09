@@ -115,8 +115,3 @@ Write-Host "  Auth-svc:     http://localhost:8100" -ForegroundColor Gray
 Write-Host "  Device-svc:   http://localhost:8101" -ForegroundColor Gray
 Write-Host "  Task-svc:     http://localhost:8102" -ForegroundColor Gray
 Write-Host "  Alert-svc:    http://localhost:8103" -ForegroundColor Gray
-Write-Host "`n测试命令:" -ForegroundColor White
-Write-Host "  # 注册用户" -ForegroundColor Gray
-Write-Host '  curl -X POST http://localhost:8080/api/v1/auth/register -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"Admin123456\",\"email\":\"admin@opsmesh.io\"}"' -ForegroundColor Gray
-Write-Host "  # 登录" -ForegroundColor Gray
-Write-Host '  curl -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" -d "{\"username\":\"admin\",\"password\":\"Admin123456\"}"' -ForegroundColor Gray

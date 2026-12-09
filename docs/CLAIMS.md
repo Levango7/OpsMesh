@@ -91,3 +91,6 @@
 [DONE] 2026-12-09T08:00:00Z from=kilo scope=.github/workflows/ commit=digest note=65 remote uses all digest-pinned (13 distinct repo@tag pairs resolved via gh api, 2 local refs skipped, 0 unresolved); YAML re-parse OK
 [CLAIM] 2026-12-09T08:20:00Z from=kilo ttl=4h scope=pkg/discover/ note=enumerateIPv4 边界测试：/24排除网络广播、/31 /32例外、MaxHosts截断、IPv6拒绝、默认值回退、ctx取消
 [DONE] 2026-12-09T08:35:00Z from=kilo scope=pkg/discover/ commit=disctests note=enumerateIPv4 boundary+sweep defaults/cancel tests green incl -race
+
+[CLAIM] 2026-12-09T08:45:00Z from=kilo ttl=4h scope=deploy/docker/scripts/start-local.ps1 note=清理误导性明文演示凭据提示（Admin123456 无代码消费，脚本其余内容已陈旧）
+[DONE] 2026-12-09T08:50:00Z from=kilo scope=deploy/docker/scripts/start-local.ps1 commit=pwdclean note=removed misleading plaintext demo credential hint (no code consumer)
