@@ -1019,18 +1019,26 @@ M5 定时任务管理：基于 `internal/cron.Manager`，对已有任务附加 c
 
 ### GET /api/v1/alerts/{id}/resolution
 
-读取处理结果。`change_id` 可选：指定时返回该 Change 下 `sequence` 最高的回执；省略时返回该告警跨 Change 最近完成（按 `completed_at`）的一条，供告警详情展示。需要 `alert:read` 权限；`X-Tenant-ID` 与告警归属必须一致。该接口不改变 `ack`/`silence` 状态，也不能用于写入结果。
+读取处理结果。`change_id` 可选：
 
-- **响应**：`200 OK`，响应体为完整的 `ai-change/v1` 对象（见上节）。省略 `change_id` 且没有回执时返回 `200` + `null`，让 UI 区分“暂无结果”与告警不存在；指定 `change_id` 但不存在返回 404；告警不存在返回 404；跨租户返回 403；存储不可用返回 503。
-- **字段**：`resolution_id`、`change_id`、`sequence`、`final_state`、`alert_resolution`、`verification`、`rollback`、`audit` 等。
+- **指定 `change_id`**：返回该 Change 下 `sequence` 最高的完整 `ai-change/v1` 回执（既有读回语义，供治理实验室使用）。
+- **省略 `change_id`**：返回告警详情抽屉投影——该告警跨 Change 最近完成（按 `completed_at`）的一条回执，以及该告警最新 Proposal 的投递状态。
+
+需要 `alert:read` 权限；`X-Tenant-ID` 与告警归属必须一致。该接口不改变 `ack`/`silence` 状态，也不能用于写入结果。
+
+- **响应**：`200 OK`。省略 `change_id` 时响应为 `{"alertID","resolution","delivery?","recordedAt?"}`；没有回执时 `resolution` 为 `null`，没有 outbox 记录时 `delivery` 省略。`delivery.state` 为 `pending` / `retry` / `sending` / `delivered` / `failed` / `unknown`，只表示投递状态，不代表审批通过或变更成功。
+- **失败语义**：指定 `change_id` 但不存在返回 404；告警不存在返回 404；跨租户返回 403；resolution/outbox 存储不可用返回 503。
 
 ```json
 {
-  "resolution_id": "resolution-20261130-orders-01",
-  "change_id": "change-orders-01",
-  "sequence": 2,
-  "final_state": "succeeded",
-  "alert_resolution": "resolved"
+  "alertID": "a1",
+  "resolution": null,
+  "delivery": {
+    "state": "pending",
+    "attempts": 0,
+    "idempotencyKey": "proposal-20261209-01",
+    "revision": 1
+  }
 }
 ```
 

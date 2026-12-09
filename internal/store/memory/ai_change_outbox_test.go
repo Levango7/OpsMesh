@@ -23,6 +23,39 @@ func outboxFixture(tenantID string) *model.AIChangeOutboxRecord {
 	}
 }
 
+func TestLatestAIChangeByAlert(t *testing.T) {
+	ctx := context.Background()
+	st := NewMemoryStore()
+	records := []*model.AIChangeOutboxRecord{
+		outboxFixture("tenant-a"),
+		outboxFixture("tenant-a"),
+		outboxFixture("tenant-b"),
+		outboxFixture("tenant-a"),
+	}
+	records[0].AlertID, records[0].IdempotencyKey = "alert-1", "proposal-1"
+	records[1].AlertID, records[1].IdempotencyKey = "alert-1", "proposal-2"
+	records[2].AlertID, records[2].IdempotencyKey = "alert-1", "proposal-3"
+	records[3].AlertID, records[3].IdempotencyKey = "alert-2", "proposal-4"
+	for _, rec := range records {
+		if _, _, err := st.EnqueueAIChange(ctx, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.LatestAIChangeByAlert(ctx, "tenant-a", "alert-1")
+	if err != nil || got == nil || got.IdempotencyKey != "proposal-2" {
+		t.Fatalf("latest=%+v err=%v", got, err)
+	}
+	if other, err := st.LatestAIChangeByAlert(ctx, "tenant-b", "alert-1"); err != nil || other == nil || other.IdempotencyKey != "proposal-3" {
+		t.Fatalf("cross-tenant latest=%+v err=%v", other, err)
+	}
+	if missing, err := st.LatestAIChangeByAlert(ctx, "tenant-a", "missing"); err != nil || missing != nil {
+		t.Fatalf("missing latest=%+v err=%v", missing, err)
+	}
+	if empty, err := st.LatestAIChangeByAlert(ctx, "tenant-a", ""); err != nil || empty != nil {
+		t.Fatalf("empty alert latest=%+v err=%v", empty, err)
+	}
+}
+
 func TestAIChangeOutboxMemoryLifecycle(t *testing.T) {
 	ctx := context.Background()
 	st := NewMemoryStore()

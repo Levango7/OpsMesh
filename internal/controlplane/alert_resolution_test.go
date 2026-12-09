@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 func validHTTPResolution(sequence ...int64) *proto.AlertResolution {
@@ -85,6 +87,17 @@ func decodeResolutionReceipt(t *testing.T, rec *httptest.ResponseRecorder) *prot
 		t.Fatal(err)
 	}
 	return &receipt
+}
+
+func getAlertResolution(t *testing.T, s *Server, key, tenant, id string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/"+id+"/resolution", nil)
+	req.Header.Set("X-Tenant-ID", tenant)
+	req.Header.Set("X-User-Id", "u1")
+	req.Header.Set("Authorization", "Bearer "+key)
+	rec := httptest.NewRecorder()
+	s.handleAlertRouting(rec, req)
+	return rec
 }
 
 func TestHandleAlertResolutionV1SuccessReplayAndAckIsolation(t *testing.T) {
@@ -362,6 +375,7 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("read resolution status=%d body=%s", rec.Code, rec.Body.String())
 	}
+	// Pinned change_id keeps the raw resolution response used by the lab.
 	var got proto.AlertResolution
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -381,11 +395,11 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 	if latestRec.Code != http.StatusOK {
 		t.Fatalf("latest resolution status=%d body=%s", latestRec.Code, latestRec.Body.String())
 	}
-	var latest proto.AlertResolution
+	var latest alertResolutionView
 	if err := json.Unmarshal(latestRec.Body.Bytes(), &latest); err != nil {
 		t.Fatal(err)
 	}
-	if latest.Sequence != 2 || latest.ResolutionID != "resolution-2" {
+	if latest.Resolution == nil || latest.Resolution.Sequence != 2 || latest.Resolution.ResolutionID != "resolution-2" {
 		t.Fatalf("unexpected latest resolution: %+v", latest)
 	}
 	// An alert without a receipt is a valid empty state, not a 404.
@@ -395,7 +409,8 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 	emptyReq.Header.Set("X-User-Id", "u1")
 	emptyRec := httptest.NewRecorder()
 	s.handleAlertRouting(emptyRec, emptyReq)
-	if emptyRec.Code != http.StatusOK || strings.TrimSpace(emptyRec.Body.String()) != "null" {
+	var empty alertResolutionView
+	if emptyRec.Code != http.StatusOK || json.Unmarshal(emptyRec.Body.Bytes(), &empty) != nil || empty.Resolution != nil {
 		t.Fatalf("empty state status=%d body=%s", emptyRec.Code, emptyRec.Body.String())
 	}
 	// A different tenant must not read the receipt, even with the same IDs.
@@ -406,6 +421,57 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 	s.handleAlertRouting(otherRec, other)
 	if otherRec.Code != http.StatusForbidden {
 		t.Fatalf("cross-tenant read status=%d body=%s", otherRec.Code, otherRec.Body.String())
+	}
+}
+
+// enqueueAlertDelivery seeds an outbox proposal for an alert so the read path
+// can show pending delivery before a resolution arrives.
+func enqueueAlertDelivery(t *testing.T, s *Server, tenant, alertID, key string) {
+	t.Helper()
+	payload := []byte(`{"schema_version":"ai-change/v1"}`)
+	digest, err := proto.ComputeProposalDigest(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &model.AIChangeOutboxRecord{
+		TenantID: tenant, AlertID: alertID, Kind: model.AIChangeKindProposal,
+		IdempotencyKey: key, Revision: 1, ContentDigest: digest, Payload: payload,
+	}
+	if _, _, err := s.store.EnqueueAIChange(context.Background(), rec); err != nil {
+		t.Fatalf("enqueue delivery %s: %v", key, err)
+	}
+}
+
+func TestHandleAlertResolutionDeliveryStates(t *testing.T) {
+	s := resolutionTestServer()
+	enqueueAlertDelivery(t, s, "t1", "a1", "delivery-pending")
+	key := createTestAPIKey(t, s, "t1", "alert-read", []string{"alert:read"}, true, time.Now().Add(time.Hour))
+	rec := getAlertResolution(t, s, key, "t1", "a1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delivery status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var view alertResolutionView
+	if err := json.Unmarshal(rec.Body.Bytes(), &view); err != nil {
+		t.Fatalf("decode delivery view: %v body=%s", err, rec.Body.String())
+	}
+	if view.Resolution != nil || view.Delivery == nil || view.Delivery.State != model.AIChangeStatusPending || view.Delivery.Attempts != 0 {
+		t.Fatalf("unexpected delivery view: %+v", view)
+	}
+	// Cross-tenant delivery reads stay isolated.
+	otherKey := createTestAPIKey(t, s, "t2", "alert-read-t2", []string{"alert:read"}, true, time.Now().Add(time.Hour))
+	cross := getAlertResolution(t, s, otherKey, "t2", "a1")
+	if cross.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant delivery status=%d body=%s", cross.Code, cross.Body.String())
+	}
+	// No outbox record means no delivery projection.
+	s.store.AddAlert(&proto.Alert{AlertID: "a-none", TenantID: "t1", Status: proto.AlertStatusFiring})
+	none := getAlertResolution(t, s, key, "t1", "a-none")
+	if none.Code != http.StatusOK {
+		t.Fatalf("no delivery status=%d body=%s", none.Code, none.Body.String())
+	}
+	var noneView alertResolutionView
+	if err := json.Unmarshal(none.Body.Bytes(), &noneView); err != nil || noneView.Delivery != nil {
+		t.Fatalf("unexpected no-delivery view: %+v err=%v", noneView, err)
 	}
 }
 

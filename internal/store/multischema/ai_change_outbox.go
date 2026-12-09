@@ -35,6 +35,14 @@ func (m *MultiSchemaStore) ListAIChangeOutbox(ctx context.Context, tenantID stri
 	return s.ListAIChangeOutbox(ctx, tenantID, limit)
 }
 
+func (m *MultiSchemaStore) LatestAIChangeByAlert(ctx context.Context, tenantID, alertID string) (*model.AIChangeOutboxRecord, error) {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return s.LatestAIChangeByAlert(ctx, tenantID, alertID)
+}
+
 func (m *MultiSchemaStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key, owner string, expiresAt time.Time) (*model.AIChangeOutboxRecord, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
