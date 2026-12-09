@@ -87,3 +87,5 @@
 [DONE] 2026-12-09T05:00:00Z from=kilo scope=web/enterprise/e2e/service-worker.spec.js commit=swfix note=E2E 81/81 passed: bash path POSIX-ified
 [CLAIM] 2026-12-09T05:10:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 deploy-verify --skip-install 离线静态渲染验证
 [DONE] 2026-12-09T05:30:00Z from=kilo scope=deploy/scripts/ commit=verify note=deploy-verify --skip-install passed offline
+[CLAIM] 2026-12-09T07:50:00Z from=kilo ttl=4h scope=.github/workflows/ note=供应链加固：67 个 uses 全部 digest 钉版（用户确认，禁区按例外放行）
+[DONE] 2026-12-09T08:00:00Z from=kilo scope=.github/workflows/ commit=digest note=65 remote uses all digest-pinned (13 distinct repo@tag pairs resolved via gh api, 2 local refs skipped, 0 unresolved); YAML re-parse OK

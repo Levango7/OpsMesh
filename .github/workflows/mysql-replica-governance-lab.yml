@@ -27,10 +27,10 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout OpsMesh
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
 
       - name: Checkout LEVEE driver
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           repository: Levango7/LEVEE
           ref: ${{ inputs.levee_ref }}
@@ -38,7 +38,7 @@ jobs:
           fetch-depth: 1
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # was: @v5
         with:
           # LEVEE's go.mod pins the toolchain the driver needs; reading it keeps
           # the lab aligned with the checked-out LEVEE ref.
@@ -73,7 +73,7 @@ jobs:
 
       - name: Upload sanitized governance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: mysql-replica-governance-lab-evidence
           path: |

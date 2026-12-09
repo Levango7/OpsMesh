@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
 
       - name: Unit-check lab helpers
         run: python scripts/drill/test_mysql_replication_lab.py
@@ -32,7 +32,7 @@ jobs:
 
       - name: Upload sanitized evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: mysql-replication-lab-evidence
           path: ${{ runner.temp }}/p05-lab/evidence/

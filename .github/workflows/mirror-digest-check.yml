@@ -27,7 +27,7 @@ jobs:
   digests:
     runs-on: ubuntu-latest
     steps:
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
       - name: 对照 digest（docker.io vs 镜像源）
         run: |
           set -euo pipefail

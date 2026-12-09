@@ -54,8 +54,8 @@ jobs:
     env:
       OPSMESH_TEST_PG_DSN: "postgres://postgres:pgpass@127.0.0.1:5432/postgres?sslmode=disable"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       - name: Download modules
@@ -341,7 +341,7 @@ jobs:
           awk -v t="$total" -v th=45 'BEGIN { if (t+0 < th) { printf "ERROR: 整体覆盖率 %.2f%% < %d%%\n", t, th; exit 1 } else { printf "OK: 整体覆盖率 %.2f%% >= %d%%\n", t, th } }'
 
       - name: 上传覆盖率到 Codecov ()
-        uses: codecov/codecov-action@v6
+        uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f  # was: @v6
         with:
           files: ./coverage.out
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -381,8 +381,8 @@ jobs:
       # root 账号：集成测试需要建表权限（如 task-svc 选主租约表）。
       OPSMESH_TEST_MYSQL_DSN: "root:rootpass@tcp(127.0.0.1:3306)/opsmesh_test?parseTime=true"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       - name: 逐模块 Build + Vet + golangci-lint + Test（-race）
@@ -465,8 +465,8 @@ jobs:
       # 测试 seed bcrypt 降 cost（与 build-test 一致，见 internal/store/memory/memory.go）。
       OPSMESH_TEST_BCRYPT_COST: "4"
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       - name: Wait for MySQL
@@ -517,7 +517,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-test
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         # 为什么要这一步：Docker Hub 对**匿名**拉取按 IP 限流，两条线并行高频推送时
         # 会以 429/5xx 打穿整条流水线（2026-10-10 实测：一次 run 内 6 个 job 因拉镜像
@@ -525,11 +525,11 @@ jobs:
         # 流水线行为与之前一致。注意：**service containers（integration/services 的
         # mysql 服务容器）由 runner 在 steps 之前拉取，本步对它无效**，那两处仍受匿名限流约束。
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       - name: gosec (SAST 静态安全扫描)
@@ -684,7 +684,7 @@ jobs:
             echo "✅ 所有 base image 已钉死 digest"
           fi
       - name: Trivy 文件系统扫描
-        uses: aquasecurity/trivy-action@v0.36.0  # ：钉死版本，防 @master 供应链漂移
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # was: @v0.36.0  # ：钉死版本，防 @master 供应链漂移
         with:
           scan-type: fs
           scan-ref: .
@@ -702,7 +702,7 @@ jobs:
           format: table
       - name: Trivy 报告上传（红时取证）
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: trivy-fs-report
           path: trivy-fs-report.txt
@@ -718,12 +718,12 @@ jobs:
       run:
         working-directory: proto
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           # breaking 检查需要对比 main 分支历史，fetch-depth=0 取全量历史。
           fetch-depth: 0
       - name: buf lint（STANDARD 规则集）
-        uses: bufbuild/buf-action@v1
+        uses: bufbuild/buf-action@37ac33d8960807670a6e9719080e885197b09cc6  # was: @v1
         with:
           setup_only: true
       - run: buf lint
@@ -754,7 +754,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         # 为什么要这一步：Docker Hub 对**匿名**拉取按 IP 限流，两条线并行高频推送时
         # 会以 429/5xx 打穿整条流水线（2026-10-10 实测：一次 run 内 6 个 job 因拉镜像
@@ -762,11 +762,11 @@ jobs:
         # 流水线行为与之前一致。注意：**service containers（integration/services 的
         # mysql 服务容器）由 runner 在 steps 之前拉取，本步对它无效**，那两处仍受匿名限流约束。
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
       - name: 用发布模板构建 auth-svc（--load，不推送）
         # 上下文必须是仓库根（与 release.yml 一致）：服务模块 replace opsmesh => ../../，
         # 限单服务目录则容器内无主模块，go mod verify 必失败（release 首跑实测过这个坑）。
@@ -880,14 +880,14 @@ jobs:
       COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
       COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       # goreleaser before.hooks 会真实构建并装配企业版前端；缺 Node 会让 tar.gz 发布腿失败。
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
         with:
           node-version: 20
           cache: npm
@@ -905,7 +905,7 @@ jobs:
           GOPATH_BIN="$(go env GOPATH)/bin"
           export PATH="$GOPATH_BIN:$PATH"
           syft version
-      - uses: goreleaser/goreleaser-action@v7
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # was: @v7
         with:
           # 钉死 goreleaser v2.18.0（2026 最新稳定版），防 latest 供应链漂移。
           # v2.4.8 首跑实测不认 v2 的 archives.formats 复数语法（"field formats
@@ -989,8 +989,8 @@ jobs:
     name: Frontend (Vue3 Enterprise)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
         with:
           node-version: 20
           cache: npm
@@ -1012,7 +1012,7 @@ jobs:
       # internal/controlplane/embed/enterprise/ 才会被打进二进制、由 /enterprise/ 分发。
       - name: 组装企业版产物到 go:embed 目录
         run: bash deploy/docker/scripts/build-enterprise-web.sh --no-build
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       # 真实产物态下跑控制面企业版交付路径用例（占位态由 build-test job 的常规 go test 覆盖）。
@@ -1126,7 +1126,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-test, frontend]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         # 为什么要这一步：Docker Hub 对**匿名**拉取按 IP 限流，两条线并行高频推送时
         # 会以 429/5xx 打穿整条流水线（2026-10-10 实测：一次 run 内 6 个 job 因拉镜像
@@ -1134,11 +1134,11 @@ jobs:
         # 流水线行为与之前一致。注意：**service containers（integration/services 的
         # mysql 服务容器）由 runner 在 steps 之前拉取，本步对它无效**，那两处仍受匿名限流约束。
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
         with:
           node-version: 20
           cache: npm
@@ -1223,7 +1223,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-test, frontend]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         # 为什么要这一步：Docker Hub 对**匿名**拉取按 IP 限流，两条线并行高频推送时
         # 会以 429/5xx 打穿整条流水线（2026-10-10 实测：一次 run 内 6 个 job 因拉镜像
@@ -1231,11 +1231,11 @@ jobs:
         # 流水线行为与之前一致。注意：**service containers（integration/services 的
         # mysql 服务容器）由 runner 在 steps 之前拉取，本步对它无效**，那两处仍受匿名限流约束。
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
         with:
           node-version: 20
           cache: npm
@@ -1353,8 +1353,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-test
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
       - name: Download modules

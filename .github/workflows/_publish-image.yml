@@ -77,10 +77,10 @@ jobs:
       DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
@@ -154,9 +154,9 @@ jobs:
           echo "本次预热 refs（${{ inputs.dockerfile }}）："; printf '  - %s\n' "${imgs[@]}"
           bash deploy/scripts/docker-pull-retry.sh "${imgs[@]}"
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
       - name: 登录镜像仓库
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # was: @v4
         with:
           registry: ${{ steps.check.outputs.registry }}
           username: ${{ steps.check.outputs.username }}
@@ -164,7 +164,7 @@ jobs:
           password: ${{ steps.check.outputs.mode == 'private' && secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
       - name: 构建并推送（钉死 digest）
         id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # was: @v7
         with:
           context: .
           file: ${{ inputs.dockerfile }}
@@ -178,7 +178,7 @@ jobs:
           load: true
           tags: ${{ steps.check.outputs.tags }}
       - name: Trivy 镜像扫描
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # was: @v0.36.0
         env:
           # 兜底：镜像不在本地时应能凭凭证从 registry 拉取（私有路径同用）。
           TRIVY_USERNAME: ${{ steps.check.outputs.username }}
@@ -211,7 +211,7 @@ jobs:
           syft "${IMAGE}" -o cyclonedx-json > "sbom-${SBOM_PREFIX}-${GITHUB_SHA}.cdx.json"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); cs=d.get("components") or []; sys.exit("CycloneDX components 为空或缺 bomFormat/specVersion——attest 谓词不可用，判红") if (not cs or "bomFormat" not in d or "specVersion" not in d) else print("CycloneDX 组件数:", len(cs), "/ bomFormat", d["bomFormat"], "/ specVersion", d["specVersion"])' "sbom-${SBOM_PREFIX}-${GITHUB_SHA}.cdx.json"
       - name: 上传 SBOM 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: sbom-${{ inputs.sbom_prefix }}-${{ github.sha }}
           path: sbom-${{ inputs.sbom_prefix }}-*.json

@@ -69,7 +69,7 @@ jobs:
           - portal-svc
           - runbook-svc
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
 
       - name: 版本源一致性（发布标签必须等于 Chart.yaml appVersion）
         # 为什么必须在构建**之前**：第一次切 v0.9.2 时，Chart.yaml 的 version/appVersion、
@@ -87,25 +87,25 @@ jobs:
           fi
           echo "版本源一致：appVersion=${HAVE} == 标签 v${WANT}"
 
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
           go-version: "1.26.11"
 
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
       # 多架构前置：runtime 阶段 alpine 的 apk 需按目标架构执行（arm64 需模拟）。
       # build 阶段已在 Dockerfile.service 固定 BUILDPLATFORM + GOARCH 交叉编译，不走模拟。
       - name: Set up QEMU（arm64 runtime 阶段）
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130  # was: @v3
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # was: @v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -177,7 +177,7 @@ jobs:
           echo "双架构自验通过：${IMG}"
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # was: @v0.36.0
         with:
           image-ref: ${{ steps.meta.outputs.image }}:${{ github.sha }}
           severity: HIGH,CRITICAL
@@ -208,7 +208,7 @@ jobs:
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); cs=d.get("components") or []; sys.exit("CycloneDX components 为空或缺 bomFormat/specVersion——attest 谓词不可用，判红") if (not cs or "bomFormat" not in d or "specVersion" not in d) else print("CycloneDX 组件数:", len(cs), "/ bomFormat", d["bomFormat"], "/ specVersion", d["specVersion"])' "sbom-${{ matrix.service }}-${GITHUB_SHA}.cdx.json"
 
       - name: 上传 SBOM 产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: sbom-${{ matrix.service }}
           # 两份都留：SPDX 供人读/工具吃，CycloneDX 是 .att 的谓词原件（离线复核证据链时要对得上）
@@ -331,15 +331,15 @@ jobs:
     steps:
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
         if: ${{ env.DOCKERHUB_USERNAME != '' }}
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9  # was: @v3
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
 
       - name: Login to GHCR
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # was: @v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -408,13 +408,13 @@ jobs:
     outputs:
       release_body: ${{ steps.tag_version.outputs.changelog }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           fetch-depth: 0
 
       - name: Generate changelog
         id: tag_version
-        uses: mathieudutour/github-tag-action@v6.2
+        uses: mathieudutour/github-tag-action@a22cf08638b34d5badda920f9daf6e72c477b07b  # was: @v6.2
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           default_bump: false
@@ -435,7 +435,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 安装 helm（钉版，与 ci.yml 的 chart 门禁同一版本）
         run: |
           set -euo pipefail
@@ -458,7 +458,7 @@ jobs:
     # 重复列反而会诱使人以为"build 绿了就会发 Release"，而中间还隔着提权这道闸。
     needs: [promote, changelog, verify-preflight]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           fetch-depth: 0
 
@@ -494,7 +494,7 @@ jobs:
           { echo "body<<__NOTES_EOF__"; cat /tmp/release-notes.md; echo "__NOTES_EOF__"; } >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # was: @v2
         with:
           body: ${{ steps.notes.outputs.body }}
           generate_release_notes: true
@@ -515,7 +515,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 安装 helm（钉版，与 ci.yml 的 chart 门禁同一版本）
         # 第 ④ 项判据要 `helm template` 渲染 chart 才能发现"清单引用了一个没人发布的镜像"。
         # runner 不预装 helm；沿用 ci.yml:405 的做法——从钉版的 alpine/helm 镜像里取二进制，

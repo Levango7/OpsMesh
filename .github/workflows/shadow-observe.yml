@@ -51,7 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 400 # GH 单 job 上限 360min + 余量
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
 
       - name: 解析参数
         id: params
@@ -199,7 +199,7 @@ jobs:
 
       - name: 上传观察工件
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
         with:
           name: shadow-observe-report
           path: shadow-report/
