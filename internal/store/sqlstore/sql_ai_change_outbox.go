@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
+	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
-const aiChangeOutboxColumns = `tenant_id, kind, idempotency_key, revision, content_digest, payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
+const aiChangeOutboxColumns = `tenant_id, alert_id, kind, idempotency_key, revision, content_digest, payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
 
 // aiChangeClaimablePredicate is shared by the candidate read and the fencing
 // UPDATE so both evaluate exactly the same eligibility rules.
@@ -24,7 +25,7 @@ const aiChangeClaimAttempts = 8
 // aiChangeOutboxListColumns keeps the list query out of the payload column.
 // A status query must not read 100 rows of up to 1 MiB each; single-record
 // reads still use aiChangeOutboxColumns.
-const aiChangeOutboxListColumns = `tenant_id, kind, idempotency_key, revision, content_digest, '' AS payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
+const aiChangeOutboxListColumns = `tenant_id, alert_id, kind, idempotency_key, revision, content_digest, '' AS payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at`
 
 func scanAIChangeOutbox(scanner rowScanner) (*model.AIChangeOutboxRecord, error) {
 	var record model.AIChangeOutboxRecord
@@ -32,7 +33,7 @@ func scanAIChangeOutbox(scanner rowScanner) (*model.AIChangeOutboxRecord, error)
 	var nextAttemptAt, leaseExpiresAt sql.NullTime
 	var leaseOwner, lastError sql.NullString
 	if err := scanner.Scan(
-		&record.TenantID, &record.Kind, &record.IdempotencyKey, &record.Revision,
+		&record.TenantID, &record.AlertID, &record.Kind, &record.IdempotencyKey, &record.Revision,
 		&record.ContentDigest, &payload, &record.Status, &record.AttemptCount,
 		&nextAttemptAt, &leaseOwner, &record.LeaseEpoch, &leaseExpiresAt,
 		&lastError, &record.CreatedAt, &record.UpdatedAt,
@@ -100,6 +101,35 @@ func (s *SQLStore) ListAIChangeOutbox(ctx context.Context, tenantID string, limi
 	return out, rows.Err()
 }
 
+// LatestAIChangeByAlert returns the newest non-terminal-aware record for one
+// alert. Alert detail uses it to distinguish "resolution pending delivery" from
+// "no result received"; terminal states are still useful diagnostics, so the
+// projection returns them instead of filtering them away.
+func (s *SQLStore) LatestAIChangeByAlert(ctx context.Context, tenantID, alertID string) (*model.AIChangeOutboxRecord, error) {
+	if s.db == nil {
+		return nil, fmt.Errorf("database not available")
+	}
+	if tenantID == "" {
+		tenantID = model.DefaultTenantID
+	}
+	if alertID == "" {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns; business values are bound
+		s.dialect.ConvertPlaceholders(`SELECT tenant_id, alert_id, kind, idempotency_key, revision, content_digest, '' AS payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at FROM ai_change_outbox WHERE tenant_id=? AND alert_id=? ORDER BY created_at DESC, idempotency_key DESC LIMIT 1`),
+		tenantID, alertID))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		storefail.Record("[store] LatestAIChangeByAlert 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
+		return nil, err
+	}
+	return record, nil
+}
+
 func (s *SQLStore) EnqueueAIChange(ctx context.Context, record *model.AIChangeOutboxRecord) (*model.AIChangeOutboxRecord, bool, error) {
 	if s.db == nil {
 		return nil, false, fmt.Errorf("database not available")
@@ -156,9 +186,9 @@ func (s *SQLStore) enqueueAIChangeAttempt(ctx context.Context, cp *model.AIChang
 	if err != sql.ErrNoRows {
 		return nil, false, err
 	}
-	insert := s.dialect.ConvertPlaceholders(`INSERT INTO ai_change_outbox (` + aiChangeOutboxColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	insert := s.dialect.ConvertPlaceholders(`INSERT INTO ai_change_outbox (` + aiChangeOutboxColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if _, err := tx.ExecContext(ctx, insert, // #nosec G701 -- fixed columns; all values are bound
-		cp.TenantID, cp.Kind, cp.IdempotencyKey, cp.Revision, cp.ContentDigest, cp.Payload,
+		cp.TenantID, cp.AlertID, cp.Kind, cp.IdempotencyKey, cp.Revision, cp.ContentDigest, cp.Payload,
 		cp.Status, cp.AttemptCount, nullTime(cp.NextAttemptAt), nullString(cp.LeaseOwner), cp.LeaseEpoch,
 		nullTime(cp.LeaseExpiresAt), nullString(cp.LastError), cp.CreatedAt, cp.UpdatedAt); err != nil {
 		if isResolutionUniqueViolation(err) {

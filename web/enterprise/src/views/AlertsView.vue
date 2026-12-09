@@ -130,6 +130,11 @@
           <div>{{ resolutionState.error }}</div>
           <Button variant="ghost" size="sm" @click="refreshResolution" data-testid="alert-resolution-retry">{{ $t('alerts.resolution_refresh') }}</Button>
         </div>
+        <div v-else-if="!resolutionState.data && resolutionState.delivery" class="res-note" data-testid="alert-resolution-delivery">
+          <span class="res-chip">{{ resolutionDeliveryText(resolutionState.delivery.state) }}</span>
+          <div class="muted">{{ $t('alerts.resolution_delivery_attempts') }}: {{ resolutionState.delivery.attempts ?? 0 }}</div>
+          <div v-if="resolutionState.delivery.lastError" class="muted">{{ resolutionState.delivery.lastError }}</div>
+        </div>
         <div v-else-if="!resolutionState.data" class="muted" data-testid="alert-resolution-none">
           <div>{{ $t('alerts.resolution_none') }}</div>
           <Button variant="ghost" size="sm" @click="refreshResolution" data-testid="alert-resolution-refresh">{{ $t('alerts.resolution_refresh') }}</Button>
@@ -266,9 +271,22 @@ function alertStatusText(a) {
 const resolutionDrawer = reactive({ open: false, alert: null })
 const resolutionState = computed(() => {
   const alert = resolutionDrawer.alert
-  if (!alert) return { loading: false, loaded: false, error: '', data: null, recordedAt: null }
-  return store.resolutions[alert.alertID] || { loading: false, loaded: false, error: '', data: null, recordedAt: null }
+  if (!alert) return { loading: false, loaded: false, error: '', data: null, delivery: null }
+  return store.resolutions[alert.alertID] || { loading: false, loaded: false, error: '', data: null, delivery: null }
 })
+
+const RESOLUTION_DELIVERY_KEYS = {
+  pending: 'alerts.resolution_delivery_pending',
+  retry: 'alerts.resolution_delivery_retry',
+  sending: 'alerts.resolution_delivery_sending',
+  delivered: 'alerts.resolution_delivery_delivered',
+  failed: 'alerts.resolution_delivery_failed',
+  unknown: 'alerts.resolution_delivery_unknown'
+}
+function resolutionDeliveryText(state) {
+  const key = RESOLUTION_DELIVERY_KEYS[state]
+  return key ? t(key) : (state || '—')
+}
 
 const RESOLUTION_STATUS_KEYS = {
   alert: {

@@ -302,7 +302,14 @@
     "resolution_rollback_not_needed": "Not needed",
     "resolution_rollback_succeeded": "Rolled back",
     "resolution_rollback_failed": "Rollback failed",
-    "resolution_rollback_partial": "Partially rolled back"
+    "resolution_rollback_partial": "Partially rolled back",
+    "resolution_delivery_pending": "Result pending delivery",
+    "resolution_delivery_retry": "Delivery retrying",
+    "resolution_delivery_sending": "Delivering",
+    "resolution_delivery_delivered": "LEVEE accepted, awaiting result",
+    "resolution_delivery_failed": "Result delivery failed",
+    "resolution_delivery_unknown": "Result state unknown",
+    "resolution_delivery_attempts": "Attempts"
   },
   "osopt": {
     "title": "OS Baseline Optimization",
