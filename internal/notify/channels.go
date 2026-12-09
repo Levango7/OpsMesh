@@ -438,10 +438,11 @@ func buildRFC822WithFormat(from string, to []string, subject, body, format strin
 // ChannelConfig 渠道配置（与 config.go 的 NotifyChannelConfig 解耦，notify 包内部使用）。
 // 由 Notifier 通过 NewChannel 工厂转换为具体 Channel 实例。
 type ChannelConfig struct {
-	Type       string   // dingtalk / wechat / feishu / slack / email
+	Type       string   // dingtalk / wechat / feishu / slack / email / pagerduty
 	WebhookURL string   // webhook URL（dingtalk/wechat/feishu/slack 用）
 	Secret     string   // 加签密钥（dingtalk/feishu 用）
 	Channel    string   // Slack 频道（slack 用）
+	RoutingKey string   // PagerDuty routing key（pagerduty 用，Events API v2 鉴权）
 	SMTPHost   string   // SMTP 主机（email 用）
 	SMTPPort   int      // SMTP 端口（email 用）
 	Username   string   // SMTP 用户名（email 用）
@@ -452,7 +453,7 @@ type ChannelConfig struct {
 
 // NewChannel 渠道工厂：按 type 构造具体 Channel 实例。
 //
-// 支持类型：dingtalk / wechat / feishu / slack / email。
+// 支持类型：dingtalk / wechat / feishu / slack / email / pagerduty。
 // 未知类型返回 nil + error（启动期 fail-fast 由调用方决定是否忽略）。
 // 必填字段缺失（如 email 缺 host）时返回 nil + error。
 func NewChannel(cfg ChannelConfig) (Channel, error) {
@@ -471,6 +472,8 @@ func NewChannel(cfg ChannelConfig) (Channel, error) {
 			return nil, fmt.Errorf("notify: email channel config incomplete (host/port/from/to required)")
 		}
 		return ch, nil
+	case "pagerduty":
+		return NewPagerDutyChannel(cfg.WebhookURL, cfg.RoutingKey), nil
 	default:
 		return nil, fmt.Errorf("notify: unknown channel type %q", cfg.Type)
 	}
@@ -567,6 +570,8 @@ func NewChannelWithSecret(cfg ChannelConfig, provider secrets.SecretProvider) (C
 			return nil, fmt.Errorf("notify: email channel config incomplete (host/port/from/to required)")
 		}
 		return ch, nil
+	case "pagerduty":
+		return NewPagerDutyChannel(cfg.WebhookURL, cfg.RoutingKey), nil
 	default:
 		return nil, fmt.Errorf("notify: unknown channel type %q", cfg.Type)
 	}
