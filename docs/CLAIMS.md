@@ -89,3 +89,5 @@
 [DONE] 2026-12-09T05:30:00Z from=kilo scope=deploy/scripts/ commit=verify note=deploy-verify --skip-install passed offline
 [CLAIM] 2026-12-09T07:50:00Z from=kilo ttl=4h scope=.github/workflows/ note=供应链加固：67 个 uses 全部 digest 钉版（用户确认，禁区按例外放行）
 [DONE] 2026-12-09T08:00:00Z from=kilo scope=.github/workflows/ commit=digest note=65 remote uses all digest-pinned (13 distinct repo@tag pairs resolved via gh api, 2 local refs skipped, 0 unresolved); YAML re-parse OK
+[CLAIM] 2026-12-09T08:20:00Z from=kilo ttl=4h scope=pkg/discover/ note=enumerateIPv4 边界测试：/24排除网络广播、/31 /32例外、MaxHosts截断、IPv6拒绝、默认值回退、ctx取消
+[DONE] 2026-12-09T08:35:00Z from=kilo scope=pkg/discover/ commit=disctests note=enumerateIPv4 boundary+sweep defaults/cancel tests green incl -race
