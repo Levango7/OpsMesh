@@ -122,6 +122,7 @@ LEAD: ?
 ACTIVE CLAIMS:
   internal/aiops/capacity_forecaster.go,internal/aiops/capacity_forecaster_test.go <- qoder  (ttl=8h by qoder)
   internal/alertengine/lof.go,internal/alertengine/lof_test.go <- qoder  (ttl=8h by qoder)
+  internal/notify/channels.go                    <- qoder  (ttl=8h by qoder)
   internal/notify/pagerduty.go,internal/notify/pagerduty_test.go <- qoder  (ttl=8h by qoder)
 
 TASKS:
