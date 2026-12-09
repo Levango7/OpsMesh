@@ -364,3 +364,23 @@ func TestPagerDutyChannel_Dedup(t *testing.T) {
 		t.Fatalf("requests = %d, want 1（第二次应被去重）", capture.count())
 	}
 }
+
+// TestPagerDutyChannel_Factory 验证渠道工厂能按 type=pagerduty
+// 构造 PagerDutyChannel（配置驱动接入统一调度）。
+func TestPagerDutyChannel_Factory(t *testing.T) {
+	ch, err := NewChannel(ChannelConfig{Type: "pagerduty", WebhookURL: "https://events.pagerduty.com/v2/enqueue", RoutingKey: "rk"})
+	if err != nil {
+		t.Fatalf("NewChannel pagerduty err = %v", err)
+	}
+	if _, ok := ch.(*PagerDutyChannel); !ok {
+		t.Fatalf("NewChannel pagerduty returned %T, want *PagerDutyChannel", ch)
+	}
+
+	ch2, err := NewChannelWithSecret(ChannelConfig{Type: "pagerduty", WebhookURL: "https://events.pagerduty.com/v2/enqueue", RoutingKey: "rk"}, nil)
+	if err != nil {
+		t.Fatalf("NewChannelWithSecret pagerduty err = %v", err)
+	}
+	if _, ok := ch2.(*PagerDutyChannel); !ok {
+		t.Fatalf("NewChannelWithSecret pagerduty returned %T, want *PagerDutyChannel", ch2)
+	}
+}
