@@ -120,7 +120,9 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  docs/ai-authority-evaluation.md                <- qoder  (ttl=8h by qoder)
+  internal/aiops/capacity_forecaster.go,internal/aiops/capacity_forecaster_test.go <- qoder  (ttl=8h by qoder)
+  internal/alertengine/lof.go,internal/alertengine/lof_test.go <- qoder  (ttl=8h by qoder)
+  internal/notify/pagerduty.go,internal/notify/pagerduty_test.go <- qoder  (ttl=8h by qoder)
 
 TASKS:
   (无)

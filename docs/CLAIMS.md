@@ -77,3 +77,7 @@
 [CLAIM] 2026-12-08T10:15:00Z from=kilo ttl=4h scope=web/enterprise/ note=P3 mock Playwright E2E 本地验证
 [DONE] 2026-12-09T03:40:00Z from=kilo scope=web/enterprise/ commit=e2e note=mock E2E 80/81 passed (0 flaky); 1 failed = service-worker real-backend case (Windows bash path mangling in beforeAll, env-only); build ok; no repo config changed
 [CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=docs/ai-authority-evaluation.md note=新增 AI 定位评估文档：运维系统中大模型是建议者还是决策者、权限边界、责任归属、信任分级与出错兜底；纯 docs，不改代码，与在途线零交集
+[CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=internal/aiops/capacity_forecaster.go,internal/aiops/capacity_forecaster_test.go note=闭合 AI-07 容量预测（Phase 3 规划）：实现纯函数 CapacityForecaster（基于历史 DeviceMetrics 的趋势外推 + 置信区间），替换 capacity_ops.go 的 echo 占位；不碰 controlplane 派发路径与 config
+[CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=internal/notify/pagerduty.go,internal/notify/pagerduty_test.go note=补 PagerDuty 统一通知渠道：internal/notify 新增 PagerDutyChannel（Events API v2 信封 + 签名/重试/去重复用既有 webhook 模式）；与 services/alert-svc 既有独立 PagerDuty 服务零文件交集
+[CLAIM] 2026-12-09T03:42:14Z from=qoder ttl=8h scope=internal/alertengine/lof.go,internal/alertengine/lof_test.go note=扩展异常检测算法：internal/alertengine 新增 LOF（局部离群因子）检测器，纯函数实现 + 表驱动单测，复用 AnomalyEngine 多规则评估；不改既有 BaselineDetector/EWMADetector
+[DONE] 2026-12-09T03:42:14Z from=qoder scope=docs/ai-authority-evaluation.md commit=19616ec2 note=AI 定位评估文档落 main：结论=大模型定位保守外围建议者（非中心决策者），读/检测类可自动、推荐类仅建议、生成/执行类一律待审批；信任分级矩阵 + 四道出错兜底闸 + 与 nightingale/钉钉/飞书定位对照（外部产品行为未核实不作事实断言）；全文 file:line 断言已逐条核对到代码
