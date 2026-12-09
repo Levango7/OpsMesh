@@ -85,3 +85,5 @@
 [CLAIM] 2026-12-09T04:45:00Z from=kilo ttl=4h scope=web/enterprise/e2e/service-worker.spec.js note=修复 Windows bash 路径吞反斜杠：路径统一正斜杠
 
 [DONE] 2026-12-09T05:00:00Z from=kilo scope=web/enterprise/e2e/service-worker.spec.js commit=swfix note=E2E 81/81 passed: bash path POSIX-ified
+[CLAIM] 2026-12-09T05:10:00Z from=kilo ttl=4h scope=deploy/scripts/ note=P5 deploy-verify --skip-install 离线静态渲染验证
+[DONE] 2026-12-09T05:30:00Z from=kilo scope=deploy/scripts/ commit=verify note=deploy-verify --skip-install passed offline
