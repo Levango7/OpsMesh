@@ -451,6 +451,9 @@ services:
     replicas: 1
     storeEnvPrefix: "ALERT_SVC"
     storeType: "memory"
+    # JWT 校验密钥 env 名（alert-svc/cmd/alert-svc/main.go 读 ALERT_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "ALERT_SVC_JWT_SECRET"
     probe:
       # alert-svc/cmd/alert-svc/main.go 健康路径 /health
       path: /health
@@ -494,6 +497,9 @@ services:
     replicas: 1
     storeEnvPrefix: "CONFIG_SVC"
     storeType: "memory"
+    # JWT 校验密钥 env 名（config-svc/cmd/config-svc/main.go 读 CONFIG_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "CONFIG_SVC_JWT_SECRET"
     probe:
       # config-svc/cmd/config-svc/main.go 健康路径 /health
       path: /health
@@ -539,6 +545,9 @@ services:
     replicas: 1
     storeEnvPrefix: ""
     storeType: "memory"
+    # JWT 校验密钥 env 名（log-svc/cmd/log-svc/main.go 读 LOG_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "LOG_SVC_JWT_SECRET"
     probe:
       # log-svc/cmd/log-svc/main.go newHealthServer：规范路径 /health（TD-77 统一口径；
       # 历史别名 /healthz 仍注册在同一 handler 上，过渡期保留）
@@ -585,6 +594,9 @@ services:
     replicas: 1
     storeEnvPrefix: "PORTAL_SVC"
     storeType: "memory"
+    # JWT 校验密钥 env 名（portal-svc/cmd/portal-svc/main.go 读 PORTAL_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "PORTAL_SVC_JWT_SECRET"
     probe:
       # portal-svc/cmd/portal-svc/main.go 健康路径 /health
       path: /health
@@ -631,6 +643,9 @@ services:
     # aio-svc 无 STORE_TYPE/DSN env（SLO/异常检测引擎内存态）
     storeEnvPrefix: ""
     storeType: "memory"
+    # JWT 校验密钥 env 名（aio-svc/cmd/aio-svc/main.go 读 AIO_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "AIO_SVC_JWT_SECRET"
     probe:
       # aio-svc/cmd/aio-svc/main.go 健康路径 /health
       path: /health
@@ -679,6 +694,9 @@ services:
     # gpu-svc 无 STORE_TYPE/DSN env（Ollama 集成为外部依赖 OLLAMA_URL）
     storeEnvPrefix: ""
     storeType: "memory"
+    # JWT 校验密钥 env 名（gpu-svc/cmd/gpu-svc/main.go 读 GPU_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "GPU_SVC_JWT_SECRET"
     probe:
       # gpu-svc/cmd/gpu-svc/main.go 健康路径 /health
       path: /health
@@ -722,6 +740,9 @@ services:
     replicas: 1
     storeEnvPrefix: "RUNBOOK_SVC"
     storeType: "memory"
+    # JWT 校验密钥 env 名（runbook-svc/cmd/runbook-svc/main.go 读 RUNBOOK_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "RUNBOOK_SVC_JWT_SECRET"
     probe:
       # runbook-svc/internal/handler/handler.go：规范路径 /health（TD-77 统一口径）
       path: /health
@@ -765,6 +786,9 @@ services:
     replicas: 1
     storeEnvPrefix: "INCIDENT_SVC"
     storeType: "memory"
+    # JWT 校验密钥 env 名（incident-svc/cmd/incident-svc/main.go 读 INCIDENT_SVC_JWT_SECRET）。
+    # 不注入则 authSecret 恒空 → RequireTenant 无法解析 tenant_id，只剩 X-Tenant-ID 头信任。
+    jwtEnvName: "INCIDENT_SVC_JWT_SECRET"
     probe:
       # incident-svc/internal/handler/handler.go：规范路径 /health（TD-77 统一口径）
       path: /health

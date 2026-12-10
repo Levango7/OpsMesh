@@ -218,14 +218,20 @@ func main() {
 
 	// P0 HTTP 业务网关：将 gRPC service 方法包装为 REST 端点，路径对齐 controlplane。
 	// /api/v1/tasks, /api/v1/tasks/{id}/cancel|result|approve|reject, /api/v1/schedules[/{id}]。
-	// 鉴权/租户走 tenant.Middleware（在下文 handler 链统一包裹，与 gRPC 拦截器同语义）。
+	// 鉴权/租户走 tenant.RequireTenant（只包 /api/，infra 路由不受影响）。
 	// 默认启用（cfg.HTTPGatewayEnabled）；测试/CI 可经 TASK_SVC_HTTP_GATEWAY_ENABLED=false 关闭。
 	if cfg.HTTPGatewayEnabled {
 		httpGateway := httpgw.NewGateway(svc, cfg.JWTSecret)
 		// M5 增强：初始化审批引擎
 		approvalEngine := approval.New()
 		httpGateway.SetApprovalEngine(approvalEngine)
-		httpGateway.RegisterRoutes(mux)
+		// 业务路由先挂到独立 mux，再以严格租户校验整体挂到 /api/。
+		// infra 路由（/health、/ready、/version、/metrics）留在外层 mux，
+		// 否则 kubelet 探针与 Prometheus 抓取会被 403（此前整链包 tenant.Middleware
+		// 只做宽松兜底，换严格模式必须同时完成这个拆分）。
+		apiMux := http.NewServeMux()
+		httpGateway.RegisterRoutes(apiMux)
+		mux.Handle("/api/", tenant.RequireTenant(cfg.JWTSecret)(apiMux))
 		logx.Info(context.Background(), "HTTP 业务网关已启用（/api/v1/tasks, /api/v1/schedules）", "service", "task-svc")
 	} else {
 		logx.Info(context.Background(), "HTTP 业务网关已关闭（TASK_SVC_HTTP_GATEWAY_ENABLED=false）", "service", "task-svc")
@@ -235,9 +241,8 @@ func main() {
 	handler = metrics.HTTPMiddleware(handler)
 	handler = ratelimit.Middleware()(handler)
 	handler = compress.Middleware()(handler)
-	// 租户中间件：从 X-Tenant-ID 头或 JWT 提取 tenantID 注入 context（与 gRPC 拦截器同语义）。
-	// HTTP 网关 handler 经此中间件后可从 context 提取租户（extractAuth 优先读 context）。
-	handler = tenant.Middleware(cfg.JWTSecret)(handler)
+	// 租户中间件不再整链包裹：业务路由已由 /api/ 的 RequireTenant 覆盖，
+	// infra 路由（探针/指标）必须保持无租户可访问。
 	handler = trace.HTTPMiddleware("github.com/Levango7/OpsMesh/task-svc")(handler)
 
 	httpServer := &http.Server{
