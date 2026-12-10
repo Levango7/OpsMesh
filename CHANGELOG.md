@@ -7,6 +7,14 @@
 
 ## [Unreleased] — 2026-12-10（P0-1：LEVEE 投递支持 mTLS 客户端证书）
 
+- **租户身份可验证性（PR #226，commit `2fe0a811`）**：
+  - `pkg/tenant`：`X-Tenant-ID` 与 JWT `tenant_id` 同时存在且不一致时一律 403，不再静默头覆盖或降级 `default`。
+  - Helm：11 个服务补 `jwtEnvName`（原仅 3 个；此前 8 个服务 `authSecret` 恒空，`RequireTenant` 的 JWT 分支生产不可达）。
+  - device-svc / task-svc 改 `tenant.RequireTenant` 并拆 infra/api 分层，探针与 agent 自举路由留在校验之外；catalog 不再读 `?tenantID=` 自报租户。
+  - 控制面：配置 `--jwt-public-key` 时接受网关 RS256 token，**仅作租户凭证**，丢弃 `sub`/`roles`，不授予用户身份。
+  - 文档：路线图规模按实测更正、ADR-2026-11-30 补 §3.1 实施进度、README 挂产品边界链接。
+  - 账本与 CHANGELOG 于合并后补登（append-only 文件高频撞车，见 `docs/COORDINATION-BOARD.md`）。
+
 - OpsMesh → LEVEE 的 AI proposal 投递新增证书认证模式：`--aiops-levee-tls-cert/--aiops-levee-tls-key/--aiops-levee-tls-ca`（env `OPSMESH_AIOPS_LEVEE_TLS_CERT/KEY/CA`）加载客户端证书/私钥与可选 CA；证书模式下不再发送 `Authorization`，租户由 LEVEE 从证书 claim 解析，`X-Tenant-ID` 只做一致性校验。
 - TLS 材料要求 `https://` endpoint；生产环境配置 token 或证书时拒绝 http；启动时无效 TLS 配置 fail closed，HTTP client 拒绝重定向；证书与私钥必须成对出现。
 - 验证：真实 TLS `httptest`（`RequireAndVerifyClientCert`）断言请求无 Authorization 头、acceptance 身份为证书租户；config 表驱动覆盖 http/https × production/lab × token/cert；LEVEE 侧真实进程实测证书 POST 200、`X-Tenant-ID` 不一致 403、无证书 403。
