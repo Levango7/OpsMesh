@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  web/enterprise/src/views/AdminConsoleView.vue,web/enterprise/src/api/__tests__/api-usage.test.js,web/enterprise/src/views/__tests__/AdminConsoleView.spec.js <- qoder  (ttl=8h by qoder)
+  Dockerfile,CHANGELOG.md,docs/CLAIMS.md         <- opencode  (ttl=24h by opencode)
 
 TASKS:
   (无)
