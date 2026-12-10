@@ -1219,6 +1219,7 @@
     "diagnostics_download": "下载诊断包",
     "no_data": "暂无数据",
     "load_failed": "加载失败",
-    "download_failed": "下载失败"
+    "download_failed": "下载失败",
+    "log_level_failed": "日志级别切换失败"
   }
 }
