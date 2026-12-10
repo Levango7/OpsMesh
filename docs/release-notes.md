@@ -4,6 +4,48 @@
 
 ---
 
+## v0.18.1 — 2026-12-10 租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证 + AI 告警能力补齐
+
+> **版本号说明**：本版按**补丁线**发布（owner 决定）。但需如实指出：`v0.18.0..main` 含
+> **121 个提交、23 个 `feat`**，按 SemVer 严格口径应为 **minor（v0.19.0）**。此处记 v0.18.1
+> 是发布策略选择，不代表变更规模是补丁级。
+
+本版是 v0.18.0（tag `v0.18.0`→`f4e08f2`，2026-11-07）之后 main 上的 **121 个提交**归版
+（口径：`git rev-list --count v0.18.0..cf898975`，冻结点 `cf898975`）。四条主线：
+
+1. **租户身份可验证性（PR #226，`2fe0a811`）**——`pkg/tenant` 此前「`X-Tenant-ID` 有值就返回」，
+   不验任何凭证；本版改为：头与 JWT `tenant_id` **同时存在且不一致时一律 403**，冲突不降级
+   `default` 桶。device-svc / task-svc 由宽松 `Middleware` 改 `RequireTenant`，并拆 infra/api 分层
+   （探针、`/metrics`、agent 自举路由留在校验之外，否则 Pod 永远 NotReady）；catalog 面不再
+   接受 `?tenantID=` 自报租户。
+2. **11 个服务 JWT 接线（PR #226）**——Helm `jwtEnvName` 从 3 个服务扩到 11 个。此前 8 个服务
+   读 `os.Getenv("<SVC>_JWT_SECRET")` 但 chart 从不注入 ⇒ `authSecret` 恒空 ⇒ `RequireTenant` 的
+   JWT 分支在生产中**永不可达**，只剩头信任。
+3. **网关 RS256 租户凭证（PR #226）**——配置 `--jwt-public-key` 时，网关签发的 RS256 token
+   可作为租户凭证参与交叉校验；**只取 `tenant_id`，`sub`/`roles` 丢弃**，不授予用户身份
+   （产品决策 §1/§4.4：权限不得外移到网关）。
+4. **AI / 告警能力补齐（本版 23 个 feat 的主要部分）**——LEVEE 投递支持 mTLS 客户端证书（#224）、
+   相似告警去重（#233）、LOF 异常检测（#230）、PagerDuty 通道（#229）、容量预测（#228）、
+   每租户 outbox 配额（#225）、副本切换 Proposal（#219）、告警处理结果展示（#223/#227）。
+
+### 安全修复
+
+- `pkg/tenant` 租户身份冲突拒绝（P1，PR #226）。
+- 运行镜像包升级清除 HIGH CVE（#232）。
+- 控制面租户鉴权 fail-open 收口（`39d85711`）。
+- `secretcrypto` base64 改 `StdEncoding.Strict()`；`pkg/provision/install.go` 的 `advertise`
+  参数加白名单（#205）。
+
+### 升级前必读
+
+- **device-svc / task-svc 现在要求可验证的租户身份**：只发 `X-Tenant-ID` 不带 Bearer 的调用方
+  会收到 403。若走网关路径（路径 B），需确保网关注入头的同时**携带凭证**，否则会被判冲突或缺失。
+- **必须同时下发 JWT Secret 到 8 个新接入的服务**（alert/config/log/portal/aio/gpu/runbook/incident），
+  否则这些服务的租户校验只有头信任，等同未加固。
+- 部署清单版本字面量已全部 = `0.18.1`（Chart.yaml / values-production 14 处 tag /
+  gitops segment / 5 份 K8s deployment / compose / deploy 脚本），由
+  `deploy/scripts/validate-deploy-assets.sh` 对账。
+
 ## v0.18.0 — 2026-11-07 派发口鉴权收口（408 条写路由全绿）+ 注入面清扫（616→576）+ AI 预算真执法与租户隔离 + CI 镜像源换源（TD-89）+ CVE-2026-78661
 
 本版是 v0.17.1（tag `v0.17.1`→`7315622`，2026-11-03）之后 main 上的 **110 个提交**归版（口径：`git rev-list --count v0.17.1..06b78c9`，含各 PR 的合并提交与分支提交，不含本切版提交自身；冻结点 `06b78c9`）。五条主线：

@@ -493,14 +493,27 @@ func TestMiddleware_JWT(t *testing.T) {
 	})
 	mw := Middleware(secret)
 
-	// X-Tenant-ID 头优先于 JWT
+	// 头与 JWT 矛盾：403（不再"头静默覆盖 JWT"——持有 A 租户令牌却声称 B 租户，
+	// 只可能是越权尝试或错配，两种都不该被当成合法身份放行）
+	gotID = ""
 	req := httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("X-Tenant-ID", "t-header-wins")
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	mw(next).ServeHTTP(rec, req)
-	if gotID != "t-header-wins" {
-		t.Fatalf("头应优先于 JWT, got %q", gotID)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("头与 JWT 不一致应 403, got code=%d id=%q", rec.Code, gotID)
+	}
+
+	// 头与 JWT 一致：放行（网关注入模式下头值来自同一令牌）
+	gotID = ""
+	req = httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Tenant-ID", "t-jwt")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	mw(next).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || gotID != "t-jwt" {
+		t.Fatalf("头与 JWT 一致应放行, got code=%d id=%q", rec.Code, gotID)
 	}
 
 	// 无头时回退 JWT 解析
@@ -572,6 +585,39 @@ func TestRequireTenant(t *testing.T) {
 	mw(next2).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || gotID != "t-ok" {
 		t.Fatalf("有租户应放行并注入 t-ok, got code=%d id=%q", rec.Code, gotID)
+	}
+}
+
+// TestRequireTenant_ConflictRejected：头与 JWT 矛盾时严格模式必须 403，
+// 且不得退化成"用头值放行"（越权形态的正面防线）。
+func TestRequireTenant_ConflictRejected(t *testing.T) {
+	secret := "test-secret-tenant-0123456789"
+	token, err := auth.GenerateServiceToken(auth.ServiceClaims{
+		ServiceID:   "svc-1",
+		ServiceName: "svc",
+		TenantID:    "t-jwt",
+	}, secret)
+	if err != nil {
+		t.Fatalf("GenerateServiceToken: %v", err)
+	}
+
+	called := false
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest("GET", "/", nil)
+	req.Header.Set("X-Tenant-ID", "t-other")
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	RequireTenant(secret)(next).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("头与 JWT 不一致应 403, got %d", rec.Code)
+	}
+	if called {
+		t.Fatal("冲突请求不得进入下游 handler")
 	}
 }
 

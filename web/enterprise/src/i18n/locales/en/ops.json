@@ -1219,6 +1219,7 @@
     "diagnostics_download": "Download Diagnostics",
     "no_data": "No data",
     "load_failed": "Load failed",
-    "download_failed": "Download failed"
+    "download_failed": "Download failed",
+    "log_level_failed": "Log level change failed"
   }
 }

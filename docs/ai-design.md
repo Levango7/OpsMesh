@@ -85,7 +85,7 @@
 | AI-04 | 告警优先级预测 | 基于历史数据预测告警优先级 | 🔴 规划中（Phase 2） | 逻辑回归 / GBDT 排序模型 | `store.Audit`、`store.Alert` |
 | AI-05 | 告警抑制规则自动生成 | 从历史告警学习抑制规则 | 🔴 规划中（Phase 2） | 频繁项集挖掘 + 关联规则 | `alertengine.Inhibitor`、`store.Alert` |
 | AI-06 | 根因分析（RCA） | 自动定位故障根因 | 🔴 规划中（Phase 2） | 拓扑分析 + 日志关联 + 变更关联 | `cmdb`、`logstore`、`orchestration` |
-| AI-07 | 容量预测 | 预测资源容量需求 | 🔴 规划中（Phase 3） | ARIMA / Prophet / LSTM | `store.DeviceMetrics`、`store.Quota` |
+| AI-07 | 容量预测 | 预测资源容量需求 | 🟡 部分实现 | 线性回归趋势外推（#228 `aiops.CapacityForecaster` 纯函数核：预测值+95% 预测区间+置信度+依据）；ARIMA/Prophet/LSTM 仍规划 | `internal/aiops`、`store.DeviceMetrics`、`store.Quota` |
 | AI-08 | AIOps Copilot | 自然语言交互式运维 | 🔴 规划中（Phase 4） | LLM + RAG + 意图识别 | `cmdb`、`alertengine`、`orchestration` |
 | AI-09 | 智能编排 | 自动生成运维剧本 | 🔴 规划中（Phase 4） | 知识图谱 + 约束求解 + LLM | `orchestration`、`dag`、`cmdb` |
 | AI-10 | 日志智能分析 | 自动发现日志异常模式 | 🔴 规划中（Phase 3） | Drain3 日志解析 + 异常检测 | `logstore` |

@@ -3,10 +3,13 @@ package aiops
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +25,10 @@ type LEVEEClient struct {
 	endpoint string
 	token    string
 	http     *http.Client
+	// mtls is true when a client certificate/key is configured. It lets
+	// Configured() accept a deployment with no bearer token: the certificate
+	// is the service identity.
+	mtls bool
 }
 
 // LeveeProposalAcceptance is the subset of ai-change/v1 ProposalAcceptance the
@@ -74,11 +81,67 @@ func NewLEVEEClient(endpoint, token string, timeout time.Duration) *LEVEEClient 
 	}}
 }
 
-// Configured reports whether both the endpoint and service token are set. The
-// dispatcher must not drain without them: a missing token is a rollout step,
-// not a permanent delivery failure.
+// NewLEVEEClientWithTLS builds a LEVEE proposal client that can authenticate
+// with a client certificate instead of (or in addition to) a bearer token.
+// The certificate is the production service identity; the token remains the
+// laboratory alternative. certFile/keyFile must be supplied together. caFile
+// optionally overrides the roots used to verify LEVEE's server certificate.
+func NewLEVEEClientWithTLS(endpoint, token string, timeout time.Duration, certFile, keyFile, caFile string) (*LEVEEClient, error) {
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	certFile = strings.TrimSpace(certFile)
+	keyFile = strings.TrimSpace(keyFile)
+	caFile = strings.TrimSpace(caFile)
+	if (certFile == "") != (keyFile == "") {
+		return nil, fmt.Errorf("levee mTLS: certificate and key must both be supplied")
+	}
+	usesTLS := certFile != "" || caFile != ""
+	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
+	if endpoint != "" && !strings.HasSuffix(endpoint, leveeProposalPath) {
+		endpoint += leveeProposalPath
+	}
+	if usesTLS && endpoint != "" && !strings.HasPrefix(strings.ToLower(endpoint), "https://") {
+		return nil, fmt.Errorf("levee mTLS: TLS credentials require an https:// endpoint")
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	mtls := false
+	if certFile != "" {
+		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("levee mTLS: load client key pair: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+		mtls = true
+	}
+	if caFile != "" {
+		pemBytes, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("levee mTLS: read CA: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pemBytes) {
+			return nil, fmt.Errorf("levee mTLS: CA file %q contains no certificates", caFile)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	httpClient := &http.Client{
+		Timeout: timeout,
+		// Neither a bearer credential nor a client certificate may be replayed
+		// to a redirect target.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	if usesTLS {
+		httpClient.Transport = &http.Transport{TLSClientConfig: tlsCfg}
+	}
+	return &LEVEEClient{endpoint: endpoint, token: token, http: httpClient, mtls: mtls}, nil
+}
+
+// Configured reports whether an endpoint and a service identity (bearer token
+// or client certificate) are present. The dispatcher must not drain without
+// them: a missing credential is a rollout step, not a permanent failure.
 func (c *LEVEEClient) Configured() bool {
-	return c != nil && c.endpoint != "" && c.token != ""
+	return c != nil && c.endpoint != "" && (c.token != "" || c.mtls)
 }
 
 // Submit posts one persisted outbox record and returns LEVEE's acceptance. The
@@ -90,8 +153,8 @@ func (c *LEVEEClient) Submit(ctx context.Context, d *model.AIChangeOutboxRecord)
 	if c == nil || c.endpoint == "" {
 		return nil, &LEVEEDeliveryError{Message: "LEVEE endpoint is not configured", Retryable: false}
 	}
-	if c.token == "" {
-		return nil, &LEVEEDeliveryError{Message: "LEVEE service token is not configured; delivery remains queued", Retryable: true}
+	if c.token == "" && !c.mtls {
+		return nil, &LEVEEDeliveryError{Message: "LEVEE service credential is not configured (neither a bearer token nor a client certificate); delivery remains queued", Retryable: true}
 	}
 	if len(d.Payload) == 0 || len(d.Payload) > 1<<20 {
 		return nil, &LEVEEDeliveryError{Message: "proposal payload is outside LEVEE's 1 MiB bound", Retryable: false}
@@ -101,7 +164,9 @@ func (c *LEVEEClient) Submit(ctx context.Context, d *model.AIChangeOutboxRecord)
 		return nil, &LEVEEDeliveryError{Message: err.Error(), Retryable: false}
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	req.Header.Set("X-Tenant-ID", d.TenantID)
 	resp, err := c.http.Do(req)
 	if err != nil {
