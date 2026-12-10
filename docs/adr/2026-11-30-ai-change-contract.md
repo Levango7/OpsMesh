@@ -4,6 +4,7 @@
 | --- | --- |
 | 日期 | 2026-11-30 |
 | 状态 | 提议（Proposed，待与 LEVEE ADR-010 联合评审） |
+| 实施状态 | 部分落地（2026-12-09 核对，见 §3.1）。状态保持"提议"是因为跨产品联合评审未完成，不是因为代码未动 |
 | 关系 | 落实 `docs/ai-product-decision.md` 与 LEVEE `ADR-009`/`ADR-010` |
 | 契约正本 | `https://github.com/Levango7/Levee/blob/master/contracts/ai-change/v1/README.md` |
 | 实施计划 | [`docs/plans/ai-change-p0-p1-2026-11.md`](../plans/ai-change-p0-p1-2026-11.md) |
@@ -83,6 +84,23 @@ OpsMesh 收到 Resolution 后只能校验、降级或拒绝，不能提升 LEVEE
 - 新增 Proposal outbox、LEVEE 服务身份和 Resolution 接收。
 - `feat/alert-resolution` 的未合并草案按 v1 契约收敛，不另起格式。
 - 前端删除“AI 自动执行”语义，展示提案/审批/Resolution。
+
+### 3.1 实施进度（2026-12-09 核对 main@9832ecdc）
+
+已落地（有代码与测试可指认）：
+
+| 改造项 | 证据 |
+| --- | --- |
+| `autoExecute` 撤销 | `internal/aiops/aiops.go:167-168` 传 true 直接返回 `ErrAutoExecuteRemoved`；字段注释标明"仅为兼容旧请求体解码保留" |
+| Proposal + outbox | `internal/aiops/outbox.go`；按租户配额与终态清理见 #220/#225 |
+| Resolution 接收 + LEVEE 服务身份 | `internal/controlplane/server_alert_resolution.go`：写端点要求 `levee:resolution` 作用域的 `om_` key，租户取自 key 而非请求头 |
+| 确定性变更提案 | #219 `mysql.replica_switch` 提案（工作流白名单、evidence/target 绑定、主机字符集校验） |
+| 实机验证 | `mysql-replica-governance-lab` 在 main 成功（run 47987747648，2026-12-08 04:35） |
+
+未完成：
+
+- 与 LEVEE ADR-010 的联合评审（本 ADR 状态因此仍为提议）。
+- 学习准入的人工策展链路（§6.2 `Resolution` 的 `learning_admission` 字段已定义，策展入口未实现）。
 
 ## 4. 契约使用方式
 

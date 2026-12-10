@@ -4,6 +4,8 @@
 
 管控通道采用 **自研 gRPC（direct + proxy）**。原蓝鲸 GSE 社区版底座已移出 MVP，降格为可选增强（见 `DELIVERY.md`）。
 
+> **产品边界**：AI 进入核心价值链，但不进入信任与执行权力的中心。AI 能力分层（L0–L3）、"AI 不得拥有的 7 项事项"与验收口径见 [`docs/ai-product-decision.md`](docs/ai-product-decision.md)。
+
 ---
 
 ## 架构概览

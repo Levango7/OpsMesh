@@ -325,18 +325,27 @@ func tenantIDFromGRPCContext(ctx context.Context) string {
 
 // Middleware extracts tenant from JWT and injects it into the request context.
 //
-// The middleware looks for the tenant ID in the following order:
-//  1. "X-Tenant-ID" HTTP header
-//  2. "tenant_id" claim from the JWT in the Authorization header (if authSecret is non-empty)
+// 取值顺序：
+//  1. "X-Tenant-ID" 头（网关注入模式，见 README「IAM 与租户隔离」路径 B）
+//  2. JWT 的 "tenant_id" 声明（authSecret 非空时）
 //
-// If neither is present, the tenant defaults to "default".
+// 两者同时存在且不一致时一律 403（ErrTenantConflict），不再"头静默覆盖 JWT"：
+// 头优先本身是网关注入模式的设计，但"已持有效 JWT 的调用方再改头"只可能是越权
+// 尝试或错配，两者都不该被当成合法身份放行。
+//
+// 两者都不存在时兜底 "default"（宽松模式）；严格模式见 RequireTenant。
 func Middleware(authSecret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID := extractTenantFromRequest(r, authSecret)
+			tenantID, err := extractTenant(r, authSecret)
+			if err != nil {
+				// 冲突不能走 default 兜底：那会把越权请求静默写进默认租户桶。
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			// Middleware 语义：无法确定租户时兜底 default（宽松模式）。
 			// RequireTenant 才是严格模式（无租户 403）——两模式差异由这里兜底
-			// 实现：extractTenantFromRequest 不再自带兜底，否则 RequireTenant
+			// 实现：extractTenant 不再自带兜底，否则 RequireTenant
 			// 的 403 分支永不可达（"stricter"宣称形同虚设，测试补齐时实测确认）。
 			if tenantID == "" {
 				tenantID = "default"
@@ -352,7 +361,11 @@ func Middleware(authSecret string) func(http.Handler) http.Handler {
 func RequireTenant(authSecret string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID := extractTenantFromRequest(r, authSecret)
+			tenantID, err := extractTenant(r, authSecret)
+			if err != nil {
+				httpx.WriteError(w, http.StatusForbidden, err.Error())
+				return
+			}
 			if tenantID == "" {
 				httpx.WriteError(w, http.StatusForbidden, "tenant: missing tenant identity")
 				return
@@ -392,27 +405,39 @@ func (m *Manager) QuotaMiddleware(resourceType ResourceType, amount int) func(ht
 	}
 }
 
-// extractTenantFromRequest extracts the tenant ID from headers and JWT.
-// 无租户身份时返回空串（兜底策略由调用方决定：Middleware 兜 default，
-// RequireTenant 拒绝 403）。
-func extractTenantFromRequest(r *http.Request, authSecret string) string {
-	// 1. Check X-Tenant-ID header.
-	if tid := strings.TrimSpace(r.Header.Get("X-Tenant-ID")); tid != "" {
-		return tid
-	}
+// ErrTenantConflict 表示 X-Tenant-ID 头与 JWT 的 tenant_id 声明互相矛盾。
+// 调用方必须拒绝请求：继续放行等于让持有 A 租户令牌的人读写 B 租户的数据。
+var ErrTenantConflict = errors.New("tenant: X-Tenant-ID 与 JWT tenant_id 不一致")
 
-	// 2. Try to extract from JWT using the auth package.
+// extractTenant 从请求中解析租户身份，并检测"头与 JWT 互相矛盾"的越权形态。
+//
+// 返回 (租户, nil)：正常，租户可能为空串（由调用方决定兜底或拒绝）。
+// 返回 ("", ErrTenantConflict)：头与 JWT 都非空且不相等，调用方必须拒绝。
+//
+// 保留"头优先"的合法场景：网关注入模式（路径 B）下请求不带本系统可验签的
+// JWT，此时 jwtTenant 为空，直接采用网关已认证的头值。
+func extractTenant(r *http.Request, authSecret string) (string, error) {
+	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
+	jwtTenant := ""
 	if authSecret != "" {
 		authHeader := r.Header.Get("Authorization")
 		if strings.HasPrefix(authHeader, "Bearer ") {
 			token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-			if tid := extractTenantFromToken(token, authSecret); tid != "" {
-				return tid
-			}
+			jwtTenant = extractTenantFromToken(token, authSecret)
 		}
 	}
 
-	return ""
+	switch {
+	case headerTenant != "" && jwtTenant != "":
+		if headerTenant != jwtTenant {
+			return "", ErrTenantConflict
+		}
+		return headerTenant, nil
+	case headerTenant != "":
+		return headerTenant, nil
+	default:
+		return jwtTenant, nil
+	}
 }
 
 // extractTenantFromToken parses a JWT token and extracts the tenant_id claim.

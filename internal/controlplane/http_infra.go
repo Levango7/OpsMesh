@@ -217,7 +217,11 @@ func (s *Server) tenantFromBearer(r *http.Request) (tenantID, userID string, rol
 	}
 	claims, err := authctx.ParseHSJWT(tokenStr, s.jwtSecret)
 	if err != nil {
-		return "", "", nil
+		// 本地 HS256 验签失败时，尝试网关 RS256 token——但只取租户声明。
+		// 用户/角色永远返回空：身份与权限由本地 RBAC 决定，网关不作为 IdP
+		// （docs/ai-product-decision.md §1「客户买权限与审计」、§4.4「不得扩大权限」）。
+		// 未配置 --jwt-public-key 时该函数直接返回空串，现有部署行为完全不变。
+		return s.gatewayTenantFromBearer(r), "", nil
 	}
 	return claims.TenantID, claims.UserID, claims.Roles
 }

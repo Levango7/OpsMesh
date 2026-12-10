@@ -159,7 +159,7 @@ func main() {
 	mux := http.NewServeMux()
 
 	// P0 HTTP 网关：devices/agents/cmdb/discovery 的 REST 端点（直连 store 层）。
-	// 鉴权走 tenant.Middleware（与 gRPC 拦截器同语义），在下文 handler 链统一包裹。
+	// 鉴权走 tenant.RequireTenant（严格模式，见下方 RegisterRoutes 调用点）。
 	advertiseAddr := cfg.AdvertiseAddr
 	if advertiseAddr == "" {
 		advertiseAddr = fmt.Sprintf("http://127.0.0.1:%d", cfg.HTTPPort)
@@ -177,7 +177,14 @@ func main() {
 			lgr.Infof(context.Background(), "task-svc 客户端已接入（netsec 任务下发，target=%s）", addr)
 		}
 	}
-	httpGateway.RegisterRoutes(mux, func(h http.Handler) http.Handler { return h })
+	// 业务路由的租户校验（严格模式）：RegisterRoutes 内部对 devices/agents/cmdb/
+	// discovery/provision-auto 逐个包 auth；bootstrap 三件（/install.sh、
+	// /bin/opsmesh-agent、/api/v1/provision/register）刻意不走 auth——agent 自举时
+	// 还没有租户身份，改由 provision token 完成租户归属。
+	// infra 路由（/health、/ready、/version、/metrics）留在 mux 外层，不包租户，
+	// 否则 kubelet 探针与 Prometheus 抓取会被 403。
+	requireTenant := tenant.RequireTenant(cfg.JWTSecret)
+	httpGateway.RegisterRoutes(mux, requireTenant)
 
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -203,12 +210,19 @@ func main() {
 		})
 	})
 	mux.Handle("/metrics", metrics.GetHandler())
-	mux.HandleFunc("/api/v1/catalog/topology", func(w http.ResponseWriter, r *http.Request) {
-		tenantID := r.URL.Query().Get("tenantID")
+	// catalog 业务面：租户身份取自上下文，不再接受 ?tenantID= 查询参数。
+	// 旧写法 `r.URL.Query().Get("tenantID")` 等于让调用方自报租户，与"身份由凭证决定"
+	// 相冲突；包上 requireTenant 后，tenantID 只能是 JWT/网关头校验后的值。
+	mux.Handle("/api/v1/catalog/topology", requireTenant(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tenantID, err := tenant.TenantIDFromContext(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "tenant: missing tenant identity"})
+			return
+		}
 		graph := cat.BuildTopology(tenantID)
 		writeJSON(w, http.StatusOK, graph)
-	})
-	mux.HandleFunc("/api/v1/catalog/nodes/", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	mux.Handle("/api/v1/catalog/nodes/", requireTenant(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Path[len("/api/v1/catalog/nodes/"):]
 		node, err := cat.GetNode(id)
 		if err != nil {
@@ -216,8 +230,8 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, node)
-	})
-	mux.HandleFunc("/api/v1/catalog/relations/", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	mux.Handle("/api/v1/catalog/relations/", requireTenant(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Path[len("/api/v1/catalog/relations/"):]
 		rels, err := cat.GetRelations(id)
 		if err != nil {
@@ -225,8 +239,8 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, rels)
-	})
-	mux.HandleFunc("/api/v1/catalog/impact/", func(w http.ResponseWriter, r *http.Request) {
+	})))
+	mux.Handle("/api/v1/catalog/impact/", requireTenant(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Path[len("/api/v1/catalog/impact/"):]
 		impact, err := cat.GetImpactAnalysis(id)
 		if err != nil {
@@ -234,7 +248,7 @@ func main() {
 			return
 		}
 		writeJSON(w, http.StatusOK, impact)
-	})
+	})))
 
 	// NOTE: /api/v1/devices/ catch-all 已由 gateway.RegisterRoutes 注册
 	// （handleDeviceDetail 处理 {id}/heartbeat|status|provision|metrics + CRUD）。
@@ -243,7 +257,8 @@ func main() {
 	handler = metrics.HTTPMiddleware(handler)
 	handler = ratelimit.Middleware()(handler)
 	handler = compress.Middleware()(handler)
-	handler = tenant.Middleware(cfg.JWTSecret)(handler)
+	// 租户中间件不再整链包裹：业务路由已由 requireTenant 逐个包裹，infra 路由
+	// （探针/指标）必须保持无租户可访问。此处保留位置说明，避免后来者又加回全局中间件。
 	handler = trace.HTTPMiddleware("github.com/Levango7/OpsMesh/device-svc")(handler)
 
 	httpServer := &http.Server{
