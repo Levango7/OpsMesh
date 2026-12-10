@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
@@ -132,6 +133,9 @@ func (s *SQLStore) GetUserErr(id string) (*User, error) {
 // 记 storefail 并原样返回（读失败）。
 func userScanErr(err error, u *User, roleIDsJSON *[]byte) error {
 	if errors.Is(err, sql.ErrNoRows) {
+		err = model.ErrNotFound
+	}
+	if errors.Is(err, model.ErrNotFound) {
 		return nil // 查无此人：与读失败分开
 	}
 	storefail.Record("store: 读用户失败: %v", err)
@@ -437,6 +441,8 @@ func (s *SQLStore) seedRBAC(ctx context.Context) error {
 				}
 			}
 		case errors.Is(qerr, sql.ErrNoRows):
+			fallthrough
+		case errors.Is(qerr, model.ErrNotFound):
 			// INSERT IGNORE：多副本同时首启时，后到者撞主键也不报错（保持原 upsert 的并发语义）。
 			if _, err := s.db.ExecContext(ctx,
 				// status 与 must_change_password 一并参数化（PG BOOLEAN 列不收字面量 1；MySQL 侧行为等价）。

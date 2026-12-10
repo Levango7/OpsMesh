@@ -27,6 +27,7 @@ import (
 
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // auditChainGenesis 链首行的 prev_hash（无前驱时使用）。
@@ -261,8 +262,13 @@ func (s *SQLStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerify
 	var boundary sql.NullString
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT archived_through_id, boundary_hash FROM audit_archive_meta WHERE id=1`).
-		Scan(&archivedThrough, &boundary); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("读取归档边界: %w", err)
+		Scan(&archivedThrough, &boundary); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			return nil, fmt.Errorf("读取归档边界: %w", err)
+		}
 	}
 	if archivedThrough.Valid {
 		res.ArchivedThroughID = archivedThrough.Int64
@@ -273,8 +279,13 @@ func (s *SQLStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerify
 	// 链头。
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT last_id, last_hash FROM audit_chain_head WHERE id=1`).
-		Scan(&res.ChainHeadID, &res.ChainHeadHash); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("读取链头: %w", err)
+		Scan(&res.ChainHeadID, &res.ChainHeadHash); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			return nil, fmt.Errorf("读取链头: %w", err)
+		}
 	}
 
 	// 取最近 limit 条链式行（倒序取再反转，保证窗口是「最新的一段」）。
@@ -356,6 +367,8 @@ func (s *SQLStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerify
 	case err == nil:
 		expectedPrev = prevHash
 	case errors.Is(err, sql.ErrNoRows):
+		fallthrough
+	case errors.Is(err, model.ErrNotFound):
 		// 在线段前无链式行：前驱可能已被保留策略归档，到归档表查同一条件。
 		var archID int64
 		errArch := s.db.QueryRowContext(ctx,
@@ -366,6 +379,8 @@ func (s *SQLStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerify
 			expectedPrev = prevHash
 			auditAppendNote(res, fmt.Sprintf("窗口前驱在归档段（id=%d）", archID))
 		case errors.Is(errArch, sql.ErrNoRows):
+			fallthrough
+		case errors.Is(errArch, model.ErrNotFound):
 			if res.LegacyRows > 0 {
 				auditAppendNote(res, fmt.Sprintf("存在 %d 条链前遗留行（迁移上线前写入，未纳入链）", res.LegacyRows))
 			}
@@ -606,6 +621,9 @@ func (s *SQLStore) auditArchiveMeta(ctx context.Context) (auditArchiveMeta, erro
 		`SELECT archived_through_id, boundary_hash, archived_rows FROM audit_archive_meta WHERE id=1`).
 		Scan(&m.ArchivedThroughID, &m.BoundaryHash, &m.ArchivedRows)
 	if errors.Is(err, sql.ErrNoRows) {
+		err = model.ErrNotFound
+	}
+	if errors.Is(err, model.ErrNotFound) {
 		return m, nil
 	}
 	return m, err
