@@ -33,6 +33,7 @@ var (
 // Payload is the complete v1 proposal; ContentDigest is computed by the caller.
 type AIChangeOutboxRecord struct {
 	TenantID       string          `json:"tenant_id"`
+	AlertID        string          `json:"alert_id,omitempty"`
 	Kind           string          `json:"kind"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	Revision       int64           `json:"revision"`
@@ -63,6 +64,10 @@ type AIChangeOutboxStore interface {
 	// ListAIChangeOutbox is a status projection: Payload is empty. Use
 	// AIChangeOutbox for one record when the worker needs the proposal body.
 	ListAIChangeOutbox(ctx context.Context, tenantID string, limit int) ([]*AIChangeOutboxRecord, error)
+	// LatestAIChangeByAlert returns the newest outbox record for one alert, or
+	// (nil, nil) when none exists. Alert detail uses it to show "result pending
+	// delivery" before a LEVEE resolution arrives. Tenant mismatch returns nil.
+	LatestAIChangeByAlert(ctx context.Context, tenantID, alertID string) (*AIChangeOutboxRecord, error)
 	// AcquireAIChangeLease atomically increments epoch only for an idle/expired record.
 	AcquireAIChangeLease(ctx context.Context, tenantID, kind, idempotencyKey, owner string, expiresAt time.Time) (*AIChangeOutboxRecord, error)
 	// ClaimNextAIChange leases the oldest due pending/retry/unknown record, or a

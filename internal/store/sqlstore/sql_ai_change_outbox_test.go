@@ -353,6 +353,7 @@ func TestSQLAIChangeOutboxMySQL(t *testing.T) {
 	testAIChangeOutboxConcurrentClaim(t, dsn)
 	testAIChangeOutboxTerminalCleanup(t, dsn)
 	testAIChangeOutboxCount(t, dsn)
+	testAIChangeOutboxAlertLink(t, dsn)
 }
 
 func TestSQLAIChangeOutboxPostgres(t *testing.T) {
@@ -366,6 +367,42 @@ func TestSQLAIChangeOutboxPostgres(t *testing.T) {
 	testAIChangeOutboxConcurrentClaim(t, dsn)
 	testAIChangeOutboxTerminalCleanup(t, dsn)
 	testAIChangeOutboxCount(t, dsn)
+	testAIChangeOutboxAlertLink(t, dsn)
+}
+
+// testAIChangeOutboxAlertLink 守护 alert_id 关联列与跨 Change 最新查询：
+// 按 tenant+alert 取最新一条，跨租户与缺失告警返回 nil。
+func testAIChangeOutboxAlertLink(t *testing.T, dsn string) {
+	ctx := context.Background()
+	st, err := NewSQLStore(dsn, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.DB().Close() })
+	if _, err := st.DB().ExecContext(ctx, "DELETE FROM ai_change_outbox WHERE tenant_id IN ('t-sql-alert','other-alert')"); err != nil {
+		t.Fatalf("clean alert-link rows: %v", err)
+	}
+	first := sqlOutboxFixture("t-sql-alert", "alert-link-1")
+	first.AlertID = "alert-1"
+	second := sqlOutboxFixture("t-sql-alert", "alert-link-2")
+	second.AlertID = "alert-1"
+	other := sqlOutboxFixture("other-alert", "alert-link-other")
+	other.AlertID = "alert-1"
+	for _, rec := range []*model.AIChangeOutboxRecord{first, second, other} {
+		if _, _, err := st.EnqueueAIChange(ctx, rec); err != nil {
+			t.Fatalf("enqueue %s: %v", rec.IdempotencyKey, err)
+		}
+	}
+	latest, err := st.LatestAIChangeByAlert(ctx, "t-sql-alert", "alert-1")
+	if err != nil || latest == nil || latest.IdempotencyKey != "alert-link-2" {
+		t.Fatalf("latest=%+v err=%v", latest, err)
+	}
+	if got, err := st.LatestAIChangeByAlert(ctx, "other-alert", "alert-1"); err != nil || got == nil || got.IdempotencyKey != "alert-link-other" {
+		t.Fatalf("cross-tenant latest=%+v err=%v", got, err)
+	}
+	if missing, err := st.LatestAIChangeByAlert(ctx, "t-sql-alert", "missing"); err != nil || missing != nil {
+		t.Fatalf("missing latest=%+v err=%v", missing, err)
+	}
 }
 
 // testAIChangeOutboxTerminalCleanup 守护 outbox 终态清理的 SQL 路径：

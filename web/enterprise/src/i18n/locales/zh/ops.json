@@ -302,7 +302,14 @@
     "resolution_rollback_not_needed": "无需回滚",
     "resolution_rollback_succeeded": "回滚成功",
     "resolution_rollback_failed": "回滚失败",
-    "resolution_rollback_partial": "部分回滚"
+    "resolution_rollback_partial": "部分回滚",
+    "resolution_delivery_pending": "结果待回传",
+    "resolution_delivery_retry": "回传重试中",
+    "resolution_delivery_sending": "回传中",
+    "resolution_delivery_delivered": "LEVEE 已接收，等待回执",
+    "resolution_delivery_failed": "结果回传失败",
+    "resolution_delivery_unknown": "结果状态未知",
+    "resolution_delivery_attempts": "投递次数"
   },
   "osopt": {
     "title": "OS 基础环境优化",

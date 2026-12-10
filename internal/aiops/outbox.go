@@ -52,6 +52,7 @@ func EnqueueChangeProposal(ctx context.Context, st store.AIChangeOutboxStore, ra
 	}
 	return st.EnqueueAIChange(ctx, &model.AIChangeOutboxRecord{
 		TenantID:       proposal.TenantID,
+		AlertID:        proposal.Source.AlertID,
 		Kind:           model.AIChangeKindProposal,
 		IdempotencyKey: proposal.IdempotencyKey,
 		Revision:       int64(proposal.Revision),
@@ -124,6 +125,7 @@ func (h *Handler) handleOutboxList(w http.ResponseWriter, r *http.Request, tenan
 // available to the delivery worker through the store interface.
 type outboxRecordView struct {
 	TenantID       string          `json:"tenant_id"`
+	AlertID        string          `json:"alert_id,omitempty"`
 	Kind           string          `json:"kind"`
 	IdempotencyKey string          `json:"idempotency_key"`
 	Revision       int64           `json:"revision"`
@@ -142,7 +144,7 @@ type outboxRecordView struct {
 
 func outboxRecordViewOf(record *model.AIChangeOutboxRecord, includePayload bool) outboxRecordView {
 	view := outboxRecordView{
-		TenantID: record.TenantID, Kind: record.Kind, IdempotencyKey: record.IdempotencyKey,
+		TenantID: record.TenantID, AlertID: record.AlertID, Kind: record.Kind, IdempotencyKey: record.IdempotencyKey,
 		Revision: record.Revision, ContentDigest: record.ContentDigest, Status: record.Status,
 		AttemptCount: record.AttemptCount, LeaseOwner: record.LeaseOwner, LeaseEpoch: record.LeaseEpoch,
 		LastError: record.LastError, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,

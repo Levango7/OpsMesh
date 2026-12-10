@@ -49,15 +49,19 @@ export const useAlertStore = defineStore('alert', {
         loading: true,
         loaded: false,
         error: '',
-        data: current?.data ?? null
+        data: current?.data ?? null,
+        delivery: current?.delivery ?? null
       }
       try {
         const d = await getAlertResolution(id)
+        const data = d && 'resolution' in d ? d.resolution : (d || null)
+        const delivery = d && 'delivery' in d ? d.delivery : null
         const ready = {
           loading: false,
           loaded: true,
           error: '',
-          data: d || null
+          data,
+          delivery
         }
         this.resolutions[id] = ready
         return ready
@@ -68,7 +72,8 @@ export const useAlertStore = defineStore('alert', {
           loading: false,
           loaded: false,
           error: message || t('error.alertResolutionFailed'),
-          data: current?.data ?? null
+          data: current?.data ?? null,
+          delivery: current?.delivery ?? null
         }
         throw e
       }

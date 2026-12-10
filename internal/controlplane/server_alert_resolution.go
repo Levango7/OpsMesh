@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
 	"github.com/Levango7/OpsMesh/internal/events"
@@ -13,6 +14,26 @@ import (
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
+
+// alertResolutionView is the read-only projection for the alert drawer when the
+// caller does not pin change_id. It carries the newest resolution plus the
+// delivery state of the newest outbox proposal, so the UI can distinguish
+// "no result received yet" from "result pending delivery".
+type alertResolutionView struct {
+	AlertID    string                 `json:"alertID"`
+	Resolution *proto.AlertResolution `json:"resolution"`
+	Delivery   *alertDeliveryView     `json:"delivery,omitempty"`
+	RecordedAt *time.Time             `json:"recordedAt,omitempty"`
+}
+
+type alertDeliveryView struct {
+	State          string    `json:"state"`
+	Attempts       int       `json:"attempts"`
+	LastError      string    `json:"lastError,omitempty"`
+	IdempotencyKey string    `json:"idempotencyKey,omitempty"`
+	Revision       int64     `json:"revision,omitempty"`
+	CreatedAt      time.Time `json:"createdAt,omitempty"`
+}
 
 func writeResolutionError(w http.ResponseWriter, status int, code, field, message string, retryable bool) {
 	paginate.WriteJSON(w, status, proto.ResolutionErrorEnvelope{
@@ -218,12 +239,36 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// Without change_id the alert drawer needs the newest result across all
-	// Changes. No receipt is a valid empty state, not a 404: 200 + null lets the
-	// UI distinguish "no result yet" from "alert not found / tenant mismatch".
+	// Changes plus the newest outbox delivery state. This mode returns the
+	// drawer projection (not the raw resolution) so the UI can show
+	// "result pending delivery"; the pinned change_id mode above keeps its raw
+	// response for the governance lab.
 	resolution, err := s.store.LatestResolution(id, tenant)
 	if err != nil {
 		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution store unavailable", true)
 		return
 	}
-	paginate.WriteJSON(w, http.StatusOK, resolution)
+	view := alertResolutionView{AlertID: id, Resolution: resolution}
+	if resolution != nil && !resolution.UpdatedAt.IsZero() {
+		recordedAt := resolution.UpdatedAt
+		view.RecordedAt = &recordedAt
+	}
+	if resolution == nil {
+		outbox, err := s.store.LatestAIChangeByAlert(r.Context(), tenant, id)
+		if err != nil {
+			writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "outbox store unavailable", true)
+			return
+		}
+		if outbox != nil {
+			view.Delivery = &alertDeliveryView{
+				State:          outbox.Status,
+				Attempts:       outbox.AttemptCount,
+				LastError:      outbox.LastError,
+				IdempotencyKey: outbox.IdempotencyKey,
+				Revision:       outbox.Revision,
+				CreatedAt:      outbox.CreatedAt,
+			}
+		}
+	}
+	paginate.WriteJSON(w, http.StatusOK, view)
 }

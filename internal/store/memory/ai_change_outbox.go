@@ -86,6 +86,28 @@ func (m *MemoryStore) ListAIChangeOutbox(_ context.Context, tenantID string, lim
 	return out, nil
 }
 
+func (m *MemoryStore) LatestAIChangeByAlert(_ context.Context, tenantID, alertID string) (*aiOutboxRecord, error) {
+	if tenantID == "" {
+		tenantID = model.DefaultTenantID
+	}
+	if alertID == "" {
+		return nil, nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var best *aiOutboxRecord
+	for _, record := range m.aiOutbox {
+		if record.TenantID != tenantID || record.AlertID != alertID {
+			continue
+		}
+		if best == nil || record.CreatedAt.After(best.CreatedAt) ||
+			(record.CreatedAt.Equal(best.CreatedAt) && record.IdempotencyKey > best.IdempotencyKey) {
+			best = record
+		}
+	}
+	return model.CloneAIChangeOutboxRecord(best), nil
+}
+
 func (m *MemoryStore) AcquireAIChangeLease(_ context.Context, tenantID, kind, key, owner string, expiresAt time.Time) (*aiOutboxRecord, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("lease owner is required")

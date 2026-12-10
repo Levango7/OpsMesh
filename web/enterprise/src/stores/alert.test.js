@@ -100,7 +100,8 @@ describe('useAlertStore', () => {
         loading: false,
         loaded: true,
         error: '',
-        data: resolution
+        data: resolution,
+        delivery: null
       })
     })
 
@@ -111,7 +112,19 @@ describe('useAlertStore', () => {
       await store.fetchResolution('a1')
 
       expect(store.resolutions.a1.data).toBeNull()
+      expect(store.resolutions.a1.delivery).toBeNull()
       expect(store.resolutions.a1.loaded).toBe(true)
+    })
+
+    it('解析投递状态', async () => {
+      const delivery = { state: 'pending', attempts: 2, lastError: '' }
+      getAlertResolution.mockResolvedValueOnce({ resolution: null, delivery })
+
+      const store = useAlertStore()
+      await store.fetchResolution('a1')
+
+      expect(store.resolutions.a1.data).toBeNull()
+      expect(store.resolutions.a1.delivery).toEqual(delivery)
     })
 
     it('失败时设置抽屉错误并向上抛出', async () => {
