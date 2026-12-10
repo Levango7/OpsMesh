@@ -6,7 +6,7 @@
       <div class="btnbar">
         <label class="field-inline">
           {{ $t('admin_console.log_level') }}
-          <select v-model="logLevel" @change="onLogLevelChange">
+          <select v-model="logLevel" @change="onLogLevelChange" :disabled="logLevelBusy" data-testid="admin-log-level">
             <option value="debug">debug</option>
             <option value="info">info</option>
             <option value="warn">warn</option>
@@ -57,7 +57,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import PageShell from '@/components/PageShell.vue'
-import { getAdminConfig, downloadDiagnostics, getStoreFailures, getServiceRouting, getServiceTraffic } from '@/api/admin'
+import { getAdminConfig, downloadDiagnostics, getStoreFailures, getServiceRouting, getServiceTraffic, setLogLevel } from '@/api/admin'
 import DataTable from '@/components/DataTable.vue'
 import Icon from '@/components/Icon.vue'
 import { Button } from '@/components/ui'
@@ -70,6 +70,8 @@ const storeFailures = ref({ total: 0, topOps: [], recentFailures: [] })
 const serviceRouting = ref({ domains: [] })
 const serviceTraffic = ref({ domains: [], window: '' })
 const logLevel = ref('info')
+const lastLogLevel = ref('info')
+const logLevelBusy = ref(false)
 
 const configJson = computed(() => JSON.stringify(config.value, null, 2))
 const failureCols = [
@@ -116,6 +118,27 @@ async function handleDownloadDiagnostics() {
     await downloadDiagnostics()
   } catch (e) {
     loadError.value = e?.message || t('admin_console.download_failed')
+  }
+}
+
+// 运行期日志级别切换：模板此前引用了未定义的 onLogLevelChange，
+// 切换实际无效；这里接线到 POST /admin/loglevel（权限 diagnostics:execute）。
+// 失败时回滚到上一个级别并把错误暴露给 loadError。
+async function onLogLevelChange() {
+  if (logLevelBusy.value) {
+    return
+  }
+  const next = logLevel.value
+  logLevelBusy.value = true
+  try {
+    await setLogLevel({ level: next })
+    lastLogLevel.value = next
+    loadError.value = ''
+  } catch (e) {
+    logLevel.value = lastLogLevel.value
+    loadError.value = e?.message || t('admin_console.log_level_failed')
+  } finally {
+    logLevelBusy.value = false
   }
 }
 
