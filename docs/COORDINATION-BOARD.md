@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  Dockerfile,CHANGELOG.md,docs/CLAIMS.md         <- opencode  (ttl=24h by opencode)
+  (无)
 
 TASKS:
   (无)
