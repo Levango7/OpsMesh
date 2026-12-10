@@ -120,16 +120,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  web/enterprise/src/views/AdminConsoleView.vue,web/enterprise/src/api/__tests__/api-usage.test.js,web/enterprise/src/views/__tests__/AdminConsoleView.spec.js <- qoder  (ttl=8h by qoder)
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：internal/aiops/capacity_forecaster.go,internal/aiops/capacity_forecaster_test.go（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/alertengine/lof.go,internal/alertengine/lof_test.go（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/notify/channels.go（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/notify/pagerduty.go,internal/notify/pagerduty_test.go（认领人 qoder，ttl 8h）
 ```
 
 ---
