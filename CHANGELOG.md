@@ -5,7 +5,22 @@
 > 当前最新已发布版本：`v0.18.0`（**tag 与产物于 2026-11-07 生成，发布提交 `f4e08f2`，Release 2026-11-07 08:58:06Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」）；切 tag 前置：该发布的 main 推送 CI run `42350616936` 全绿后才切 tag——让 tag 构建成为 `:f4e08f2` 的最后写者，`:f4e08f2` 与 `:0.18.0` 因此同 digest；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.18.0` 与 `:f4e08f2e76c5a93e325f1c35edf443080c713ceb` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析、Release 正文含「能力降级清单」**）。上一版 `v0.17.1`（**tag 与产物于 2026-11-03 生成，发布提交 `7315622`，Release 04:34:05Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」），tag 的 ci run 13/13 绿；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.17.1` 与 `:7315622` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析**。上一版 v0.17.0（**tag 与产物于 2026-11-02 生成，发布提交 `ddec516`，Release 02:17:09Z 上线、assets=5**；其 release run `41376901208` 红在「发布前回核」门禁自身把 `--pre-release` 当版本号的缺陷（`6a5364a` 修），产物 14/14 存在；**但 `opsmesh-binary`/`opsmesh-agent` 的 `:ddec516` 被同日 main 推送构建二次覆盖 ⇒ ⑤「同 digest」不成立，按 owner 裁定该 tag 不改写**，根治规则见下方 [0.17.1] 节）。上一版 v0.16.0（**tag 与产物于 2026-10-26 生成，发布提交 `267a104`，Release 00:00:44Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链「发布物回核」等 tag 的 ci run 收敛后自验通过、全 job 绿——TD-95 机制在 v0.15.0 首验后于本版复用成功**。上一版 v0.15.0（**tag 与产物于 2026-10-13 生成，发布提交 `5eba13f`，Release 17:22:00Z 上线、assets=5（双架构 tar.gz + SBOM + checksums）**；**发布链「发布物回核」首跑即绿——29m14s，期间按新逻辑等 tag 的 ci run 收敛到终态，无任何人工重跑**，这正是 TD-95 的交付判据。上一版 v0.14.0（**tag 与产物于 2026-10-13 生成，发布提交 `f4968bb`，产物回核 `PASS=8 FAIL=0`（含 14/14 镜像 `:0.14.0` 与发布提交同 manifest digest）**；其回核 job 的红是门禁自身缺陷、产物完好，见下方 [0.14.0] 与 release-notes 的更正说明）。上一版 v0.13.0（**tag 与产物于 2026-10-07 生成，并已通过发布物回核**：`deploy/scripts/verify-release-artifacts.sh 0.13.0` ⇒ `PASS=8 FAIL=0 UNVERIFIED=0`，含"14 个镜像的 `:0.13.0` 与发布提交 `c4d69b6…` 指向同一 manifest digest"这一项）。上一版 `v0.12.0`（2026-10-04 首次真实发布；此前 2026-10-03 曾把清单/Chart 钉到 0.12.0 却从未打 tag、GHCR 上也没有 0.12.0 镜像，按生产默认值安装的客户直接 ErrImagePull，见该节开头）。再上一版 `v0.11.0`（2026-10-01，可观测性语义收口 + 镜像级 SBOM 证据链 + 三域转正 + 许可合规工程化）、`v0.10.0`（2026-09-29，TD-60 阶段 2 收口）。第九轮（UI 覆盖面+六域接线）、第十轮（部署配置+pkg 测试+3 真 bug）、追加固化（BOM 剥离+CVE 修复）+ 前端 P0-P3 功能补齐均归入 v0.9.0 发布。
 
 
-## [Unreleased] — 2026-12-10（P0-1：LEVEE 投递支持 mTLS 客户端证书）
+## [0.18.1] — 2026-12-10（租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证）
+
+> 本版归集 `v0.18.0..cf898975` 共 **121 个提交**（23 feat / 10 fix / 55 docs / 13 test），
+> 下列 `###` 子节为本版归版的 73 个工作块（另含 `[Unreleased-主题]` 变体，合计 111 块）。
+> **版本号按补丁线发布（owner 决定），但变更规模为 minor 级**——详见 `docs/release-notes.md`。
+
+- **租户身份可验证性**：`pkg/tenant` 在 `X-Tenant-ID` 与 JWT `tenant_id` 冲突时一律 403，
+  不再静默头覆盖或降级 `default`；device/task 改 `RequireTenant` 并拆 infra/api 分层。
+- **11 服务 JWT 接线**：Helm `jwtEnvName` 3 → 11；此前 8 服务 `authSecret` 恒空。
+- **网关 RS256 租户凭证**：`--jwt-public-key` 配置后接受网关 token，仅取 `tenant_id`。
+- **AI/告警能力**：LEVEE mTLS 投递、相似告警去重、LOF 检测、PagerDuty、容量预测、
+  每租户 outbox 配额、副本切换 Proposal、告警处理结果展示。
+- **安全**：运行镜像 HIGH CVE 清除、控制面租户 fail-open 收口、base64 Strict、install 白名单。
+- **部署资产**：版本字面量全部 = `0.18.1`，`validate-deploy-assets.sh` 对账通过。
+
+### 2026-12-10（P0-1：LEVEE 投递支持 mTLS 客户端证书）
 
 - **租户身份可验证性（PR #226，commit `2fe0a811`）**：
   - `pkg/tenant`：`X-Tenant-ID` 与 JWT `tenant_id` 同时存在且不一致时一律 403，不再静默头覆盖或降级 `default`。
@@ -20,27 +35,27 @@
 - 验证：真实 TLS `httptest`（`RequireAndVerifyClientCert`）断言请求无 Authorization 头、acceptance 身份为证书租户；config 表驱动覆盖 http/https × production/lab × token/cert；LEVEE 侧真实进程实测证书 POST 200、`X-Tenant-ID` 不一致 403、无证书 403。
 - **边界**：证书签发/轮换 runbook 与客户端证书生命周期自动化未做；非 intake API 与 gRPC 仍需 bearer token。
 
-## [Unreleased] — 2026-12-10（控制面运行镜像补丁：glibc / util-linux CVE）
+### 2026-12-10（控制面运行镜像补丁：glibc / util-linux CVE）
 
 - 控制面运行镜像（`Dockerfile` runtime 阶段）在既有钉版安装后补一次 `apt-get upgrade -y`：bookworm 安全源已发布 glibc `CVE-2026-136270`（2.36-9+deb12u15）与 util-linux `CVE-2026-53613`（2.38.1-5+deb12u4）修复版，Trivy 因此把 `image` job 连续判红。
 - 做法与 `Dockerfile.agent` 的 S5 供应链补丁一致：逐包钉版容易漏掉同源依赖包（`bsdutils`/`libmount1`/`libuuid1`），统一 upgrade 后由 Trivy 作为最终判据。
 - 不改运行行为、入口、用户或健康检查；本地按同一命令序列验证各包升至修复版。
 
-## [Unreleased] — 2026-12-09（P0-4：告警结果待回传状态）
+### 2026-12-09（P0-4：告警结果待回传状态）
 
 - `ai_change_outbox` 新增 `alert_id` 关联列与 `(tenant_id, alert_id, created_at)` 索引（MySQL 044 / PG 006）；入队时从 Proposal 的 `source.alert_id` 写入，旧记录保持 NULL。
 - `GET /api/v1/alerts/{id}/resolution` 省略 `change_id` 时返回抽屉投影：`resolution` 之外增加 `delivery`（最新 outbox 的 `pending/retry/sending/delivered/failed/unknown`、次数与最后错误）；告警无回执但有 Proposal 时显示“结果待回传”，不把 ack/静默当成已解决。指定 `change_id` 的原始回执响应保持不变。
 - 告警页抽屉增加待回传/回传中/已接收待回执/回传失败/未知状态展示；仍为只读，不新增 AI 执行或审批边界。
 - **边界**：`delivery` 只反映 OpsMesh 到 LEVEE 的投递状态；审批与执行结果仍以 LEVEE Resolution 为准。
 
-## [Unreleased] — 2026-12-08（P0-2：告警处理结果只读详情）
+### 2026-12-08（P0-2：告警处理结果只读详情）
 
 - 扩展既有 `GET /api/v1/alerts/{id}/resolution`：`change_id` 变为可选。指定时保持原读回语义；省略时返回该告警跨 Change 的最新 LEVEE 回执，供告警详情展示；没有回执返回 `200 + null`，让 UI 区分“暂无结果”与告警不存在。跨租户 403、存储不可用 503。
 - 告警页新增“处理结果”抽屉：展示最终状态、告警结果、验证检查、回滚、审计验签、学习资格、执行统计与错误；明确提示 ack/静默不等于变更成功，没有回执时显示“尚未收到 LEVEE 处理结果”。
 - 保留 `POST /api/v1/alerts/{id}/resolution` 的 scoped service credential 约束：读接口复用既有 `alert:read`，不需要也不能写回执。
 - **边界**：本切片只做结果展示；LEVEE 投递待回传状态（outbox 与告警的关联）仍属 OPS-RES-P0-04，未在本批实现。
 
-## [Unreleased] — 2026-12-07（P0-5c：复制切换 Proposal 与端到端治理实验室）
+### 2026-12-07（P0-5c：复制切换 Proposal 与端到端治理实验室）
 
 - `/api/v1/aiops/propose` 新增 `replicaSwitch={targetHost,newPrimary}`：必须同时提供新鲜 `mysqlReplication` 证据且证据 `resource` 就是被切换目标；目标/新主须为 LEVEE 同款合法主机名、非空且大小写归一后不同，否则 422。复制拓扑纳入 Proposal ID，避免不同切换共享提案。
 - workflow 使用确定性的 `mysql.replica_switch`、`irreversible: true`、`confirm: "yes"` 和 LEVEE 强制的 `allow_irreversible: [mysql.replica_switch]`，风险强制 `high`，复用既有 LEVEE outbox；不再生成通用 `shell.exec`，rollback 固定为人工标记。
@@ -49,7 +64,7 @@
 - 实验室只在 GitHub-hosted Linux runner 上运行；LEVEE 的 local 通道在 Windows 上按设计拒绝执行命令，不在开发机伪装通过。artifact 保存 `proposal.json`、`governance-verification.json` 与 `governance-result.json`，不含密码/token/连接串。
 - 失败即判红：C 未跟随新主、relay 未排空、新主写入未被 C 收到、或 Resolution 回执不匹配，任一条件不成立都不会写出成功结果。
 
-## [Unreleased] — 2026-12-05（P0-5b：GitHub-hosted 三节点复制实验室）
+### 2026-12-05（P0-5b：GitHub-hosted 三节点复制实验室）
 
 - AWS 暂不使用，新增手动 `mysql-replication-lab` workflow：在 GitHub-hosted runner 上创建 A/B/C 三个 MySQL 8.4 容器，不占本机内存，不需要云账号。
 - 初始 GTID 复制后停止 C 的 SQL 线程，源继续写入形成真实 relay backlog；随后恢复线程并验证排空与 IO/SQL 健康。artifact 保存 backlog、原始状态与恢复结果，不含密码。
@@ -57,14 +72,14 @@
 - 实跑修复：B/C 先完成镜像初始化再启用 `super_read_only`，避免 root 初始化被 ERROR 1290 拒绝；复制使用 `SOURCE_SSL=1` 满足 `caching_sha2_password`；仅标量查询使用 `mysql -N`，避免状态字段丢失；失败时同时输出复制状态和容器日志。
 - **边界**：本切片不执行 failover、不调用 `mysql.replica_switch`，不声称 L2 审批执行或 Resolution 已完成；后续接入 Proposal 与 LEVEE 审批执行。
 
-## [Unreleased] — 2026-12-04（P0-5a：MySQL 复制延迟证据入口）
+### 2026-12-04（P0-5a：MySQL 复制延迟证据入口）
 
 - `/api/v1/aiops/propose` 新增可选 `mysqlReplication={rawStatus,resource,observedAt,expiresAt?}`，将真实 `SHOW SLAVE STATUS` 解析为 `mysql-replication-status/v1` 有界事实：Source/Replica 与 Master/Slave 别名、IO/SQL 线程、`NULL` 或数值延迟、relay 文件/位置/空间、GTID 集合与错误号。
 - 生成 `kind=metric`、`trust=machine_observed`、带 SHA-256 与过期时间的证据引用，复用既有 ChangeProposal 与高危 LEVEE outbox；证据仅在完整内容一致时去重，同 ID 冲突拒绝，多行/重复字段/混合别名 fail closed，调用方请求不被修改，过期证据仍显式拒绝。
 - 原始状态文本、`Master_Password` 等非白名单字段不进入 Proposal、outbox 或错误信息；响应中的 `mysqlReplication` 只包含有界事实。
 - **边界**：本切片只完成证据入口，未实现拓扑/历史变更引用、复制专用模板、三节点实验室、审批后切换/验证与 Resolution，不宣称 P1 端到端完成。
 
-## [Unreleased] — 2026-12-04（安全审查修复：用户租户隔离与安装脚本注入）
+### 2026-12-04（安全审查修复：用户租户隔离与安装脚本注入）
 
 - **用户写路径补齐租户隔离（P1）**：`approve/reject/update/delete` 此前只经 `requirePermission`（权限、不含租户），可用本租户管理员操作他租户账号；现与 `getUser` 同口径——非平台租户对他租户目标一律 404，平台租户保留跨租户管理；新增跨租户拒绝、同租户可用、平台可跨租户三组回归测试。
 - **安装脚本输入白名单**：`provision.InstallScript` 改为返回 `(string, error)`，`advertise` 仅接受不含引号、空白、`$`、反引号、反斜杠的 http(s) URL，`version` 拒绝换行等危险字符；非法配置硬失败，controlplane 与 device-svc 两个 `/install.sh` 调用点同步接线，避免 `ADVERTISE="%s"` 双引号命令执行与脚本头注释注入。
@@ -72,7 +87,7 @@
 - **清理**：删除 `internal/platform/tenant_test.go` 6 行空测试壳。
 - **来源与边界**：WorkBuddy 2026-12-03 审查经 main 复核后采信以上四项；PR #198 CI、前端 token 收敛、角色「不得高于自身」统一设计与文档/分支治理不在本批。
 
-## [Unreleased] — 2026-12-03（P0-3：LEVEE 投递 worker）
+### 2026-12-03（P0-3：LEVEE 投递 worker）
 
 - **复用已合并 outbox 基座**：不新增第二套表/迁移；worker 通过 `ClaimNextAIChange` 领取 `pending/retry/unknown` 或租约过期的 `sending` 记录，使用既有 TTL + fencing epoch 完成/失败回写，旧 owner/epoch 无法覆盖。
 - **真实 LEVEE 提交**：配置 `OPSMESH_AIOPS_LEVEE_ENDPOINT` + `OPSMESH_AIOPS_LEVEE_API_TOKEN` 后异步提交；请求带 `X-Tenant-ID`，响应必须匹配 proposal_id/revision/tenant/digest，否则按失败处理。2xx 的 Acceptance 只记 `delivered`，不表示审批/执行。
@@ -81,19 +96,19 @@
 - **前后端一致**：高风险 propose 响应增加 `delivery={id,state,attempts,lastError?}`；AIOps 页面展示投递状态与幂等记录 ID（outbox 状态查询仍走已合并的 `GET /api/v1/aiops/outbox`）。
 - **边界**：生产 mTLS claim 映射与 LEVEE `ApprovalManifest` 仍不在本切片；`delivery=delivered` 仅代表 LEVEE 返回合法 Acceptance。
 
-## [Unreleased] — 2026-12-02（AI P0-0 增量安全复核）
+### 2026-12-02（AI P0-0 增量安全复核）
 
 - **提案租户只认可信上下文**：`/aiops/propose` 无条件以 `X-Tenant-ID` 覆盖请求体自报租户，新增 tenant-a 头 + tenant-b 体的负例，禁止跨租户创建待审批任务。
 - **撤销生成路径的 autoExecute 残留**：`/aiops/remediate` 对 `constraints.autoExecute=true` 同样返回 `400 auto_execute_removed` 和迁移路径，且在调用模型前拒绝；提示词不再携带自动执行意图。
 - **风险与审批字段 fail-closed**：缺失、空白、未知模型风险统一归为 high，`RiskAssessment.ApprovalRequired` 恒为 true；常规只读命令仍可保持 low，避免审批噪音。
-## [Unreleased] — 2026-12-03（P0-2：统一 ChangeProposal 契约）
+### 2026-12-03（P0-2：统一 ChangeProposal 契约）
 
 - **双仓契约正本**：OpsMesh 与 LEVEE 共用 `ai-change/v1 ChangeProposal` schema/example，完成封闭字段、重复键、revision、目标环境、过期证据、路由和凭据材料校验；`proposal_digest=SHA-256(JCS(proposal))` 固定为 `a8c4f6db5dd3fc42b75ac8919553945d28e3397e1b8bae6e2b306432e03ce22e`，文件 SHA 与来源提交同步钉住。
 - **AI 输出不再是任务**：`SubmitRemediationProposal` 复用 #195 的确定性风险裁决，生成含真实 Alert/Evidence、目标、模型元数据、workflow/rollback 草稿的 Proposal，不再调用 `CreateTask`；缺证据、全拦截、过期和凭据材料均返回 422。高危路由 `levee`，其余 `opsmesh_local`，LEVEE 提交/重试尚未交付（outbox 基座见下一节）。
 - **幂等与证据**：Plan 持久化 `generatedAt`，同一份 Plan/Evidence 重试保持 `proposal_id` 与摘要稳定；Alert 只形成有界证据引用和摘要，不把原始日志、Params、stdout 或 Secret 放入提案。真实 builder 生成的 LEVEELang 已通过 LEVEE 解析器。
 - **前后端一致**：HTTP 与自动化规则共用同一 builder，前端提交真实 Alert，展示 `proposal_id`、摘要、路由、风险下限、证据/目标数和过期时间，不再映射 `tasks[]` 或伪造 `taskID`；中英文案同步，Vitest 验证防重入和零任务创建。
 
-## [Unreleased] — 2026-12-03（AI P0-1 第一刀：Proposal 持久化 outbox）
+### 2026-12-03（AI P0-1 第一刀：Proposal 持久化 outbox）
 
 - **复用唯一 Proposal 契约**：直接消费 main 上 #199 已合并的 `ai-change/v1` 类型、JCS 摘要、严格字段/语义/凭据校验与生成链，不再维护第二套实现；outbox 接收的提案必须 `route=levee`、`source.system=opsmesh`，且 `tenant_id` 与可信租户一致。凭据检测补上 JDBC DSN、`mysql -p`/`--password`、`Authorization: Bearer`、`PASSWORD=`/云厂商 key 赋值等常见形态，同时保留 `$ENV`/`${VAR}` 占位引用。
 - **双库持久化 outbox**：新增 MySQL 043 / PG 005 的 `ai_change_outbox`，以 `(tenant_id, kind, idempotency_key)` 唯一约束去重，同 revision+摘要重放返回 duplicate，不同内容返回 `idempotency_conflict`。MySQL 的租户与幂等键显式 `utf8mb4_bin`，避免大小写不敏感租户名互相命中。Memory、MySQL、PostgreSQL、MultiSchema 路由均实现同一语义；真实双库验证第二实例读回和并发只有一条原记录。
@@ -101,7 +116,7 @@
 - **创建/查询 API**：`POST /api/v1/aiops/outbox` 只把严格 v1 Proposal 落 outbox，重复返回 200、首次 201、冲突 409；`GET` 仅列可信租户记录，且列表是状态摘要、不读取/返回完整 payload（避免 100×1 MiB 放大），正文由 worker 按单条读取。请求体上限 1 MiB，租户不匹配 403，不调用 LEVEE、不创建任务，也没有 `autoExecute` 回退。
 - **边界**：本批只完成持久化 outbox 基座，尚未实现 mTLS、LEVEE 提交 worker、真实 5xx/超时重试、每租户配额/终态清理和跨产品 Change 去重验收；这些留在下一刀，不宣称完整 P0-1 或生产跨产品投递已完成。
 
-## [Unreleased] — 2026-12-02（AI 变更路径 P0-0 安全止血）
+### 2026-12-02（AI 变更路径 P0-0 安全止血）
 
 - **关闭 AI → 任务的执行旁路**：此前 `internal/aiops.ExecuteRemediation` 可把模型生成的 `RemediationPlan.Commands` 直接写成 `Status=pending` 的任务（agent 立即可领），`req.AutoExecute=true` 来自请求体 —— 等于"请求体即授权"；控制面 `automation_eval.go` 里另有一条完全绕过风险检查的直接下发路径。现在 AI 只有**一条**落地路径。
 - **新增确定性风险裁决器 `internal/aiops/risk.go`**：命令内容/类型/目标数由本地模式表判定（破坏性命令、无 WHERE 的数据变更、未指定目标、跨设备、命令数超限）；**模型给出的 `Safety.RiskLevel`/`RequiresConfirm` 只升不降** —— 模型把 high 写成 low 不得降级，模型说 low 也不能把确定性判定的高危降下来；命中禁止执行清单的命令**直接剔除**而非"标高危照发"（否则风险只是从"自动执行"换成"诱导人工点击"）。同时修正了原实现里 `RequiresConfirm=true` 反而要求 `AutoExecute=true` 才放行的逻辑倒置。
@@ -112,7 +127,7 @@
 - **新增防回归门禁**：`TestP0_04_NoAutoExecuteTrueInProductionCode`（源码扫描全仓生产代码，出现 `AutoExecute: true` 即判红）、`TestP0_01_NoDirectDispatchHelperRemains`（直接下发函数不得复活）、前端用例断言不再出现 `v-model="*autoExecute"` 与 `autoExecute: true`。共 9 条后端止血测试 + 9 条裁决器测试 + 前端 4 条用例。
 - **文档同步**：`docs/plans/ai-change-p0-p1-2026-11.md` §3 新增实施状态表（逐条对应验收与证据）、§2 缺口 1/2/3/6 标注已收口；`docs/ai-product-decision.md` 的 `autoExecute` 表述改为"已撤销"。OPS-UI-P0-01 的**告警详情页分区仍待实施**（属 P0-2）。
 
-## [Unreleased] — 2026-12-01（商业授权设备数上限真正生效 + 按环境拆分计数）
+### 2026-12-01（商业授权设备数上限真正生效 + 按环境拆分计数）
 
 - **授权设备数上限（`License.Devices`）从"只告知"变为"真执行"**：此前该字段只被解析、从无执行点（合同写"授权 N 台"，实际可纳管无限台，计价与交付脱钩）。新增 `internal/licensing` 包给出计数口径与闸门规则，`internal/controlplane/license_quota.go` 接线，执行点落在 agent 注册入口（`controlplane/grpc` 的 `Register`）——注册是**唯一新增已纳管设备**的入口。
 - **计数口径**：只算已纳管设备（`Managed=true`），退役设备不计入，跨全部租户按整个安装合并计算；网段发现产出的候选主机（`Managed=false`）**不计入**（发现 ≠ 纳管，避免"扫到 1 万台存活主机"就吃光配额）。
@@ -125,145 +140,145 @@
 - **并发正确性**：设备计数带 5s TTL 缓存以免 agent 批量注册打爆 DB；每次放行**乐观占用**一个名额，使同一窗口内的批量注册依次看到递增计数，不会整体越过上限，漂移由 TTL 过期后的重新统计自愈。
 - **测试**：`internal/licensing/quota_test.go`（14 用例：口径、乐观占位、TTL 缓存、nil 安全、环境拆分、未标注保守计入、候选不计入）、`internal/controlplane/grpc/license_quota_test.go`（9 用例：超限拒绝/重注册豁免/未达上限放行/降级开关/不限/未接线/环境盖章/覆盖 agent 自报/环境隔离）、`internal/controlplane/license_quota_test.go`（8 用例：限额取自凭据、按环境额度解析、社区版不限、强制开关、候选不计入、存量不被破坏、快照回显环境、默认环境回退）。原 `TestLicenseSnapshot_DevicesEnforcementIsDisclosed` 的"必须标注 false"断言按新契约改写；`upsert_callsites_test.go` 的设备列期望与 `dialect_test.go` 的 PG 迁移清单同步补列。
 - **文档同步**：`docs/license-decision-2026-10-03.md` §5.4 结论由"暂不强制"改为"已强制执行"并补执行口径表与环境维度；`docs/flag-matrix.md` §2.1 补新 flag 与执行要点；Helm chart 新增 `controlplane.environment`。
-## [Unreleased] — 2026-12-01（P0-1：ai-change/v1 Resolution 闭环）
+### 2026-12-01（P0-1：ai-change/v1 Resolution 闭环）
 
 - **2026-12-01 P0-1 Resolution 结果闭环**：新增 `POST /api/v1/alerts/{id}/resolution`，直接消费 LEVEE `ai-change/v1 ChangeResolution`，旧 `ReportResult` 经保守适配后也不再 404；ack/silence 状态机不变。按 `resolution_id/idempotency_key` 幂等，同键不同内容或同 Change 同 sequence 的不同回执返回 409，低 sequence 不覆盖当前值。RFC 8785/JCS `content_digest`、封闭 JSON Schema、重复键、执行计数、验证/回滚/学习不变量均在入库前校验；完整执行、验证、回滚、证据与审计 payload 通过 Memory/MySQL 042/PG 004/MultiSchema 持久化（顺排在设备环境迁移 041/003 之后）。只有执行成功、告警解决、验证通过且检查非空、无需回滚、审计已验证并具证据的结果才可学习；旧 success/workflow_id 仅生成不可学习的兼容回执。写入必须使用带过期和租户绑定的 `levee:resolution` 服务 API Key，普通用户 JWT 与 `alert:write` 不得伪造 LEVEE；生产 mTLS 证书 claim 映射仍未闭合。
 
-## [Unreleased] — 2026-11-30（AI 变更跨产品契约设计）
+### 2026-11-30（AI 变更跨产品契约设计）
 
 - **2026-11-30 AI 变更跨产品契约设计**：新增 `docs/adr/2026-11-30-ai-change-contract.md` 与 `docs/plans/ai-change-p0-p1-2026-11.md`，接受 LEVEE `contracts/ai-change/v1` 为唯一契约正本，明确 AI 只产出 Proposal、`autoExecute` 不再是授权、OpsMesh 复用原生任务审批而不复制 LEVEE 高危治理。仅在 OpsMesh 侧连接现有产品决策/计划入口与历史决议，不改执行代码；P0-0 安全止血和 P0-1 契约接线作为后续实施项。
 - 补齐实施默认值：生产 mTLS、复用 ChangeService REST、主 SQL outbox 租约、fencing epoch、人工评估/策展分权和证据分级出网，后续 P0 不再保留待拍板分支。
 
-## [Unreleased] — 2026-11-29（基础镜像 libzstd CVE 修复）
+### 2026-11-29（基础镜像 libzstd CVE 修复）
 
 - **2026-11-29 基础镜像 libzstd CVE 修复**：main push 的 `image / publish-image` 连续两次被 Trivy 判红，根因是 `debian:bookworm-slim` 的 `libzstd1=1.5.4+dfsg2-5` 命中 **CVE-2026-124851（HIGH）**，修复版为 `1.5.4+dfsg2-5+deb12u1`。runtime 在既有 PAM 补丁层定点安装修复版并清理 apt 索引；本地完整重建镜像后 `dpkg-query` 回读修复版；Trivy 0.70 按同一 HIGH/CRITICAL 门从镜像 tar 扫描，Debian OS 包与 Go binary 的漏洞数均为 0。
 
-## [Unreleased] — 2026-11-29（issue #151：RAG/提示词/知识库 SQL 持久化）
+### 2026-11-29（issue #151：RAG/提示词/知识库 SQL 持久化）
 
 - **2026-11-29 issue #151 — 三存储持久化与跨副本一致**：SQL 部署按主存储装配 RAG VectorStore、提示词 PromptStore、知识库 KnowledgeStore，dev/memory 保持原形态；MySQL 038–040 与 PG 002 建表，全部手写查询做方言占位符转换。RAG/知识库批量 Upsert 使用 Serializable 事务并校验租户 embedding 维度，修复半批写入、数值 metadata 过滤和时间/Citation 回读；RAG 应用侧精确余弦，知识混合检索改为读取完整受限候选后再排序，避免 topK*3 预截断丢掉最佳向量。候选集硬限 2000，超限显式报错；提示词读取错误可传播，DB 故障返回 500 而非 404/空成功。真 MySQL/PG CRUD、双副本读回、租户隔离、断库与竞态测试覆盖。
 
-## [Unreleased] — 2026-11-28（issue #150：AI 成本预算持久化硬限）
+### 2026-11-28（issue #150：AI 成本预算持久化硬限）
 
 - **2026-11-28 issue #150 — AI 成本预算持久化硬限**：新增 `ConsumeIfUnderLimit` 与真实用量 `AddUsage`，SQL 用 `REPEATABLE READ + FOR UPDATE` 行锁，Memory/MemoryStore 用互斥锁；控制面按主存储类型装配 SQL BudgetStore。付费预检每次读取最新 SQL 预算，Provider 返回后的真实 token 即使越限也原子入账，后续所有副本拒绝新消费；配置更新、告警去重与并发首插不再用陈旧快照覆盖用量。修复重启归零、跨副本丢失更新、越限请求永远停在限内快照及热缓存掩盖 DB 故障；负数/整数溢出与存储故障 fail-closed。真实 token 不做估算预留，不承诺并发在途请求绝不超额。新增先红后绿反例及真 MySQL 多管理器/并发告警/断库验证。
 
-## [Unreleased] — 2026-11-27（基础镜像 PAM CVE 修复）
+### 2026-11-27（基础镜像 PAM CVE 修复）
 
 - **2026-11-27 基础镜像 PAM CVE 修复**：main 的 `image / publish-image` 被 Trivy 判红，根因是 `debian:bookworm-slim` 自带 `libpam0g/libpam-modules/libpam-modules-bin/libpam-runtime` 命中 **CVE-2025-6020（4 个 HIGH）**。runtime 阶段定点升级到 Debian 修复版 `1.5.2-6+deb12u3` 并清理 apt 索引。本地重建镜像后用同一 HIGH/CRITICAL 门扫描：`opsmesh-pam-fix:test (debian 12.15) Vulnerabilities=0`，确认无高危/严重漏洞。
 
-## [Unreleased] — 2026-11-27（test：修正 Windows 超时取消测试的假绿）
+### 2026-11-27（test：修正 Windows 超时取消测试的假绿）
 
 - **2026-11-27 修正 `TestExecute_Timeout` 的 Windows 假绿**：上一版改用 `timeout /t 20 /nobreak`，但执行器走 `cmd /C`（`agent.go:1954`），测试进程 stdin 非控制台时 `timeout` 会立即报 `Input redirection is not supported` 退出（本机实测 0.05s，rc=1）——测试仍以「非零退出 + 耗时短」通过，实际未测取消路径。现 Windows 改用内置 `waitfor /t 20 OpsMeshTimeoutProbe`（非交互下真等 20s），并新增 2s 超时正样本：同一命令必须跑满 ≥1.5s，否则直接判红，防止未来再换回「立即失败」的命令造成假绿。Unix 分支保持 `sleep 20`。仅改测试，不动生产取消逻辑。
 
-## [Unreleased] — 2026-11-25（issue #157：Windows agent 超时取消测试可移植性）
+### 2026-11-25（issue #157：Windows agent 超时取消测试可移植性）
 
 - **2026-11-25 issue #157 — Windows agent 超时取消测试可移植化**：`TestExecute_Timeout` 原用 `sleep 2`（`cmd /C sleep` 在干净 Windows 上非原生命令、立即报错 ⇒ 测不到真取消路径），改为 Windows 用内置 `timeout /t 20 /nobreak`、Unix 用 `sleep 20`，使命令真实长运行、被中断时远小于 20s；阈值随 Windows taskkill 偶发开销放宽至 8000ms（远小于 20000ms 完成时间）。实测本机取消有效（亚秒，多次 PASS）。评估过 Windows Job Object 杀进程树，因 `AssignProcessToJobObject` 在「父进程已被纳入 Job」的环境 Access is denied、不可依赖而放弃，保留已验证的 taskkill 路径。仅改测试，不动生产取消逻辑。
 
-## [Unreleased] — 2026-11-26（审计：任务创建保留 path/content 与文件任务命令契约）
+### 2026-11-26（审计：任务创建保留 path/content 与文件任务命令契约）
 
 - **2026-11-26 任务创建契约修复**：`handleCreateTask` 此前未声明/透传 `path` 与 `content`，导致 TasksView 的文件任务丢目标路径和内容、服务任务丢服务名；同时所有类型一律要求 command，文件任务被误伤为 400。现两字段在普通与幂等创建分支均完整保留，command 仅对 shell/service 保持必填。新增文件任务、服务任务及幂等创建的字段保持回归测试；后端 Task 相关测试、前端 store/审批契约测试、vet/lint/gates 全过。
 
-## [Unreleased] — 2026-11-26（审计：agent 文件任务父目录符号链接逃逸修复）
+### 2026-11-26（审计：agent 文件任务父目录符号链接逃逸修复）
 
 - **2026-11-26 agent 文件任务路径防护**：`execFile` 的根目录白名单此前只做词法 `filepath.Rel`，允许根目录下指向根外的父目录符号链接绕过并写出界外。现改为解析真实父目录与真实根目录后再判包含关系；不存在的目标子目录保持原行为，根目录内合法目录链接不受影响。新增「父目录 symlink 逃逸拒绝 / 根内合法链接允许」双测试，Linux 容器先红后绿，本机与 Linux 的 agent 全量测试、vet/lint/gates 全过。
 
-## [Unreleased] — 2026-11-26（审计：task-svc 失败上报幂等去重）
+### 2026-11-26（审计：task-svc 失败上报幂等去重）
 
 - **2026-11-26 task-svc ReportResult 幂等去重**：memory 与 MySQL 的 `ReportResult` 此前对非零退出无条件 `retryCount++`，同一 claim_epoch 的重复失败上报（at-least-once 重试上报）会虚增重试次数、提前进入死信（maxRetries=2 时一次真失败+一次重复上报即死信）。现按 (taskID, claimEpoch) 去重：该 claim 已有失败记录则不再重复计重试/改状态，不同 claim 仍各自计数。新增两个先红后绿测试（重复上报只计一次、不同 claim 各计一次），task-svc store 全量测试、vet、gates 全过。
 
-## [Unreleased] — 2026-11-25（批次68：Trino/Go 模板补齐 + PG 高级运维项目章程）
+### 2026-11-25（批次68：Trino/Go 模板补齐 + PG 高级运维项目章程）
 
 - **2026-11-25 批次68 — Trino/Go 中间件模板补齐 + PG 高级运维项目章程**：internal/controlplane/presets/middleware_template_presets.go 新增 trino（分布式 SQL 查询引擎，docker/systemd，435/429/420）与 golang（运行时，1.22.5/1.21.12/1.20.14）两个预置模板；docs/projects/pg-advanced-ops-charter.md 登记 PostgreSQL 高级运维（扩展/自定义类型/MVCC 与表膨胀/分区/FDW/复制槽/逻辑复制/HA/监控 + PostGIS）立项书。
 
-## [Unreleased] — 2026-11-25（issue #171：Kafka 故障期事件总线事件丢失修复）
+### 2026-11-25（issue #171：Kafka 故障期事件总线事件丢失修复）
 
 - **2026-11-25 issue #171 — Kafka WAL 兜底接线**：`events.New` 的 kafka 分支按 `OPSMESH_KAFKA_WAL_DIR` 启用本地 WAL + 后台重放（at-least-once），broker 故障期事件落盘、恢复后重放，不再静默丢失；空（默认）保持无 WAL 向后兼容路径（newKafkaBus 及其钉版测试不变）。compose 控制面预建 nonroot 属主的 `/data/kafka-wal` 并挂持久卷，开箱即保护。已知折中：broker 硬中断期间同步 Publish 可能阻塞至超时再落 WAL（延迟而非丢数据）。真实 compose 故障注入复核：修复前故障期事件丢失、修复后经 WAL 重放送达，控制面免重启。
 
-## [Unreleased] — 2026-11-25（契约裁决：BB-01/BB-02/BB-04/BB-06 采用方案 A）
+### 2026-11-25（契约裁决：BB-01/BB-02/BB-04/BB-06 采用方案 A）
 
 - **2026-11-25 契约裁决 — 方案 A（保守）**：BB-01/BB-02/BB-04/BB-06 采用方案 A：v1 默认形状冻结，opt-in 信封 via page/pageSize；新端点必须用统一信封；破坏性变更走 v2。决策记录 docs/adr/2026-11-25-contract-decision.md。
 
 
-## [Unreleased] — 2026-11-24（issue #152：完整 compose 依赖故障与恢复一致性矩阵）
+### 2026-11-24（issue #152：完整 compose 依赖故障与恢复一致性矩阵）
 
 - **2026-11-24 issue #152 — 依赖故障与恢复一致性矩阵**：新增 `deploy/scripts/chaos-recovery-matrix.sh`（+ 离线 selftest + runbook），在真实 compose 栈对 MySQL/Redis/Kafka/网络分区做有界故障注入与恢复，钉「进程存活→有界降级→有界恢复→业务写读与数据一致性」全链；注入经 `ps -aq`+inspect 确认，杜绝在「未注入故障」的栈上空断言。实测四场景全 PASS，并记录三项发现：F-152-kafka-1（Kafka 故障期 bus 事件丢失，WAL 未接线、Publish err 被忽略；SQL 审计链独立不丢，恢复后新事件免重启送达）、F-152-healthz-1（/healthz 为深度检查、依赖断时 503，Helm 作 livenessProbe 会触发重启）、F-152-partition-1（network disconnect/connect 间歇丢失 compose 服务别名致 DNS 不收敛，须带别名重连）。本批只交付钻机与证据，不夹带产品修复。
 
-## [Unreleased] — 2026-11-22（批次74d：注册 5 个新 ops handler 路由）
+### 2026-11-22（批次74d：注册 5 个新 ops handler 路由）
 
 - **2026-11-22 批次74d — 修复 5 个新 ops handler 未注册的路由**：scheduler/webcontainer/datalake/env/diststorage ext 等 handler 已实现并测试通过，但 register*Routes 未在 Start() 中调用，导致前端/外部调用 404。本次在 Start() 中补齐注册调用，注册后 97/97 定义-调用对齐。
 
-## [Unreleased] — 2026-11-22（批次75：补齐 genuinely missing components — Azkaban/DolphinScheduler/WebSphere/WebLogic/LakeFS/Iceberg/Delta/Hudi/Rust/C/C++/.NET/PHP/pnpm/NuGet/Composer）
+### 2026-11-22（批次75：补齐 genuinely missing components — Azkaban/DolphinScheduler/WebSphere/WebLogic/LakeFS/Iceberg/Delta/Hudi/Rust/C/C++/.NET/PHP/pnpm/NuGet/Composer）
 
 - **2026-11-22 批次75 — 补齐 genuinely missing components**：Azkaban（27 actions：project/flow/execution/schedule/sla/monitoring）、DolphinScheduler（20 actions：project/workflow/task/schedule/monitoring）、WebSphere（22 actions：server/app/jvm/jdbc/monitoring）、WebLogic（22 actions：server/app/jvm/jdbc/cluster/monitoring）、LakeFS（24 actions：repo/branch/commit/tag/object/monitoring）、Iceberg（15 actions：table/snapshot/expire/rewrite/remove/compaction/partition/monitoring）、Delta（10 actions：table/history/vacuum/optimize/describe/detail/monitoring）、Hudi（9 actions：table/timeline/compaction/cleaning/clustering/monitoring）、Rust（13 actions：build/test/fmt/clippy/cargo）、C/C++（8 actions：compile/link/make/cmake/monitoring）、C#/.NET（9 actions：build/test/publish/nuget/monitoring）、PHP（8 actions：composer/monitoring）、pnpm（7 actions）、NuGet（6 actions）、Composer（7 actions）。
 
-## [Unreleased] — 2026-11-22（批次74：补齐 genuinely missing components — CouchDB/ScyllaDB/Ehcache/Logstash/Kibana/Fluentd/FluentBit/Zabbix/Nightingale/SkyWalking/Nagios）
+### 2026-11-22（批次74：补齐 genuinely missing components — CouchDB/ScyllaDB/Ehcache/Logstash/Kibana/Fluentd/FluentBit/Zabbix/Nightingale/SkyWalking/Nagios）
 
 - **2026-11-22 批次74 — 补齐 genuinely missing components**：CouchDB（32 actions：db/view/doc/index/replication/user/backup/monitoring）、ScyllaDB（58 actions：nodetool/cqlsh/keyspace/table/user/role/backup/snapshot/Scylla Manager）、Ehcache（13 actions：cache CRUD/stats/config/monitoring）、ELK 扩展（Logstash/Kibana/Fluentd/FluentBit 40 actions）、Monitoring 扩展（Zabbix/Nightingale/SkyWalking/Nagios 80 actions）。
 
-## [Unreleased] — 2026-11-24（批次81：前端 ops 视图格式化 + api-usage 账本清理 + 中间件模板守卫扩展 + PG 项目登记）
+### 2026-11-24（批次81：前端 ops 视图格式化 + api-usage 账本清理 + 中间件模板守卫扩展 + PG 项目登记）
 
 - **2026-11-24 批次81 — 前端 ops 视图格式化 + api-usage 账本清理 + 中间件模板守卫扩展 + PG 项目登记**：web/enterprise/src/views/{ETL,Governance,Lakehouse,Tuning}View.vue 格式化；api-usage 账本清理移除 stale pipeline.js|getRun 条目；中间件模板守卫扩展覆盖 oracle/ambari/cloudera/moosefs/juicefs；docs/projects 登记 PG 高级运维项目。
-## [Unreleased] — 2026-11-24（A3-3 UPSERT 方言化口径更正）
+### 2026-11-24（A3-3 UPSERT 方言化口径更正）
 
 - **2026-11-24 A3-3 口径更正**：上文批次66「能力边界」中仍写「`sql_abac_policy.go:80`、`sql_budget.go:175`、`UpsertControlplaneInstance` 三处仍写 MySQL 专有 upsert 语法，属 A3-3 范围，本批未方言化」——该表述已被本批覆盖：48 条真实 UPSERT 收口为 45 处通用 `Dialect.Upsert` 调用 + 3 个语义特例，PG 轨输出 `ON CONFLICT ... DO UPDATE`，MySQL 轨参数顺序与写后结果保持不变。「PG 下业务写入路径尚不可用」不再适用于这些 UPSERT 写路径。CI `build-test` 已接 `postgres:15` service 并以 `OPSMESH_TEST_PG_DSN` 跑真库集成，PG 分支不再只在本地验证；残余边界见 `docs/pg-dialect-a3-2-a3-3-plan-2026-11-23.md`。
 
-## [Unreleased] — 2026-11-24（issue #149：AI 内存存储并发安全）
+### 2026-11-24（issue #149：AI 内存存储并发安全）
 
 - **2026-11-24 issue #149 — VectorStore/KnowledgeStore 并发崩溃修复**：两个生产共享内存存储的全部 map 读写路径补 RWMutex；Upsert/Search/ListBySource 隔离 embedding、metadata 与 citation 的调用方可变引用，避免锁外回写。新增并发与 alias 回归测试；未修版本及去锁/去复制变异均转红，修复后两包普通测试与 `-race` 全绿。持久化与跨副本语义不在本批改变。
 - **2026-11-24 安全基线 — OpenTelemetry v1.47.0**：修复 govulncheck 可达的 GO-2026-6975/6974（baggage 内存放大与属性长度限制绕过），同步根模块及全部 OTel 子模块的传递依赖与第三方许可证清单；全仓构建、OTel/tlsutil/AI 测试、模块校验与许可证门禁通过，task-svc 的 Linux `-tags kafka` 构建复现通过。CI Go 1.26.11 高于标准库修复线 1.26.9，本机 Go 1.26.6 的标准库报告不冒充 CI 结果。
 
-## [Unreleased] — 2026-11-23（批次78：湖仓维护 + 批/流统一 job）
+### 2026-11-23（批次78：湖仓维护 + 批/流统一 job）
 
 - **2026-11-23 批次78 — 湖仓维护 + 批/流统一 job**：Iceberg/Delta/Hudi compaction/snapshot-expiry/orphan-cleanup/manifest-rewrite + 统一 JobRun 模型（与 EtlRun 共享） + /api/v1/lakehouse/* API（tables/maintenance/jobs/runs）。
 
-## [Unreleased] — 2026-11-23（批次77：ETL 服务）
+### 2026-11-23（批次77：ETL 服务）
 
 - **2026-11-23 批次77 — ETL 服务**：EtlJob/EtlRun 模型 + 内存存储 + 适配器（SeaTunnel/DataX/Sqoop/Spark/Airflow/Kafka Connect/Flink-CDC/Canal）+ /api/v1/etl/{jobs,runs} API + 重试/调度/日志。
 
-## [Unreleased] — 2026-11-23（批次76：数据治理平面）
+### 2026-11-23（批次76：数据治理平面）
 
 - **2026-11-23 批次76 — 数据治理平面**：新增 `internal/governance` 包（`DataRule`/`PiiPolicy`/`RetentionPolicy`/`CatalogAsset` 模型 + `GovernanceStore` 接口 + 内存实现 + 纯函数引擎）；DQ 规则 6 类（null/unique/range/regex/freshness/rowcount）+ PII 脱敏 5 类（email/phone/idcard/name/custom）+ 保留策略 3 动作（delete/archive/anonymize）+ 目录检索 + Atlas 血缘代理；API `/api/v1/governance/{rules,pii,retention,catalog,lineage}`，mutations task:write、reads task:read，租户隔离；保留 SQL 渲染与标识符校验；Atlas 未配置时 503。
 
-## [Unreleased] — 2026-11-22（批次75：大数据 sizing 调优引擎 + /data/tuning API）
+### 2026-11-22（批次75：大数据 sizing 调优引擎 + /data/tuning API）
 
 - **2026-11-22 批次75 — 大数据 sizing 调优引擎**：新增纯函数包 `internal/datatuning`（`NodeSpec`/`Profile`/`Recommend` + 确定性 YAML 与 Kafka properties 渲染；工作负载 `batch|streaming|olap|oltp|mixed`；每节点预留 1 核 + 2 GiB，YARN 内存比 batch/olap 0.80、streaming/mixed 0.70、oltp 0.75；HDFS 块大小超 100TB 用 256m、OLTP 64m、其余 128m；Hive Tez 容器、Spark executor/driver/shuffle、HBase memstore/filesize/handler、Kafka 分区/保留/线程按规格推导，夹取项写入 notes）。新增 `/api/v1/data/tuning/profiles|recommend|apply` API（查询 task:read、下发 task:write，租户隔离；dry-run 返回渲染文本，非 dry-run 下发系统任务，先 `cp -a` 时间戳备份再写 `/etc/<component>/conf/opsmesh-tuning.properties`；组件白名单 yarn|hdfs|hive|spark|hbase|kafka）。新增 sizing 单测与 API 契约测试。
 
-## [Unreleased] — 2026-11-22（批次74：对象存储生命周期 + HDFS 高级运维）
+### 2026-11-22（批次74：对象存储生命周期 + HDFS 高级运维）
 
 - **2026-11-22 批次74 — 对象存储生命周期 + HDFS 高级运维**：对象存储（MinIO/Ceph/FastDFS/S3/OSS/Azure Blob）生命周期运维，全部落地真实 `mc`/`radosgw-admin`/`ceph`/`fdfs`/`aws s3`/`ossutil`/`az` 命令；HDFS 高级运维 quota/snapshot/safemode/balancer/fsck/block report/decommission/namenode failover + YARN queue/app kill。
 
-## [Unreleased] — 2026-11-22（批次73：分布式存储运维）
+### 2026-11-22（批次73：分布式存储运维）
 
 - **2026-11-22 批次73 — 分布式存储运维**：MooseFS（master/chunkserver/metalogger/quota/snapshot/repair/rebalance）、JuiceFS（format/mount/fsck/gc/profile/quota/sync/warmup）、Lustre（MGS/MDS/OSS/client mount/quota/lfs/striping/pool）、BeeGFS（mgmtd/meta/storage/client mount/quota/ctl）、CephFS（mds failover/snapshot/scrub/repair）；diststorage ops 85 actions + 4 新部署模板 + DistStorageOpsView 9 tab。
 
-## [Unreleased] — 2026-11-22（批次73：分布式存储运维）
+### 2026-11-22（批次73：分布式存储运维）
 
 - **2026-11-22 批次73 — 分布式存储运维**：MooseFS（master/chunkserver/metalogger/quota/snapshot/repair/rebalance）、JuiceFS（format/mount/fsck/gc/profile/quota/sync/warmup）、Lustre（MGS/MDS/OSS/client mount/quota/lfs/striping/pool）、BeeGFS（mgmtd/meta/storage/client mount/quota/ctl）、CephFS（mds failover/snapshot/scrub/repair）；diststorage ops 85 actions + 4 新部署模板 + DistStorageOpsView 9 tab。
 
-## [Unreleased] — 2026-11-22（批次72：大数据集群辅助组件）
+### 2026-11-22（批次72：大数据集群辅助组件）
 
 - **2026-11-22 批次72 — 大数据集群辅助组件**：HBase HA（HMaster/region balance/compaction/snapshot/backup）、Hive HA（metastore/HS2 HA/failover/partition/table stats）、ZooKeeper ensemble（server add/remove/leader/follower/config/acl/snapshot/purge）、SolrCloud（collection/shard/replica/rebalance/backup/restore）、Oozie HA、YARN 队列/容量调度/公平调度、HDFS HA（namenode failover/ZKFC/JournalNode/safemode/quota/snapshot/balancer/fsck/block report/decommission）、Kerberos（KDC/principal/keytab/realm/krb5）、Ranger（policy/audit/user-sync/group-sync/service/plugin/tag/classification）、Knox（topology/service/ldap/ssl/gateway）、LDAP/AD（user/group search/domain info）、SSL/TLS（cert mgmt/truststore/keystore/protocol check）；新增 db_bigdata_ha_ops.go + db_bigdata_security_ops.go + db_ops.go 路由注册。
 
-## [Unreleased] — 2026-11-22（批次71：大数据 ops 从占位符升级为真实命令）
+### 2026-11-22（批次71：大数据 ops 从占位符升级为真实命令）
 
 - **2026-11-22 批次71 — 大数据 ops 从占位符升级为真实命令**：Ambari/Cloudera REST API（curl）、Hadoop HA（hdfs haadmin/yarn rmadmin/hdfs dfsadmin）、Kerberos（kadmin.local/kinit/klist）、Spark（spark-submit/spark-shell/spark-sql/yarn）、Flink（flink run/cancel/list/savepoint/sql-client）、Ranger/Atlas/Knox/Sqoop/Flume/Hue/Oozie/Zeppelin（REST/CLI）；db_hadoop_ext_ops.go 26 个 action 全部从 echo 升级为真实 hdfs/yarn/hive/hbase/solr/druid/nifi/impala/pinot/curl 命令。
 
-## [Unreleased] — 2026-11-22（批次70：大数据集群部署能力）
+### 2026-11-22（批次70：大数据集群部署能力）
 
 - **2026-11-22 批次70 — 大数据集群部署能力**：HDP/Ambari（集群/服务/配置/主机/蓝本/滚动重启/Kerberos/告警）、CDH/CDP（集群/服务/配置/主机/Parcel/滚动重启/升级/告警）、Hadoop HA（NameNode failover/ZKFC/JournalNode/HDFS quota/YARN queue/app kill）、Kerberos（principal/keytab/kinit）、Spark（submit/kill/app/history/sql/streaming/checkpoint/executor）、Flink（job/savepoint/checkpoint/taskmanager/web-ui/sql）、Hadoop 生态（Ranger/Atlas/Knox/Sqoop/Flume/Hue/Oozie/Zeppelin），12 个新部署模板；BigDataOpsView.vue 14 tab + i18n。
 
-## [Unreleased] — 2026-11-22（批次69：数据库运维场景全面补齐）
+### 2026-11-22（批次69：数据库运维场景全面补齐）
 
 - **2026-11-22 批次69 — 数据库运维场景全面补齐**：Wave 1 MySQL/MariaDB 63 actions（user/priv/role mgmt, schema/table/index DDL, slow query, InnoDB, GTID/binlog, process/kill, pt-osc, tablespace, HA/replication/GTID/semi-sync/group-replication/ProxySQL/MaxScale/PITR/orchestrator 24 actions）；Wave 2 TiDB/OceanBase 39 + Cassandra/ScyllaDB 55 + Pinot 30 = 124 actions；Wave 3a MongoDB 28 + Redis 25 + ES/OpenSearch 25 + MQ 30 = 108 actions；Wave 3b Neo4j/Nebula 30 + Milvus/Qdrant/Weaviate 40 + InfluxDB/TDengine/VM 30 + Hadoop/Hive/HBase/Solr/Druid/NiFi/Impala 28 + Apache/Tomcat/Jetty/OpenResty/Nginx 40 = 168 actions。合计新增 485 actions 跨 23 个 ops 文件。
 
-## [Unreleased] — 2026-11-21（批次68：Oracle 高级运维 + RAC/Data Guard/ASM/表空间/PDB/Flashback/分区/Net/权限/TDE/归档 + GIS）
+### 2026-11-21（批次68：Oracle 高级运维 + RAC/Data Guard/ASM/表空间/PDB/Flashback/分区/Net/权限/TDE/归档 + GIS）
 
 - **2026-11-21 批次68 — Oracle 高级运维**：RAC（节点/投票磁盘/ASM/SCAN/健康检查/GI）、Data Guard（switchover/failover/lag/reinstate/convert/broker/Active Data Guard）、ASM（diskgroups/rebalance/add-drop disk）、表空间（list/create/drop/resize/offline/online）、PDB/CDB（list/create/open/close/drop/save-state/plugin/unplug）、Flashback（query/table/database/enable/disable/restore）、分区（range/list/hash/interval/split/merge）、Oracle Net（listener/services/registration）、权限（priv/role grant/revoke）、事务隔离/锁/长事务/阻塞链、AWR/ASH/ADDM/执行计划、TDE、归档日志、统计信息、PITR；HA 工具模板（patroni/pgpool/pgbouncer/repmgr/postgis）；GIS/PostGIS 空间 ops；`DBOpsView.vue` 8 tab + `OracleOpsView.vue` + i18n。
 
-## [Unreleased] — 2026-11-21（批次67：PostgreSQL 高级运维 + PostGIS/GIS + 结构化监控 + HA 工具模板）
+### 2026-11-21（批次67：PostgreSQL 高级运维 + PostGIS/GIS + 结构化监控 + HA 工具模板）
 
 - **2026-11-21 批次67 — PostgreSQL 高级运维能力补齐**：扩展生命周期（list/install/upgrade/drop/info）、MVCC/bloat 诊断（bloat-estimate/vacuum/vacuum-full/analyze/autovacuum/freeze-age/reindex/dead-tuples）、复制高级（slots/publications/subscriptions/base-backup/WAL/PITR）、分区管理、FDW/外部表、自定义类型（enum/domain/composite）、PostGIS/GIS 空间 ops（postgis-check/spatial-columns/spatial-index/geometry-validate/transform/stats）、结构化监控（stats/locks/long-running/connections/cache-hit/replication-lag/wal/checkpoints）、HA 工具模板（patroni/pgpool/pgbouncer/repmgr/postgis）；新增 `DBOpsView.vue` 前端视图（8 tab）+ i18n。
 
-## [Unreleased] — 2026-11-20（批次66：P0-A3-1 方言地基——Dialect 接口 + PG 驱动装配 + 迁移双轨）
+### 2026-11-20（批次66：P0-A3-1 方言地基——Dialect 接口 + PG 驱动装配 + 迁移双轨）
 
 - **2026-11-20 批次66 — 方言接口 + PG 驱动装配**：`internal/store/sqlstore/dialect.go` 新增 `Dialect` 接口，屏蔽 MySQL / PostgreSQL 两族 SQL 差异——驱动名、DSN 专有参数（MySQL 需 `parseTime`/`clientFoundRows`，PG DSN 不认这些参数故原样透传）、占位符编号（`?` → `$1/$2/…`，字面量感知：字符串/标识符内的 `?` 不误转）、幂等插入（MySQL `INSERT IGNORE` ⇔ PG `ON CONFLICT DO NOTHING`）、迁移登记表 DDL、迁移语句锁等待上限、迁移串行化锁（MySQL `GET_LOCK`/`RELEASE_LOCK` ⇔ PG `pg_try_advisory_lock` 客户端循环等待）、当前库名查询、迁移文件 FS、老库补列开关、幂等 DDL/锁超时错误判定（MySQL 1050/1060/1061/1091 与 MDL 1205 ⇔ PG `ON CONFLICT` 与 55P03）、DDL 目标存在性核实、标识符引用字符。**MySQL 实现逐字节封装现状 SQL 文本**（`ConvertPlaceholders` 恒等），既有 MySQL 部署行为零变化。
 - **2026-11-20 批次66 — 装配与双轨迁移**：`NewSQLStore` 按 DSN scheme 推断方言（`postgres://`｜`postgresql://`｜`pg://` ⇒ PG，其余一律 MySQL），**函数签名不变**，调用方零改动；`internal/config` 的 Store 枚举新增 `postgres`，DSN 非空校验与 MySQL 同口径。新增 PG 轨迁移目录 `internal/store/sqlstore/migrations/pg/001_initial.sql`（语义＝一次建齐全库）：`migrations/`（MySQL）与 `migrations/pg/`（PG）双轨 embed，经 `fs.Sub` 削根后由 `Dialect.MigrationFS()` 下发，两轨互不干扰。**PG 轨建表集合与 MySQL 轨完全一致（64 = 64，双向差集为空）**——本次重做补入了 main 在 032–036 新增的 5 张表（`controlplane_instances`/`budgets`/`budget_alerts`/`abac_policies`/`abac_decision_logs`）与 3 条热路径索引（`idx_tasks_tenant_status_created`/`idx_tasks_status_claimed`/`idx_devices_tenant_retired_segment`）。
@@ -273,87 +288,87 @@
 
 - **能力边界（不得越界宣称）**：本批只到「结构就位 + 方言接口」，**PG 下的业务写入路径尚不可用**——`internal/store/sqlstore/sql_abac_policy.go:80`（`ON DUPLICATE KEY UPDATE version=version+1`）、`internal/store/sqlstore/sql_budget.go:175`（`ON DUPLICATE KEY UPDATE daily_limit=…`）、`internal/store/sqlstore/sql.go` 的 `UpsertControlplaneInstance` 三处仍写 MySQL 专有 upsert 语法，属 A3-3 范围，本批未方言化；MySQL 轨行为不受影响。已知且刻意保留的语义分歧两处：`ci_items.ci_attrs_text`（MySQL 生成列，PG 无等价物）与 `schema_migrations`（两侧均由 Go 侧方言 DDL 建，不入迁移文件）。
  (feat(db): PostgreSQL 高级运维 + PostGIS/GIS + 结构化监控 + HA 工具模板)
-## [Unreleased] — 2026-11-20（批次66：auth 双栈 r2 复验）
+### 2026-11-20（批次66：auth 双栈 r2 复验）
 
 - **2026-11-20 批次66 — auth 双栈 r2：G1-G9 全 PASS、矩阵 30/30**：在真实 controlplane + auth-svc + 真实 MySQL 8 + Redis 7（基线 `main@c2bcd884`，修复 `256d759c`）上复跑 §3.1 九项门禁，**9 PASS / 0 FAIL / 0 NOT-DONE**，round-1 A–E 矩阵 **30/30 PASS**，拆除干净、无产品代码改动：G1 严格解码 `duplicates=[]` 且只发 `roleIDs`；G2 users 键集对齐、`alias_hits=[]`；G3 首登改密后顶层与嵌套 `mustChangePassword` 均为 false；G4 种子 admin login 与 `/me` 的 `tenantId` 均为 `default`；G5 `docker compose -f docker-compose.mysql.yml config` 退出 0（`mysql-master` 单端口块）；G6 两侧 schema 以表形状独立（`opsmesh_auth` 有 `user_roles`/`role_permissions`，`opsmesh` 无）；G7 Redis 会话吊销生效（登出 `sessionRevocation=revoked`、旧 token 401）；G8 `cutover-migrate` 建号 + OTP + 独立影子登录 200；G9 名册 `admin` 0 行、非注释条目 1、loader `count=1`、含 admin 名册启动 fail-fast。**门禁命令校正**：G6 弃用失效的 `must_change_password` 判别列（两侧 schema 现均有），改查 `user_roles`/`role_permissions` 表形状；G9 弃用 `wc -l`（会计入 `cutover-migrate` 注释头），改 `grep -v '^#' | grep -c .`。**11-25 判定**：50/50 按请求随机切流维持 **NO-GO**（比例开关无代码读取、两侧会话不可跨侧）；名册批次 A（1 个非 admin 用户）为 **conditional GO**，剩余前置为 OTP 交付 + 目标环境影子登录、Redis 撤销启用、7 天基线冻结、回退演练完成，任一未满足即 HOLD。全文 `docs/auth-dualstack-rehearsal-2026-11-19-r2.md`；`docs/projects/TD-60-cutover-schedule.md` 新增「2026-11-20 r2 复验结果」并校正 §3.1 G6/G9。
 - **验证**：`go build ./...` 退出 0（docs-only，代码零改动）；`python scripts/coord-gate.py` 板面计数见本批回执；两文档 Markdown 表格列数一致性检查通过。
 
-## [Unreleased] — 2026-11-19（批次65b：auth 契约对齐 + compose 修复）
+### 2026-11-19（批次65b：auth 契约对齐 + compose 修复）
 
 - **2026-11-19 批次65b — auth 契约对齐（重复键 / 别名 / 租户 / 过期字段）**：①登录响应去除重复 `roleIDs`/`roleIds`，只保留规范名 `roleIDs`（严格解码器不再因同对象出现等价键而拒绝）；②`GET /api/v1/users` 列表严格对齐 controlplane 形状——逐项只输出 `toPublicUser` 契约字段，删除 `role_ids`、`created_at`（protobuf `{"seconds":…}` 对象）、`must_change_password` 三组旧拼写别名，`createdAt` 恒为 RFC3339 键（proto 空值回退零值时间）；③change-password 成功后重新读库刷新嵌套 `user`，`mustChangePassword` 不再残留改密前快照（读失败就地置 false 兜底，改密成功不因回读失败变 5xx）；④种子 admin 显式写入 `tenant_id=DefaultTenantID`，登录响应 `tenantId` 与 `/auth/me` 同口径归一（消除 `""` vs `"default"` 字节级不一致），store 新增 `DefaultTenantID` 常量、网关 `defaultTenantID` 改为引用它；⑤`docker-compose.mysql.yml` 合并重复的 `ports`/`environment` 键（三实例端口保持 3306/3307/3308）。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .`（空）全绿；`services/auth-svc` 包全量 `go test ./... -count=1` 全绿；`go test ./internal/controlplane/ -run "AuthLogin|AuthUsers|AuthTest|Proxy" -count=1` 全绿；`go test ./...` 全绿（零 FAIL）；`docker compose -f docker-compose.mysql.yml config` 退出 0（仅 `version` 过期提示）。
 
-## [Unreleased] — 2026-11-19（批次65a：首日验收证据 + ABAC 四项修复）
+### 2026-11-19（批次65a：首日验收证据 + ABAC 四项修复）
 
 - **2026-11-19 批次65a — auth 双栈预演 22/22 PASS（随机 50/50 判 NO-GO → 名单式二值切换）**：真实 controlplane（`--store=mysql`）+ auth-svc（`AUTH_SVC_STORE_TYPE=sql`）同 MySQL 双库跑通 A–E 五组共 **22 项**（本地基线、直连 auth-svc、users 分页与租户隔离、管理面保持本地、名册代理 login/me/logout 与停用恢复），**0 FAIL**，拆除干净。证据显示 `AUTH_SVC_PROXY_RATIO` 无任何 Go 代码读取（仅 `internal/controlplane/svcproxy/proxy.go:93` 注释）、两侧用户/会话存储分属 `opsmesh` 与 `opsmesh_auth` 不可跨侧、auth 契约仍有重复键/别名缺陷，故 11-25「50/50 随机切流」判 **NO-GO**，改为**名册门控的二选一批量切流**（方案 C/D，conditional GO）：同一用户全走一侧、逐批观察、逐批可摘。全文 `docs/auth-dualstack-rehearsal-2026-11-19.md`；`docs/projects/TD-60-cutover-schedule.md` 新增 §3.1 G1–G9 修复门禁（11-24 逐条签字，未过则 11-25 HOLD 不写名册），日历只改 auth，task/device 日期不变。
 - **2026-11-19 批次65a — M4 soak S0（本地 shadow 机制校验，非生产 soak）**：隔离 compose 项目 `abacsoak`（MySQL 13307 / Redis 16380）上以真实 Ed25519 签名 bundle（key `k1`、TTL 24h）与真实 controlplane/agent/task-svc 跑 24 个真实 `shell` 任务：决策上传 **24 条全部落库**（shadow 12 次 allow / 12 次 deny，语义 **12/12** 正确），bundle 轮询 **304 率 99.12%**，决策上报 **p50 26s**，`scripts/abac/soak-report.py` 日报与预期一致。文档明确标注单机合成流量，数字**不构成** D8/D9/D13 晋级依据。全文 `docs/abac-soak-s0-2026-11-19.md`。
 - **2026-11-19 批次65a — ABAC 四项修复**：①`policy-create` 支持 `effect=allow|deny`——新增 `abacNormalizeEffect`（缺省/空白→allow、大小写不敏感、未知值 400，鉴权后校验不以 400 泄露策略字段），此前恒写 `allow` 导致 deny 策略无法经 API 创建；deny 走 `abac_engine` 的 deny-overrides 语义。②agent `ClaimTask` 收到 gRPC `NotFound`（空队列）映射为空闲 `(nil,nil)` 并降为 debug 日志，由 ticker 退避，不再每秒一条 ERROR 掩盖真实错误。③`--abac-bundle-enabled` 但注册响应未下发 per-agent HMAC 密钥、本机无 `agent.key`、也未配 `--grpc-signature-key` 时注册**明确失败**，拒绝以空密钥启动 ABAC HTTP 通道（消除持续 401 + 无限积压的静默降级）。④`ABACDecisionReporter.Stats()` 增补 `LastFlushAt`/`LastError`——仅在真实发送批次后更新、成功清空错误、空缓冲不更新，供 soak 看板与告警直接消费。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .`（空）全绿；`go test ./internal/controlplane/ -run "ABAC"`、`go test ./internal/agent/ -run "ABAC|TaskIdle"` 与两包全量 `-count=1` 全绿；`gosec -quiet -fmt json ./...` HIGH=2（均为 `internal/controlplane/service_proxy.go` G704 SSRF taint，CI `-exclude` 已含 G704 豁免；MEDIUM 70 / LOW 72）；前端 `npx eslint src` + `npx vitest run`（81 files / 1423 tests）+ `npm run build` 通过；`python scripts/coord-gate.py` active=2 / issues=3 / conflict=0 / blocked=0（3 条均为早前批次过期 CLAIM，与本批无关）。
 
-## [Unreleased] — 2026-11-18（批次61-63：TD-60 auth 切流准备 + v1 契约测试 + 门禁修复）
+### 2026-11-18（批次61-63：TD-60 auth 切流准备 + v1 契约测试 + 门禁修复）
 
 - **2026-11-18 批次61 — TD-60 auth 切流准备（users 分页对齐 / 非 active 登录 401/403 语义一致 / 管理面保持本地）**：auth-svc 的 `GET /api/v1/users` 对齐 controlplane 契约（TD-60 A-3）——非 default 租户调用方仅见本租户用户、平台租户保留全量视图；任一 `page`/`pageSize` 存在时返回 `{users,total,page,pageSize,hasMore}`，两参数缺省保持旧 `{users:[…]}` 形态（`pageSize` 单独存在不触发，page 缺省 1、pageSize 缺省 20/上限 200、非整数 400）。登录语义对齐 controlplane（A-2）：口令校验通过但账号非 active 时返回 403 + 与 controlplane 逐字一致的文案（`account pending admin approval`/`account disabled`/`account registration rejected`，gRPC 面 `PermissionDenied`），状态检查严格置于口令校验之后——未持正确口令的调用方仍统一 401，不引入用户名枚举。controlplane 服务代理对 `/api/v1/auth-svc/users|roles|permissions` 明确返回 `404 {"error":"management plane is local"}`（A-1：v1 管理面保持在 controlplane 本地，不再被 blanket 改写后由 auth-svc 回裸 404），auth 域仅会话/认证子路径（login/logout/refresh/register/change-password/me）参与改写转发。新增 `services/auth-svc/internal/http/gateway_td60_auth_test.go`、`internal/controlplane/td60_auth_management_proxy_test.go`。
 - **2026-11-18 批次62 — v1 默认形状契约测试**：新增 `internal/controlplane/contract_v1_test.go`，直接调用真实 handler 钉住 tasks（裸数组，`pageSize` 单独存在仍是裸数组）/devices（segment 分组对象，`page` 或 `pageSize` 均触发信封）/agents（裸数组 + 元素键）/users、tenants（`{users|tenants}` 容器、无 `data` 键，`pageSize` 单独存在不触发）的默认形状与 opt-in 触发矩阵，顶层键集合增删改即红。`docs/api-versioning-policy.md` §4 按实测形状校正（补齐契约测试引用，标注 `contract_v1_test.go` 为可执行事实源）。
 - **2026-11-18 批次63 — MemoryBudgetStore 租户裁决登记（HEAD 门禁红点修复）**：`internal/cost/memory_budget_store.go::MemoryBudgetStore` 补入 `tenantStoreVerdicts`（tenant-field：budgets/alerts map 以 tenantID 为键、`TokenBudget`/`BudgetAlert` 带 `TenantID`、`GetBudget`/`ListAlerts` 按租户直取）；`TestTenantStoreVerdictsComplete` 由 FAIL（判决表外新 store）转 PASS，未削弱既有判据。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .`（空）全绿；`go build -tags kafka ./...` 通过；`go test ./...` 全绿（零 FAIL）；`gosec -quiet -fmt json ./...` HIGH=2（均为 `internal/controlplane/service_proxy.go` G704 SSRF taint 告警，CI `-exclude` 已含 G704 豁免；MEDIUM 70 / LOW 72）；前端 `npx eslint src` + `npx vitest run`（81 files / 1423 tests）+ `npm run build` 通过；本地 CGO `-race` 定向（`internal/controlplane -run "ContractV1|AuthManagement|Proxy"` 与 `internal/gates` 全包）无 DATA RACE；`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0（p0=0/p1=0/p2=0，31 条基线抑制）；`python scripts/coord-gate.py` active=3 / issues=0 / conflict=0 / blocked=0。
 
-## [Unreleased] — 2026-11-18（批次60：交付日历）
+### 2026-11-18（批次60：交付日历）
 
 - **2026-11-18 批次60 — 交付日历（2026-11-19→2027-01-20，63 天逐日计划；TD-60 与 M4 soak 防撞车：shadow 延至 12-04，enforce 12-07→12-11）；每日/每周固定门禁；6 个签字点。**：新增 `docs/projects/delivery-schedule-2026-11-19.md`——一天一行的逐日日历（2026-11-19 → 2027-01-20 共 63 天），每格含主块/次块/闸门/回退杠杆；TD-60 auth→task→device 切流与 ABAC M4 放量共用一条时间线：M4 shadow 由计划 7 天延长到 12-04（避开 auth 100% 观察窗 11-30–12-04），enforce 阶梯 12-07→12-11（1 台→5%→25%→50%→100%，限 `segment=prod-edge-a` ≤40 台），S/E 阶段编号与 soak 计划 D-day 的换算差异记录在 §8；每日固定动作（日检 + soak 日报，09:00 UTC 截数）与每周固定动作（分片 `-race`、门禁复跑、切流点检）写成固定清单；6 个 owner 签字点（S2 12-04 shadow 评审、enforce 阶梯收口、auth/task/device 各域 Go/No-Go 与 100% 收口）；另有缓冲日与空档 backlog，保证等观察窗时不引入新的高风险变更。门禁/排期校准基线：`p0=0 p1=0 p2=0 known=31 stale=0`（2026-11-18 实跑，Go/No-Go 当天必须重新冻结）。同步在 `docs/projects/README.md` 的 TD-60 行与「关联文档」挂接本日程。
 - **验证**：`python scripts/coord-gate.py` lead=kilo active=1 tasks=0 issues=0 conflict=0 blocked=0；`go build ./...` 退出 0（docs-only，代码零改动）；交付日历（12 张表）、README、CHANGELOG 表格列数一致性抽查通过。
 
-## [Unreleased] — 2026-11-18（批次59：决策落地）
+### 2026-11-18（批次59：决策落地）
 
 - **2026-11-18 批次59 — 决策落地（M4 soak 计划 / 全站强制暂不启用 / TD-60 排期 / API 稳定性政策 v1 / soak 报表工具）**：新增 `docs/projects/abac-m4-soak-plan.md`——owner 批准「先 7 天 soak，再按设备属性选择器从 shadow → enforce 逐步放量」，默认仍为 `off`；D0 冻结参与池（预发 `segment=staging` 12 台全程 shadow、生产金丝雀 `segment=prod-edge-a` 40 台），D1–D7 每日 09:00 UTC 记录在线回传 p95 ≤30s、deny/error 可解释性、`shadow:` 行占比、distinct bundle 与任务 `abac denied:` 抽样，D8 评审门后 D9–D13 按冻结 cohort（1→2→10→20→40 台）放量；任一晋级门失败即停在当前阶段，必要时回滚 `shadow`/`off`。**ABAC 全站强制确认暂不启用**（owner 决策逐字记录于章程 §10.3 与 soak 计划 §0）：只有 RBAC→ABAC 策略基线完成且关键路径 shadow would-deny <1% 时才重新评估；本批不扩大服务端 `--abac-enforce` 白名单。新增 `docs/projects/TD-60-cutover-schedule.md`——auth→task→device 逐域串行排期（2026-11-19 起约 8~9 周），含事实边界表、Go/No-Go 前置 P1–P11、50/50 观察点与 100%/删除前后阶段门、逐域回退触发与精确开关动作；task agent gRPC 适配层（`rpcAgentService`）与 device federation/D-1~D-3 明确列为切流硬前置。新增 `docs/api-versioning-policy.md` v1——默认响应形态（字段名/类型/顶层容器/状态码/错误体）冻结、opt-in 分页信封为唯一向前路径、新增字段允许而改/删/重命名需 v2、弃用须 `Deprecation`/`Sunset` 且最短 2 个 minor release 或 90 天（取长）。新增 `scripts/abac/soak-report.py` + `scripts/abac/README.md`——只读日报工具（仅发固定 `SELECT`，密码走子进程 `MYSQL_PWD`），输出每日 allow/deny、shadow 行、上传 lag p50/p95、distinct bundle、error-ish deny TopN，可选抓取 `/metrics` 的 abac 计数器；`--print-sql` 供审计、`--help` 与 `--print-sql` 均不连库，缺 `mysql` CLI 时明确报错退 2。**文档语义修正**：`docs/td60-task-cutover-runbook.md` §2.3/§3 原文把 `OPSMESH_SERVICE_PROXY` 方向写反——该变量是 svcproxy **停用列表**（空=全部转发），不是"列出即启用"；已按代码校正为切换用 `TASK_SVC_PROXY_ENABLED=true` + `OPSMESH_SERVICE_PROXY=""`，整域回退必须置 `TASK_SVC_PROXY_ENABLED=false`（`internal/controlplane/server_lifecycle.go:705-717`；`internal/controlplane/svcproxy/proxy.go:517-525`）。
 - **验证**：`python -m py_compile scripts/abac/soak-report.py`、`--help`、`--print-sql` 均退出 0；`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0（p0=0/p1=0/p2=0，31 条基线抑制）；`python scripts/coord-gate.py` active=1 / issues=0 / conflict=0；`go build ./...` 通过（docs-only，代码零改动）。
 
-## [Unreleased] — 2026-11-18（批次58：ABAC M4 设备端强制机制）
+### 2026-11-18（批次58：ABAC M4 设备端强制机制）
 
 - **2026-11-18 批次58 — ABAC M4 设备端强制*机制*（默认 off）**：新增 `--abac-device-mode=off|shadow|enforce`（env `OPSMESH_ABAC_DEVICE_MODE`，空/`off` 为默认，非法值 `Config.Validate` fail-fast）、`--abac-device-selector`（env `OPSMESH_ABAC_DEVICE_SELECTOR`，逗号分隔 `field=value` 精确匹配，支持 `segment`/`os`/`arch`/`hostname`/`agent_id`，空=全部设备命中）、`--abac-device-kill-switch`（env `OPSMESH_ABAC_DEVICE_KILL_SWITCH`，true 时无论 mode 为何都按 off 处理）、`--abac-device-disabled-ids`（env `OPSMESH_ABAC_DEVICE_DISABLED_IDS`，逗号分隔设备 ID，命中设备始终 bypass）。`internal/agent/abac_device_guard.go` 新增 `DeviceGuard`：**off/kill switch/设备豁免/选择器不命中 ⇒ bypass（不评估、不写审计）**；**shadow ⇒ 本地评估但始终放行**（would-be 决策以 `shadow:` 前缀写 M3 审计）；**enforce ⇒ 按本地决策放行/拒绝**（Marker=`device`），**bundle 缺失/复验失败/已过期时变更动作 fail-closed（Marker=`device-offline-fail-closed`）、读类动作 fail-open 并带明确 marker（`device-offline-fail-open`）**。`internal/agent/agent.go` 在 `worker` 领取任务后、执行前以 `action=task:execute` 做一次闸门决策，拒绝即不执行并回传 `ExitCode=-1` + `Stderr="abac denied: <reason>"`，同时写一条 M3 决策（`requestID=taskID`，mode=`device`/`device-offline`）；`mode=off` 时不构造 guard，worker 仅多一次 nil 判断（零评估开销）。**四道回滚杠杆**（按优先级）：`--abac-device-kill-switch=true` → `--abac-device-disabled-ids` 单设备豁免 → `--abac-device-mode=off` 整域关闭 → 缩小 selector 灰度面。本地评估复用 M2 `ABACBundleClient.EvaluateLocal`（每次重新验签 LKG），不新增策略语义。口径与「启用生产前剩余项」见 `docs/projects/abac-device-engine-charter.md` M4 节；本批仅交付机制，不构成生产启用依据。
 - **验证**：见批次58 收口回执（build/vet/gofmt/kafka-tag/test、gosec HIGH 计数、前端 eslint+vitest+build、本地 CGO `-race` 定向、td60 一致性与 coord-gate）。
 
-## [Unreleased] — 2026-11-18（批次57：ABAC M1–M3 真实栈验收）
+### 2026-11-18（批次57：ABAC M1–M3 真实栈验收）
 
 - **2026-11-18 批次57 — ABAC M1-M3 真实栈验收 6/6 PASS（bundle 200+ETag、If-None-Match 304、LKG 缓存、本地判定、决策落库、重启持久化）**：在真实 MySQL 8 + Redis 7（compose 项目 `abacdogfood`，主机端口 13306/16379）上以真实 controlplane（HTTP 18080 / gRPC 19090）+ 注册 agent 跑通 M1–M3：`GET /api/v1/agent/abac-bundle` 正确 HMAC 下返回 200 + 强 ETag + `X-OpsMesh-Bundle-Key-Id/Digest`，独立 Ed25519 验签通过（2 条策略、bundleID `632ce444-…`）；带 `If-None-Match` 的后续请求连续 12 次 304（agent 5s 轮询窗口），错签 401；LKG 缓存落盘可复验（528B，与 HTTP artifact 同 digest/bundleID），Windows 无法表达 0600 但代码路径调用 `Chmod(0600)`；`EvaluateLocal` 对 allow/default-deny 与共享 fixture 语义一致；`ABACDecisionReporter` 3 条决策入库 `abac_decision_logs`（`tenant_id` 取验签后身份、`mode=device`、occurred/received 亚秒级）；controlplane 重启后 2 条策略与 3 条决策日志均存活。全文 `docs/abac-m1-m3-dogfood-2026-11-18.md`。
 - **2026-11-18 批次57 — 修复验收发现的 3 个缺陷**：**D1（high，非 ABAC）**Stub `ClaimTask` 恒返回合成任务 `test-task-id` 导致 task-svc 不可达时 `drainTasks` 空转自旋并刷屏——存根改为有预置任务才领取、否则 `(nil, nil)`，`claimTask` 增加空响应/空 `taskId` 防护按空闲处理，`drainTasks` 对 nil 立即结束本轮、由 ticker 按 `TaskDispatchInterval` 退避；**D2（medium）**ABAC HTTP HMAC 密钥来源改为注册密钥——新增 `resolveABACSecret`（Register 响应 → 本机 `agent.key` → `--grpc-signature-key` 兜底并告警），bundle/decisions 使用独立 `a.abacSecret`，PSK-only 部署不再永久 401，gRPC 密钥优先级不变；**D3（medium）**新增 `--abac-bundle-base-url` / `OPSMESH_ABAC_BUNDLE_BASE_URL`（空=回退 `--control-addr`），compose agent 指向 `http://controlplane:8080`，修正 gRPC(9090)/HTTP(8080) 端口混用。D4（Windows 无法表达 0600）为平台限制，无代码变更。新增测试 `internal/agent/task_idle_test.go`、`internal/agent/abac_credential_test.go`、`internal/config/config_abac_base_url_test.go`（7/7 + 3/3 PASS）。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .`（空）全绿；`go build -tags kafka ./...` 通过；`go test ./...` 全绿（零 FAIL）；`gosec -quiet -fmt json ./...` HIGH=1（`internal/controlplane/cutover/migrate.go:293` G101，CI `-exclude` 已豁免；MEDIUM 70 / LOW 72）；前端 `npx eslint src` + `npx vitest run`（78 files 全绿）+ `npm run build` 通过；本地 CGO `-race` 定向（`internal/agent` TaskIdle/ABACCredential/ABACBundle/ABACDecision/ABACLocal 与 `internal/controlplane -run ABAC`）无 DATA RACE；全量 `-race` 扫描 100 包 / 6424 测试零竞态（`docs/race-sweep-2026-11-18.md`）；`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0（p0=0 / p1=0 / p2=0，31 条基线抑制）；`python scripts/coord-gate.py` active=2 / issues=17 / conflict=1（均为存量过期认领，与本批无关）。
 
-## [Unreleased] — 2026-11-17（批次56：ABAC M3 决策审计回传）
+### 2026-11-17（批次56：ABAC M3 决策审计回传）
 
 - **2026-11-17 批次56 — ABAC M3 决策审计回传（端点 + 存储 + Agent 缓冲）**：新增 agent 通道 `POST /api/v1/agent/abac-decisions`——per-agent HMAC（`X-OpsMesh-Agent-{ID,Timestamp,Signature}`，签名载荷含 body 的 SHA-256 digest，±5m 时钟窗，未知 agent 与错签同形 401），单批 ≤500 条且 body ≤1 MiB（超限 413/400），**租户与 agentID 只取验签后的注册身份**（请求体/查询参数中的 tenant 一律忽略），字符串按上限截断（requestId/bundleId/policyId ≤128、reason ≤512），mode 仅 `device` / `device-offline`；store 未配置返回 503（绝不静默丢弃）。新增 `abac_decision_logs` 表（迁移 `036_abac_decision_logs.sql` + `(tenant_id,received_at)` / `(agent_id,received_at)` 索引），`occurred_at`（agent 评估时间）与 `received_at`（控制面接收时间）分离；保留期默认 **720h（30d）**，`--abac-decision-retention` / env `OPSMESH_ABAC_DECISION_RETENTION` 可调，清理循环每 24h 按 **received_at** 删除超期记录（离线补传不会入库即被清）。Store 契约 `ABACDecisionStore`（Append/List/DeleteBefore）落地 Memory / SQL / MultiSchema 三实现。Agent 侧新增 `ABACDecisionReporter`：500 条环形缓冲（满丢最旧并计 dropped）、30s 周期刷新、5xx/网络最多重试 2 次（1s/2s）、413 批次折半、202 按 seq 前缀精确摘除（飞行期间新记录不误删）、401/403 保留缓冲等待下一轮；心跳能力追加 `abac_decisions=v1`（与 `abac_bundle=v1` 合并去重）。开关 `--abac-decision-report` / env `OPSMESH_ABAC_DECISION_REPORT` 默认 true（仅 `--abac-bundle-enabled` 时生效），已并入 `internal/config`（不再由 agent 包 `init()` 注册 flag）。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .` 全绿；`go build -tags kafka ./...` 通过；`go test ./...` 全绿（已知 Windows `TestExecute_Timeout` flake 未复现）；`gosec -quiet -fmt json ./...` HIGH=1（`internal/controlplane/cutover/migrate.go:293` G101，CI `-exclude` 已豁免；MEDIUM 70 / LOW 72）；前端 `npx eslint src` + `npx vitest run`（78 files / 1418 tests）+ `npm run build` 通过；本地 CGO `-race`（`internal/agent` 与 `internal/controlplane` 的 ABACDecision）无 DATA RACE；`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0（p0=0 / p1=0 / p2=0）；`python scripts/coord-gate.py` active=11 / issues=7 / conflict=1（均为存量，与本批无关）。
 
-## [Unreleased] — 2026-11-17（批次55：ABAC M2 设备端评估器）
+### 2026-11-17（批次55：ABAC M2 设备端评估器）
 
 - **2026-11-17 批次55 — ABAC M2 设备端评估器（共享 fixture 与服务端逐例一致）**：新增 `pkg/abacbundle.Evaluate` / `EvaluateBundle`，与服务端 `internal/controlplane.evaluateABAC` 同语义——deny-overrides（首个命中的 `effect=="deny"` 立即拒绝并回填 `DenyOverride`）、default-deny、条件逐键等值（坏 JSON/非对象 context 视为不匹配、无条件策略不解析 context）、字段匹配（`""`/`*` 恒匹配、`prefix*` 前缀、其余精确）与**排序 tie-break**（策略按 ID 字典序稳定排序，使同一策略集在任意插入顺序下产生相同 `MatchedPolicyID`；服务端同序插入以对齐）。共享 fixture `pkg/abacbundle/testdata/eval_fixtures.json` 共 **32 条**（default-deny/allow/deny-overrides/条件/通配/前缀/租户视图/坏 context/Effect 口径），设备侧 `pkg/abacbundle/eval_test.go` 与服务端一致性守卫 `internal/controlplane/abac_eval_parity_test.go` 读同一份文件逐例断言 `Allowed`/`MatchedPolicyID`/`DenyOverride`。Agent 侧新增 `ABACBundleClient.EvaluateLocal`（`internal/agent/abac_local_eval.go`）：只消费已验签 LKG 包，**每次调用都用当前 `KeySet` 重新验签**（纵深防御，防缓存/内存篡改与旧 keyId 残留），无包返回 `ErrNoBundle`，过期不阻止评估、仅以 `Decision.BundleExpired` 暴露，fail-open/closed 交由调用方（M4）；`KeySet.VerifySignature` 提供「只验签+结构、不做时间窗」的复验路径，`VerifyAt` 复用同一 `verifySignature` 保持行为不变。**本批不接入任何请求闸门**（服务端 `evaluateABAC` 调用点与 agent 执行路径均未改动，设备侧 enforcement 属 M4 灰度另行评审）。历史口径记录：服务端 `Effect` 非 `"deny"` 一律按允许候选处理（含空串/未知值），设备端为保持一致照此实现；未来若收紧为仅 `"allow"`，需两端同步并更新 fixtures。
 - **验证**：见批次55 收口回执（build/vet/gofmt/kafka-tag/test、gosec HIGH=0、前端 eslint+vitest+build、本地 `-race` 三包无 DATA RACE、td60 一致性与 coord-gate）。
 
-## [Unreleased] — 2026-11-17（批次54：ABAC bundle M1）
+### 2026-11-17（批次54：ABAC bundle M1）
 
 - **2026-11-17 批次54 — ABAC bundle M1（签名库 + 签发端点 + Agent LKG/能力协商）**：新增 `pkg/abacbundle`——bundle v1 的确定性 JSON 规范化（`CanonicalJSON`，字段/策略定序、拒绝非受支持类型）、SHA-256 digest、Ed25519 签名/验签（域分隔前缀 `opsmesh-abac-bundle-v1\n`）、`KeySet` 多钥轮换（`keyId` 精确选钥，未知键不试错）、限额（1000 条策略 / 1 MiB）与哨兵错误分类（`ErrExpired`/`ErrNotYetValid`/`ErrBadSignature`/`ErrUnsupportedSchema`/`ErrTooManyPolicies`/`ErrBundleTooLarge`/`ErrUnknownKey`/`ErrInvalidBundle`/`ErrInvalidKey`），验签失败一律拒绝、不做降级。控制面新增 `GET /api/v1/agent/abac-bundle`：per-agent HMAC（`X-OpsMesh-Agent-{ID,Timestamp,Signature}`，密钥与 gRPC 签名同源，未知 agent 与错签同形 401、±5m 时钟窗），租户只取已认证 agent 身份（查询参数不参与，防越权），按租户策略快照缓存已签名 artifact 使 ETag（强验证器 `"<sha256-hex>"`）在策略未变期间稳定并正确返回 304，响应头附 `X-OpsMesh-Bundle-Key-Id`/`X-OpsMesh-Bundle-Digest`；未配置或非法签发密钥时端点返回 503（不阻断启动，先部署后配钥）。Agent 侧新增 `ABACBundleClient`（`--abac-bundle-enabled` 默认 false）：注册拿到 per-agent 密钥后启动，HMAC 拉取 + 验签 + 租户校验 + 单调递增校验，LKG 缓存原子落盘（临时文件 + rename，0600），离线先加载本地缓存再周期轮询（默认 10m），304 保留现有 bundle，被篡改/过期响应丢弃并保留 LKG；心跳 `grpcx.HeartbeatReq.Capabilities` 增补 `abac_bundle=v1`（追加式可选字段，旧控制面/旧 agent 双向兼容）。配置 `--abac-bundle-signing-key` / `--abac-bundle-key-id` / `--abac-bundle-ttl` 与 agent 侧 `--abac-bundle-public-keys` / `--abac-bundle-cache-path` / `--abac-bundle-refresh-interval`（env 同名 `OPSMESH_ABAC_BUNDLE_*`）。M2 设备端评估器不在本批。
 - **验证**：见批次54 收口回执（build/vet/gofmt/kafka-tag/test、gosec HIGH=0、前端 eslint+vitest+build、本地 `-race` 三包无 DATA RACE、td60 一致性与 coord-gate）。
 
-## [Unreleased] — 2026-11-17（批次53：ABAC 定向强制、离线设备引擎立项）
+### 2026-11-17（批次53：ABAC 定向强制、离线设备引擎立项）
 
 - **2026-11-17 批次53 — ABAC 定向强制（`--abac-enforce` 白名单 + `high-risk` 预置：设备退役、userdel、iptables add/del、租户删除、NFS mount/umount；403 + 审计 + 指标；默认空=kill switch；与 shadow 去重）**：新增 `--abac-enforce` / env `OPSMESH_ABAC_ENFORCE`（逗号分隔 `METHOD /path/pattern`，仅变更方法，`{id}` 单段占位）与 `--abac-enforce-preset=high-risk` / env `OPSMESH_ABAC_ENFORCE_PRESET`；预置展开 `DELETE /api/v1/devices/{id}`、`DELETE /api/v1/system/users`、`POST`/`DELETE /api/v1/system/firewall`、`DELETE /api/v1/tenants/{id}`、`POST /api/v1/fileshare/mount`。命中白名单的请求由服务端 ABAC 引擎决策：allow 放行且不改写响应，deny/default-deny 返回 403 JSON 并写 `abac_enforce_denied` 审计；新增 `opsmesh_abac_enforce_decisions_total{decision,method}`（allow/deny/error，评估器 panic 按 fail-closed 记 error）。空白名单在中间件构造期直接返回 `next`（kill switch，零开销）；强制面硬排除 `/api/v1/abac*`、`/api/v1/federation/*`、`/healthz`、`/readyz`、`/metrics`、`/api/v1/events/stream`；shadow 对命中路由让位，同一请求只评估一次。非法条目/预置名在 `Config.Validate` 拒绝启动。**ABAC 离线设备引擎立项（owner 批准，M1 策略包/Ed25519 签名规格）**：章程状态改为“已立项（M1 进行中）”，M1 规格定稿（bundle v1 规范化 JSON + SHA-256、Ed25519、`keyId` 双公钥轮换、ETag 分发、last-known-good 离线缓存、能力协商与限额）。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .` 全绿，`go build -tags kafka ./...` 通过，`go test ./...` 全绿，`gosec -quiet -fmt json ./...` HIGH=0（MEDIUM 68 / LOW 72，均为存量），`go test -race ./internal/controlplane -run ABAC` 无 DATA RACE，前端 `eslint src` + `vitest run`（1418 tests）+ `build` 通过，`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0，`python scripts/coord-gate.py` issues=3 / conflict=1（均为存量：三条过期认领与 `ci.yml` 重复认领，与本批无关）。
 
-## [Unreleased] — 2026-11-17（批次52：TD-60 一致性门禁、ABAC shadow 实测、race 本地可跑）
+### 2026-11-17（批次52：TD-60 一致性门禁、ABAC shadow 实测、race 本地可跑）
 
 - **2026-11-17 批次52 — TD-60 一致性门禁（新增 P0 判红）**：新增 `scripts/td60-consistency.py`——grep 式 Go 源码扫描（不执行代码、不建栈），按域比对 controlplane 与 `services/{task,device,auth}-svc` 的「方法×路径 + 分页信封 + 状态词表」，输出 P0/P1/P2；现有 31 条已知差异固化在 `scripts/td60-consistency-baseline.json`（按 domain + method + 规范化路径匹配），**未被基线覆盖的新 P0 一律退出 1**，`TD60_TEST_FAIL=1` 注入合成 P0 自测退出码契约。入口 `make td60-consistency`；已收敛条目会以 stale 警告提示，可按批从基线删除。这是 TD-60 M1 的第一块自动化门禁。
 - **2026-11-17 批次52 — ABAC shadow 模拟实跑**：demo 控制面（`--abac-shadow --store=memory`，无 MySQL/Redis/Kafka）75.9s 内完成 **690 次变更请求**评估，allow 300（**43.48%**）/ would-deny 390（**56.52%**）/ **error 0**；150 次 GET 未进入计数、影子模式零阻断。would-deny 全部来自未被策略覆盖的 PUT/DELETE/PATCH 路径与 `POST /api/v1/users`（default-deny 缺口），证明采集链路与指标口径可用，但不构成晋级依据。全文 `docs/abac-shadow-simulation-2026-11-17.md`，晋级判据已回写 `docs/projects/abac-device-engine-charter.md`。
 - **2026-11-17 批次52 — 本地 race 检测可复现**：本地 **gcc 16.2.0**（CGO）就绪，`go test -race` 实测**无 DATA RACE**；此前 Windows 侧只能依赖 CI 的 Race 腿，本批起本地可直接复跑。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .` 全绿，`go test ./...` 全绿，`gosec -quiet -fmt json ./...` HIGH=0，前端 `eslint src` + `vitest run` + `build` 通过，`python scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json` 退出 0，`python scripts/coord-gate.py` issues 清零。
 
-## [Unreleased] — 2026-11-17（批次51：机械清扫收口）
+### 2026-11-17（批次51：机械清扫收口）
 
 - **2026-11-17 批次51 — 机械清扫收口（日志别名/注释/#nosec G404），行为等价，gosec HIGH 保持 0**：`cmd/device-sim/`、`plugins/hello/`、`plugins/remote-example/`、`internal/store/storefail/` 的 stdlib `log` 导入改别名 `lg`（调用点同步，输出文本与格式不变）；`internal/discovery/inmemory.go` 五处 `defer func(){ if r:=recover(); r!=nil { _=r } }()` 简化为 `defer func(){ recover() }()`（原实现无日志、无状态重置，行为等价）；`cmd/device-sim/main.go` 合成指标/场景随机性补 `#nosec G404` 注解（非安全用途）；恢复被机械替换污染的注释措辞（`stdlib Printf` → `log.Printf` 等）。`internal/store/sqlstore/aliases.go` 补齐 `ABACPolicyRecord`/`ABACPolicyStore` 契约别名（纯类型别名，无运行时行为）。验证：build/vet/gofmt/kafka-tag/test 全绿，gosec HIGH=0，前端 eslint+vitest+build 通过。
 
-## [Unreleased] — 2026-11-17（批次50：ABAC shadow 模式）
+### 2026-11-17（批次50：ABAC shadow 模式）
 
 - **2026-11-17 批次50 — ABAC shadow 模式**：变更类请求（POST/PUT/DELETE/PATCH）旁路评估并记录 would-be 决策（allow/deny/error），零阻断；新增 `opsmesh_abac_shadow_decisions_total{decision,method}`；配置 `--abac-shadow`；晋级强制闸门的判据写入章程（2-4 周、关键路径 would-deny <1%、零不可解释拒绝、error=0、保留 kill switch）。
 
-## [Unreleased] — 2026-11-17（批次48：前端写权限门对账）
+### 2026-11-17（批次48：前端写权限门对账）
 
 - **逐动作写门（Users / Roles）**：`UsersView` 不再一律用 `user:write`——审批/驳回改挂 `user:approve`、删除改挂 `user:delete`（与 `internal/controlplane/auth_users.go:293/326/110` 后端权限点同源），建号/编辑仍 `user:write`；`RolesView` 删除改挂 `role:delete`（`internal/controlplane/auth_roles.go:110`），建/改仍 `role:write`。
 - **CMDB 补门**：`CMDBCollectView`（触发采集、CI 导入、CI 编辑/审批/驳回/删除）与 `CMDBAttrTemplatesView`（属性模板建/改/删）此前无门，现统一挂 `cmdb:write`（`internal/cmdb/handler.go`、`cmdb_collector.go`、`cmdb_approval.go`），写按钮带 `:disabled` + `title` + 常驻写禁提示。
@@ -362,26 +377,26 @@
 - **台账对账**：`views/__tests__/write-gate-ledger.test.js` 的 GATED 条目改为 `[view, ...perms]` 逐动作声明（少一个即判红），`CMDBAttrTemplatesView`/`CMDBCollectView` 由 PENDING 挪入 GATED，并新增「同视图重复登记」「未声明任何权限点」两条断言，台账与代码一致。
 - **验证**：`npx eslint src`、`npx vitest run`、`npm run build` 全绿；`go build ./...` 通过；`App.vue`/`i18n` 对照 HEAD 零差异。
 
-## [Unreleased] — 2026-11-17（批次47：ABAC 策略持久化）
+### 2026-11-17（批次47：ABAC 策略持久化）
 
 - **ABAC 策略持久化（ABACPolicyStore 双实现 + 迁移 035）**：此前策略镜像只存在于控制面进程内 `abacPolicies`，重启即丢、多副本各自为政（写不到别的副本内存），重启后策略消失即回到 default-deny。本批把 store 提为事实源、`abacPolicies` 降为评估缓存：新增契约 `model.ABACPolicyStore` / `ABACPolicyRecord`（`internal/store/model/abac_policy.go:14`，`List`/`Upsert`/`Delete`，按 `(tenant_id, id)` 唯一，`version` 每次 upsert 自增、`created_at` 更新时保留），`MemoryStore`（`internal/store/memory/memory_abac_policy.go:15`，租户 map 分区隔离）、`SQLStore`（`internal/store/sqlstore/sql_abac_policy.go:31`，`INSERT ... ON DUPLICATE KEY UPDATE version=version+1` 后按主键回读真实版本）、`MultiSchemaStore`（`internal/store/multischema/multi_schema_abac_policy.go:13`，按记录 TenantID 路由 schema、跨租户视图合并排序）三实现；迁移 `internal/store/sqlstore/migrations/035_abac_policies.sql`（及 `.down.sql`）建表并建 `(tenant_id, id)` 主键。扫描列归属登记进 `nullable_scan_guard_test.go`。
 - **启动加载 + 写穿**：`NewServer` 启动时 `initABACPoliciesFromStore`（`internal/controlplane/abac_persistence.go:85`，调用点 `server.go:538`）全量装载策略并重建版本索引，重启不再丢策略；`policy-create`/`policy-delete` 改为先落库、成功才改缓存（`addABACPolicy` `abac_engine.go:119`、`removeABACPolicy` `abac_engine.go:158`），落库失败返回 500 且**不**更新缓存、**不**下发设备脚本——消除"接口说成功、重启后策略消失"的静默假成功。删除按租户定位（缓存未命中时回读 store），避免跨副本误删。
 - **5s 版本刷新（跨副本一致）**：新增 `startABACPolicyRefresh`（`abac_persistence.go:118`，生命周期接线 `server_lifecycle.go:594`）每 5s 回读本副本见过的租户（`abacTenants`），按 `(tenant,id)->version` 索引比对（数量 + 逐条版本），未变即跳过、只替换有变化租户的缓存；store 读取在 `abacMu` 之外、应用前校验 `abacRev`（期间有本地写则放弃本轮），评估读路径仍只拷贝 slice 快照，race-free。租户维度同样贯穿镜像键与查询，A 租户的列表/删除不会命中 B。
 - **验证**：`go build ./...` / `go build -tags kafka ./...` / `go vet ./...` / `gofmt -l .` 全绿；`go test ./...` 全绿；`gosec -quiet -fmt json ./...` HIGH=0；前端 eslint + vitest + build 通过；回归 `internal/store/memory/memory_abac_policy_test.go`、`internal/controlplane/abac_persistence_test.go`。仍待 owner 决策：shadow 模式、强制闸门（D2）、离线引擎、策略包签名。
 
-## [Unreleased] — 2026-11-17（批次45：ABAC 路由真实鉴权、abac:read/write 权限、策略键租户隔离）
+### 2026-11-17（批次45：ABAC 路由真实鉴权、abac:read/write 权限、策略键租户隔离）
 
 - **ABAC 路由真实鉴权（P0，此前无闸）**：`POST /api/v1/abac` 在所有模式都没有入口鉴权——生产模式只有 `defaultDenyMiddleware` 兜底校验，而该中间件**只校验不注入**请求 context，`requireTenantContext` 的返回值从未写回 `r.Context()`，导致 handler 内 `authctx.FromContext` 取到的租户恒为空（`authctx` 恒零值）。后果：① `policy-create` 落镜像时 `TenantID` 为空，被 `abac_engine` 当作全局策略对所有租户生效；② 带 `deviceID` 的 evaluate 因 `dev.TenantID != actx.TenantID` 一律判 403；③ 非生产模式匿名请求直接穿透。修复：handler 入口统一走 `subsystemAuthorize`（`requireTenantContext` + `requireProd` 组合），租户真值唯一来自已验签身份（头/JWT 交叉校验后的 `actx.TenantID`）。回归见 `internal/controlplane/abac_ops_chain_test.go`（匿名拒绝、跨租户设备 403、读写权限分离、镜像键租户隔离）。
 - **新增 `abac:read` / `abac:write` 权限点**：此前 ABAC 路由复用 `role:read`/`role:write`，operator 不持有 `role:read` ⇒ 值班角色连 evaluate/policy-list（咨询面）都不可用，层级低于 viewer。现按语义拆分为两档：`abac:read`（evaluate/policy-list，进 `operatorReadOnlyGroups`，operator 与 viewer 均持有）、`abac:write`（policy-create/policy-delete，仅 admin，与 approve/delete 同策略）。回归见 `internal/store/model/perm_abac_test.go`、`internal/store/sql_rbac_catalog_test.go`。
 - **策略镜像键加租户维度**：控制面策略镜像 ID 由 `action|subject|resource` 改为 `tenantID|action|subject|resource`（`abacPolicyID`，`internal/controlplane/abac_ops.go:82`）；旧键下同三元组跨租户互相覆盖，且 policy-delete 会误删他租户镜像。回归 `TestABACChain_PolicyMirrorTenantScoped` / `TestABACChain_PolicyMirrorKeyTenantScoped`。
 
-## [Unreleased] — 2026-11-17（批次44：discovery 装配入库、ABAC 设备上下文注入）
+### 2026-11-17（批次44：discovery 装配入库、ABAC 设备上下文注入）
 
 - **discovery 装配入库（`--discovery-backend` 全链路生效）**：此前批次43 只落了配置项与 `FileDiscovery`/`InMemoryDiscovery` 实现，agent 侧 `setupDiscoveryBalancer` 仍硬编码 `StaticDiscovery`，开关等于空转。本批新增 `newDiscoveryForConfig`（`internal/agent/agent.go`）按 `memory`（缺省）/`static`/`file` 装配，构造失败记 WARN 并回退 `addrs` failover；新增 `NewInMemoryDiscoveryFromAddrs`（`internal/discovery/inmemory.go`）从逗号地址播种（解析规则与 `NewStaticDiscoveryFromAddrs` 对齐）。启动日志新增 `backend` 字段。回归 `internal/agent/discovery_wiring_test.go`、`internal/discovery/inmemory_test.go`。
 - **agent exit-code 钳位**：`reportResult` 的 `ExitCode int32` 转换改走 `clampExitCode`（饱和到 int32 值域），消除 Windows 完整 32 位 DWORD 退出码窄化回绕。
 - **ABAC 设备上下文注入（501 防造假守卫保留）**：HTTP `POST /api/v1/abac action=evaluate` 携带 `deviceID` 时先查设备（未知 404、跨租户 403 且与不存在同形不泄露存在性），把设备属性（`deviceID/hostname/segment/os/arch/state/taskState/agentID/managed`，空字符串跳过）注入策略上下文；合并规则为**调用方自带键优先**，另附嵌套 `device` 对象副本。响应新增 `evaluatedBy`（`server` / `server+device-context`）与 `deviceContext`（实际注入子集）供审计。**设备脚本路径 `evaluate` 仍显式 501**（防"假 ALLOWED"），文案改述为指向 HTTP 服务端路径，由 `TestBuildABACScript_EvaluateIsExplicit501` 钉住。回归 `internal/controlplane/abac_ops_security_test.go`（同租户命中 / 跨租户 403 / 未知设备 404 / 调用方键不被覆盖 / 非法 context 400 / 无 deviceID 时 `evaluatedBy=server`）。策略持久化、离线引擎、强制闸门仍未落地。
 
-## [Unreleased] — 2026-11-17（批次43：gateway 跨副本/熔断、discovery file 后端、压测基线、TD-60 一致性审计）
+### 2026-11-17（批次43：gateway 跨副本/熔断、discovery file 后端、压测基线、TD-60 一致性审计）
 
 - **gateway 两缺陷修复 + 跨副本刷新**：统一路由条目工厂 `newGatewayRouteEntry`（限流器/熔断器不再分叉），修复重载路径漏装熔断器导致熔断静默失效；新增 5s 周期指纹刷新（锁外读 store、写世代 `revision` 校验、指纹未变不重建以保留限流/熔断运行期状态），多副本 CRUD 5s 内收敛；启停改写时复制，消除数据面并发读与原地改写竞态。回归 `internal/controlplane/gateway_refresh_test.go`（重载熔断器、跨副本传播、并发读者）。
 - **discovery 后端开关 + file 后端**：`--discovery-backend=memory|static|file`（env `OPSMESH_DISCOVERY_BACKEND`，非法值启动 fail-fast），`--discovery-file` 为 file 后端必填；新增 `FileDiscovery`（JSON 文档、Register/Deregister/List/MarkHealthy、指纹轮询 Watch、损坏文件容忍）。契约回归 `internal/config/config_discovery_test.go`、`internal/discovery/file_test.go`。etcd/Consul 后端仍未落地。
@@ -389,7 +404,7 @@
 - **TD-60 静态一致性审计 + 2 P0 修复**：`docs/td60-consistency-2026-11-17.md`——按「方法×路径 + 响应字段 + 状态词表 + 错误信封」复核得 P0 5（已修 2）/ P1 10 / P2 8：①task 代理权限按方法/路径分级（`taskProxyPermission`，只读凭证不再可写任务）；②device 双轨前缀补 `/provision/auto` 规则（自动纳管不再 404）。剩余 P0 为 device 列表/详情字段契约与 `/devices/{id}/system`。
 - **coord-gate 板面清理**：`python scripts/coord-gate.py` issues 45→0（过期 CLAIM 按 append-only 规则追加 RELEASE 释放），板面 conflict/issue 清零。
 
-## [Unreleased] — 2026-11-16（批次42：分页 opt-in 契约、生产安全 guard、gosec HIGH 清零、立项章程）
+### 2026-11-16（批次42：分页 opt-in 契约、生产安全 guard、gosec HIGH 清零、立项章程）
 
 - **分页 opt-in 信封**：新增 `paginate.ParsePaginationOptIn` / `PaginateSlice`（默认 page=1、pageSize=20，pageSize 上限 200，`page<1`/`pageSize<1` 归一，非整数参数返回 `ErrInvalidPagination`⇒400，page 按 `maxInt/pageSize` 封顶防溢出）；devices/audits/webhooks/scripts 四类列表端点仅在携带 `page`/`pageSize` 时返回统一信封 `{data,total,page,pageSize,hasMore}`，不带参数保持旧响应形状（逐字节兼容）。契约文档 `docs/api-pagination.md`；回归 `internal/controlplane/pagination_optin_test.go`。
 - **生产模式 store 安全 guard**：`Config.ValidateAuthStoreSafety` 在启动期拦截「持久化 store + 未开启 require-auth」的危险组合——`--store=mysql 等 + Production=false + RequireAuth=false` 默认 fail-fast，`--allow-insecure-store` / `OPSMESH_ALLOW_INSECURE_STORE` 显式降级为启动 WARN（持久化 store 未开鉴权始终结构化告警）；`cmd/opsmesh/main.go` 接入。新增 `scripts/smoke/production-auth-smoke.sh` / `.ps1` 冒烟脚本（生产匿名 401、非生产匿名放行的端到端验证），回归 `internal/config/auth_store_guard_test.go`。
@@ -397,20 +412,20 @@
 - **真实 MySQL/Redis 门控测试**：门控集成套件（env 缺省跳过）在本机真实 MySQL/Redis 环境下 `755 PASS`（0 fail / 0 skip），覆盖持久化 store、租约、配额与 webhook 重试路径。
 - **立项章程**：新增 `docs/projects/`——TD-60 域收敛、TD-66 网关数据面、服务发现后端（etcd v3 + Consul）、ABAC 设备侧决策引擎四份立项书 + 索引 `README.md`（范围、证据、非目标、工作量、DoD 与回滚）。
 
-## [Unreleased] — 2026-11-16（批次37：services/* stdlib log 全量迁移至 logx）
+### 2026-11-16（批次37：services/* stdlib log 全量迁移至 logx）
 
 - **services/* stdlib log → logx**：13 个服务模块（aio/alert/auth/autoscaler/config/device/gpu/incident/log/portal/runbook/task + 1）共 374 处 stdlib `log.Print*`/`Fatal*` 调用点迁移至结构化 `logx`/`pkg/log`，消息文本与控制流不变，新增结构化字段；`services/` 下非测试 stdlib 日志调用点清零。
 - **auth-svc 种子密码哈希失败**：保留 Fatal 语义，改由 `logx.Error` + `os.Exit(1)` 实现（store.go）。
 - **安全台账**：R5 关闭，`internal/controlplane` 与 `pkg` 可执行 stdlib 日志调用点为 0（仅剩注释）。
 
-## [Unreleased] — 2026-11-16（批次36：安全风险台账收口）
+### 2026-11-16（批次36：安全风险台账收口）
 
 - **联邦入站路径白名单**：验签通过的 peer 仅可调用 `--federation-allowed-paths` 列出的前缀（默认 `/api/v1/federation/,/api/v1/tasks,/api/v1/devices`，env `OPSMESH_FEDERATION_ALLOWED_PATHS`）；启动期校验前缀非法即 fail-fast，`path.Clean` 防路径穿越。
 - **per-peer 设备操作限制 + NetworkPolicy**：`--federation-peer-secrets` 条目新增可选 `;ops=a|b|c` 后缀，限定该 peer 可调用的设备操作（越权 403）；新增 `deploy/k8s/federation-networkpolicy.yaml` 默认拒绝型入站策略资产；未配置 `--federation-ca` 时启动打印 mTLS 缺失告警。
 - **云地域回退显式标注**：地域响应统一携带 `source=provider|static`，回退时附 `warning` 并结构化告警；无静态兜底返回 502；厂商错误原因脱敏（凭据抹除、截断）。
 - **CVE 扫描套件**：新增 `scripts/security/`（`cve-scan.sh` / `cve-scan.ps1` / `README.md`），trivy fs + 可选镜像 + Helm misconfig 扫描，支持 `--fail-on-high` 门禁；workflow 冻结，定时调度由外部调度器承担。
 
-## [Unreleased-安全收口] — 2026-11-16（联邦 per-peer 密钥 + 安全响应头 + 查询执行权限 + 日志 + 压测基线）
+### 2026-11-16（联邦 per-peer 密钥 + 安全响应头 + 查询执行权限 + 日志 + 压测基线）
 
 - **联邦 per-peer 密钥与轮换**：控制面出站签名改由 `NewFederationManagerFromConfig` 装配——按目标 peer 的 `Secrets[0]` 签名并写入 `X-Federation-Peer-ID`，接收侧接受该 peer 的全部 secret 以支持轮换；全局 `--federation-secret` 仅作未命中兜底。`peers` 为空仍返回 nil 管理器，联邦路由不注册（行为不变）。回归：`internal/controlplane/federation_peer_test.go`（per-peer 隔离、轮换、`TestFederationServerWiring_UsesPerPeerSecrets` 服务装配路径）。
 - **安全响应头**：控制面统一注入 CSP/HSTS/Permissions-Policy（X-Frame-Options 等），通过 `OPSMESH_SECURITY_HEADERS`（总开关）、`OPSMESH_CSP_POLICY`（策略，置空关闭 CSP）、`OPSMESH_HSTS`（HSTS 强制）配置；回归见 `internal/controlplane/security_headers_test.go`。
@@ -463,14 +478,14 @@
 - **守卫验证**：变异测试通过——新增 `buildNeverCalled(req ansibleAdhocReq)`（无任何调用方、编译可过）⇒ `TestB36BuilderParamsAreValidatedOnly` 判红并精确指到 466 行；撤销后全绿（EOF 无多余空行）。
 - **不变项**：白名单语义、错误响应形状（400 `{"error":...}`）、脚本逐字节不变、`DeviceID` 保留 raw（仅 handler 层使用）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./internal/controlplane/` ⇒ **0 issues**；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（controlplane 96.1s 全绿，含 TestB36 三例）。
-## [Unreleased-批次 30-32 收口] — 2026-11-15（前端阻断缺陷 + 后端正确性 + device 域 HMAC 联邦）
+### 2026-11-15（前端阻断缺陷 + 后端正确性 + device 域 HMAC 联邦）
 
 - **批次 30 前端阻断缺陷修复**：`adminApi` TDZ（改用函数内惰性引用，消 `Cannot access before initialization`）；`Pagination` total 口径统一（分页组件 total 由服务端总数驱动，不再取当前页长度）；`Button` size 归一（消除未定义的 `md` 尺寸）；告警翻页保持（`AlertsView` 翻页不再重置筛选状态）；Users/Tenants 改服务端分页（page/pageSize 下发 + total 回填）。
 - **批次 31 后端正确性**：子资源路由补 `405` + `Allow` 头（tasks/devices/alerts/cloud-accounts 分发器不再把错方法落到 404）；任务创建类接口权限提升为 `task:write`（含 query/exec 类执行闸）；pipeline 支持多行 YAML（`extractPipelineCommand` 不再只取首行，整段脚本执行）；云账号同步状态真实性（按真实厂商调用结果回写 syncStatus/discoveredCount，不再回写调用方上报值）；中间件实例键硬化（实例键统一 `type|deviceID|name` 归一与校验，防重复/脏键）；死代码清理（`protoAuditEvent` 等未引用 helper 删除）。
 - **批次 32 device 域 HMAC 联邦**：`pkg/auth` 收敛共享签名核心（`federation.go`：规范串 + HMAC-SHA256 + 时钟窗口校验，控制面与 device 域共用）；nonce 防重放（时间窗内 nonce 唯一，重放直接 401）；device-op 联邦转发（`/api/v1/federation/device-op` 经签名网关转发，保留原租户上下文）；联邦租户上下文修复（转发链路不再回落到 default 租户，跨租户请求按不存在处理）。
 - **验证**：`go build ./...` / `go vet ./...` / `gofmt -l .`（空）/ `go test ./...` 全绿；前端 `npx eslint src` 0 error、`npm run build` 成功、`npx vitest run` 76 文件 1391 用例全通过。
 
-## [Unreleased-D4 租户隔离] — 2026-11-14（incident / runbook / autoscaler 三服务，issue #27 裁决②）
+### 2026-11-14（incident / runbook / autoscaler 三服务，issue #27 裁决②）
 
 - **背景（issue #27 裁决②：租户级数据）**：`internal/store/model/perm.go` 把
   `autoscaler:read/write`、`runbook:read/write`、`incident:read/write` 注册为**租户级可指派**
@@ -510,7 +525,7 @@
   参数多一个、其测试夹具漏 `TenantID`）。
 - **关联**：issue #27 收口；issue #48（autoscaler 持久化层接线 or 删除）待裁定。
 
-## [Unreleased-批次 23 形态面：olap_ops] — 2026-11-14（olap_ops.go ~23 处「已校验但直引」）
+### 2026-11-14（olap_ops.go ~23 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落 `olap_ops.go`（~23 处）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type` → `allowedOLAPTypes`；`Mode` → `allowedOLAPModes[type][mode]`；`Action` → `allowedOLAPActions`；`Version` → `middlewareVersionRe`；`Name`/`Database`/`Table` → `olapNameRe`（`^[a-zA-Z0-9_]{1,64}$`）；`Schema` → handler 内拒绝 NUL/换行；`Query` → `shellQuote` 承载（SQL 字符串走单引号转义）；`DeviceID` 不进脚本（仅入 createSystemTask 任务参数）；全是形态面，无真洞。
@@ -518,7 +533,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单，下发脚本逐字节不变）。
 - **守卫**：`internal/controlplane/b23_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（Type/Action/Database/Name/Table 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Database` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt -l .`（CI 同款全仓口径）clean；`golangci-lint ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `olap_ops.go` 命中 **→ 0**，全仓 A/B **0**（不增）。
-## [Unreleased-批次 24 形态面：lb_ops] — 2026-11-14（lb_ops.go ~21 处「已校验但直引」）
+### 2026-11-14（lb_ops.go ~21 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `lb_ops.go`（~21 处，HAProxy/Nginx/Apache 负载均衡）。
 - **分级核对（全部形态面，无需新增白名单）**：`Type`/`Mode`/`Action` → `allowedLBTypes` / `allowedLBModes[type]` / `allowedLBActions` / `allowedLBResourceActions`（枚举）；`Version` → `middlewareVersionRe`；`Backend`/`Frontend` → `lbIPPortRe`（`^[0-9a-fA-F:.]+:[0-9]{1,5}$`）；`Weight` → handler 内正整数校验；`DeviceID` → 仅走 `createSystemTask`。
@@ -526,7 +541,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b24_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（Type/Version/Action/Backend 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `lb_ops.go` 命中 → 0，全仓 A/B **0**（不增）。
-## [Unreleased-批次 25 形态面：harbor_ops] — 2026-11-14（harbor_ops.go ~16 处「已校验但直引」）
+### 2026-11-14（harbor_ops.go ~16 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `harbor_ops.go`（Harbor 私有镜像仓库，~16 处）。
 - **分级核对（全部形态面，无需新增白名单）**：`Type`/`Action` → `allowedHarborActions` / `allowedHarborResourceActions`（枚举）；`Project`/`Repository`/`Reference` → `harborProjectRe=^[a-zA-Z0-9_.\-]+$` / `harborRepositoryRe` / `harborArtifactRe`；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -534,7 +549,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b25_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（project/repository/reference/action 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `harbor_ops.go` 命中 → 0，全仓 A/B **0**（不增）。
-## [Unreleased-批次 26 形态面：kernel_ops] — 2026-11-14（kernel_ops.go ~16 处「已校验但直引」）
+### 2026-11-14（kernel_ops.go ~16 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `kernel_ops.go`（内核运维，sysctl/模块/升级/GRUB）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Action` → `allowedKernel{Param,Module,Upgrade,Grub}Actions`；`Name`（sysctl）→ `kernelParamRe`（`^[a-z0-9_]+(\.[a-z0-9_]+)*$`）；`Name`（模块）→ `kernelModuleRe`；`Value` → `kernelValueRe`；`Version` → `kernelVersionRe`（`^[0-9]+\.[0-9]+\.[0-9]+(-…)?$`）；`Index` → handler 显式校验 `>= 0`；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -542,7 +557,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b26_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（action/参数名/模块名/版本 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Name` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（含 TestB26 三例）；盘点器实测 `kernel_ops.go` 命中 **→ 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 27 形态面：tsdb_ops] — 2026-11-15（tsdb_ops.go ~32 处「已校验但直引」）
+### 2026-11-15（tsdb_ops.go ~32 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `tsdb_ops.go`（时序库：InfluxDB / TDengine / VictoriaMetrics）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type` → `allowedTSDBTypes`（枚举 influxdb/tdengine/victoriametrics）；`Action` → `allowedTSDBActions` / 数据库动作 `create/delete/list`；`Name`/`Database` → `tsdbDBRe`（数据库名标识符）；`Query` → handler 非空校验 + 脚本内经 `shellQuote` 转义后拼入；`Line` → handler 非空校验 + `shellQuote`；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -560,7 +575,7 @@
 - **展望**：db_ops.go 为样板，剩余家族按同模式批量迁移：vector_ops → tsdb_ops → graph_ops → mongo_ops → 所有 Kafka/SQL/DB 家族……任何家族只需复制 `validateXxx/validatedXxxXxx + build* 参数类型替换 + 守卫重写` 三件套即可。此后「形态面=0」成为架构保证，而非测试覆盖。
 - **能力变化**：**无**内核语义变化；对调用方零感知。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（含 TestB29 三例）。
-## [Unreleased-批次 28 形态面：graph_ops] — 2026-11-15（graph_ops.go ~29 处「已校验但直引」）
+### 2026-11-15（graph_ops.go ~29 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `graph_ops.go`（图数据库：Neo4j / NebulaGraph）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type` → `allowedGraphTypes`（neo4j/nebulagraph 枚举）；`Action` → `allowedGraphActions`（启停重启/状态）；`Name`/`Database` → `graphNameRe` / `graphDatabaseRe`（标识符）；`Query` → handler 非空校验 + 脚本内经 `shellQuote` 转义后拼入；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -568,7 +583,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b28_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（type/action/database/query 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Name` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（含 TestB28 三例）；盘点器实测 `graph_ops.go` 命中 **→ 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 29 形态面：db_ops] — 2026-11-15（db_ops.go ~44 处「已校验但直引」）
+### 2026-11-15（db_ops.go ~44 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `db_ops.go`（数据库：PostgreSQL / Oracle / TiDB / OceanBase / MS SQL Server / Teledb）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type` → `allowedDBTypes`（枚举）；`Mode` → `allowedDBModes[type]`（single/ha/rac/cluster）；`Action` → `allowedDBActions`（启停重启/状态）/ `allowedDBInstanceActions`（实例 create/drop/list）；`Name` → `dbNameRe`（`^[a-zA-Z0-9_.$-]+$`，实例/数据库名标识符）；`Version` → handler 校验；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -576,7 +591,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b29_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（type/action/实例名 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Name` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（含 TestB29 三例）；盘点器实测 `db_ops.go` 命中 **→ 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 30 形态面：中间件族 *_middleware_ops] — 2026-11-15（7 builder，5 文件，~40 处「已校验但直引」）
+### 2026-11-15（7 builder，5 文件，~40 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面中间件族 `activemq_middleware_ops.go` / `kafka_middleware_ops.go` / `rabbitmq_middleware_ops.go` / `redis_middleware_ops.go` / `zookeeper_middleware_ops.go`（7 builder、~40 处）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Action` → allowed map（create/delete/list/monitor/failover/stat/ruok/...）；`Type`（activemq）→ `allowed` 列表；`Name`/`Vhost`/`Topic` → resource name 正则；`Partitions`/`Replicas` → handler 整数范围校验；`Host` → 地址校验；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -591,7 +606,7 @@
 - **范围**：7 个 builder（Deploy/Action/Collection/Write/Search/Index/Migrate）+ 9 个 handler 更新为调用 validator；`b31_injection_test.go` 重写为 db_ops 同型守卫（入参类型必须 validated*，原始 req 类型不得出现）。
 - **不变项**：白名单语义、错误响应形状（400 `{"error":...}`）、脚本逐字节不变、`DeviceID` 保留 raw（仅 handler 层使用）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（controlplane 68.5s 全绿）。
-## [Unreleased-批次 31 形态面：vector_ops] — 2026-11-15（vector_ops.go ~60 处「已校验但直引」）
+### 2026-11-15（vector_ops.go ~60 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面 `vector_ops.go`（向量数据库：Milvus / Qdrant / pgvector / Chroma / Weaviate / Elasticsearch）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type` → `allowedVectorTypes`（枚举）；`Action` → `allowedVectorActions` / `allowedVectorCollectionActions` / `allowedVectorIndexActions` / `allowedVectorMigrateActions`；`Collection` → `vectorNameRe`（集合名标识符）；`Dimension`/`TopK`/`Replicas` → handler 整数范围校验；`Metric` → `allowedVectorMetrics`；`DeviceID` → 仅走 `createSystemTask`；全是形态面，无真洞。
@@ -599,7 +614,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单）。
 - **守卫**：`internal/controlplane/b31_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（type/action 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Action` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt -l .` clean；`golangci-lint run ./...` ⇒ **0 issues**；`go build`/`go vet` ok；`go test ./internal/controlplane/ -count=1` ok（含 TestB31 三例）；盘点器实测 `vector_ops.go` 命中 **→ 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 17 真洞最后一批收口] — 2026-11-12（vector Metric/ID/Payload + kafka 集群名/Topics，2 文件 6 处）
+### 2026-11-12（vector Metric/ID/Payload + kafka 集群名/Topics，2 文件 6 处）
 
 - **背景**：批次 14 把盘点口径扩到实参级（判据 E/F）后，按「该字段在同文件内是否有校验式调用」分级得真洞 50 处。批次 15 落 apache 族 27 处、批次 16 落 system_ops/k8s 两处，本批落**最后 6 处** ⇒ 真洞归零；余下约 350 处属「已校验但直引」形态面，顺延批次 18+ 机械收口。
 - **真洞①（vector_ops 的 Metric）**：`req.Metric` 进 curl 的 JSON 体（Milvus 建集合的 `metricType`、Qdrant 的 `distance`），落点在 **shell 单引号段**内，此前**无任何校验**（仅空则默认）⇒ `COSINE'; id; echo '` 可闭合引号并在 agent 上执行。
@@ -620,7 +635,7 @@
 - **守卫**：`internal/controlplane/b17_injection_test.go` —— ①实参级 AST 守卫（字段级：本批 6 字段不得作为脚本拼装实参裸引用）；②6 类注入载荷必须 **400** 且不下发脚本；③合法值不被误拒（`metric=COSINE` 放行）。守卫经**变异测试**验证（注入裸 `req.Metric` / `req.Topics` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt`（本批 2 文件 + 守卫）clean；`go build`/`go vet` 全绿；`go test ./internal/controlplane/ -count=1` 全绿；盘点器实测本批 5 字段残留命中 **0**，全仓 **A/B 0、E=30、F=316**（由批次 16 的 E=33/F=330 降下；E/F 存在重叠计数，不可相加）。
 - **剩余面（可复算）**：「已校验但直引」形态面约 350 处（virt_ops 45 / vector_ops 39 / dns_ops 37 / storage_ops 29 / fileshare 25 / olap 23 / lb 21 / mongo 17 / harbor 16 / kernel 16 等）⇒ 批次 18+ 按文件组机械收口。
-## [Unreleased-批次 18 形态面首个文件收口] — 2026-11-12（virt_ops.go 45 处「已校验但直引」）
+### 2026-11-12（virt_ops.go 45 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**（50 → apache 27 → 2 → 6 → 0）。余下约 350 处属**形态面**——字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`；后续任何改动绕过校验点即可直接注入。本批取形态面最大的单文件（`virt_ops.go` 45 处）开工。
 - **逐点分级核对**（避免把形态误当真洞、或反之）：
@@ -632,7 +647,7 @@
 - **验证**：`gofmt`（本批 2 文件）clean；`go build ./...` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `virt_ops.go` 命中 **45 → 0**。
 - **剩余面（可复算）**：形态面约 300 处（dns 37 / storage 29 / fileshare 25 / olap 23 / lb 21 / mongo 17 / harbor 16 / kernel 16 / tsdb 16 / graph 15 / db 14 …）⇒ 批次 19+ 按文件组推进。
 
-## [Unreleased-批次 21 mongo Filter 注入真洞 + 形态面] — 2026-11-12（mongo_ops.go：1 处真洞 + 17 处形态面）
+### 2026-11-12（mongo_ops.go：1 处真洞 + 17 处形态面）
 
 - **真洞（query 的 filter 可注入）**：`buildMongoQueryScript` 把用户给的 `filter`（原样、**无任何白名单**）放进 **shell 单引号段**：
 
@@ -649,7 +664,7 @@
 - **能力降级点**：**无**（唯一改变脚本文本的地方是 `--eval` 参数的引号形态——为消除注入所必需；参数内容与原来逐字节相同）。
 - **守卫**：`internal/controlplane/b21_injection_test.go` —— ①真洞判据（含单引号的 filter 不得出现在裸 `--eval '...'` 段内；`--eval` 参数必须是 Quote 形态且含 `'\''` 转义）；②AST 判据（builder 实参不得裸引用 `req.*`）；③能力判据（合法 filter 含单引号不被 400）。守卫经**变异测试**验证（`--eval` 改回裸单引号段 ⇒ 判红；实参改回 `req.*` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` **ok 81.4s**；盘点器实测 `mongo_ops.go` 命中 **17 → 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 19 DNS 记录值注入真洞 + 形态面收口] — 2026-11-12（dns_ops.go：1 处真洞 + 11 字段形态面）
+### 2026-11-12（dns_ops.go：1 处真洞 + 11 字段形态面）
 
 - **真洞（bind 分支的 TXT/MX 记录值可注入）**：`buildDNSScript` 的 bind `add` 分支把整条记录放进 **shell 单引号段**：
 
@@ -667,7 +682,7 @@
 - **能力降级点**：**无**（TXT/MX 记录值能力不变；`validDNSRecordValue` 的既有校验不变）。
 - **守卫**：`internal/controlplane/b19_injection_test.go` —— ①真洞判据：含单引号/分号的 TXT 值**只能**出现在 heredoc 块内（块外出现即判红）；②能力判据：合法 TXT 值（含引号/分号）**不被 400**；③AST 判据：builder 的 `Fprintf` 实参不得裸引用 `req.*`。守卫经**变异测试**验证（heredoc 改回 `echo` 单引号段 ⇒ 判红；实参改回 `req.*` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` **ok 183.9s**；盘点器实测 `dns_ops.go` 命中 **37 → 0**，全仓 **A/B 0**（不增）。
-## [Unreleased-批次 20 形态面：storage_ops] — 2026-11-12（storage_ops.go 29 处「已校验但直引」）
+### 2026-11-12（storage_ops.go 29 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；批次 18 落 `virt_ops`（45 处），本批落形态面次大的 `storage_ops`（29 处）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（逐字段）**：`Type`/`Action` → `allowedStorageTypes` / `allowedStorageActions` / `allowedBucketActions` / `allowedObjectActions`（枚举）；`Bucket` → `storageBucketRe` = `^[a-z0-9][a-z0-9.\-]{1,61}[a-z0-9]$|^[a-z0-9]$`；`Object` → `storageObjectRe` = `^[a-zA-Z0-9._/\-]+$` —— **两者都不含 shell 元字符** ⇒ 这 29 处是形态面，**不是真洞**（落点虽是裸参数位 `aws s3 cp … s3://%s/%s`，但白名单已排除元字符）。
@@ -676,7 +691,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单，下发脚本逐字节不变）。
 - **守卫**：`internal/controlplane/b20_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**的回归判据（`Bucket`/`Object` 注入载荷必须 **400**）；③合法值不被误拒。守卫经**变异测试**验证（实参改回 `req.Bucket` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `storage_ops.go` 命中 **29 → 0**，全仓 A/B **0**（不增）。
-## [Unreleased-批次 22 形态面：fileshare_ops] — 2026-11-13（fileshare_ops.go 30 处「已校验但直引」）
+### 2026-11-13（fileshare_ops.go 30 处「已校验但直引」）
 
 - **背景**：批次 17 收口后全仓**真洞归零**；本批落形态面第三大的 `fileshare_ops.go`（30 处）。形态面 = 字段在 handler 里**已有白名单**，但 builder 的脚本实参仍裸引用 `req.*`。
 - **分级核对（全部形态面，无需新增白名单）**：`Type`/`Action`/`Op` → `allowedFSShareTypes` / `allowedFSShareActions` / `allowedFSShareOps` / `allowedFSMountOps`（枚举）；`Path`/`ExportPath`/`MountPoint` → `validFSPath`（绝对路径、无 `..`、无空格）+ `fsPathRe`；`Name` → `fsShareNameRe`；`Server` → `monitorHostRe`；`Options` → `validFSOptions`；`MountOpts` → `allowedNFSMountOpts`；`AnonymousOK` 是 **bool** ⇒ 无注入面。
@@ -684,7 +699,7 @@
 - **能力变化**：**无**（不新增/收紧任何白名单，下发脚本逐字节不变）。
 - **守卫**：`internal/controlplane/b22_injection_test.go` —— ①AST 守卫（builder 实参不得裸引用 `req.*`）；②既有白名单**不失效**（Path/Name/Server 注入载荷必须 **400**）；③合法值不被误拒。经**变异测试**（实参改回 `req.Name` ⇒ 判红；复原 ⇒ 绿）。
 - **验证**：`gofmt` clean；`go build` ok；`go vet` ok；`go test ./internal/controlplane/ -count=1` ok；盘点器实测 `fileshare_ops.go` 命中 **30 → 0**，全仓 A/B **0**（不增）。
-## [Unreleased-批次 16 真洞剩余收口] — 2026-11-11（system_ops 的 useradd %q + k8s CertHash，2 文件）
+### 2026-11-11（system_ops 的 useradd %q + k8s CertHash，2 文件）
 
 - **背景**：批次 14 把盘点口径扩到实参级（判据 E/F）后，全仓命中 408 处；按「该字段在同文件内是否有校验式调用」分级 ⇒ **50 处真洞**。批次 15 落 apache 族 27 处，本批落余下真洞中**可独立验证**的两处（k8s 其余形态项与 vector/kafka/dns/activemq/git 的 23 处顺延批次 17+）。
 - **真洞①（system_ops 的 useradd）**：`buildUserAddScript` 用 **Go 的 `%q`** 写 useradd 的实参（`id %q` / `useradd %q` / `-g %q` / `-d %q` / `-s %q`）。`%q` **不是 shell 转义**——它只转义引号与反斜杠，`$` 与反引号原样保留 ⇒ 在 shell 的双引号段里**照样展开** ⇒ `$(id)` 可直达 agent 的 `sh -c`。
@@ -702,7 +717,7 @@
 - **验证**：`go build` / `go vet` / `gofmt` 全绿；`go test ./internal/controlplane/ -count=1` **ok 88.0s**；打补丁后的盘点器实测 `system_ops.go` 的 E/F 归零（k8s 的形态项随批次 17 收口）。
 - **顺延批次 17+（如实登记）**：k8s 的 `tool`/`action`/`clusterName`、vector 的 ID/Metric/Payload、kafka 的集群名与 topic 列表、activemq 的 Type/Brokers、dns 的 Forwarders、git_unix 的 Port，以及「已校验但直引」形态面约 350 处 —— 数字可复算，按文件组推进。
 
-## [Unreleased-批次 15 注入面补白名单] — 2026-11-11（apache 族 2 文件 27 处真洞：version/path 全程无校验）
+### 2026-11-11（apache 族 2 文件 27 处真洞：version/path 全程无校验）
 
 - **背景**：批次 14 把盘点器口径扩到实参级（判据 E/F）后，全仓命中 408 处。按「该字段在同文件内是否有校验式调用」分级 ⇒ **50 处真洞**（字段全程无任何校验，直达 shell/SQL 命令位），其余约 358 处属「已校验但直引」的形态问题（顺延批次 16+ 机械收口）。本批落 **apache 族 2 文件 / 27 处**（一批一 PR，保证可审）。
 - **真洞（此前无任何判据覆盖）**：`apache_ops.go`（httpd / Tomcat / Jetty / OpenResty / Nginx）与 `apache_ext_ops.go`（Hadoop / Hive / HBase / Solr / Druid / NiFi / Impala）的
@@ -721,7 +736,7 @@
 - **验证**：`go build` / `go vet` / `gofmt` 全绿；`go test ./internal/controlplane/ -count=1` 全绿；打补丁后的盘点器实测 apache 族 **E/F = 0**（全仓 E 64 → 37、F 403 → 344）。
 - **顺延批次 16+（如实登记）**：同批真洞还有 8 文件 23 处（system_ops 的 `useradd %q`（Go 的 `%q` **不是** shell 转义，`$` 与反引号在双引号段照样展开）、vector_ops 的 ID/Metric/Payload、activemq 的 Type/Brokers/Master/Slave、kafka_advanced 的集群名、k8s_provision 的 CertHash、dns 的 Forwarders、middleware 的 Action、git_unix 的 Port），以及「已校验但直引」形态面约 358 处 —— 数字已可复算，按文件组分批推进。
 
-## [Unreleased-批次 14 注入面扩面收口] — 2026-11-11（口径扩面：Sprintf 实参级 + Fprintf→builder 整类；P0 切片 8 文件；剩余面登记在册）
+### 2026-11-11（口径扩面：Sprintf 实参级 + Fprintf→builder 整类；P0 切片 8 文件；剩余面登记在册）
 
 - **先纠偏（如实登记）**：批次 9–13 的注入面盘点器（`scripts/shell-injection-audit.py`）有**两个结构性盲区**——
   ① **逐行判定**：同一行只要出现一个被 Quote 过的参数，整行即被跳过 ⇒ 同行其余**裸**实参（`req.*` 直插）逃逸出盘点；
@@ -751,7 +766,7 @@
 - **守卫**：`internal/controlplane/b14_injection_test.go` —— ①**实参级** AST 守卫（Sprintf/Fprintf 的字符串槽实参不得裸引用 `req.*`）；②白名单拒收语义判据（注入载荷 ⇒ 400 且不下发脚本）；③盘点器判据 E/F 接入断言。由 CI 的 `go test ./internal/controlplane/` 兜底。
 - **未收口面（如实登记，留待批次 15+）**：本批收口后，全仓判据 E 剩 **64** 处、判据 F 剩 **344** 处（E/F 重叠计数，不可相加）；F 的文件分布（Top10）：virt_ops.go=45; vector_ops.go=39; dns_ops.go=37; storage_ops.go=29; fileshare_ops.go=25; olap_ops.go=23; lb_ops.go=21; mongo_ops.go=17; harbor_ops.go=16; kernel_ops.go=16。集中在数据面与虚拟化面文件，按文件组分批推进。**盘点器口径已铺开 ⇒ 不再有"看不见的面"**，数字可复算。
 
-## [Unreleased-批次 13 注入面收口] — 2026-11-11（余量 75 文件 / 190 处 → 0；310 → 190（批次 12）→ 0）
+### 2026-11-11（余量 75 文件 / 190 处 → 0；310 → 190（批次 12）→ 0）
 
 - **为什么是真缺陷面**：与批次 12 同一张判定表——这 190 处把请求体字段裸拼进要下发到
   agent 的 shell 脚本，或把用户输入（含 `$(id)` / 反引号 / 分号）直接塞进审计/告警/
@@ -792,7 +807,7 @@
 - **备注**：本批与批次 12 共享 `ops_sql.go` / 审计脚本 ⇒ 基于批次 12 分支直楼；
   同时须在批次 12 合入后将本分支 rebase 到 main 上重新过 CI。
 
-## [Unreleased-批次 12 注入面收口] — 2026-11-10（OLAP/备份/硬件/向量/编译/安全/Oracle/OS 调优 8 文件：120 处用户字段未转义直插 → 白名单/整体 Quote/heredoc 前闭合拒绝三类收口）
+### 2026-11-10（OLAP/备份/硬件/向量/编译/安全/Oracle/OS 调优 8 文件：120 处用户字段未转义直插 → 白名单/整体 Quote/heredoc 前闭合拒绝三类收口）
 
 - **为什么是真缺陷面**：这 120 处把请求体字段裸拼进要下发到 agent 的 shell 脚本，agent 以
   `sh -c` 执行 ⇒ `$(id)` / 反引号 / 分号被**真实执行**。鉴权面无缺口（均经 `dispatchKafkaTask`
@@ -842,7 +857,7 @@
   用例、`ValidateArgList` 拒收用例）；`TestB12*` 全绿；`go vet` / `gofmt` 干净。
 - **守卫留痕**：`scripts/shell-injection-audit.py` 的 `QUOTE_MARKERS` 增列批次 12 的 8 个
   收口助手名（只增不改历史口径）。盘点器判据 C/D 口径不变（310 → 190；批次 12 面 120 → 0）。
-## [Unreleased-airgap 全离线安装包] — 2026-11-11（D1：构建机打 bundle、断网机直接起栈）
+### 2026-11-11（D1：构建机打 bundle、断网机直接起栈）
 
 - **交付**：`deploy/scripts/build-airgap-bundle.sh`（镜像清单从 compose prod +
   prod-proxy overlay 的 `image:` 行机械派生，`${OPSMESH_VERSION}` 两种变体代入后去重；
@@ -860,7 +875,7 @@
 - **边界（如实记账）**：只含构建机架构镜像层（龙芯/飞腾属 A1 多架构项，不在本次）；
   第三方图本地缺失时走 docker-pull-retry.sh 有界重试，`AIRGAP_SKIP_PULL=1` 下缺图即红。
 
-## [Unreleased-TD-89 残余表述对齐] — 2026-11-10（裁决⑤：service containers 换源已闭环，更正台账过期表述）
+### 2026-11-10（裁决⑤：service containers 换源已闭环，更正台账过期表述）
 
 - **背景**：TD-89 工程面已被 bf48ad76 闭环（ci.yml 三处 service containers 换
   `mirror.gcr.io/library/*`、新增 mirror-digest-check.yml 以 docker.io 与 mirror.gcr.io
@@ -872,7 +887,7 @@
   覆盖」的 service containers 一处随换源闭环）。行数/结构不变（td-ledger-check 标记
   rows=66 不动），不改代码、不动 .github/workflows/。
 
-## [Unreleased-alert-svc 在班查询确定性] — 2026-11-10（裁决③：同租户多排班迭代顺序）
+### 2026-11-10（裁决③：同租户多排班迭代顺序）
 
 - **缺陷**：`services/alert-svc/internal/escalation/escalation.go` 的 `GetOnCallForTenant`
   直接 `for range e.schedules`——Go map 遍历顺序随机，同一租户挂多个排班时
@@ -886,7 +901,7 @@
 - **文档**：`docs/operations.md:1196` 写面口径 2026-10-30 已按方法矩阵更正（GET+POST 如实），
   本轮无需再动。
 
-## [Unreleased-knowledge 检索两处缺陷] — 2026-11-10（裁决②：topK 状态污染 + 空 choices panic）
+### 2026-11-10（裁决②：topK 状态污染 + 空 choices panic）
 
 - **缺陷 a（状态污染）**：`internal/knowledge/retrieval.go` 的 `Retrieve` 把 `len(scored)`
   写回接收者字段 `r.topK`——`HybridRetriever` 是共享单例，首查结果不足 topK 时后续所有查询
@@ -897,7 +912,7 @@
   原始顺序），并以变异验证两例均能在缺陷还原时抓红；`-race` 全绿，`go vet` /
   `golangci-lint` 0 issues。
 
-## [Unreleased-审批流创建时快照] — 2026-11-10（裁决①：在途请求与流定义变更解耦）
+### 2026-11-10（裁决①：在途请求与流定义变更解耦）
 
 - **语义选型**：审批流语义取「创建时快照」——`Submit` 把每步的 `Mode`/`Approvers`/`Timeout`
   快照进 `RequestStep`（`services/task-svc/internal/approval/request.go`），
@@ -912,7 +927,7 @@
   超时按快照触发 / 待办列表跟快照走）+ `TestSubmit_InitializesState` 快照字段断言；
   `internal/approval` 包 `-race` 全绿，`go vet` / `golangci-lint` 0 issues。
 
-## [Unreleased-前端在飞态守卫收尾] — 2026-11-09（P1-8 余项：Alerts / CMDB / Deploys 三视图，条目清零）
+### 2026-11-09（P1-8 余项：Alerts / CMDB / Deploys 三视图，条目清零）
 
 - **背景**：`docs/qa-sweep-2026-11-06.md` P1-8 台账——批 2 修了 ScriptsView / APIKeysView 等 9 视图后，
   余下这三个视图的写入口**零在飞态**：点一次能连点，连击 = 重复下发。
@@ -927,7 +942,7 @@
 - **P1-8 前端在飞态条目至此清零**（后续新增写入口按同一判据扫描）。
 - 验证：eslint 三文件 0 告警；`vite build`（全量模板编译）通过；全量前端 74 文件 / 1379 用例全过。
 
-## [Unreleased-HTTP 错误体统一] — 2026-11-09（BB-03 批 A：25 处 text/plain 错误体 → JSON + 静态棘轮门禁）
+### 2026-11-09（BB-03 批 A：25 处 text/plain 错误体 → JSON + 静态棘轮门禁）
 
 - **为什么是真缺陷面**：仓内非测试代码有 56 处 `http.Error(w, msg, code)`——写的是 **text/plain 裸文本**，
   与对外契约（`docs/api-specification.md` 勘误后的错误体 `{"error":"<msg>"}`）不一致；同族路由两套错误形状，
@@ -947,7 +962,7 @@
 - **本地门教训（已入本线记忆）**：本仓 `build-test` 第 10 步 `golangci-lint` 零容忍——本批首推就栽在
   `QF1001: could apply De Morgan's law`（本地 build/test/gofmt 全绿也看不见它），修后本地 lint 0 issues、CI 27/27 全绿。
 
-## [Unreleased-SSE 取消帧契约] — 2026-11-08（task_cancel 补进前端事件契约 + 取消即时刷新，issue #16）
+### 2026-11-08（task_cancel 补进前端事件契约 + 取消即时刷新，issue #16）
 
 - **真缺陷（客户可见面）**：服务端 `internal/controlplane/server_tasks.go` 的 `publishTaskCancel` 发
   `task_cancel`（data 键 `taskID`/`agentID`；`docs/sse-protocol.md` 事件枚举第 11 种），
@@ -965,7 +980,7 @@
 - 测试：`sse.test.js` 新增 task_cancel 帧解析 + 契约在位/字段校验（缺 `agentID` 拒绝）两例，
   契约枚举断言 10 → 11 种（本地 **17/17 通过**）。
 
-## [Unreleased-复核批执行] — 2026-11-09（深度复核批执行：D1 执行历史回放实现 + D2 灰度自适应推进生产接线 + W1-W5 文档措辞）
+### 2026-11-09（深度复核批执行：D1 执行历史回放实现 + D2 灰度自适应推进生产接线 + W1-W5 文档措辞）
 
 - **D1 执行历史回放（此前 README 登记为 ❌「有历史无回放」）**：新增
   `POST /api/v1/workflows/{id}/runs/{run_id}/replay`（`internal/orchestration/handler.go`
@@ -986,7 +1001,7 @@
   「设计目标，压测证据待 P3」；审计 6 月留存规划→已实现（默认 180 天，可调）。
   README 编排部署/工作流两行的 D1/D2 宣称随实现转正并补证据锚点。
 
-## [Unreleased-Kafka图库GPU面收口] — 2026-11-08（Kafka/Graph/GPU 运维面：90 处用户字段未转义直插 → 五类收口：命令名白名单 / 图库语句双层收口 / Kafka CLI 选项枚举 / URL-JSON-回显整体 Quote / heredoc 提前闭合拒绝）
+### 2026-11-08（Kafka/Graph/GPU 运维面：90 处用户字段未转义直插 → 五类收口：命令名白名单 / 图库语句双层收口 / Kafka CLI 选项枚举 / URL-JSON-回显整体 Quote / heredoc 提前闭合拒绝）
 
 - **为什么是真缺陷面**：这 90 处把请求体字段**裸拼**进要下发到 agent 的 shell 脚本，
   agent 以 `sh -c` 执行 ⇒ `$(id)` / 反引号 / 分号被**真实执行**。鉴权面无缺口（均经
@@ -1113,7 +1128,7 @@
   `internal/tlsutil/reloader.go`。
 - **本批落在 v0.18.0 切版之后**（tag v0.18.0 → f4e08f2），随下一版归版。
 
-## [Unreleased-ELK面收口] — 2026-11-08（ELK/Elasticsearch 运维面：39 处用户字段未转义直插 → URL/JSON/回显三类整体 Quote）
+### 2026-11-08（ELK/Elasticsearch 运维面：39 处用户字段未转义直插 → URL/JSON/回显三类整体 Quote）
 
 - **为什么是真缺陷面**：这 39 处把请求体字段**裸拼**进要下发到 agent 的 shell 脚本，
   agent 以 `sh -c` 执行（`internal/agent/agent.go` 的 `shellCommand`）⇒ `$(id)` / 反引号 /
@@ -1195,7 +1210,7 @@
   Kafka/Graph/GPU 另起批次 10（实测口径：判据 C 71 处 = kafka 45 / graph 16 / gpu 10）。
 - **本批落在 v0.18.0 切版之后**（tag v0.18.0 → f4e08f2），随下一版归版。
 
-## [Unreleased-容器存储面收口] — 2026-11-08（容器/存储运维面：51 处用户字段未转义直插 → `shellquote.Quote` + 新增 `ValidateArgList`）
+### 2026-11-08（容器/存储运维面：51 处用户字段未转义直插 → `shellquote.Quote` + 新增 `ValidateArgList`）
 
 - **为什么是真缺陷面**：这 51 处把请求体字段**裸拼**进要下发到 agent 的 shell 脚本，
   agent 以 `sh -c` 执行（`internal/agent/agent.go` 的 `shellCommand`）⇒ `$(id)` / 反引号 /
@@ -1241,7 +1256,7 @@
   A/B 口径 563 → 505。剩余 269 条散在 50+ 文件，是后续批次的可复算队列。
 - **本批落在 v0.18.0 切版之后**（tag v0.18.0 → f4e08f2），随下一版归版。
 
-## [Unreleased-探测面收口] — 2026-11-08（网络诊断/合成监控面：13 处用户字段未转义直插 → `shellquote.Quote`）
+### 2026-11-08（网络诊断/合成监控面：13 处用户字段未转义直插 → `shellquote.Quote`）
 
 - **为什么是真缺陷面**：这 13 处把请求体字段（`req.Target` / `req.URL` / `req.Name`）**裸拼**进
   要下发到 agent 的 shell 脚本，agent 以 `sh -c` 执行（`internal/agent/agent.go` 的 `shellCommand`）
@@ -1278,7 +1293,7 @@
   （如 `ping -f`）——这是工具参数注入而非 shell 注入，各工具对 `--` 的支持不一致
   （busybox/gnu/iputils 差异），需逐工具确认后再统一处理。
 
-## [Unreleased-PS收尾] — 2026-11-07（PowerShell 家族最后一处收口：13 处 `powershell -Command` → `-EncodedCommand`）
+### 2026-11-07（PowerShell 家族最后一处收口：13 处 `powershell -Command` → `-EncodedCommand`）
 
 - **为什么不是纯风格改动**（`pkg/shellquote/powershell.go` 头注记了同一形状的本机实测）：
   Windows agent 用 `cmd /C` 执行脚本（`internal/agent/agent.go` 的 `shellCommand`），Go 的
@@ -1305,7 +1320,7 @@
 - **验证**：整包 `go test ./internal/controlplane/` 125s 全绿；`gofmt` / `go vet` 干净；
   golangci-lint v2.13.2（CI 同版）**0 issues**；`go build ./...` 全绿。
 
-## [Unreleased-SSE鉴权] — 2026-11-08（SSE 端点接入 requireTenantContext + 事件枚举文档漂移修复）
+### 2026-11-08（SSE 端点接入 requireTenantContext + 事件枚举文档漂移修复）
 
 - **漏洞**：`handleEventsStream` 原自行提取身份且**头非空即无条件采信** `X-Tenant-ID`，只在头为空时
   才回退 Bearer/Cookie JWT ⇒ 匿名者伪造 `X-Tenant-ID: 受害租户` 即可订阅该租户的 task_status /
@@ -1334,7 +1349,7 @@
   TestSSEContract_* 守代码↔文档事件名双向对齐）；`go build ./...` / `go vet` / `gofmt` 干净。
 - **前端缺口（只报告，不在本批修）**：`web/enterprise/src/api/sse.js` 的 EVENT_CONTRACT 未含
   `task_cancel`，ALLOWED_TYPES 会静默丢弃该帧——web/enterprise 为 zcode 只读域，随收口报告一并提示。
-## [Unreleased-五维生产力排查] — 2026-11-06（方法论 + 全量矩阵 + 批 1：15 视图写门）
+### 2026-11-06（方法论 + 全量矩阵 + 批 1：15 视图写门）
 
 - **方法论与执行记录（活文档）**：`docs/qa-sweep-2026-11-06.md` —— 五维度（后端接口/前端体验/前后端契约/数据流/方法论自身）
   各给可复算判据表、证据标准（只认当前 HEAD 可复现的证据、静态匹配只是线索、反向证伪优先）、P0/P1/P2 分诊矩阵与批次规则。
