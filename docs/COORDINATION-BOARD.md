@@ -120,7 +120,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  docs/ai-design.md                              <- qoder  (ttl=8h by qoder)
+  internal/aiops/priority_predict.go,internal/aiops/priority_predict_test.go <- qoder  (ttl=8h by qoder)
+  internal/alertengine/inhibit_gen.go,internal/alertengine/inhibit_gen_test.go <- qoder  (ttl=8h by qoder)
+  internal/logstore/drain3.go,internal/logstore/drain3_test.go <- qoder  (ttl=8h by qoder)
 
 TASKS:
   (无)
