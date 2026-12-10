@@ -124,6 +124,9 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：web/enterprise/src/views/AdminConsoleView.vue,web/enterprise/src/api/__tests__/api-usage.test.js,web/enterprise/src/views/__tests__/AdminConsoleView.spec.js（认领人 qoder，ttl 8h）
 ```
 
 ---
