@@ -121,12 +121,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 LEAD: ?
 ACTIVE CLAIMS:
   internal/store/sqlstore/migrations/044_ai_change_outbox_alert_id.sql,internal/store/sqlstore/migrations/044_ai_change_outbox_alert_id.down.sql,internal/store/sqlstore/migrations/pg/006_ai_change_outbox_alert_id.sql,internal/store/sqlstore/migrations/pg/006_ai_change_outbox_alert_id.down.sql,internal/store/sqlstore/dialect_test.go,internal/store/model/ai_change_outbox.go,internal/store/memory/ai_change_outbox.go,internal/store/memory/ai_change_outbox_test.go,internal/store/sqlstore/sql_ai_change_outbox.go,internal/store/sqlstore/sql_ai_change_outbox_test.go,internal/store/multischema/ai_change_outbox.go,internal/aiops/outbox.go,internal/controlplane/server_alert_resolution.go,internal/controlplane/alert_resolution_test.go,web/enterprise/src/stores/alert.js,web/enterprise/src/stores/alert.test.js,web/enterprise/src/views/AlertsView.vue,web/enterprise/src/i18n/locales/en/ops.json,web/enterprise/src/i18n/locales/zh/ops.json,docs/api-reference.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  web/enterprise/src/views/AdminConsoleView.vue,web/enterprise/src/api/__tests__/api-usage.test.js,web/enterprise/src/views/__tests__/AdminConsoleView.spec.js <- qoder  (ttl=8h by qoder)
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：web/enterprise/src/views/AdminConsoleView.vue,web/enterprise/src/api/__tests__/api-usage.test.js,web/enterprise/src/views/__tests__/AdminConsoleView.spec.js（认领人 qoder，ttl 8h）
 ```
 
 ---
