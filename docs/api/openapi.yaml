@@ -1,0 +1,5160 @@
+openapi: 3.0.3
+info:
+  title: OpsMesh Control Plane API
+  version: 1.0.0
+  description: |
+    OpsMesh 控制面 REST API 规范。
+    涵盖设备管理、任务编排、告警、CMDB、日志、部署、工作流、AIOps、
+    联邦、认证授权、系统运维、中间件、数据库、网络、安全、K8s 等核心运维能力。
+  contact:
+    name: OpsMesh Team
+    email: opsmesh@example.com
+servers:
+  - url: http://localhost:8080
+    description: 本地开发环境
+  - url: https://api.opsmesh.example.com
+    description: 生产环境
+  - url: http://controlplane:8080
+    description: 集群内部访问
+tags:
+  - name: health
+    description: 健康检查与版本信息
+  - name: devices
+    description: 设备管理
+  - name: agents
+    description: Agent 管理
+  - name: tasks
+    description: 任务编排与批量操作
+  - name: alerts
+    description: 告警管理
+  - name: events
+    description: 实时事件流
+  - name: admin
+    description: 管理员诊断与配置
+  - name: audits
+    description: 审计日志
+  - name: cmdb
+    description: CMDB 配置管理
+  - name: logs
+    description: 日志检索
+  - name: deploys
+    description: 部署中心
+  - name: workflows
+    description: 作业编排
+  - name: aiops
+    description: AIOps 智能运维
+  - name: federation
+    description: 联邦管理
+  - name: auth
+    description: 认证授权
+  - name: users
+    description: 用户管理
+  - name: roles
+    description: 角色管理
+  - name: permissions
+    description: 权限管理
+  - name: os-templates
+    description: OS 模板管理
+  - name: system
+    description: 系统运维操作
+  - name: middleware
+    description: 中间件运维
+  - name: databases
+    description: 数据库运维
+  - name: storage
+    description: 存储运维
+  - name: monitoring
+    description: 监控运维
+  - name: network
+    description: 网络运维
+  - name: security
+    description: 安全运维
+  - name: k8s
+    description: K8s 集群管理
+  - name: alert-rules
+    description: 告警规则引擎
+  - name: helm
+    description: Helm 应用商店
+  - name: batch-canary
+    description: 批量运维与灰度发布
+  - name: schedules
+    description: 定时任务
+  - name: approval
+    description: 审批流
+  - name: automation
+    description: 自动化闭环
+  - name: gateway
+    description: API 网关
+  - name: webhooks
+    description: Webhook 管理
+  - name: scripts
+    description: 自定义脚本
+  - name: tenants
+    description: 租户管理
+  - name: apikeys
+    description: API Key 管理
+  - name: marketplace
+    description: 插件市场
+  - name: billing
+    description: 计费管理
+  - name: platform
+    description: 平台配置与健康
+  - name: secrets
+    description: 密钥管理
+  - name: cloud
+    description: 云账号与云资源
+  - name: quotas
+    description: 资源配额
+  - name: tickets
+    description: 工单管理
+  - name: slos
+    description: SLO 管理
+  - name: traffic
+    description: 流量治理
+  - name: pipeline
+    description: CI/CD 流水线
+  - name: argocd
+    description: ArgoCD 应用管理
+  - name: flux
+    description: Flux 应用管理
+  - name: canary
+    description: 灰度增强
+  - name: config
+    description: 配置管理
+  - name: compliance
+    description: 合规扫描
+  - name: audit
+    description: 审计查询
+  - name: ha
+    description: HA 管理
+  - name: backup
+    description: 灾备恢复
+  - name: metrics
+    description: Prometheus 指标
+  - name: traces
+    description: 链路追踪
+  - name: provision
+    description: 自动纳管
+  - name: enterprise
+    description: 企业版前端
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      summary: 健康检查
+      description: K8s liveness 探针，包含深度检查
+      operationId: handleHealthz
+      responses:
+        '200':
+          description: 服务健康
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+  /readyz:
+    get:
+      tags: [health]
+      summary: 就绪检查
+      description: K8s readiness 探针
+      operationId: handleReadyz
+      responses:
+        '200':
+          description: 服务就绪
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [ready]
+  /version:
+    get:
+      tags: [health]
+      summary: 版本信息
+      description: 构建信息（版本、构建时间、运行时），无需鉴权
+      operationId: handleVersion
+      responses:
+        '200':
+          description: 版本详情
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version:
+                    type: string
+                  buildTime:
+                    type: string
+                  goVersion:
+                    type: string
+                  gitCommit:
+                    type: string
+  /api/v1/devices:
+    get:
+      tags: [devices]
+      summary: 获取设备列表
+      operationId: handleDevices
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/search'
+      responses:
+        '200':
+          description: 设备列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceListResponse'
+    post:
+      tags: [devices]
+      summary: 创建设备
+      operationId: handleCreateDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/devices/:
+    get:
+      tags: [devices]
+      summary: 设备子路径路由
+      description: "处理 {id} DELETE 退役、{id}/provision 等子路径"
+      operationId: handleDeviceRouting
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/agents:
+    get:
+      tags: [agents]
+      summary: 获取 Agent 列表
+      operationId: handleAgents
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/search'
+      responses:
+        '200':
+          description: Agent 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AgentListResponse'
+  /api/v1/me:
+    get:
+      tags: [auth]
+      summary: 获取当前用户信息
+      operationId: handleMe
+      responses:
+        '200':
+          description: 当前用户详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/license:
+    get:
+      tags: [auth]
+      summary: 商业授权状态
+      description: 社区版与授权版均可查询，需登录
+      operationId: handleLicenseStatus
+      responses:
+        '200':
+          description: 授权状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenseStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/tasks/batch:
+    get:
+      tags: [tasks]
+      summary: 批量任务创建（GET 返回 405）
+      description: 保持既有行为，GET 方法由 handler 内部返回 405
+      operationId: handleBatchCreateTasksGet
+      responses:
+        '405':
+          description: 方法不允许
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      tags: [tasks]
+      summary: 批量创建任务
+      operationId: handleBatchCreateTasks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchCreateTasksRequest'
+      responses:
+        '200':
+          description: 批量创建结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchCreateTasksResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/alerts:
+    get:
+      tags: [alerts]
+      summary: 获取活跃告警列表
+      operationId: handleAlerts
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/search'
+      responses:
+        '200':
+          description: 活跃告警列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertListResponse'
+  /api/v1/alerts/:
+    get:
+      tags: [alerts]
+      summary: 告警子路径路由
+      description: "处理 {id}/ack、{id}/silence 等子路径"
+      operationId: handleAlertRouting
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/events/stream:
+    get:
+      tags: [events]
+      summary: SSE 实时事件流
+      description: 替代 5s 轮询的 Server-Sent Events 端点
+      operationId: handleEventsStream
+      parameters:
+        - name: types
+          in: query
+          schema:
+            type: string
+          description: 事件类型过滤，逗号分隔
+      responses:
+        '200':
+          description: 事件流
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /api/v1/admin/config:
+    get:
+      tags: [admin]
+      summary: 配置转储
+      description: 需 diagnostics:dump 权限，仅 admin 可访问
+      operationId: handleAdminConfig
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 配置详情
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/loglevel:
+    get:
+      tags: [admin]
+      summary: 获取当前日志级别
+      operationId: handleAdminLogLevelGet
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 当前日志级别
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  level:
+                    type: string
+    post:
+      tags: [admin]
+      summary: 设置日志级别
+      description: 运行期日志级别开关，需 diagnostics:execute 权限
+      operationId: handleAdminLogLevelSet
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [level]
+              properties:
+                level:
+                  type: string
+                  enum: [debug, info, warn, error]
+      responses:
+        '200':
+          description: 设置成功
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/diagnostics:
+    get:
+      tags: [admin]
+      summary: 诊断包
+      description: 需 diagnostics:dump 权限
+      operationId: handleAdminDiagnostics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 诊断包下载
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/admin/store-failures:
+    get:
+      tags: [admin]
+      summary: 存储层失败记录
+      description: 查看被吞掉的写/读错误
+      operationId: handleAdminStoreFailures
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 失败记录列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+  /api/v1/admin/service-routing:
+    get:
+      tags: [admin]
+      summary: 服务路由切流可见性
+      description: 域 → 实际后端 → 启用状态 → 自检结论
+      operationId: handleServiceRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 路由状态
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/admin/service-traffic:
+    get:
+      tags: [admin]
+      summary: 服务流量统计
+      description: 域 → 自启动以来真实请求数
+      operationId: handleAdminServiceTraffic
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 流量统计
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/audits:
+    get:
+      tags: [audits]
+      summary: 审计检索
+      operationId: handleAudits
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/startTime'
+        - $ref: '#/components/parameters/endTime'
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/action'
+      responses:
+        '200':
+          description: 审计记录列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /install.sh:
+    get:
+      tags: [provision]
+      summary: 分发安装脚本
+      operationId: handleInstallSh
+      responses:
+        '200':
+          description: 安装脚本内容
+          content:
+            text/plain:
+              schema:
+                type: string
+  /bin/opsmesh-agent:
+    get:
+      tags: [provision]
+      summary: 分发 Agent 二进制
+      operationId: handleServeAgent
+      responses:
+        '200':
+          description: Agent 二进制文件
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+  /api/v1/provision/auto:
+    post:
+      tags: [provision]
+      summary: 触发自动纳管
+      operationId: handleAutoProvision
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                cidr:
+                  type: string
+                credentials:
+                  type: object
+      responses:
+        '200':
+          description: 自动纳管已触发
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/auth/register:
+    post:
+      tags: [auth]
+      summary: 用户注册
+      operationId: handleAuthRegister
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRegisterRequest'
+      responses:
+        '201':
+          description: 注册成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: 用户登录
+      operationId: handleAuthLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLoginRequest'
+      responses:
+        '200':
+          description: 登录成功，设置 HttpOnly Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      summary: 获取当前登录用户
+      operationId: handleAuthMe
+      responses:
+        '200':
+          description: 当前用户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: 用户登出
+      description: 清除 HttpOnly Cookie
+      operationId: handleAuthLogout
+      responses:
+        '200':
+          description: 登出成功
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: 刷新访问令牌
+      description: 双 Cookie：rt 静默换新 at+rt（旋转）
+      operationId: handleAuthRefresh
+      responses:
+        '200':
+          description: 刷新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/auth/change-password:
+    post:
+      tags: [auth]
+      summary: 修改密码
+      description: 安全债：预置弱口令强制改密
+      operationId: handleAuthChangePassword
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [oldPassword, newPassword]
+              properties:
+                oldPassword:
+                  type: string
+                newPassword:
+                  type: string
+      responses:
+        '200':
+          description: 修改成功
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/v1/users:
+    get:
+      tags: [users]
+      summary: 获取用户列表
+      operationId: handleUsers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/search'
+      responses:
+        '200':
+          description: 用户列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      tags: [users]
+      summary: 创建用户
+      operationId: handleCreateUser
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/users/:
+    get:
+      tags: [users]
+      summary: 用户子路径路由
+      description: "处理 {id} GET/PUT/DELETE 等"
+      operationId: handleUserRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/roles:
+    get:
+      tags: [roles]
+      summary: 获取角色列表
+      operationId: handleRoles
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 角色列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [roles]
+      summary: 创建角色
+      operationId: handleCreateRole
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+  /api/v1/roles/:
+    get:
+      tags: [roles]
+      summary: 角色子路径路由
+      description: "处理 {id} GET/PUT/DELETE 等"
+      operationId: handleRoleRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/permissions:
+    get:
+      tags: [permissions]
+      summary: 获取权限列表
+      operationId: handlePermissions
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 权限列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionListResponse'
+  /api/v1/os-templates:
+    get:
+      tags: [os-templates]
+      summary: 获取 OS 模板列表
+      operationId: handleListOSTemplates
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OSTemplateListResponse'
+  /api/v1/os-templates/:
+    get:
+      tags: [os-templates]
+      summary: OS 模板子路径路由
+      description: "处理 {id} 和 {id}/execute"
+      operationId: handleOSTemplateRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/system/users:
+    post:
+      tags: [system]
+      summary: 创建系统用户
+      operationId: handleSystemUsersCreate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemUserRequest'
+      responses:
+        '200':
+          description: 创建成功
+    delete:
+      tags: [system]
+      summary: 删除系统用户
+      operationId: handleSystemUsersDelete
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemUserRequest'
+      responses:
+        '200':
+          description: 删除成功
+  /api/v1/system/groups:
+    post:
+      tags: [system]
+      summary: 创建系统组
+      operationId: handleSystemGroupsCreate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemGroupRequest'
+      responses:
+        '200':
+          description: 创建成功
+    delete:
+      tags: [system]
+      summary: 删除系统组
+      operationId: handleSystemGroupsDelete
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemGroupRequest'
+      responses:
+        '200':
+          description: 删除成功
+  /api/v1/system/firewall:
+    post:
+      tags: [system]
+      summary: 添加防火墙规则
+      operationId: handleSystemFirewallAdd
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirewallRuleRequest'
+      responses:
+        '200':
+          description: 添加成功
+    delete:
+      tags: [system]
+      summary: 删除防火墙规则
+      operationId: handleSystemFirewallDelete
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirewallRuleRequest'
+      responses:
+        '200':
+          description: 删除成功
+  /api/v1/system/firewall/rules:
+    get:
+      tags: [system]
+      summary: 查询防火墙规则
+      operationId: handleListFirewallRules
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 防火墙规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirewallRuleListResponse'
+  /api/v1/system/services:
+    post:
+      tags: [system]
+      summary: 系统服务操作
+      description: start/stop/restart/enable/disable 等操作
+      operationId: handleSystemServices
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemServiceRequest'
+      responses:
+        '200':
+          description: 操作成功
+  /api/v1/system/journal:
+    post:
+      tags: [system]
+      summary: journalctl 查询下发
+      operationId: handleSystemJournal
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JournalQueryRequest'
+      responses:
+        '200':
+          description: 查询结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalQueryResponse'
+  /api/v1/system/packages:
+    post:
+      tags: [system]
+      summary: 安装/升级包
+      operationId: handleSystemPackagesInstall
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackageRequest'
+      responses:
+        '200':
+          description: 操作成功
+    delete:
+      tags: [system]
+      summary: 卸载包
+      operationId: handleSystemPackagesRemove
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackageRequest'
+      responses:
+        '200':
+          description: 操作成功
+  /api/v1/middleware/kafka/topic:
+    post:
+      tags: [middleware]
+      summary: Kafka Topic 管理
+      operationId: handleKafkaTopic
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KafkaTopicRequest'
+      responses:
+        '200':
+          description: 操作成功
+  /api/v1/network/topology:
+    get:
+      tags: [network]
+      summary: 获取网络拓扑
+      description: 结果缓存 5 分钟，?refresh=true 强制刷新
+      operationId: handleNetworkTopology
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: refresh
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 拓扑图数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkTopologyResponse'
+  /api/v1/network/topology/cache:
+    get:
+      tags: [network]
+      summary: 获取缓存拓扑
+      description: 不触发探测，直接返回缓存
+      operationId: handleNetworkTopologyCache
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 缓存拓扑
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkTopologyResponse'
+  /api/v1/network/diagnose:
+    post:
+      tags: [network]
+      summary: 发起网络诊断
+      description: 通过下发 shell task 到指定 agent 执行
+      operationId: handleNetworkDiagnose
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkDiagnoseRequest'
+      responses:
+        '200':
+          description: 诊断任务已创建
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkDiagnoseResponse'
+  /api/v1/network/diagnose/:
+    get:
+      tags: [network]
+      summary: 获取诊断结果
+      description: "子路径 {taskId}"
+      operationId: handleNetworkDiagnoseResult
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 诊断结果
+  /api/v1/network/connectivity:
+    post:
+      tags: [network]
+      summary: 批量连通性检测
+      description: 对每个 target 发起 tcping/ping，同步等待最多 5 秒
+      operationId: handleNetworkConnectivity
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkConnectivityRequest'
+      responses:
+        '200':
+          description: 检测结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkConnectivityResponse'
+  /api/v1/network/devices:
+    get:
+      tags: [network]
+      summary: 获取网络设备列表
+      operationId: handleNetworkDevices
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 网络设备列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkDeviceListResponse'
+    post:
+      tags: [network]
+      summary: 创建网络设备
+      operationId: handleCreateNetworkDevice
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkDeviceCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/network/devices/:
+    get:
+      tags: [network]
+      summary: 网络设备子路径路由
+      description: "处理 {id} GET/DELETE、{id}/metrics GET、{id}/config POST"
+      operationId: handleNetworkDeviceRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/network/discover:
+    post:
+      tags: [network]
+      summary: 网络发现
+      operationId: handleNetworkDiscover
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NetworkDiscoverRequest'
+      responses:
+        '200':
+          description: 发现任务已创建
+  /api/v1/automation/rules:
+    get:
+      tags: [automation]
+      summary: 获取自动化规则列表
+      operationId: handleAutomationRules
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationRuleListResponse'
+    post:
+      tags: [automation]
+      summary: 创建自动化规则
+      operationId: handleCreateAutomationRule
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutomationRuleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/automation/rules/:
+    get:
+      tags: [automation]
+      summary: 自动化规则子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/enable|disable|test POST"
+      operationId: handleAutomationRuleRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/automation/executions:
+    get:
+      tags: [automation]
+      summary: 获取自动化执行历史
+      operationId: handleAutomationExecutions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 执行历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationExecutionListResponse'
+  /api/v1/automation/executions/:
+    get:
+      tags: [automation]
+      summary: 自动化执行子路径路由
+      description: "处理 {id} GET"
+      operationId: handleAutomationExecutionRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/gateway/routes:
+    get:
+      tags: [gateway]
+      summary: 获取网关路由列表
+      operationId: handleGatewayRoutes
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 路由列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayRouteListResponse'
+    post:
+      tags: [gateway]
+      summary: 创建网关路由
+      operationId: handleCreateGatewayRoute
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GatewayRouteCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/gateway/routes/:
+    get:
+      tags: [gateway]
+      summary: 网关路由子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/enable|disable POST"
+      operationId: handleGatewayRouteRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/gateway/stats:
+    get:
+      tags: [gateway]
+      summary: 获取网关统计
+      operationId: handleGatewayStats
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 网关统计数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GatewayStatsResponse'
+  /gw/:
+    get:
+      tags: [gateway]
+      summary: API 网关数据面代理
+      description: 按 PathPrefix 匹配路由反向代理转发
+      operationId: handleGatewayProxy
+      responses:
+        '200':
+          description: 代理响应
+        '404':
+          description: 路由未找到
+        '502':
+          description: 上游错误
+  /api/v1/webhooks:
+    get:
+      tags: [webhooks]
+      summary: 获取 Webhook 列表
+      operationId: handleWebhooks
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Webhook 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookListResponse'
+    post:
+      tags: [webhooks]
+      summary: 创建 Webhook
+      operationId: handleCreateWebhook
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/webhooks/:
+    get:
+      tags: [webhooks]
+      summary: Webhook 子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/test|deliveries"
+      operationId: handleWebhookRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/scripts:
+    get:
+      tags: [scripts]
+      summary: 获取脚本列表
+      operationId: handleScripts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 脚本列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScriptListResponse'
+    post:
+      tags: [scripts]
+      summary: 创建脚本
+      operationId: handleCreateScript
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScriptCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/scripts/:
+    get:
+      tags: [scripts]
+      summary: 脚本子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/execute|executions"
+      operationId: handleScriptRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/tenants:
+    get:
+      tags: [tenants]
+      summary: 获取租户列表
+      operationId: handleTenants
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 租户列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantListResponse'
+    post:
+      tags: [tenants]
+      summary: 创建租户
+      operationId: handleCreateTenant
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/tenants/:
+    get:
+      tags: [tenants]
+      summary: 租户子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/suspend|activate"
+      operationId: handleTenantRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/apikeys:
+    get:
+      tags: [apikeys]
+      summary: 获取 API Key 列表
+      operationId: handleAPIKeys
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: API Key 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APIKeyListResponse'
+    post:
+      tags: [apikeys]
+      summary: 创建 API Key
+      operationId: handleCreateAPIKey
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/APIKeyCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/apikeys/:
+    get:
+      tags: [apikeys]
+      summary: API Key 子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/enable|disable"
+      operationId: handleAPIKeyRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/marketplace/plugins:
+    get:
+      tags: [marketplace]
+      summary: 获取插件列表
+      operationId: handleMarketplacePlugins
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 插件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginListResponse'
+  /api/v1/marketplace/plugins/:
+    get:
+      tags: [marketplace]
+      summary: 插件子路径路由
+      description: "处理 {id} GET/DELETE、{id}/install|uninstall|enable|disable"
+      operationId: handleMarketplacePluginRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/billing/plans:
+    get:
+      tags: [billing]
+      summary: 获取计费方案列表
+      operationId: handleBillingPlans
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 方案列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingPlanListResponse'
+    post:
+      tags: [billing]
+      summary: 创建计费方案
+      operationId: handleCreateBillingPlan
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingPlanCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/billing/plans/:
+    get:
+      tags: [billing]
+      summary: 计费方案子路径路由
+      description: "处理 {id} GET/PUT/DELETE"
+      operationId: handleBillingPlanRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/billing/subscriptions:
+    get:
+      tags: [billing]
+      summary: 获取订阅列表
+      operationId: handleBillingSubscriptions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 订阅列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingSubscriptionListResponse'
+    post:
+      tags: [billing]
+      summary: 创建订阅
+      operationId: handleCreateBillingSubscription
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BillingSubscriptionCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/billing/subscriptions/:
+    get:
+      tags: [billing]
+      summary: 订阅子路径路由
+      description: "处理 {id} GET/PUT/DELETE"
+      operationId: handleBillingSubscriptionRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/billing/invoices:
+    get:
+      tags: [billing]
+      summary: 获取发票列表
+      operationId: handleBillingInvoices
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 发票列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingInvoiceListResponse'
+  /api/v1/billing/invoices/:
+    get:
+      tags: [billing]
+      summary: 发票子路径路由
+      description: "处理 {id} GET"
+      operationId: handleBillingInvoiceRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/billing/usage:
+    get:
+      tags: [billing]
+      summary: 获取资源用量统计
+      operationId: handleBillingUsage
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 用量统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BillingUsageResponse'
+  /api/v1/platform/config:
+    get:
+      tags: [platform]
+      summary: 获取平台配置
+      operationId: handlePlatformConfigGet
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 平台配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformConfig'
+    put:
+      tags: [platform]
+      summary: 更新平台配置
+      operationId: handlePlatformConfigPut
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlatformConfig'
+      responses:
+        '200':
+          description: 更新成功
+  /api/v1/platform/health:
+    get:
+      tags: [platform]
+      summary: 平台健康检查
+      operationId: handlePlatformHealth
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 健康状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformHealthResponse'
+  /api/v1/platform/metrics:
+    get:
+      tags: [platform]
+      summary: 平台指标汇总
+      operationId: handlePlatformMetrics
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 指标汇总
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformMetricsResponse'
+  /api/v1/secrets/status:
+    get:
+      tags: [secrets]
+      summary: 获取密钥提供商状态
+      description: 不返回 Vault token 与密钥值
+      operationId: handleSecretsStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 提供商状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretsStatusResponse'
+  /api/v1/secrets/test:
+    post:
+      tags: [secrets]
+      summary: 测试 Vault 连接
+      description: 做 SSRF 校验
+      operationId: handleSecretsTest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecretsTestRequest'
+      responses:
+        '200':
+          description: 测试结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretsTestResponse'
+  /api/v1/secrets/keys:
+    get:
+      tags: [secrets]
+      summary: 获取密钥 Key 列表
+      description: 仅返回名称 + provider
+      operationId: handleSecretsKeys
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Key 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretsKeysResponse'
+  /api/v1/secrets/{key}/rotate:
+    post:
+      tags: [secrets]
+      summary: 密钥轮换
+      description: 密钥轮换 + 访问审计
+      operationId: handleRotateSecret
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 轮换成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecretsRotateResponse'
+  /api/v1/cloud-accounts:
+    get:
+      tags: [cloud]
+      summary: 获取云账号列表
+      operationId: handleCloudAccountsGet
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 云账号列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudAccountListResponse'
+    post:
+      tags: [cloud]
+      summary: 创建云账号
+      operationId: handleCloudAccountsPost
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloudAccountCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/cloud-accounts/:
+    get:
+      tags: [cloud]
+      summary: 云账号子路径路由
+      description: "处理 {id}、{id}/sync、{id}/test、{id}/regions"
+      operationId: handleCloudAccountRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/cloud-resources:
+    get:
+      tags: [cloud]
+      summary: 获取云资源列表
+      description: 可按 accountID/resourceType 过滤
+      operationId: handleListCloudResources
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - name: accountID
+          in: query
+          schema:
+            type: string
+        - name: resourceType
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 云资源列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudResourceListResponse'
+    post:
+      tags: [cloud]
+      summary: 创建云资源
+      operationId: handleCreateCloudResource
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloudResourceCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/cloud-resources/:
+    delete:
+      tags: [cloud]
+      summary: 删除云资源
+      operationId: handleDeleteCloudResource
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 删除成功
+    put:
+      tags: [cloud]
+      summary: 同步云资源标签
+      operationId: handleSyncCloudResourceTags
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CloudResourceTagsRequest'
+      responses:
+        '200':
+          description: 同步成功
+  /api/v1/cmdb/collect:
+    post:
+      tags: [cmdb]
+      summary: 手动触发全量采集
+      operationId: handleCMDBCollect
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 采集结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CMDBCollectResponse'
+  /api/v1/cmdb/changes:
+    get:
+      tags: [cmdb]
+      summary: 获取 CMDB 变更列表
+      operationId: handleCMDBChanges
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 变更列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CMDBChangeListResponse'
+    post:
+      tags: [cmdb]
+      summary: 提交变更申请
+      operationId: handleCreateCMDBChange
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CMDBChangeCreateRequest'
+      responses:
+        '201':
+          description: 申请已提交
+  /api/v1/cmdb/changes/:
+    get:
+      tags: [cmdb]
+      summary: CMDB 变更子路径路由
+      description: "处理 {id} GET、{id}/approve|reject POST"
+      operationId: handleCMDBChangeRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/quotas:
+    get:
+      tags: [quotas]
+      summary: 获取资源配额
+      operationId: handleQuotas
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 配额列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuotaListResponse'
+    post:
+      tags: [quotas]
+      summary: 创建/更新配额
+      operationId: handleCreateQuota
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuotaCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/quotas/:
+    get:
+      tags: [quotas]
+      summary: 配额子路径路由
+      description: "处理 {tenantID} GET/PUT/DELETE"
+      operationId: handleQuotaRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/tickets:
+    get:
+      tags: [tickets]
+      summary: 获取工单列表
+      operationId: handleTickets
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 工单列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketListResponse'
+    post:
+      tags: [tickets]
+      summary: 创建工单
+      operationId: handleCreateTicket
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TicketCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/tickets/:
+    get:
+      tags: [tickets]
+      summary: 工单子路径路由
+      description: "处理 {id} GET/PUT、{id}/close POST"
+      operationId: handleTicketRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/slos:
+    get:
+      tags: [slos]
+      summary: 获取 SLO 列表
+      operationId: handleSLOs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: SLO 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SLOListResponse'
+    post:
+      tags: [slos]
+      summary: 创建 SLO
+      operationId: handleCreateSLO
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SLOCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/slos/:
+    get:
+      tags: [slos]
+      summary: SLO 子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/status GET"
+      operationId: handleSLORouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/traffic/policies:
+    get:
+      tags: [traffic]
+      summary: 获取流量策略列表
+      operationId: handleTrafficPolicies
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 策略列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrafficPolicyListResponse'
+    post:
+      tags: [traffic]
+      summary: 创建流量策略
+      operationId: handleCreateTrafficPolicy
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrafficPolicyCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/traffic/policies/:
+    get:
+      tags: [traffic]
+      summary: 流量策略子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/enable|disable"
+      operationId: handleTrafficPolicyRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/pipeline/templates:
+    get:
+      tags: [pipeline]
+      summary: 获取流水线模板列表
+      operationId: handlePipelineTemplates
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineTemplateListResponse'
+    post:
+      tags: [pipeline]
+      summary: 创建流水线模板
+      operationId: handleCreatePipelineTemplate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PipelineTemplateCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/pipeline/templates/:
+    get:
+      tags: [pipeline]
+      summary: 流水线模板子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/run"
+      operationId: handlePipelineTemplate
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/pipeline/runs:
+    get:
+      tags: [pipeline]
+      summary: 获取流水线运行列表
+      operationId: handlePipelineRuns
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 运行列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineRunListResponse'
+  /api/v1/pipeline/runs/:
+    get:
+      tags: [pipeline]
+      summary: 流水线运行子路径路由
+      description: "处理 {id} GET"
+      operationId: handlePipelineRun
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/argocd/apps:
+    get:
+      tags: [argocd]
+      summary: 获取 ArgoCD 应用列表
+      operationId: handleArgoCDApps
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 应用列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArgoCDAppListResponse'
+    post:
+      tags: [argocd]
+      summary: 创建 ArgoCD 应用
+      operationId: handleCreateArgoCDApp
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ArgoCDAppCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/argocd/apps/:
+    get:
+      tags: [argocd]
+      summary: ArgoCD 应用子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/sync"
+      operationId: handleArgoCDApp
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/flux/apps:
+    get:
+      tags: [flux]
+      summary: 获取 Flux 应用列表
+      operationId: handleFluxApps
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 应用列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FluxAppListResponse'
+    post:
+      tags: [flux]
+      summary: 创建 Flux 应用
+      operationId: handleCreateFluxApp
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FluxAppCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/flux/apps/:
+    get:
+      tags: [flux]
+      summary: Flux 应用子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/sync"
+      operationId: handleFluxApp
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/canary/:
+    get:
+      tags: [canary]
+      summary: 灰度增强子路径路由
+      description: "处理 {id}/traffic-split、{id}/metrics"
+      operationId: handleCanaryEnhance
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/config/hotpush:
+    post:
+      tags: [config]
+      summary: 配置热推送
+      operationId: handleConfigHotpush
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigHotpushRequest'
+      responses:
+        '200':
+          description: 推送成功
+  /api/v1/config/canary:
+    post:
+      tags: [config]
+      summary: 配置灰度发布
+      operationId: handleConfigCanary
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigCanaryRequest'
+      responses:
+        '200':
+          description: 发布成功
+  /api/v1/config/versions:
+    get:
+      tags: [config]
+      summary: 获取配置版本历史
+      operationId: handleConfigVersions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 版本历史
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigVersionListResponse'
+  /api/v1/compliance/rules:
+    get:
+      tags: [compliance]
+      summary: 获取合规规则列表
+      operationId: handleComplianceRules
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceRuleListResponse'
+    post:
+      tags: [compliance]
+      summary: 创建合规规则
+      operationId: handleCreateComplianceRule
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceRuleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/compliance/rules/:
+    get:
+      tags: [compliance]
+      summary: 合规规则子路径路由
+      description: "处理 {id} GET"
+      operationId: handleComplianceRuleRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/compliance/scan:
+    post:
+      tags: [compliance]
+      summary: 执行合规扫描
+      operationId: handleComplianceScan
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplianceScanRequest'
+      responses:
+        '200':
+          description: 扫描结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceScanResponse'
+  /api/v1/compliance/reports:
+    get:
+      tags: [compliance]
+      summary: 获取合规报告列表
+      operationId: handleComplianceReports
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 报告列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ComplianceReportListResponse'
+  /api/v1/compliance/reports/:
+    get:
+      tags: [compliance]
+      summary: 合规报告子路径路由
+      description: "处理 {id} GET"
+      operationId: handleComplianceReportRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/audit/events:
+    get:
+      tags: [audit]
+      summary: 查询审计事件
+      operationId: handleAuditEvents
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/startTime'
+        - $ref: '#/components/parameters/endTime'
+        - $ref: '#/components/parameters/userId'
+        - $ref: '#/components/parameters/action'
+      responses:
+        '200':
+          description: 审计事件列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventListResponse'
+  /api/v1/audit/high-risk:
+    get:
+      tags: [audit]
+      summary: 高风险审计专项查询
+      operationId: handleHighRiskAudits
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 高风险审计列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HighRiskAuditListResponse'
+  /api/v1/audit/verify:
+    get:
+      tags: [audit]
+      summary: 校验审计哈希链
+      description: P1-3 防篡改
+      operationId: handleAuditVerify
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 校验结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditVerifyResponse'
+  /api/v1/audit/export:
+    get:
+      tags: [audit]
+      summary: 导出审计日志
+      operationId: handleAuditExport
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/startTime'
+        - $ref: '#/components/parameters/endTime'
+      responses:
+        '200':
+          description: 导出文件
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/v1/ha/status:
+    get:
+      tags: [ha]
+      summary: 获取 HA 状态
+      operationId: handleHAStatus
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: HA 状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HAStatusResponse'
+  /api/v1/ha/instances:
+    get:
+      tags: [ha]
+      summary: 获取 HA 实例列表
+      operationId: handleHAInstances
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 实例列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HAInstanceListResponse'
+  /api/v1/ha/failover:
+    post:
+      tags: [ha]
+      summary: 手动切换 Leader
+      operationId: handleHAFailover
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 切换成功
+  /api/v1/ha/health:
+    get:
+      tags: [ha]
+      summary: HA 健康检查
+      operationId: handleHAHealth
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 健康状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HAHealthResponse'
+  /api/v1/backup/create:
+    post:
+      tags: [backup]
+      summary: 创建备份
+      operationId: handleBackupCreate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupCreateRequest'
+      responses:
+        '200':
+          description: 备份创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupCreateResponse'
+  /api/v1/backup/list:
+    get:
+      tags: [backup]
+      summary: 列出备份
+      operationId: handleBackupList
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 备份列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupListResponse'
+  /api/v1/backup/restore:
+    post:
+      tags: [backup]
+      summary: 恢复备份
+      operationId: handleBackupRestore
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupRestoreRequest'
+      responses:
+        '200':
+          description: 恢复成功
+  /api/v1/backup/:
+    delete:
+      tags: [backup]
+      summary: 删除备份
+      description: "子路径 {id} DELETE"
+      operationId: handleBackupDeleteRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 删除成功
+  /metrics:
+    get:
+      tags: [metrics]
+      summary: Prometheus 指标端点
+      operationId: handlePrometheusMetrics
+      responses:
+        '200':
+          description: Prometheus 格式指标
+          content:
+            text/plain:
+              schema:
+                type: string
+  /api/services:
+    get:
+      tags: [traces]
+      summary: 获取服务列表
+      description: Jaeger 原生查询路径，不带 /api/v1 前缀
+      operationId: handleTraceServices
+      responses:
+        '200':
+          description: 服务列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TraceServiceListResponse'
+  /api/services/:
+    get:
+      tags: [traces]
+      summary: 服务子路径路由
+      description: "{service}/operations"
+      operationId: handleTraceRouting
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/traces:
+    get:
+      tags: [traces]
+      summary: 获取追踪列表
+      operationId: handleListTraces
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+        - name: service
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 追踪列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TraceListResponse'
+  /api/traces/:
+    get:
+      tags: [traces]
+      summary: 追踪子路径路由
+      description: "{traceID}"
+      operationId: handleTraceRouting
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/alert-rules:
+    get:
+      tags: [alert-rules]
+      summary: 获取告警规则列表（旧版）
+      operationId: handleAlertRules
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRuleListResponse'
+    post:
+      tags: [alert-rules]
+      summary: 创建告警规则（旧版）
+      operationId: handleCreateAlertRule
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/alert-rules/:
+    get:
+      tags: [alert-rules]
+      summary: 告警规则子路径路由（旧版）
+      description: "处理 {id} DELETE"
+      operationId: handleAlertRuleRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/alert-rules-engine:
+    get:
+      tags: [alert-rules]
+      summary: 获取告警规则引擎列表（新版）
+      operationId: handleAlertRulesEngine
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertRuleEngineListResponse'
+    post:
+      tags: [alert-rules]
+      summary: 创建告警规则引擎（新版）
+      operationId: handleCreateAlertRuleEngine
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertRuleEngineCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/alert-rules-engine/:
+    get:
+      tags: [alert-rules]
+      summary: 告警规则引擎子路径路由
+      description: "处理 {id} GET/PUT/DELETE"
+      operationId: handleAlertRuleEngineRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/alert-silences:
+    get:
+      tags: [alert-rules]
+      summary: 获取静默规则列表
+      operationId: handleAlertSilences
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 静默规则列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertSilenceListResponse'
+    post:
+      tags: [alert-rules]
+      summary: 创建静默规则
+      operationId: handleCreateAlertSilence
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AlertSilenceCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/alert-silences/:
+    get:
+      tags: [alert-rules]
+      summary: 静默规则子路径路由
+      description: "处理 {id} DELETE"
+      operationId: handleAlertSilenceRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/notify-channels:
+    get:
+      tags: [alert-rules]
+      summary: 获取通知渠道列表
+      operationId: handleNotifyChannels
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 渠道列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotifyChannelListResponse'
+    post:
+      tags: [alert-rules]
+      summary: 创建通知渠道
+      operationId: handleCreateNotifyChannel
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyChannelCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/notify-channels/:
+    get:
+      tags: [alert-rules]
+      summary: 通知渠道子路径路由
+      description: "处理 {id} PUT/DELETE、{id}/test POST"
+      operationId: handleNotifyChannelRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/notify-templates:
+    get:
+      tags: [alert-rules]
+      summary: 获取通知模板列表
+      operationId: handleNotifyTemplates
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 模板列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotifyTemplateListResponse'
+    post:
+      tags: [alert-rules]
+      summary: 创建通知模板
+      operationId: handleCreateNotifyTemplate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyTemplateCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/notify-templates/:
+    get:
+      tags: [alert-rules]
+      summary: 通知模板子路径路由
+      description: "处理 {id} PUT/DELETE"
+      operationId: handleNotifyTemplateRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/helm/repos:
+    get:
+      tags: [helm]
+      summary: 获取 Helm 仓库列表
+      operationId: handleHelmRepos
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 仓库列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelmRepoListResponse'
+    post:
+      tags: [helm]
+      summary: 创建 Helm 仓库
+      operationId: handleCreateHelmRepo
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelmRepoCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/helm/repos/:
+    get:
+      tags: [helm]
+      summary: Helm 仓库子路径路由
+      description: "处理 {name} DELETE、{name}/charts GET"
+      operationId: handleHelmRepoRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/helm/charts/search:
+    get:
+      tags: [helm]
+      summary: 搜索 Chart
+      operationId: handleHelmChartSearch
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 搜索结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelmChartSearchResponse'
+  /api/v1/helm/releases:
+    get:
+      tags: [helm]
+      summary: 获取 Helm Release 列表
+      operationId: handleHelmReleases
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: Release 列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelmReleaseListResponse'
+    post:
+      tags: [helm]
+      summary: 创建 Helm Release
+      operationId: handleCreateHelmRelease
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelmReleaseCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/helm/releases/:
+    get:
+      tags: [helm]
+      summary: Helm Release 子路径路由
+      description: "处理 {name} PUT/DELETE、{name}/rollback、{name}/history"
+      operationId: handleHelmReleaseRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/helm/catalog:
+    get:
+      tags: [helm]
+      summary: 获取预置应用目录
+      operationId: handleHelmCatalog
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 应用目录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelmCatalogResponse'
+  /api/v1/tasks/batch-exec:
+    get:
+      tags: [batch-canary]
+      summary: 批量执行状态查询（GET 返回 405）
+      operationId: handleBatchExecGet
+      responses:
+        '405':
+          description: 方法不允许
+    post:
+      tags: [batch-canary]
+      summary: 批量执行
+      operationId: handleBatchExec
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchExecRequest'
+      responses:
+        '200':
+          description: 执行结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchExecResponse'
+  /api/v1/tasks/batch/{id}:
+    get:
+      tags: [batch-canary]
+      summary: 获取批量任务状态
+      operationId: handleBatchRouting
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 批量任务状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchStatusResponse'
+  /api/v1/tasks/canary:
+    get:
+      tags: [batch-canary]
+      summary: 灰度发布创建（GET 返回 405）
+      operationId: handleCanaryCreateGet
+      responses:
+        '405':
+          description: 方法不允许
+    post:
+      tags: [batch-canary]
+      summary: 创建灰度发布
+      operationId: handleCanaryCreate
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanaryCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanaryResponse'
+  /api/v1/tasks/canary/{id}:
+    get:
+      tags: [batch-canary]
+      summary: 获取灰度状态
+      operationId: handleCanaryRouting
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 灰度状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanaryStatusResponse'
+  /api/v1/tasks/canary/{id}/advance:
+    post:
+      tags: [batch-canary]
+      summary: 推进灰度
+      operationId: handleCanaryAdvance
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanaryAdvanceRequest'
+      responses:
+        '200':
+          description: 推进成功
+  /api/v1/tasks/canary/{id}/traffic-split:
+    post:
+      tags: [batch-canary]
+      summary: 流量分割
+      operationId: handleCanaryTrafficSplit
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CanaryTrafficSplitRequest'
+      responses:
+        '200':
+          description: 分割成功
+  /api/v1/tasks/canary/{id}/metrics:
+    get:
+      tags: [batch-canary]
+      summary: 获取灰度指标
+      operationId: handleCanaryMetrics
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 灰度指标
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CanaryMetricsResponse'
+  /api/v1/schedules:
+    get:
+      tags: [schedules]
+      summary: 获取定时任务列表
+      operationId: handleSchedules
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 定时任务列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleListResponse'
+    post:
+      tags: [schedules]
+      summary: 创建定时任务
+      operationId: handleCreateSchedule
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/schedules/:
+    get:
+      tags: [schedules]
+      summary: 定时任务子路径路由
+      description: "处理 {id} GET/PUT/DELETE、{id}/pause、{id}/resume"
+      operationId: handleScheduleRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/approval/flows:
+    get:
+      tags: [approval]
+      summary: 获取审批流列表
+      operationId: handleApprovalFlows
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 审批流列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalFlowListResponse'
+    post:
+      tags: [approval]
+      summary: 创建审批流
+      operationId: handleCreateApprovalFlow
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalFlowCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/approval/flows/:
+    get:
+      tags: [approval]
+      summary: 审批流子路径路由
+      description: "处理 {id} GET/PUT/DELETE"
+      operationId: handleApprovalFlowRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/approval/requests:
+    get:
+      tags: [approval]
+      summary: 获取审批请求列表
+      operationId: handleApprovalRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 请求列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestListResponse'
+    post:
+      tags: [approval]
+      summary: 提交审批请求
+      operationId: handleCreateApprovalRequest
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestCreateRequest'
+      responses:
+        '201':
+          description: 提交成功
+  /api/v1/approval/requests/:
+    get:
+      tags: [approval]
+      summary: 审批请求子路径路由
+      description: "处理 {id} GET、{id}/approve|reject|cancel|history"
+      operationId: handleApprovalRequestRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /api/v1/approval/pending:
+    get:
+      tags: [approval]
+      summary: 获取待我审批列表
+      operationId: handleApprovalPending
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 待审批列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalPendingListResponse'
+  /api/v1/federation/peers:
+    get:
+      tags: [federation]
+      summary: 获取联邦对端列表
+      operationId: handleFederationPeers
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 对端列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FederationPeerListResponse'
+  /api/v1/federation/forward/task:
+    post:
+      tags: [federation]
+      summary: 转发任务到联邦对端
+      operationId: handleFederationForwardTask
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FederationForwardTaskRequest'
+      responses:
+        '200':
+          description: 转发成功
+  /api/v1/federation/forward/device-op:
+    post:
+      tags: [federation]
+      summary: 转发设备操作到联邦对端
+      description: 退役/纳管/指标/系统/netsec/cmdb-discover
+      operationId: handleFederationForwardDeviceOp
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FederationForwardDeviceOpRequest'
+      responses:
+        '200':
+          description: 转发成功
+  /api/v1/federation/devices:
+    get:
+      tags: [federation]
+      summary: 获取联邦设备列表
+      operationId: handleFederationDevices
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 联邦设备列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FederationDeviceListResponse'
+  /api/v1/federation/tasks/:
+    get:
+      tags: [federation]
+      summary: 联邦任务子路径路由
+      description: 处理 {taskID} GET 查询任务状态
+      operationId: handleFederationTaskRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+  /enterprise/:
+    get:
+      tags: [enterprise]
+      summary: 企业版前端 SPA 入口
+      description: 静态外壳 + SPA 回退，未内置构建产物返回说明页
+      operationId: handleEnterpriseUI
+      responses:
+        '200':
+          description: 前端页面
+          content:
+            text/html:
+              schema:
+                type: string
+  /enterprise/assets/:
+    get:
+      tags: [enterprise]
+      summary: 企业版前端静态资源
+      description: 带哈希资源
+      operationId: handleEnterpriseAsset
+      responses:
+        '200':
+          description: 静态资源
+        '404':
+          description: 资源未找到
+  /api/v1/bot/command:
+    post:
+      tags: [system]
+      summary: ChatOps 命令执行
+      operationId: handleBotCommand
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BotCommandRequest'
+      responses:
+        '200':
+          description: 命令执行结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotCommandResponse'
+  /api/v1/bot/history:
+    get:
+      tags: [system]
+      summary: 获取命令历史
+      operationId: handleBotHistory
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 历史记录
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotHistoryResponse'
+  /api/v1/bot/platforms:
+    get:
+      tags: [system]
+      summary: 获取平台列表
+      operationId: handleBotPlatforms
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 平台列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotPlatformListResponse'
+  /api/v1/bot/quick-commands:
+    get:
+      tags: [system]
+      summary: 获取快捷命令
+      operationId: handleBotQuickCommands
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 快捷命令列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BotQuickCommandListResponse'
+  /api/v1/k8s/clusters:
+    get:
+      tags: [k8s]
+      summary: 获取 K8s 集群列表
+      operationId: handleK8sClusters
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: 集群列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/K8sClusterListResponse'
+    post:
+      tags: [k8s]
+      summary: 创建 K8s 集群
+      operationId: handleCreateK8sCluster
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/K8sClusterCreateRequest'
+      responses:
+        '201':
+          description: 创建成功
+  /api/v1/k8s/clusters/:
+    get:
+      tags: [k8s]
+      summary: K8s 集群子路径路由
+      description: "处理 {id} 和 {id}/test"
+      operationId: handleK8sClusterRouting
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: 子路径处理结果
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+      description: 页码
+    pageSize:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+      description: 每页数量
+    search:
+      name: search
+      in: query
+      schema:
+        type: string
+      description: 搜索关键词
+    startTime:
+      name: startTime
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: 开始时间
+    endTime:
+      name: endTime
+      in: query
+      schema:
+        type: string
+        format: date-time
+      description: 结束时间
+    userId:
+      name: userId
+      in: query
+      schema:
+        type: string
+      description: 用户 ID
+    action:
+      name: action
+      in: query
+      schema:
+        type: string
+      description: 操作类型
+  responses:
+    BadRequest:
+      description: 请求参数错误
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: 未认证
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: 无权限
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        code:
+          type: integer
+    Device:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        ip:
+          type: string
+        status:
+          type: string
+        labels:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DeviceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Device'
+        total:
+          type: integer
+        page:
+          type: integer
+        pageSize:
+          type: integer
+    DeviceCreateRequest:
+      type: object
+      required:
+        - name
+        - ip
+      properties:
+        name:
+          type: string
+        ip:
+          type: string
+        labels:
+          type: object
+    AgentListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        email:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+    LicenseStatus:
+      type: object
+      properties:
+        licensed:
+          type: boolean
+        customer:
+          type: string
+        deviceLimit:
+          type: integer
+        expiresAt:
+          type: string
+          format: date-time
+    BatchCreateTasksRequest:
+      type: object
+      required:
+        - tasks
+      properties:
+        tasks:
+          type: array
+          items:
+            type: object
+    BatchCreateTasksResponse:
+      type: object
+      properties:
+        created:
+          type: integer
+        failed:
+          type: integer
+        taskIds:
+          type: array
+          items:
+            type: string
+    AlertListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AuditListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AuthRegisterRequest:
+      type: object
+      required:
+        - username
+        - password
+        - email
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        email:
+          type: string
+    AuthLoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    AuthResponse:
+      type: object
+      properties:
+        token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+    UserListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        total:
+          type: integer
+    UserCreateRequest:
+      type: object
+      required:
+        - username
+        - email
+      properties:
+        username:
+          type: string
+        email:
+          type: string
+        password:
+          type: string
+    RoleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    RoleCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    Role:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+    PermissionListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    OSTemplateListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    SystemUserRequest:
+      type: object
+      required:
+        - username
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        groups:
+          type: array
+          items:
+            type: string
+    SystemGroupRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        members:
+          type: array
+          items:
+            type: string
+    FirewallRuleRequest:
+      type: object
+      required:
+        - action
+        - port
+        - protocol
+      properties:
+        action:
+          type: string
+          enum: [allow, deny]
+        port:
+          type: integer
+        protocol:
+          type: string
+          enum: [tcp, udp]
+        source:
+          type: string
+        comment:
+          type: string
+    FirewallRuleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/FirewallRuleRequest'
+        total:
+          type: integer
+    SystemServiceRequest:
+      type: object
+      required:
+        - service
+        - action
+      properties:
+        service:
+          type: string
+        action:
+          type: string
+          enum: [start, stop, restart, enable, disable, status]
+    JournalQueryRequest:
+      type: object
+      properties:
+        unit:
+          type: string
+        since:
+          type: string
+        until:
+          type: string
+        lines:
+          type: integer
+    JournalQueryResponse:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+    PackageRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        action:
+          type: string
+          enum: [install, upgrade, remove]
+    KafkaTopicRequest:
+      type: object
+      required:
+        - topic
+        - action
+      properties:
+        topic:
+          type: string
+        action:
+          type: string
+          enum: [create, delete, describe, list]
+        partitions:
+          type: integer
+        replicationFactor:
+          type: integer
+    NetworkTopologyResponse:
+      type: object
+      properties:
+        nodes:
+          type: array
+          items:
+            type: object
+        edges:
+          type: array
+          items:
+            type: object
+        cached:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+    NetworkDiagnoseRequest:
+      type: object
+      required:
+        - target
+        - type
+      properties:
+        target:
+          type: string
+        type:
+          type: string
+          enum: [ping, traceroute, tcping, dns, http]
+        args:
+          type: object
+    NetworkDiagnoseResponse:
+      type: object
+      properties:
+        taskId:
+          type: string
+    NetworkConnectivityRequest:
+      type: object
+      required:
+        - targets
+      properties:
+        targets:
+          type: array
+          items:
+            type: object
+    NetworkConnectivityResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+    NetworkDeviceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    NetworkDeviceCreateRequest:
+      type: object
+      required:
+        - name
+        - ip
+        - type
+      properties:
+        name:
+          type: string
+        ip:
+          type: string
+        type:
+          type: string
+        vendor:
+          type: string
+        credentials:
+          type: object
+    NetworkDiscoverRequest:
+      type: object
+      properties:
+        cidr:
+          type: string
+        credentials:
+          type: object
+    AutomationRuleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AutomationRuleCreateRequest:
+      type: object
+      required:
+        - name
+        - condition
+        - action
+      properties:
+        name:
+          type: string
+        condition:
+          type: object
+        action:
+          type: object
+        enabled:
+          type: boolean
+          default: true
+    AutomationExecutionListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    GatewayRouteListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    GatewayRouteCreateRequest:
+      type: object
+      required:
+        - name
+        - path
+        - upstream
+      properties:
+        name:
+          type: string
+        path:
+          type: string
+        upstream:
+          type: string
+        methods:
+          type: array
+          items:
+            type: string
+        plugins:
+          type: array
+          items:
+            type: object
+    GatewayStatsResponse:
+      type: object
+      properties:
+        totalRequests:
+          type: integer
+        errorRate:
+          type: number
+        latencyP99:
+          type: integer
+    WebhookListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    WebhookCreateRequest:
+      type: object
+      required:
+        - name
+        - url
+        - events
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+        events:
+          type: array
+          items:
+            type: string
+        secret:
+          type: string
+    ScriptListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ScriptCreateRequest:
+      type: object
+      required:
+        - name
+        - content
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        content:
+          type: string
+        language:
+          type: string
+          enum: [bash, python, go]
+    TenantListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    TenantCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        quota:
+          type: object
+    APIKeyListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    APIKeyCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        expiresAt:
+          type: string
+          format: date-time
+    PluginListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    BillingPlanListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    BillingPlanCreateRequest:
+      type: object
+      required:
+        - name
+        - price
+        - currency
+      properties:
+        name:
+          type: string
+        price:
+          type: number
+        currency:
+          type: string
+        features:
+          type: array
+          items:
+            type: string
+    BillingSubscriptionListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    BillingSubscriptionCreateRequest:
+      type: object
+      required:
+        - planId
+        - tenantId
+      properties:
+        planId:
+          type: string
+        tenantId:
+          type: string
+    BillingInvoiceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    BillingUsageResponse:
+      type: object
+      properties:
+        cpu:
+          type: number
+        memory:
+          type: number
+        storage:
+          type: number
+        network:
+          type: number
+    PlatformConfig:
+      type: object
+      properties:
+        name:
+          type: string
+        settings:
+          type: object
+    PlatformHealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        components:
+          type: array
+          items:
+            type: object
+    PlatformMetricsResponse:
+      type: object
+      properties:
+        requestsTotal:
+          type: integer
+        errorsTotal:
+          type: integer
+        latencyAvg:
+          type: number
+    SecretsStatusResponse:
+      type: object
+      properties:
+        provider:
+          type: string
+        status:
+          type: string
+        configured:
+          type: boolean
+    SecretsTestRequest:
+      type: object
+      required:
+        - provider
+      properties:
+        provider:
+          type: string
+        config:
+          type: object
+    SecretsTestResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    SecretsKeysResponse:
+      type: object
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+    SecretsRotateResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        newVersion:
+          type: integer
+    CloudAccountListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    CloudAccountCreateRequest:
+      type: object
+      required:
+        - name
+        - provider
+        - credentials
+      properties:
+        name:
+          type: string
+        provider:
+          type: string
+          enum: [aliyun, aws, azure, tencent, huawei]
+        credentials:
+          type: object
+        regions:
+          type: array
+          items:
+            type: string
+    CloudResourceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    CloudResourceCreateRequest:
+      type: object
+      required:
+        - accountId
+        - type
+        - name
+      properties:
+        accountId:
+          type: string
+        type:
+          type: string
+        name:
+          type: string
+        region:
+          type: string
+        tags:
+          type: object
+    CloudResourceTagsRequest:
+      type: object
+      required:
+        - tags
+      properties:
+        tags:
+          type: object
+    CMDBCollectResponse:
+      type: object
+      properties:
+        collected:
+          type: integer
+        failed:
+          type: integer
+    CMDBChangeListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    CMDBChangeCreateRequest:
+      type: object
+      required:
+        - type
+        - resource
+      properties:
+        type:
+          type: string
+          enum: [create, update, delete]
+        resource:
+          type: object
+        reason:
+          type: string
+    QuotaListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    QuotaCreateRequest:
+      type: object
+      required:
+        - tenantId
+        - resource
+        - limit
+      properties:
+        tenantId:
+          type: string
+        resource:
+          type: string
+        limit:
+          type: integer
+    TicketListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    TicketCreateRequest:
+      type: object
+      required:
+        - title
+        - description
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        priority:
+          type: string
+          enum: [low, medium, high, critical]
+    SLOListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    SLOCreateRequest:
+      type: object
+      required:
+        - name
+        - target
+        - window
+      properties:
+        name:
+          type: string
+        target:
+          type: number
+        window:
+          type: string
+        description:
+          type: string
+    TrafficPolicyListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    TrafficPolicyCreateRequest:
+      type: object
+      required:
+        - name
+        - rules
+      properties:
+        name:
+          type: string
+        rules:
+          type: array
+          items:
+            type: object
+    PipelineTemplateListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    PipelineTemplateCreateRequest:
+      type: object
+      required:
+        - name
+        - steps
+      properties:
+        name:
+          type: string
+        steps:
+          type: array
+          items:
+            type: object
+    PipelineRunListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ArgoCDAppListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ArgoCDAppCreateRequest:
+      type: object
+      required:
+        - name
+        - repo
+        - path
+      properties:
+        name:
+          type: string
+        repo:
+          type: string
+        path:
+          type: string
+        targetRevision:
+          type: string
+    FluxAppListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    FluxAppCreateRequest:
+      type: object
+      required:
+        - name
+        - repo
+        - path
+      properties:
+        name:
+          type: string
+        repo:
+          type: string
+        path:
+          type: string
+        branch:
+          type: string
+    ComplianceRuleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ComplianceRuleCreateRequest:
+      type: object
+      required:
+        - name
+        - rules
+      properties:
+        name:
+          type: string
+        rules:
+          type: array
+          items:
+            type: object
+    ComplianceScanRequest:
+      type: object
+      required:
+        - deviceIds
+      properties:
+        deviceIds:
+          type: array
+          items:
+            type: string
+    ComplianceScanResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+    ComplianceReportListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AuditEventListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    HighRiskAuditListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AuditVerifyResponse:
+      type: object
+      properties:
+        valid:
+          type: boolean
+        details:
+          type: object
+    HAStatusResponse:
+      type: object
+      properties:
+        leader:
+          type: string
+        instances:
+          type: array
+          items:
+            type: object
+    HAInstanceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    HAHealthResponse:
+      type: object
+      properties:
+        healthy:
+          type: boolean
+        checks:
+          type: array
+          items:
+            type: object
+    BackupCreateRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+    BackupCreateResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+    BackupListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    BackupRestoreRequest:
+      type: object
+      required:
+        - backupId
+      properties:
+        backupId:
+          type: string
+    TraceServiceListResponse:
+      type: object
+      properties:
+        services:
+          type: array
+          items:
+            type: string
+    TraceListResponse:
+      type: object
+      properties:
+        traces:
+          type: array
+          items:
+            type: object
+    AlertRuleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AlertRuleCreateRequest:
+      type: object
+      required:
+        - name
+        - condition
+      properties:
+        name:
+          type: string
+        condition:
+          type: object
+    AlertRuleEngineListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AlertRuleEngineCreateRequest:
+      type: object
+      required:
+        - name
+        - conditions
+        - actions
+      properties:
+        name:
+          type: string
+        conditions:
+          type: array
+          items:
+            type: object
+        actions:
+          type: array
+          items:
+            type: object
+    AlertSilenceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    AlertSilenceCreateRequest:
+      type: object
+      required:
+        - name
+        - matchers
+        - duration
+      properties:
+        name:
+          type: string
+        matchers:
+          type: array
+          items:
+            type: object
+        duration:
+          type: string
+    NotifyChannelListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    NotifyChannelCreateRequest:
+      type: object
+      required:
+        - name
+        - type
+        - config
+      properties:
+        name:
+          type: string
+        type:
+          type: string
+          enum: [webhook, email, slack, dingtalk, feishu]
+        config:
+          type: object
+    NotifyTemplateListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    NotifyTemplateCreateRequest:
+      type: object
+      required:
+        - name
+        - template
+      properties:
+        name:
+          type: string
+        template:
+          type: string
+    HelmRepoListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    HelmRepoCreateRequest:
+      type: object
+      required:
+        - name
+        - url
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+    HelmChartSearchResponse:
+      type: object
+      properties:
+        charts:
+          type: array
+          items:
+            type: object
+    HelmReleaseListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    HelmReleaseCreateRequest:
+      type: object
+      required:
+        - name
+        - chart
+        - namespace
+      properties:
+        name:
+          type: string
+        chart:
+          type: string
+        namespace:
+          type: string
+        values:
+          type: object
+    HelmCatalogResponse:
+      type: object
+      properties:
+        apps:
+          type: array
+          items:
+            type: object
+    BatchExecRequest:
+      type: object
+      required:
+        - templateId
+        - targets
+      properties:
+        templateId:
+          type: string
+        targets:
+          type: array
+          items:
+            type: string
+        params:
+          type: object
+    BatchExecResponse:
+      type: object
+      properties:
+        executionId:
+          type: string
+    BatchStatusResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+        results:
+          type: array
+          items:
+            type: object
+    CanaryCreateRequest:
+      type: object
+      required:
+        - name
+        - taskTemplate
+      properties:
+        name:
+          type: string
+        taskTemplate:
+          type: object
+        steps:
+          type: array
+          items:
+            type: object
+    CanaryResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+    CanaryStatusResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        currentStep:
+          type: integer
+        status:
+          type: string
+        metrics:
+          type: object
+    CanaryAdvanceRequest:
+      type: object
+      required:
+        - action
+      properties:
+        action:
+          type: string
+          enum: [promote, rollback, pause]
+    CanaryTrafficSplitRequest:
+      type: object
+      required:
+        - weights
+      properties:
+        weights:
+          type: object
+    CanaryMetricsResponse:
+      type: object
+      properties:
+        canary:
+          type: object
+        stable:
+          type: object
+    ScheduleListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ScheduleCreateRequest:
+      type: object
+      required:
+        - name
+        - cron
+        - taskTemplate
+      properties:
+        name:
+          type: string
+        cron:
+          type: string
+        taskTemplate:
+          type: object
+        timezone:
+          type: string
+    ApprovalFlowListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ApprovalFlowCreateRequest:
+      type: object
+      required:
+        - name
+        - steps
+      properties:
+        name:
+          type: string
+        steps:
+          type: array
+          items:
+            type: object
+    ApprovalRequestListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    ApprovalRequestCreateRequest:
+      type: object
+      required:
+        - flowId
+        - resource
+      properties:
+        flowId:
+          type: string
+        resource:
+          type: object
+        reason:
+          type: string
+    ApprovalPendingListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    FederationPeerListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    FederationForwardTaskRequest:
+      type: object
+      required:
+        - peerId
+        - task
+      properties:
+        peerId:
+          type: string
+        task:
+          type: object
+    FederationForwardDeviceOpRequest:
+      type: object
+      required:
+        - peerId
+        - operation
+      properties:
+        peerId:
+          type: string
+        operation:
+          type: object
+    FederationDeviceListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    K8sClusterListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer
+    K8sClusterCreateRequest:
+      type: object
+      required:
+        - name
+        - kubeconfig
+      properties:
+        name:
+          type: string
+        kubeconfig:
+          type: string
+        description:
+          type: string
+    BotCommandRequest:
+      type: object
+      required:
+        - command
+      properties:
+        command:
+          type: string
+        args:
+          type: array
+          items:
+            type: string
+    BotCommandResponse:
+      type: object
+      properties:
+        output:
+          type: string
+        exitCode:
+          type: integer
+    BotHistoryResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+    BotPlatformListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+    BotQuickCommandListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+    ConfigHotpushRequest:
+      type: object
+      required:
+        - key
+        - value
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        targets:
+          type: array
+          items:
+            type: string
+    ConfigCanaryRequest:
+      type: object
+      required:
+        - key
+        - value
+        - percentage
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        percentage:
+          type: integer
+        targets:
+          type: array
+          items:
+            type: string
+    ConfigVersionListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+        total:
+          type: integer

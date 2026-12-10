@@ -62,7 +62,7 @@ func TestHandleUpdatePlatformConfig_Persisted(t *testing.T) {
 	if !ok || item == nil {
 		t.Fatal("store 中应存在 platform/config 配置")
 	}
-	var stored PlatformConfig
+	var stored PlatformConfigView
 	if err := json.Unmarshal([]byte(item.Value), &stored); err != nil {
 		t.Fatalf("store 配置解析失败: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestHandleGetPlatformConfig_ReadsStore(t *testing.T) {
 	if w2.Code != http.StatusOK {
 		t.Fatalf("GET status=%d", w2.Code)
 	}
-	var got PlatformConfig
+	var got PlatformConfigView
 	if err := json.Unmarshal(w2.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestHandleGetPlatformConfig_DefaultFallback(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d", w.Code)
 	}
-	var got PlatformConfig
+	var got PlatformConfigView
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}

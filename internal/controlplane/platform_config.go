@@ -22,8 +22,8 @@ import (
 	"github.com/Levango7/OpsMesh/internal/store"
 )
 
-// PlatformConfig 平台配置视图。
-type PlatformConfig struct {
+// PlatformConfigView 平台配置视图（内部类型，避免与生成的 OpenAPI 类型冲突）。
+type PlatformConfigView struct {
 	Version           string `json:"version"`
 	BuildTime         string `json:"buildTime"`
 	GoVersion         string `json:"goVersion"`
@@ -69,8 +69,8 @@ func (s *Server) handlePlatformConfig(w http.ResponseWriter, r *http.Request) {
 const platformConfigStoreKey = "platform/config"
 
 // defaultPlatformConfig 返回出厂默认平台配置（store 未设置时回退）。
-func defaultPlatformConfig() PlatformConfig {
-	return PlatformConfig{
+func defaultPlatformConfig() PlatformConfigView {
+	return PlatformConfigView{
 		Version:           "0.6.0",
 		BuildTime:         time.Now().Format("2006-01-02"),
 		GoVersion:         runtime.Version(),
@@ -107,7 +107,7 @@ func (s *Server) handleUpdatePlatformConfig(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	var body PlatformConfig
+	var body PlatformConfigView
 	if err := decodeJSONBody(w, r, &body); err != nil {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
 		return
