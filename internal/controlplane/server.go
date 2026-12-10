@@ -531,6 +531,20 @@ func shouldEnforceInitialCredentials(cfg *config.Config) bool {
 	return !cfg.Demo || cfg.AdminPassword != "" || cfg.AdminPasswordFile != ""
 }
 
+// configuredLEVEEClient builds the proposal delivery client from the
+// deployment's endpoint, bearer token and mTLS material. A certificate/key
+// pair is the production service identity; the bearer token remains the
+// laboratory alternative. Misconfigured TLS material fails startup rather
+// than silently falling back to unauthenticated (or token-only) delivery.
+func configuredLEVEEClient(cfg *config.Config) (*aiops.LEVEEClient, error) {
+	if cfg == nil || strings.TrimSpace(cfg.AIOpsLEVEEEndpoint) == "" {
+		return nil, nil
+	}
+	return aiops.NewLEVEEClientWithTLS(cfg.AIOpsLEVEEEndpoint, cfg.AIOpsLEVEEAPIToken,
+		time.Duration(cfg.AIOpsLEVEETimeout)*time.Second,
+		cfg.AIOpsLEVEETLSCert, cfg.AIOpsLEVEETLSKey, cfg.AIOpsLEVEETLSCA)
+}
+
 func NewServer(cfg *config.Config) (*Server, error) {
 	// Kafka brokers/topic 经参数传入事件总线（避免 os.Setenv 并发不安全）。
 	bus := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
@@ -561,6 +575,10 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("AI Gateway Provider 装配失败: %w", err)
 	}
+	leveeClient, err := configuredLEVEEClient(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("LEVEE 提案投递客户端配置无效: %w", err)
+	}
 	s := &Server{
 		cfg:             cfg,
 		store:           st,
@@ -589,13 +607,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 			}
 			return ob
 		}(),
-		leveeClient: func() *aiops.LEVEEClient {
-			if strings.TrimSpace(cfg.AIOpsLEVEEEndpoint) == "" {
-				return nil
-			}
-			return aiops.NewLEVEEClient(cfg.AIOpsLEVEEEndpoint, cfg.AIOpsLEVEEAPIToken,
-				time.Duration(cfg.AIOpsLEVEETimeout)*time.Second)
-		}(),
+		leveeClient: leveeClient,
 		leveeOutboxInterval: func() time.Duration {
 			if cfg.AIOpsLEVEEOutboxInterval <= 0 {
 				return 5 * time.Second

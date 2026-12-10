@@ -601,8 +601,11 @@ type Config struct {
 	AIOpsTimeout     int     // --aiops-timeout LLM 调用超时秒（默认 30；或 env OPSMESH_AIOPS_TIMEOUT）
 
 	// 高危 AI ChangeProposal 的 LEVEE 投递端（P0-3）。
-	AIOpsLEVEEEndpoint       string // --aiops-levee-endpoint（如 http://levee:8080；空=只持久入队不派发）
-	AIOpsLEVEEAPIToken       string // --aiops-levee-api-token（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN）
+	AIOpsLEVEEEndpoint       string // --aiops-levee-endpoint（如 https://levee:8080；空=只持久入队不派发）
+	AIOpsLEVEEAPIToken       string // --aiops-levee-api-token（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN；mTLS 模式可空）
+	AIOpsLEVEETLSCert        string // --aiops-levee-tls-cert（mTLS 客户端证书路径）
+	AIOpsLEVEETLSKey         string // --aiops-levee-tls-key（mTLS 客户端私钥路径）
+	AIOpsLEVEETLSCA          string // --aiops-levee-tls-ca（校验 LEVEE 服务端证书的 CA；空=系统根）
 	AIOpsLEVEETimeout        int    // 单次投递超时秒（默认 15）
 	AIOpsLEVEEOutboxInterval int    // 派发轮询秒（默认 5）
 	AIOpsLEVEEMaxAttempts    int    // 最大投递次数（默认 8）
@@ -828,7 +831,10 @@ func Load() *Config {
 	aiopsMaxTokens := flag.Int("aiops-max-tokens", 4096, "AIOps LLM 最大输出 token 数（默认 4096；或 env OPSMESH_AIOPS_MAX_TOKENS）")
 	aiopsTimeout := flag.Int("aiops-timeout", 30, "AIOps LLM 调用超时秒（默认 30；或 env OPSMESH_AIOPS_TIMEOUT）")
 	aiopsLEVEEEndpoint := flag.String("aiops-levee-endpoint", "", "高危 AI 提案投递的 LEVEE 基地址（空=只持久入队不派发；或 env OPSMESH_AIOPS_LEVEE_ENDPOINT）")
-	aiopsLEVEEAPIToken := flag.String("aiops-levee-api-token", "", "LEVEE 的 service:opsmesh 命名令牌（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN）")
+	aiopsLEVEEAPIToken := flag.String("aiops-levee-api-token", "", "LEVEE 的 service:opsmesh 命名令牌（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN；mTLS 客户端证书模式可空）")
+	aiopsLEVEETLSCert := flag.String("aiops-levee-tls-cert", "", "LEVEE 提案投递 mTLS 客户端证书路径（须与 key 同时提供；或 env OPSMESH_AIOPS_LEVEE_TLS_CERT）")
+	aiopsLEVEETLSKey := flag.String("aiops-levee-tls-key", "", "LEVEE 提案投递 mTLS 客户端私钥路径（或 env OPSMESH_AIOPS_LEVEE_TLS_KEY）")
+	aiopsLEVEETLSCA := flag.String("aiops-levee-tls-ca", "", "校验 LEVEE 服务端证书的 CA 路径（空=系统根；或 env OPSMESH_AIOPS_LEVEE_TLS_CA）")
 	aiopsLEVEETimeout := flag.Int("aiops-levee-timeout", 15, "单次 LEVEE 提案投递超时秒（默认 15）")
 	aiopsLEVEEOutboxInterval := flag.Int("aiops-levee-outbox-interval", 5, "LEVEE 提案 outbox 派发轮询秒（默认 5）")
 	aiopsLEVEEMaxAttempts := flag.Int("aiops-levee-max-attempts", 8, "LEVEE 提案最大投递次数（默认 8）")
@@ -1079,6 +1085,9 @@ func Load() *Config {
 		AIOpsTimeout:             valInt("aiops-timeout", *aiopsTimeout, "OPSMESH_AIOPS_TIMEOUT"),
 		AIOpsLEVEEEndpoint:       val("aiops-levee-endpoint", *aiopsLEVEEEndpoint, "OPSMESH_AIOPS_LEVEE_ENDPOINT"),
 		AIOpsLEVEEAPIToken:       val("aiops-levee-api-token", *aiopsLEVEEAPIToken, "OPSMESH_AIOPS_LEVEE_API_TOKEN"),
+		AIOpsLEVEETLSCert:        val("aiops-levee-tls-cert", *aiopsLEVEETLSCert, "OPSMESH_AIOPS_LEVEE_TLS_CERT"),
+		AIOpsLEVEETLSKey:         val("aiops-levee-tls-key", *aiopsLEVEETLSKey, "OPSMESH_AIOPS_LEVEE_TLS_KEY"),
+		AIOpsLEVEETLSCA:          val("aiops-levee-tls-ca", *aiopsLEVEETLSCA, "OPSMESH_AIOPS_LEVEE_TLS_CA"),
 		AIOpsLEVEETimeout:        valInt("aiops-levee-timeout", *aiopsLEVEETimeout, "OPSMESH_AIOPS_LEVEE_TIMEOUT"),
 		AIOpsLEVEEOutboxInterval: valInt("aiops-levee-outbox-interval", *aiopsLEVEEOutboxInterval, "OPSMESH_AIOPS_LEVEE_OUTBOX_INTERVAL"),
 		AIOpsLEVEEMaxAttempts:    valInt("aiops-levee-max-attempts", *aiopsLEVEEMaxAttempts, "OPSMESH_AIOPS_LEVEE_MAX_ATTEMPTS"),
@@ -1397,7 +1406,27 @@ func parseDeviceFPDeadline(s string) time.Time {
 
 // Validate 启动期配置校验：把明显的非法配置在启动即失败，而非运行期诡异出错（健壮性）。
 // 返回 error 时调用方应 os.Exit(1)。
+// validateLEVEEDeliveryEndpoint refuses to carry a bearer token or client
+// certificate over production plaintext. Labs may still use http:// against
+// local httptest servers.
+func validateLEVEEDeliveryEndpoint(c *Config) error {
+	if !c.Production || strings.TrimSpace(c.AIOpsLEVEEEndpoint) == "" {
+		return nil
+	}
+	endpoint := strings.ToLower(strings.TrimSpace(c.AIOpsLEVEEEndpoint))
+	if strings.HasPrefix(endpoint, "https://") {
+		return nil
+	}
+	if strings.TrimSpace(c.AIOpsLEVEEAPIToken) != "" || strings.TrimSpace(c.AIOpsLEVEETLSCert) != "" {
+		return fmt.Errorf("生产模式 LEVEE 提案投递端点必须使用 https://（Bearer/客户端证书不得明文传输）")
+	}
+	return nil
+}
+
 func (c *Config) Validate() error {
+	if err := validateLEVEEDeliveryEndpoint(c); err != nil {
+		return err
+	}
 	switch c.Mode {
 	case "controlplane", "agent":
 	default:
