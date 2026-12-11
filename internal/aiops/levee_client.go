@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
@@ -110,6 +111,20 @@ func NewLEVEEClientWithTLS(endpoint, token string, timeout time.Duration, certFi
 		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 		if err != nil {
 			return nil, fmt.Errorf("levee mTLS: load client key pair: %w", err)
+		}
+		leaf, perr := x509.ParseCertificate(cert.Certificate[0])
+		if perr != nil {
+			return nil, fmt.Errorf("levee mTLS: parse client certificate: %w", perr)
+		}
+		cert.Leaf = leaf
+		now := time.Now().UTC()
+		if !leaf.NotAfter.After(now) {
+			return nil, fmt.Errorf("levee mTLS: client certificate expired at %s", leaf.NotAfter.UTC().Format(time.RFC3339))
+		}
+		if leaf.NotAfter.Before(now.Add(30 * 24 * time.Hour)) {
+			logx.Warn(context.Background(), "aiops: LEVEE client certificate expires within 30 days",
+				"not_after", leaf.NotAfter.UTC().Format(time.RFC3339),
+				"days_left", int(leaf.NotAfter.Sub(now).Hours()/24))
 		}
 		tlsCfg.Certificates = []tls.Certificate{cert}
 		mtls = true
