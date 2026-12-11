@@ -73,7 +73,7 @@ func (s *SQLStore) AIChangeOutbox(ctx context.Context, tenantID, kind, key strin
 		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=?`),
 		tenantID, kind, key))
 	if errors.Is(err, model.ErrNotFound) {
-		return nil, model.ErrNotFound
+		return nil, model.ErrAIChangeNotFound
 	}
 	return record, err
 }
