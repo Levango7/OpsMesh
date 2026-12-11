@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/events"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
@@ -23,7 +25,10 @@ func (s *SQLStore) agentTenant(ctx context.Context, agentID string) (string, boo
 	var tenant string
 	// COALESCE：tenant_id 列可为 NULL（老库手工插入的行），NULL 扫描到 string 会报错。
 	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(tenant_id,'') FROM agents WHERE agent_id=?`, agentID).Scan(&tenant); err != nil {
-		if err != sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] 查询 agent 既有租户失败（跳过跨租户校验）%s: %v", agentID, err)
 		}
 		return "", false
@@ -66,7 +71,10 @@ func (s *SQLStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 	var existingSecret string
 	hasSecretCol := true
 	if qerr := s.db.QueryRowContext(ctx, `SELECT secret FROM agents WHERE agent_id=?`, a.AgentID).Scan(&existingSecret); qerr != nil {
-		if qerr == sql.ErrNoRows {
+		if errors.Is(qerr, sql.ErrNoRows) {
+			qerr = model.ErrNotFound
+		}
+		if errors.Is(qerr, model.ErrNotFound) {
 			// 新 agent：生成新密钥
 			agentSecret = storekit.MustRandHex(32)
 		} else {
@@ -121,8 +129,13 @@ func (s *SQLStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 	if a.OnboardDeviceID != "" {
 		// 先查候选设备当前租户，校验一致性后再翻转（agent 租户空=单租户放行）。
 		var curTenant string
-		if qerr := s.db.QueryRowContext(ctx, `SELECT tenant_id FROM devices WHERE device_id=?`, a.OnboardDeviceID).Scan(&curTenant); qerr != nil && qerr != sql.ErrNoRows {
-			storefail.Record("[store] Register onboard 查询候选设备 %s 租户失败: %v", a.OnboardDeviceID, qerr)
+		if qerr := s.db.QueryRowContext(ctx, `SELECT tenant_id FROM devices WHERE device_id=?`, a.OnboardDeviceID).Scan(&curTenant); qerr != nil {
+			if errors.Is(qerr, sql.ErrNoRows) {
+				qerr = model.ErrNotFound
+			}
+			if !errors.Is(qerr, model.ErrNotFound) {
+				storefail.Record("[store] Register onboard 查询候选设备 %s 租户失败: %v", a.OnboardDeviceID, qerr)
+			}
 		}
 		if a.TenantID != "" && curTenant != "" && curTenant != a.TenantID {
 			logx.Warn(context.Background(), "store: Register onboard 拒绝跨租户翻转", "onboardDeviceID", a.OnboardDeviceID, "deviceTenant", curTenant, "agentTenant", a.TenantID)
@@ -263,7 +276,7 @@ func (s *SQLStore) Device(id string) *proto.DeviceInfo {
 		`SELECT device_id, segment, tenant_id, ip, agent_id, state, task_state, managed, last_result, last_result_at, retired, hostname, os, arch, environment FROM devices WHERE device_id=?`, id)
 	var d proto.DeviceInfo
 	if err := scanDeviceRow(row, &d); err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] Device 查询失败 %s: %v", id, err)
 		}
 		return nil
@@ -293,6 +306,9 @@ func scanDeviceRow(row deviceRowScanner, d *proto.DeviceInfo) error {
 	if err := row.Scan(&d.DeviceID, &segment, &tenantID, &ip, &agentID,
 		&state, &taskState, &managed, &lastResult, &lastResultAt, &retired,
 		&hostname, &osName, &arch, &environment); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
 		return err
 	}
 	d.Segment, d.TenantID, d.IP, d.AgentID = segment.String, tenantID.String, ip.String, agentID.String
@@ -347,7 +363,7 @@ func (s *SQLStore) Agent(id string) *proto.AgentInfo {
 		"SELECT agent_id, hostname, segment, tenant_id, addr, grpc_port, metrics_port, status, `load`, last_seen FROM agents WHERE agent_id=?", id)
 	var a proto.AgentInfo
 	if err := scanAgentRow(row, &a); err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] Agent 查询失败 %s: %v", id, err)
 		}
 		return nil
@@ -374,6 +390,9 @@ func scanAgentRow(row agentRowScanner, a *proto.AgentInfo) error {
 	var lastSeen sql.NullTime
 	if err := row.Scan(&a.AgentID, &hostname, &segment, &tenantID, &addr,
 		&grpcPort, &metricsPort, &status, &load, &lastSeen); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
 		return err
 	}
 	a.Hostname = hostname.String

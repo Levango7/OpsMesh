@@ -18,18 +18,10 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
-)
-
-var (
-	// errCloudAccountNotFound 云账号不存在。
-	errCloudAccountNotFound = errors.New("cloud account not found")
-	// errCloudAccountInvalidInput 非法入参。
-	errCloudAccountInvalidInput = errors.New("invalid input")
 )
 
 // scanCloudAccount 从一行扫描出 *CloudAccount（last_sync_at 可空）。
@@ -66,7 +58,7 @@ func scanCloudAccount(row rowScanner) *CloudAccount {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert，tenant_id 仅插入不更新。
 func (s *SQLStore) CreateCloudAccount(ctx context.Context, acct *CloudAccount) error {
 	if acct == nil {
-		return errCloudAccountInvalidInput
+		return model.ErrInvalidArgument
 	}
 	if acct.TenantID == "" {
 		acct.TenantID = "default"
@@ -160,14 +152,14 @@ func (s *SQLStore) ListCloudAccounts(ctx context.Context, tenantID string, offse
 //   - 只更新 updates 中出现的字段（动态拼接 SET 子句）。
 func (s *SQLStore) UpdateCloudAccount(ctx context.Context, id string, updates map[string]interface{}) error {
 	if id == "" {
-		return errCloudAccountInvalidInput
+		return model.ErrInvalidArgument
 	}
 	if len(updates) == 0 {
 		return nil
 	}
 	acct, err := s.GetCloudAccount(ctx, id)
 	if err != nil || acct == nil {
-		return errCloudAccountNotFound
+		return model.ErrNotFound
 	}
 	now := time.Now().UTC()
 	sets := []string{"updated_at=?"}
@@ -198,7 +190,7 @@ func (s *SQLStore) UpdateCloudAccount(ctx context.Context, id string, updates ma
 // DeleteCloudAccount 按 ID 删除云账号，返回是否删除成功（不存在返回 error）。
 func (s *SQLStore) DeleteCloudAccount(ctx context.Context, id string) error {
 	if id == "" {
-		return errCloudAccountInvalidInput
+		return model.ErrInvalidArgument
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_accounts WHERE id=?`, id)
 	if err != nil {
@@ -211,7 +203,7 @@ func (s *SQLStore) DeleteCloudAccount(ctx context.Context, id string) error {
 		return rowsErr
 	}
 	if n == 0 {
-		return errCloudAccountNotFound
+		return model.ErrNotFound
 	}
 	return nil
 }
@@ -220,11 +212,11 @@ func (s *SQLStore) DeleteCloudAccount(ctx context.Context, id string) error {
 // 不存在返回 error。
 func (s *SQLStore) SyncCloudAccount(ctx context.Context, id string, syncStatus string, discoveredCount int) error {
 	if id == "" {
-		return errCloudAccountInvalidInput
+		return model.ErrInvalidArgument
 	}
 	acct, err := s.GetCloudAccount(ctx, id)
 	if err != nil || acct == nil {
-		return errCloudAccountNotFound
+		return model.ErrNotFound
 	}
 	now := time.Now().UTC()
 	var lastSyncAt interface{}

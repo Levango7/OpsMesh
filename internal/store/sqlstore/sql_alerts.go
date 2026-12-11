@@ -9,9 +9,11 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
@@ -31,6 +33,9 @@ func scanAlertRule(row rowScanner) *AlertRule {
 	var createdBy sql.NullString
 	if err := row.Scan(&r.ID, &tenantID, &metric, &op, &threshold,
 		&forDuration, &severity, &message, &enabled, &createdAt, &createdBy); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return nil
 	}
 	r.TenantID, r.Metric, r.Op = tenantID.String, metric.String, op.String
@@ -219,7 +224,10 @@ func (s *SQLStore) Alert(id string) *proto.Alert {
 	var alertID, status, ackBy, comment sql.NullString
 	if err := row.Scan(&tenantID, &deviceID, &agentID, &severity, &message, &createdAt,
 		&alertID, &status, &ackBy, &silencedUntil, &comment, &updatedAt); err != nil {
-		if err != sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] Alert 查询失败: %v", err)
 		}
 		return nil

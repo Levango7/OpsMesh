@@ -3,6 +3,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -47,7 +48,7 @@ func scanSecretAccessLog(row rowScanner) *SecretAccessLog {
 }
 
 // GetSecret 按 (tenantID, key) 返回当前版本密钥明文项。
-// 通过 MAX(version) 子查询定位当前版本；不存在返回 (nil, false)。
+// 通过 MAX(version) 子查询定位当前版本；不存在返回 (nil, false).
 func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 	var value, keyType string
 	err := s.db.QueryRowContext(context.Background(),
@@ -56,10 +57,13 @@ func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 		    AND version=(SELECT MAX(version) FROM secrets WHERE tenant_id=? AND key_name=?)`,
 		tenantID, key, tenantID, key).Scan(&value, &keyType)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, false
 		}
-		storefail.Record("[store] GetSecret 查询失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.Record("[store] GetSecret 读取失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, false
 	}
 	return &SecretItem{Key: key, Value: value, KeyType: keyType}, true

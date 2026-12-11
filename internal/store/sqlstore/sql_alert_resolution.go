@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -19,6 +20,9 @@ func scanAlertResolution(scanner rowScanner) (*proto.ResolutionReceipt, error) {
 	var accepted, stale bool
 	var createdAt, updatedAt time.Time
 	if err := scanner.Scan(&payload, &accepted, &stale, &createdAt, &updatedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, model.ErrNotFound
+		}
 		return nil, err
 	}
 	resolution, err := proto.ParseChangeResolution(payload)
@@ -44,6 +48,13 @@ func isResolutionUniqueViolation(err error) bool {
 	}
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func resolutionUniqueViolationError(err error) error {
+	if isResolutionUniqueViolation(err) {
+		return model.ErrConflict
+	}
+	return err
 }
 
 func (s *SQLStore) resolutionByID(ctx context.Context, tenantID, resolutionID string) (*proto.ResolutionReceipt, error) {
@@ -110,20 +121,20 @@ func (s *SQLStore) recordResolutionAttempt(ctx context.Context, cp *proto.AlertR
 	if err == nil {
 		return receipt, nil
 	}
-	if !isResolutionUniqueViolation(err) {
-		return nil, err
+	if uniqueErr := resolutionUniqueViolationError(err); uniqueErr != nil {
+		// A concurrent identical insert may win between the initial read and the
+		// unique constraint. Re-read outside the rolled-back transaction and return
+		// its original verdict; all other unique conflicts return ErrConflict.
+		_ = tx.Rollback()
+		existing, readErr := s.resolutionByID(ctx, cp.TenantID, cp.ResolutionID)
+		if readErr == nil && existing.Resolution.ContentDigest == cp.ContentDigest && existing.Resolution.IdempotencyKey == cp.IdempotencyKey {
+			existing.Current = s.Resolution(cp.AlertID, cp.ChangeID, cp.TenantID)
+			existing.Duplicate = true
+			return existing, nil
+		}
+		return nil, uniqueErr
 	}
-	// A concurrent identical insert may win between the initial read and the
-	// unique constraint. Re-read outside the rolled-back transaction and return
-	// its original verdict; all other unique conflicts stay 409.
-	_ = tx.Rollback()
-	existing, readErr := s.resolutionByID(ctx, cp.TenantID, cp.ResolutionID)
-	if readErr == nil && existing.Resolution.ContentDigest == cp.ContentDigest && existing.Resolution.IdempotencyKey == cp.IdempotencyKey {
-		existing.Current = s.Resolution(cp.AlertID, cp.ChangeID, cp.TenantID)
-		existing.Duplicate = true
-		return existing, nil
-	}
-	return nil, fmt.Errorf("%w: unique resolution identity or sequence", proto.ErrResolutionConflict)
+	return nil, err
 }
 
 func (s *SQLStore) recordResolutionTx(ctx context.Context, tx *sql.Tx, cp *proto.AlertResolution, now time.Time) (*proto.ResolutionReceipt, error) {
@@ -131,11 +142,12 @@ func (s *SQLStore) recordResolutionTx(ctx context.Context, tx *sql.Tx, cp *proto
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND change_id=? ORDER BY sequence DESC LIMIT 1 FOR UPDATE`),
 		cp.TenantID, cp.AlertID, cp.ChangeID)
 	latest, err := scanAlertResolution(latestRow)
-	if err != nil && err != sql.ErrNoRows {
-		return nil, err
-	}
-	if err == sql.ErrNoRows {
-		latest = nil
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			latest = nil
+		} else {
+			return nil, err
+		}
 	}
 	existing, err := scanAlertResolution(tx.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND resolution_id=?`),
@@ -153,14 +165,14 @@ func (s *SQLStore) recordResolutionTx(ctx context.Context, tx *sql.Tx, cp *proto
 		}
 		return existing, nil
 	}
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
 	byKey, err := s.resolutionByIdempotencyKey(ctx, tx, cp.TenantID, cp.IdempotencyKey)
 	if err == nil && byKey != nil {
 		return nil, fmt.Errorf("%w: idempotency_key", proto.ErrResolutionConflict)
 	}
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
 	if latest != nil && latest.Resolution.Sequence == cp.Sequence {
@@ -207,7 +219,7 @@ func (s *SQLStore) Resolution(alertID, changeID, tenantID string) *proto.AlertRe
 	receipt, err := scanAlertResolution(s.db.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND change_id=? ORDER BY sequence DESC LIMIT 1`),
 		tenantID, alertID, changeID))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, model.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
@@ -234,7 +246,7 @@ func (s *SQLStore) LatestResolution(alertID, tenantID string) (*proto.AlertResol
 	receipt, err := scanAlertResolution(s.db.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND accepted=? ORDER BY completed_at DESC, updated_at DESC, sequence DESC LIMIT 1`),
 		tenantID, alertID, s.resolutionBool(true)))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, model.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {

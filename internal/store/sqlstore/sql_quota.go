@@ -16,9 +16,11 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -40,7 +42,10 @@ func (s *SQLStore) GetQuota(tenantID string) (*QuotaConfig, error) {
 		tenantID).Scan(&cfg.MaxDevices, &cfg.MaxTasks, &cfg.MaxAlerts, &updatedAt)
 	if err != nil {
 		// sql.ErrNoRows 表示该租户未设置配额，返回 nil + nil error（回退默认配额）。
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
 		storefail.Record("[store] GetQuota 查询失败 (tenant=%s): %v", tenantID, err)

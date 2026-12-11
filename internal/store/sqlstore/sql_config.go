@@ -3,9 +3,11 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"sort"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -97,10 +99,15 @@ func (s *SQLStore) SetConfig(item *ConfigItem) *ConfigItem {
 			return nil
 		}
 		newVersion = oldVersion + 1
-	} else if err != sql.ErrNoRows {
-		// 非"不存在"的真实错误。
-		storefail.Record("[store] SetConfig 查现有配置失败: %v", err)
-		return nil
+	} else {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			// 非"不存在"的真实错误。
+			storefail.Record("[store] SetConfig 查现有配置失败: %v", err)
+			return nil
+		}
 	}
 
 	// UPSERT configs（按 tenant_id + key_name 幂等）。

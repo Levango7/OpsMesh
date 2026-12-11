@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -38,7 +40,10 @@ func (s *SQLStore) GetBudget(ctx context.Context, tenantID string) (*TokenBudget
 		`SELECT daily_limit, monthly_limit, used_today, used_month, alert_threshold, last_reset, timezone, month_reset, alerted FROM budgets WHERE tenant_id=?`,
 		tenantID).Scan(&daily, &monthly, &usedToday, &usedMonth, &threshold, &lastReset, &tz, &monthReset, &alerted)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
 		storefail.Record("[store] GetBudget 查询失败 (tenant=%s): %v", tenantID, err)

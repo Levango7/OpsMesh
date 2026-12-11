@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/events"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -505,7 +507,7 @@ func (s *SQLStore) TaskByID(taskID string) *proto.Task {
 		`SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks WHERE task_id=?`, taskID)
 	var t proto.Task
 	if err := scanTaskListRow(row, &t); err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] TaskByID 查询失败 %s: %v", taskID, err)
 		}
 		return nil
@@ -522,7 +524,7 @@ func (s *SQLStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
 		tenantID, key)
 	var t proto.Task
 	if err := scanTaskListRow(row, &t); err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] GetTaskByIdempotencyKey 查询失败 %s/%s: %v", tenantID, key, err)
 		}
 		return nil
@@ -601,6 +603,9 @@ func scanTaskListRow(row taskRowScanner, t *proto.Task) error {
 	var approvalRequired, priority, deadLetter, retryCount, maxRetries sql.NullInt64
 	var scriptBody sql.NullString
 	if err := row.Scan(&t.TaskID, &agentID, &tenantID, &typ, &command, &content, &path, &status, &createdAt, &claimedAt, &approvalRequired, &priority, &scriptBody, &deadLetter, &retryCount, &maxRetries); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
 		return err
 	}
 	t.AgentID, t.TenantID, t.Type = agentID.String, tenantID.String, typ.String
@@ -751,7 +756,10 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 		   AND (tenant_id IS NULL OR tenant_id='' OR tenant_id=?)
 		 ORDER BY priority DESC, created_at ASC LIMIT 1 FOR UPDATE`,
 		agentID, agentTenant).Scan(&taskID, &tenantID, &typ, &command, &content, &path, &createdAt, &claimEpoch, &timeout, &retryDelay, &priority, &scriptBody); err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil
 		}
 		storefail.Record("[store] ClaimTask 查询失败 %s: %v", agentID, err)
@@ -967,7 +975,7 @@ func (s *SQLStore) TaskResult(taskID string) *proto.TaskResult {
 		`SELECT task_id, agent_id, exit_code, stdout, stderr, finished_at FROM task_results WHERE task_id=?`, taskID)
 	var r proto.TaskResult
 	if err := scanTaskResultRow(row, &r); err != nil {
-		if err != sql.ErrNoRows {
+		if !errors.Is(err, model.ErrNotFound) {
 			storefail.Record("[store] TaskResult 查询失败 %s: %v", taskID, err)
 		}
 		return nil
@@ -986,6 +994,9 @@ func scanTaskResultRow(row taskRowScanner, r *proto.TaskResult) error {
 	var exitCode sql.NullInt64
 	var finishedAt sql.NullTime
 	if err := row.Scan(&r.TaskID, &agentID, &exitCode, &stdout, &stderr, &finishedAt); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return model.ErrNotFound
+		}
 		return err
 	}
 	r.AgentID, r.ExitCode = agentID.String, int(exitCode.Int64)

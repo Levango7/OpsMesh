@@ -472,7 +472,7 @@ paths:
       tags: [admin]
       summary: 服务路由切流可见性
       description: 域 → 实际后端 → 启用状态 → 自检结论
-      operationId: handleServiceRouting
+      operationId: handleServiceRoutingAdmin
       security:
         - bearerAuth: []
       responses:
@@ -2621,7 +2621,7 @@ paths:
       tags: [traces]
       summary: 服务子路径路由
       description: "{service}/operations"
-      operationId: handleTraceRouting
+      operationId: handleServiceRoutingSub
       responses:
         '200':
           description: 子路径处理结果
@@ -2649,7 +2649,7 @@ paths:
       tags: [traces]
       summary: 追踪子路径路由
       description: "{traceID}"
-      operationId: handleTraceRouting
+      operationId: handleTraceRoutingPath
       responses:
         '200':
           description: 子路径处理结果

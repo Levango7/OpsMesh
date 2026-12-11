@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
@@ -189,10 +191,13 @@ func (s *SQLStore) budgetForUpdate(ctx context.Context, tx *sql.Tx, tenantID str
 	err := tx.QueryRowContext(ctx,
 		`SELECT daily_limit, monthly_limit, used_today, used_month, alert_threshold, last_reset, timezone, month_reset, alerted FROM budgets WHERE tenant_id=? FOR UPDATE`,
 		tenantID).Scan(&daily, &monthly, &usedToday, &usedMonth, &threshold, &lastReset, &tz, &monthReset, &alerted)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	b.TenantID = tenantID

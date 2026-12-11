@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -38,6 +39,9 @@ func scanAIChangeOutbox(scanner rowScanner) (*model.AIChangeOutboxRecord, error)
 		&nextAttemptAt, &leaseOwner, &record.LeaseEpoch, &leaseExpiresAt,
 		&lastError, &record.CreatedAt, &record.UpdatedAt,
 	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, model.ErrNotFound
+		}
 		return nil, err
 	}
 	record.Payload = nil
@@ -68,8 +72,8 @@ func (s *SQLStore) AIChangeOutbox(ctx context.Context, tenantID, kind, key strin
 	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns; business values are bound
 		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=?`),
 		tenantID, kind, key))
-	if err == sql.ErrNoRows {
-		return nil, model.ErrAIChangeNotFound
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, model.ErrNotFound
 	}
 	return record, err
 }
@@ -120,7 +124,7 @@ func (s *SQLStore) LatestAIChangeByAlert(ctx context.Context, tenantID, alertID 
 	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns; business values are bound
 		s.dialect.ConvertPlaceholders(`SELECT tenant_id, alert_id, kind, idempotency_key, revision, content_digest, '' AS payload, status, attempt_count, next_attempt_at, lease_owner, lease_epoch, lease_expires_at, last_error, created_at, updated_at FROM ai_change_outbox WHERE tenant_id=? AND alert_id=? ORDER BY created_at DESC, idempotency_key DESC LIMIT 1`),
 		tenantID, alertID))
-	if err == sql.ErrNoRows {
+	if errors.Is(err, model.ErrNotFound) {
 		return nil, nil
 	}
 	if err != nil {
@@ -176,14 +180,14 @@ func (s *SQLStore) enqueueAIChangeAttempt(ctx context.Context, cp *model.AIChang
 		cp.TenantID, cp.Kind, cp.IdempotencyKey))
 	if err == nil {
 		if existing.Revision != cp.Revision || existing.ContentDigest != cp.ContentDigest {
-			return nil, false, model.ErrAIChangeConflict
+			return nil, false, model.ErrConflict
 		}
 		if err := tx.Commit(); err != nil {
 			return nil, false, err
 		}
 		return existing, true, nil
 	}
-	if err != sql.ErrNoRows {
+	if !errors.Is(err, model.ErrNotFound) {
 		return nil, false, err
 	}
 	insert := s.dialect.ConvertPlaceholders(`INSERT INTO ai_change_outbox (` + aiChangeOutboxColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
@@ -243,8 +247,8 @@ func (s *SQLStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key
 	record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed owner+epoch read; values are bound
 		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_owner=? AND lease_epoch=?`),
 		tenantID, kind, key, owner, expectedEpoch))
-	if err == sql.ErrNoRows {
-		return nil, model.ErrAIChangeLeaseConflict
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, model.ErrConflict
 	}
 	return record, err
 }
@@ -277,7 +281,7 @@ func (s *SQLStore) ClaimNextAIChange(ctx context.Context, owner string, now, lea
 	for attempt := 0; attempt < aiChangeClaimAttempts; attempt++ {
 		record, err := scanAIChangeOutbox(s.db.QueryRowContext(ctx, // #nosec G701 -- fixed columns/conditions; values are bound
 			selectStmt, now, now))
-		if err == sql.ErrNoRows {
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
 		if err != nil {

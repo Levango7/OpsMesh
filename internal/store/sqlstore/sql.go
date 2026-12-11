@@ -26,6 +26,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/events"
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
@@ -1107,7 +1108,10 @@ func (s *SQLStore) GetLifecycleJob(ctx context.Context, id string) (*LifecycleJo
 		FROM lifecycle_jobs WHERE id = ?
 	`, id).Scan(&job.ID, &job.ClusterID, &job.Kind, &job.TenantID, &job.Phase, &job.Progress, &job.CurrentStep, &specJSON, &resultJSON, &job.Error, &job.LockOwner, &job.Version, &job.CreatedAt, &job.UpdatedAt)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -1142,7 +1146,7 @@ func (s *SQLStore) UpdateLifecycleJob(ctx context.Context, job *LifecycleJob) er
 		return fmt.Errorf("lifecycle job %s: RowsAffected: %w", job.ID, rowsErr)
 	}
 	if rows == 0 {
-		return fmt.Errorf("lifecycle job %s: version conflict or not found", job.ID)
+		return model.ErrPreconditionFailed
 	}
 	job.Version++
 	return nil
@@ -1217,7 +1221,10 @@ func (s *SQLStore) GetActiveLifecycleJob(ctx context.Context, clusterID, kind st
 		ORDER BY created_at DESC LIMIT 1
 	`, clusterID, kind).Scan(&job.ID, &job.ClusterID, &job.Kind, &job.TenantID, &job.Phase, &job.Progress, &job.CurrentStep, &specJSON, &resultJSON, &job.Error, &job.LockOwner, &job.Version, &job.CreatedAt, &job.UpdatedAt)
 	if err != nil {
-		if err == sql.ErrNoRows {
+		if errors.Is(err, sql.ErrNoRows) {
+			err = model.ErrNotFound
+		}
+		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
 		return nil, err

@@ -17,17 +17,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
-)
-
-var (
-	errCloudResourceInvalid = errors.New("invalid input")
 )
 
 // scanCloudResource 从一行扫描出 *CloudResource（tags 为 JSON 文本列）。
@@ -73,7 +68,7 @@ func marshalResourceTags(tags string) string {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert。
 func (s *SQLStore) CreateCloudResource(ctx context.Context, res *CloudResource) error {
 	if res == nil {
-		return errCloudResourceInvalid
+		return model.ErrInvalidArgument
 	}
 	if res.TenantID == "" {
 		res.TenantID = "default"
@@ -177,7 +172,7 @@ func (s *SQLStore) ListCloudResources(ctx context.Context, tenantID string, acco
 // DeleteCloudResourcesByAccount 删除指定云账号下全部云资源，返回删除条数。
 func (s *SQLStore) DeleteCloudResourcesByAccount(ctx context.Context, accountID string) error {
 	if accountID == "" {
-		return errCloudResourceInvalid
+		return model.ErrInvalidArgument
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_resources WHERE cloud_account_id=?`, accountID)
 	if err != nil {
@@ -196,7 +191,7 @@ func (s *SQLStore) DeleteCloudResourcesByAccount(ctx context.Context, accountID 
 // UpdateCloudResource 更新云资源（部分字段）。
 func (s *SQLStore) UpdateCloudResource(ctx context.Context, id string, updates map[string]interface{}) error {
 	if id == "" {
-		return errCloudResourceInvalid
+		return model.ErrInvalidArgument
 	}
 	// 构建动态 UPDATE 语句
 	setParts := make([]string, 0)
@@ -242,7 +237,7 @@ func (s *SQLStore) UpdateCloudResource(ctx context.Context, id string, updates m
 // DeleteCloudResource 删除单个云资源。
 func (s *SQLStore) DeleteCloudResource(ctx context.Context, id string) error {
 	if id == "" {
-		return errCloudResourceInvalid
+		return model.ErrInvalidArgument
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_resources WHERE id=?`, id)
 	if err != nil {
@@ -254,7 +249,7 @@ func (s *SQLStore) DeleteCloudResource(ctx context.Context, id string) error {
 		return rowsErr
 	}
 	if n == 0 {
-		return fmt.Errorf("cloud resource not found: %s", id)
+		return model.ErrNotFound
 	}
 	storefail.Record("[store] DeleteCloudResource 删除 (id=%s)", id)
 	return nil
