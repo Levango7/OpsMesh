@@ -334,7 +334,13 @@ jobs:
         # 实测：build-test（无 DSN，SQL 测试 skip）整体覆盖率 48%，< 50% 门禁。
         # 门禁最初从 40% 提到 50% 超出实际可达水平（CI 首次真正执行到此步骤才暴露）；
         # 调回 45%：高于基线 40%，留 5% 余量激励后续补测（见 docs/tech-debt.md）。
+        # 2026-12-11：131c6a63 引入 43k 行 oapi-codegen 生成客户端（api_gen.go，DO NOT EDIT、
+        # 手写测试不覆盖生成物），把整体覆盖率从 52.2% 摊薄到 44.7% 误触门禁。
+        # 生成代码不计入分母：合并 profile 时剔除 api_gen.go 的行（go tool cover 按
+        # 文件路径过滤），手写代码的分母回到 spec 引入前的口径，门限 45% 不动。
         run: |
+          grep -v 'internal/controlplane/api_gen.go' coverage.out > coverage.nogen.out
+          head -1 coverage.nogen.out > coverage.out && tail -n +2 coverage.nogen.out >> coverage.out
           go tool cover -func=coverage.out > coverage.func.txt
           total=$(awk '/^total:/ {gsub("%","",$NF); print $NF}' coverage.func.txt)
           echo "整体覆盖率: ${total}%"
