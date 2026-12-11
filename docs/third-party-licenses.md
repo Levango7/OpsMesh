@@ -1,8 +1,8 @@
 # 第三方依赖许可证清单（自动生成，勿手改）
 
 > 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止文档与 go.sum 漂移）  
-> 生成时间：2026-12-11T16:37:30Z  
-> 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（199 个 module@version）  
+> 生成时间：2026-12-11T18:31:37Z  
+> 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（196 个 module@version）  
 > 许可证识别：读本地 Go 模块缓存里各模块自带的 LICENSE 文件，按签名表分类为常见 SPDX 名。
 
 ## 本清单**不做**的事（必须人判）
@@ -15,8 +15,8 @@
 
 | 许可证 | 模块数 |
 |---|---|
-| `Apache-2.0` | 73 |
-| `MIT` | 61 |
+| `Apache-2.0` | 72 |
+| `MIT` | 59 |
 | `BSD-3-Clause` | 31 |
 | `MPL-2.0` | 24 |
 | `BSD-2-Clause` | 9 |
@@ -105,7 +105,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 
 ## 全量清单
 
-### `Apache-2.0`（73）
+### `Apache-2.0`（72）
 
 | 模块 | 版本 | 依赖类型 |
 |---|---|---|
@@ -118,7 +118,6 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/go-logr/zapr` | v1.3.0 | 间接 |
 | `github.com/go-openapi/jsonpointer` | v1.0.2 | 间接 |
 | `github.com/go-openapi/jsonreference` | v1.0.0 | 间接 |
-| `github.com/go-openapi/spec` | v0.22.9 | 间接 |
 | `github.com/go-openapi/swag` | v0.28.0 | 间接 |
 | `github.com/go-openapi/swag/cmdutils` | v0.28.0 | 间接 |
 | `github.com/go-openapi/swag/conv` | v0.28.0 | 间接 |
@@ -239,11 +238,10 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 |---|---|---|
 | `github.com/davecgh/go-spew` | v1.1.2-0.20180830191138-d8f796af33cc | 间接 |
 
-### `MIT`（61）
+### `MIT`（59）
 
 | 模块 | 版本 | 依赖类型 |
 |---|---|---|
-| `github.com/KyleBanks/depth` | v1.2.1 | 间接 |
 | `github.com/andybalholm/brotli` | v1.1.0 | 直接 |
 | `github.com/apapsch/go-jsonmerge/v2` | v2.0.0 | 间接 |
 | `github.com/apparentlymart/go-textseg/v15` | v15.0.0 | 间接 |
@@ -291,7 +289,6 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/ryanuber/go-glob` | v1.0.0 | 间接 |
 | `github.com/segmentio/kafka-go` | v0.4.51 | 直接 |
 | `github.com/stretchr/testify` | v1.12.1 | 直接 |
-| `github.com/swaggo/swag` | v1.16.6 | 直接 |
 | `github.com/theory/jsonpath` | v0.12.3 | 间接 |
 | `github.com/x448/float16` | v0.8.4 | 间接 |
 | `github.com/yusufpapurcu/wmi` | v1.2.4 | 间接 |
