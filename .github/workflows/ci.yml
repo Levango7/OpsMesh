@@ -57,7 +57,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: Download modules
         run: go mod download
       - name: Verify modules
@@ -365,7 +365,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: Run contract tests
         run: go test ./internal/controlplane/ -run TestContractAPI_AllEndpointsNot404Or500 -count=1
 
@@ -405,7 +405,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: 逐模块 Build + Vet + golangci-lint + Test（-race）
         # golangci-lint 与 build-test 的 action 同版（v2.13.2）：
         # golangci-lint-action 不支持在循环里逐模块执行；binary 从子目录运行会
@@ -489,7 +489,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: Wait for MySQL
         run: until (echo > /dev/tcp/127.0.0.1/3306) 2>/dev/null; do sleep 2; done
       - name: Wait for Redis
@@ -552,7 +552,7 @@ jobs:
           password: ${{ env.DOCKERHUB_TOKEN }}
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: gosec (SAST 静态安全扫描)
         # 用 go install 而非 securego/gosec 容器 action：容器镜像内置 Go 1.24，
         # 无法解析 go.mod 的 1.26（报 "go.mod requires go >= 1.26.0"）。
@@ -906,7 +906,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       # goreleaser before.hooks 会真实构建并装配企业版前端；缺 Node 会让 tar.gz 发布腿失败。
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
         with:
@@ -1035,7 +1035,7 @@ jobs:
         run: bash deploy/docker/scripts/build-enterprise-web.sh --no-build
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       # 真实产物态下跑控制面企业版交付路径用例（占位态由 build-test job 的常规 go test 覆盖）。
       - name: 控制面企业版交付路径测试（真实产物态）
         run: go test ./internal/controlplane/ -run 'TestEnterprise' -count=1 -v
@@ -1377,7 +1377,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
         with:
-          go-version: "1.26.11"
+          go-version: "1.26.12"
       - name: Download modules
         run: go mod download
       - name: Race detector (go test -race -count=3)
