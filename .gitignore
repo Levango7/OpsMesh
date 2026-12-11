@@ -104,3 +104,9 @@ chaos-artifacts/
 # Python 编译缓存
 __pycache__/
 *.py[cod]
+
+# 编辑器/工具备份文件：曾因误提交 internal/controlplane/api_contract_test.go.bak
+# 污染仓库（2026-12-11，356dad20），且 .bak 不被 go 工具链识别却会被人误读为有效代码
+*.bak
+*.orig
+*.rej
