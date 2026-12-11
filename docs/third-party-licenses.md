@@ -1,7 +1,7 @@
 # 第三方依赖许可证清单（自动生成，勿手改）
 
 > 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止文档与 go.sum 漂移）  
-> 生成时间：2026-12-11T13:05:23Z  
+> 生成时间：2026-12-11T16:37:30Z  
 > 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（199 个 module@version）  
 > 许可证识别：读本地 Go 模块缓存里各模块自带的 LICENSE 文件，按签名表分类为常见 SPDX 名。
 
@@ -210,7 +210,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 | `github.com/google/go-cmp` | v0.7.0 | 间接 |
 | `github.com/google/uuid` | v1.6.0 | 直接 |
 | `github.com/grpc-ecosystem/grpc-gateway/v2` | v2.30.0 | 间接 |
-| `github.com/klauspost/compress` | v1.18.7 | 间接 |
+| `github.com/klauspost/compress` | v1.20.2 | 间接 |
 | `github.com/lufia/plan9stats` | v0.0.0-20211012122336-39d0f177ccd0 | 间接 |
 | `github.com/munnerz/goautoneg` | v0.0.0-20191010083416-a7dc8b61c822 | 间接 |
 | `github.com/pierrec/lz4/v4` | v4.1.15 | 间接 |
