@@ -130,3 +130,4 @@
 [LANDED] 2026-12-11T07:52:21Z from=qoder pr=238 merge=beeb22c scope=internal/logstore/drain3.go,internal/logstore/drain3_test.go note=AI-10 Drain3 解析落 main（squash）；PR CI 全绿；合并后 main CI 仅余 kilo 既有 swag lint 红，与本线无关
 [DONE] 2026-12-11T07:52:21Z from=qoder scope=docs/ai-design.md commit=52db6f03 note=AI-07 容量预测文档纠偏：状态由「规划中」更新为「已实现」（#228 已落 CapacityForecaster 纯函数核），如实登记实现面与未接线边界
 [LANDED] 2026-12-11T07:52:21Z from=qoder pr=direct merge=52db6f03 scope=docs/ai-design.md note=AI-07 文档纠偏直推 main（无 PR 流程）；合入后如实验收
+[CLAIM] 2026-12-11T08:37:15Z from=qoder ttl=8h scope=internal/aiops/rootcause_graph.go,internal/aiops/rootcause_graph_test.go note=实现 AI-03 根因推荐算法核（拓扑最短路径+贝叶斯方向）：有向图纯函数核（Dijkstra 最短路 + 祖先/后代可达 + 因果方向打分 + Top-K 根因候选 + 置信度），stdlib-only，不接 cmdb.CiStore/控制面派发，不碰 store/proto/notify
