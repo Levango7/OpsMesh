@@ -1,9 +1,9 @@
 # 前端（npm）第三方依赖许可证清单（自动生成，勿手改）
 
 > 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止与锁文件漂移）  
-> 生成时间：2026-11-24T00:56:38Z
+> 生成时间：2026-12-11T18:31:39Z  
 > 依赖来源：`web/enterprise/package-lock.json`（版本与 `license` 字段**均取自锁文件**，不需要 node_modules）  
-> 条目数：342（生产 54 / 构建 288）  
+> 条目数：365（生产 55 / 构建 310）  
 
 ## 本清单**不做**的事（必须人判）
 
@@ -16,13 +16,13 @@
 
 | 许可证 | 生产（进 bundle） | 构建（不进产物） |
 |---|---|---|
-| `MIT` | 51 | 221 |
-| `ISC` | 1 | 21 |
-| `Apache-2.0` | 0 | 19 |
+| `MIT` | 51 | 239 |
+| `ISC` | 1 | 23 |
+| `Apache-2.0` | 1 | 20 |
 | `BSD-2-Clause` | 1 | 12 |
 | `BSD-3-Clause` | 1 | 7 |
 | `BlueOak-1.0.0` | 0 | 5 |
-| `(MIT OR CC0-1.0)` | 0 | 1 |
+| `(MIT OR CC0-1.0)` | 0 | 2 |
 | `MIT-0` | 0 | 1 |
 | `Python-2.0` | 0 | 1 |
 
@@ -31,6 +31,12 @@
 （无：npm 侧全部条目都落在宽松许可证家族内——**这是本轮实测结论**，不是假设）
 
 ## 生产依赖全量（随前端产物分发，许可证义务与客户相关）
+
+### `Apache-2.0`（1）
+
+| 包 | 版本 | 许可证 | 分发面 |
+|---|---|---|---|
+| `typescript` | `5.9.3` | `Apache-2.0` | 生产 |
 
 ### `BSD-2-Clause`（1）
 
@@ -55,7 +61,7 @@
 | 包 | 版本 | 许可证 | 分发面 |
 |---|---|---|---|
 | `@babel/helper-string-parser` | `7.29.7` | `MIT` | 生产 |
-| `@babel/helper-validator-identifier` | `7.29.7` | `MIT` | 生产 |
+| `@babel/helper-validator-identifier` | `7.29.17` | `MIT` | 生产 |
 | `@babel/parser` | `7.29.9` | `MIT` | 生产 |
 | `@babel/types` | `7.29.8` | `MIT` | 生产 |
 | `@jridgewell/sourcemap-codec` | `1.5.5` | `MIT` | 生产 |
@@ -108,13 +114,14 @@
 
 ## 构建依赖全量（不进交付产物，仅供供应链审查）
 
-### `(MIT OR CC0-1.0)`（1）
+### `(MIT OR CC0-1.0)`（2）
 
 | 包 | 版本 | 许可证 | 分发面 |
 |---|---|---|---|
 | `type-fest` | `0.20.2` | `(MIT OR CC0-1.0)` | 构建 |
+| `type-fest` | `4.41.0` | `(MIT OR CC0-1.0)` | 构建 |
 
-### `Apache-2.0`（19）
+### `Apache-2.0`（20）
 
 | 包 | 版本 | 许可证 | 分发面 |
 |---|---|---|---|
@@ -137,6 +144,7 @@
 | `playwright-core` | `1.62.1` | `Apache-2.0` | 构建 |
 | `xml-name-validator` | `4.0.0` | `Apache-2.0` | 构建 |
 | `xml-name-validator` | `5.0.0` | `Apache-2.0` | 构建 |
+| `yaml-ast-parser` | `0.0.43` | `Apache-2.0` | 构建 |
 
 ### `BSD-2-Clause`（12）
 
@@ -177,7 +185,7 @@
 | `package-json-from-dist` | `1.0.1` | `BlueOak-1.0.0` | 构建 |
 | `path-scurry` | `1.11.1` | `BlueOak-1.0.0` | 构建 |
 
-### `ISC`（21）
+### `ISC`（23）
 
 | 包 | 版本 | 许可证 | 分发面 |
 |---|---|---|---|
@@ -193,6 +201,7 @@
 | `isexe` | `2.0.0` | `ISC` | 构建 |
 | `lru-cache` | `10.4.3` | `ISC` | 构建 |
 | `minimatch` | `3.1.5` | `ISC` | 构建 |
+| `minimatch` | `5.1.9` | `ISC` | 构建 |
 | `minimatch` | `9.0.9` | `ISC` | 构建 |
 | `nopt` | `7.2.1` | `ISC` | 构建 |
 | `proto-list` | `1.2.4` | `ISC` | 构建 |
@@ -202,12 +211,14 @@
 | `signal-exit` | `4.1.0` | `ISC` | 构建 |
 | `test-exclude` | `7.0.2` | `ISC` | 构建 |
 | `which` | `2.0.2` | `ISC` | 构建 |
+| `yargs-parser` | `21.1.1` | `ISC` | 构建 |
 
-### `MIT`（221）
+### `MIT`（239）
 
 | 包 | 版本 | 许可证 | 分发面 |
 |---|---|---|---|
 | `@asamuzakjp/css-color` | `3.2.0` | `MIT` | 构建 |
+| `@babel/code-frame` | `7.29.17` | `MIT` | 构建 |
 | `@bcoe/v8-coverage` | `0.2.3` | `MIT` | 构建 |
 | `@csstools/css-calc` | `2.1.4` | `MIT` | 构建 |
 | `@csstools/css-color-parser` | `3.1.0` | `MIT` | 构建 |
@@ -247,6 +258,9 @@
 | `@jridgewell/trace-mapping` | `0.3.31` | `MIT` | 构建 |
 | `@one-ini/wasm` | `0.1.1` | `MIT` | 构建 |
 | `@pkgjs/parseargs` | `0.11.0` | `MIT` | 构建 |
+| `@redocly/ajv` | `8.11.2` | `MIT` | 构建 |
+| `@redocly/config` | `0.22.0` | `MIT` | 构建 |
+| `@redocly/openapi-core` | `1.34.25` | `MIT` | 构建 |
 | `@rollup/rollup-android-arm-eabi` | `4.62.3` | `MIT` | 构建 |
 | `@rollup/rollup-android-arm64` | `4.62.3` | `MIT` | 构建 |
 | `@rollup/rollup-darwin-arm64` | `4.62.3` | `MIT` | 构建 |
@@ -288,6 +302,7 @@
 | `acorn-jsx` | `5.3.2` | `MIT` | 构建 |
 | `agent-base` | `7.1.4` | `MIT` | 构建 |
 | `ajv` | `6.15.0` | `MIT` | 构建 |
+| `ansi-colors` | `4.1.3` | `MIT` | 构建 |
 | `ansi-regex` | `5.0.1` | `MIT` | 构建 |
 | `ansi-regex` | `6.2.2` | `MIT` | 构建 |
 | `ansi-styles` | `4.3.0` | `MIT` | 构建 |
@@ -297,15 +312,18 @@
 | `balanced-match` | `4.0.4` | `MIT` | 构建 |
 | `brace-expansion` | `1.1.18` | `MIT` | 构建 |
 | `brace-expansion` | `2.1.4` | `MIT` | 构建 |
+| `brace-expansion` | `2.1.8` | `MIT` | 构建 |
 | `brace-expansion` | `5.0.9` | `MIT` | 构建 |
 | `buffer-from` | `1.1.2` | `MIT` | 构建 |
 | `cac` | `6.7.14` | `MIT` | 构建 |
 | `callsites` | `3.1.0` | `MIT` | 构建 |
 | `chai` | `5.3.3` | `MIT` | 构建 |
 | `chalk` | `4.1.2` | `MIT` | 构建 |
+| `change-case` | `5.4.4` | `MIT` | 构建 |
 | `check-error` | `2.1.3` | `MIT` | 构建 |
 | `color-convert` | `2.0.1` | `MIT` | 构建 |
 | `color-name` | `1.1.4` | `MIT` | 构建 |
+| `colorette` | `1.4.0` | `MIT` | 构建 |
 | `commander` | `10.0.1` | `MIT` | 构建 |
 | `commander` | `2.20.3` | `MIT` | 构建 |
 | `concat-map` | `0.0.1` | `MIT` | 构建 |
@@ -347,16 +365,20 @@
 | `ignore` | `5.3.2` | `MIT` | 构建 |
 | `import-fresh` | `3.3.1` | `MIT` | 构建 |
 | `imurmurhash` | `0.1.4` | `MIT` | 构建 |
+| `index-to-position` | `1.2.0` | `MIT` | 构建 |
 | `is-extglob` | `2.1.1` | `MIT` | 构建 |
 | `is-fullwidth-code-point` | `3.0.0` | `MIT` | 构建 |
 | `is-glob` | `4.0.3` | `MIT` | 构建 |
 | `is-potential-custom-element-name` | `1.0.1` | `MIT` | 构建 |
 | `js-beautify` | `1.15.4` | `MIT` | 构建 |
 | `js-cookie` | `3.0.8` | `MIT` | 构建 |
-| `js-yaml` | `4.3.1` | `MIT` | 构建 |
+| `js-levenshtein` | `1.1.6` | `MIT` | 构建 |
+| `js-tokens` | `4.0.0` | `MIT` | 构建 |
+| `js-yaml` | `4.3.3` | `MIT` | 构建 |
 | `jsdom` | `25.0.1` | `MIT` | 构建 |
 | `json-buffer` | `3.0.1` | `MIT` | 构建 |
 | `json-schema-traverse` | `0.4.1` | `MIT` | 构建 |
+| `json-schema-traverse` | `1.0.0` | `MIT` | 构建 |
 | `json-stable-stringify-without-jsonify` | `1.0.1` | `MIT` | 构建 |
 | `jsonfile` | `6.2.1` | `MIT` | 构建 |
 | `keyv` | `4.5.4` | `MIT` | 构建 |
@@ -369,18 +391,22 @@
 | `make-dir` | `4.0.0` | `MIT` | 构建 |
 | `natural-compare` | `1.4.0` | `MIT` | 构建 |
 | `nwsapi` | `2.2.24` | `MIT` | 构建 |
+| `openapi-typescript` | `7.13.0` | `MIT` | 构建 |
 | `optionator` | `0.9.4` | `MIT` | 构建 |
 | `p-limit` | `3.1.0` | `MIT` | 构建 |
 | `p-locate` | `5.0.0` | `MIT` | 构建 |
 | `parent-module` | `1.0.1` | `MIT` | 构建 |
+| `parse-json` | `8.3.0` | `MIT` | 构建 |
 | `parse5` | `7.3.0` | `MIT` | 构建 |
 | `path-exists` | `4.0.0` | `MIT` | 构建 |
 | `path-key` | `3.1.1` | `MIT` | 构建 |
 | `pathe` | `1.1.2` | `MIT` | 构建 |
 | `pathval` | `2.0.1` | `MIT` | 构建 |
+| `pluralize` | `8.0.0` | `MIT` | 构建 |
 | `postcss-selector-parser` | `6.1.4` | `MIT` | 构建 |
 | `prelude-ls` | `1.2.1` | `MIT` | 构建 |
 | `punycode` | `2.3.1` | `MIT` | 构建 |
+| `require-from-string` | `2.0.2` | `MIT` | 构建 |
 | `resolve-from` | `4.0.0` | `MIT` | 构建 |
 | `rollup` | `4.62.3` | `MIT` | 构建 |
 | `rrweb-cssom` | `0.7.1` | `MIT` | 构建 |
@@ -398,6 +424,7 @@
 | `strip-ansi` | `7.2.0` | `MIT` | 构建 |
 | `strip-ansi-cjs` | `6.0.1` | `MIT` | 构建 |
 | `strip-json-comments` | `3.1.1` | `MIT` | 构建 |
+| `supports-color` | `10.2.2` | `MIT` | 构建 |
 | `supports-color` | `7.2.0` | `MIT` | 构建 |
 | `symbol-tree` | `3.2.4` | `MIT` | 构建 |
 | `tinybench` | `2.9.0` | `MIT` | 构建 |
@@ -410,6 +437,7 @@
 | `tr46` | `5.1.1` | `MIT` | 构建 |
 | `type-check` | `0.4.0` | `MIT` | 构建 |
 | `universalify` | `2.0.1` | `MIT` | 构建 |
+| `uri-js-replace` | `1.0.3` | `MIT` | 构建 |
 | `util-deprecate` | `1.0.2` | `MIT` | 构建 |
 | `vite` | `5.4.21` | `MIT` | 构建 |
 | `vite-node` | `2.1.9` | `MIT` | 构建 |
@@ -441,5 +469,5 @@
 |---|---|---|---|
 | `argparse` | `2.0.1` | `Python-2.0` | 构建 |
 
-SUMMARY npm_total=342 npm_prod=54 npm_dev=288 npm_copyleft=0
+SUMMARY npm_total=365 npm_prod=55 npm_dev=310 npm_copyleft=0
 

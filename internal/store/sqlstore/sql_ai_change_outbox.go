@@ -73,7 +73,7 @@ func (s *SQLStore) AIChangeOutbox(ctx context.Context, tenantID, kind, key strin
 		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=?`),
 		tenantID, kind, key))
 	if errors.Is(err, model.ErrNotFound) {
-		return nil, model.ErrNotFound
+		return nil, model.ErrAIChangeNotFound
 	}
 	return record, err
 }
@@ -180,7 +180,7 @@ func (s *SQLStore) enqueueAIChangeAttempt(ctx context.Context, cp *model.AIChang
 		cp.TenantID, cp.Kind, cp.IdempotencyKey))
 	if err == nil {
 		if existing.Revision != cp.Revision || existing.ContentDigest != cp.ContentDigest {
-			return nil, false, model.ErrConflict
+			return nil, false, model.ErrAIChangeConflict
 		}
 		if err := tx.Commit(); err != nil {
 			return nil, false, err
@@ -248,7 +248,7 @@ func (s *SQLStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key
 		s.dialect.ConvertPlaceholders(`SELECT `+aiChangeOutboxColumns+` FROM ai_change_outbox WHERE tenant_id=? AND kind=? AND idempotency_key=? AND lease_owner=? AND lease_epoch=?`),
 		tenantID, kind, key, owner, expectedEpoch))
 	if errors.Is(err, model.ErrNotFound) {
-		return nil, model.ErrConflict
+		return nil, model.ErrAIChangeLeaseConflict
 	}
 	return record, err
 }
