@@ -10,3 +10,9 @@ import "errors"
 //
 // 原定义在 memory_refresh.go 而 sql_refresh.go 也在用（TD-61 上提中性层，单一来源）。
 var ErrRefreshTokenHashRequired = errors.New("refresh token: tokenHash required")
+
+// ErrNotFound 记录不存在哨兵。
+//
+// sqlstore 把 sql.ErrNoRows 归一成此哨兵（审计链归档边界/链头、RBAC 记录），
+// 调用方统一 errors.Is 比较；TD-61 上提中性层，单一来源。
+var ErrNotFound = errors.New("store: record not found")
