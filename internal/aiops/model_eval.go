@@ -155,7 +155,9 @@ func BucketByDeviceID(deviceIDs []string, numBuckets int) ([]int, error) {
 	for i, id := range deviceIDs {
 		h := fnv.New64a()
 		h.Write([]byte(id))
-		out[i] = int(h.Sum64() % uint64(numBuckets))
+		// 取模结果 ∈ [0, numBuckets)，numBuckets > 0 已在函数入口校验，
+		// 故必落在 int 值域内（gosec G115 无法从取模推出该上界）。
+		out[i] = int(h.Sum64() % uint64(numBuckets)) //nolint:gosec // G115 上界为 numBuckets
 	}
 	return out, nil
 }
