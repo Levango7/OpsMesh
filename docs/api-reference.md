@@ -2069,7 +2069,7 @@ Content-Type: application/json
 
 - **认证**：需 `ha:write` 权限
 - **请求体**：无
-- **响应**：`501 Not Implemented`
+- **501**: Not Implemented
 
 ```json
 {
