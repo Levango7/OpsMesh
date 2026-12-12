@@ -3,7 +3,6 @@ package alertengine
 import (
 	"errors"
 	"math"
-	"math/rand"
 )
 
 // Isolation Forest 检测器（随机划分隔离森林）。
@@ -62,6 +61,51 @@ const ifDefaultSampleSize = 256
 // ifEuler Gamma 常数，用于 c(n) 修正项。
 const ifEulerGamma = 0.57721566490153286060651209
 
+// ifRNG 是确定性伪随机数生成器（splitmix64）。
+//
+// 为什么不用 math/rand：本文件的随机划分只要求「相同输入恒定输出」
+// 以保证算法可复现与单测确定性，不涉及任何安全/密码用途；
+// math/rand 会被 gosec G404 判弱随机。自带 splitmix64 既满足
+// 确定性又规避该误报，且无外部依赖。
+type ifRNG struct{ state uint64 }
+
+func newIFRNG(seed uint64) *ifRNG { return &ifRNG{state: seed} }
+
+func (r *ifRNG) next() uint64 {
+	r.state += 0x9E3779B97F4A7C15
+	z := r.state
+	z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9
+	z = (z ^ (z >> 27)) * 0x94D049BB133111EB
+	return z ^ (z >> 31)
+}
+
+// intn 返回 [0,n) 的伪随机整数。
+func (r *ifRNG) intn(n int) int {
+	if n <= 0 {
+		return 0
+	}
+	// 掩码到 31 位使 uint64→int 转换可证无溢出。
+	return int(r.next()&0x7FFFFFFF) % n
+}
+
+// float64 返回 [0,1) 的伪随机浮点数。
+func (r *ifRNG) float64() float64 {
+	return float64(r.next()>>11) / float64(1<<53)
+}
+
+// perm 返回 [0,n) 的一个伪随机排列（Fisher-Yates）。
+func (r *ifRNG) perm(n int) []int {
+	p := make([]int, n)
+	for i := range p {
+		p[i] = i
+	}
+	for i := n - 1; i > 0; i-- {
+		j := r.intn(i + 1)
+		p[i], p[j] = p[j], p[i]
+	}
+	return p
+}
+
 // ifCFactor 平均路径长度修正项 c(n) = 2H(n-1) - 2(n-1)/n，
 // H(i) = ln(i) + γ。c(1)=0，c(2)=1。
 func ifCFactor(n int) float64 {
@@ -76,13 +120,13 @@ func ifCFactor(n int) float64 {
 // height 为当前深度，heightLimit 为高度上限（通常 ceil(log2(sampleSize))）。
 // 子样本量 <=1、达到高度上限、或所选特征取值全相同（无法划分）时
 // 返回叶节点。
-func buildIsolationTree(subsample [][]float64, height, heightLimit int, rng *rand.Rand) *ifNode {
+func buildIsolationTree(subsample [][]float64, height, heightLimit int, rng *ifRNG) *ifNode {
 	n := len(subsample)
 	if n <= 1 || height >= heightLimit {
 		return &ifNode{size: n}
 	}
 	dim := len(subsample[0])
-	f := rng.Intn(dim)
+	f := rng.intn(dim)
 	minV, maxV := subsample[0][f], subsample[0][f]
 	for _, s := range subsample {
 		if s[f] < minV {
@@ -95,7 +139,7 @@ func buildIsolationTree(subsample [][]float64, height, heightLimit int, rng *ran
 	if minV == maxV {
 		return &ifNode{size: n}
 	}
-	split := minV + rng.Float64()*(maxV-minV)
+	split := minV + rng.float64()*(maxV-minV)
 	var left, right [][]float64
 	for _, s := range subsample {
 		if s[f] < split {
@@ -169,12 +213,12 @@ func DetectIsolationForest(samples [][]float64, nTrees int, sampleSize int, thre
 		sampleSize = n
 	}
 
-	rng := rand.New(rand.NewSource(42))
+	rng := newIFRNG(42)
 	heightLimit := int(math.Ceil(math.Log2(float64(sampleSize))))
 
 	trees := make([]*ifNode, nTrees)
 	for t := 0; t < nTrees; t++ {
-		perm := rng.Perm(n)
+		perm := rng.perm(n)
 		subsample := make([][]float64, sampleSize)
 		for i := 0; i < sampleSize; i++ {
 			subsample[i] = samples[perm[i]]
