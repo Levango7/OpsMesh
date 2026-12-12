@@ -127,10 +127,7 @@ TASKS:
   (无)
 
 ISSUES:
-  CLAIM 过期未闭环：docs/ai-design.md（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/aiops/priority_predict.go,internal/aiops/priority_predict_test.go（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/alertengine/inhibit_gen.go,internal/alertengine/inhibit_gen_test.go（认领人 qoder，ttl 8h）
-  CLAIM 过期未闭环：internal/logstore/drain3.go,internal/logstore/drain3_test.go（认领人 qoder，ttl 8h）
+  CLAIM 过期未闭环：docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---
