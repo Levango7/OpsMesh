@@ -41,10 +41,8 @@ var jsonErrorExempt = map[string]string{
 	// 此前 scanRoots 只扫 internal/ 与 services/，pkg/ 在面外）。
 	"internal/controlplane/enterprise_ui.go": "浏览器资产面（embed 静态 UI），405/503 保持 text/plain 便于浏览器直接显示",
 	"pkg/metrics/metrics.go":                 "Prometheus /metrics scrape 端点（同函数成功路径即 text/plain; version=0.0.4）",
-	// 生成代码：oapi-codegen 默认 ErrorHandlerFunc 用 http.Error 一步式回 400 文本，
-	// 位于「DO NOT EDIT」块内，手改会在下次再生成时被冲掉；要改错误体形状应改生成
-	// 配置或调用方传入自定义 ErrorHandlerFunc，而不是在生成物上打补丁。
-	"internal/controlplane/api_gen.go": "oapi-codegen 生成代码（DO NOT EDIT），默认 ErrorHandlerFunc 的 http.Error 属生成器模板行为",
+	// #241 已让 api_gen.go 的错误处理走 JSON 体（不再有 http.Error），故原生成代码
+	// 豁免行已过期并移除；jsonErrorExempt 的「收编后必须删行」纪律在此生效。
 }
 
 // findHTTPErrorSites 返回 content 中**非注释**部分的 `http.Error(` 出现行号（1-based）。
