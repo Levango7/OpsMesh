@@ -41,6 +41,10 @@ var jsonErrorExempt = map[string]string{
 	// 此前 scanRoots 只扫 internal/ 与 services/，pkg/ 在面外）。
 	"internal/controlplane/enterprise_ui.go": "浏览器资产面（embed 静态 UI），405/503 保持 text/plain 便于浏览器直接显示",
 	"pkg/metrics/metrics.go":                 "Prometheus /metrics scrape 端点（同函数成功路径即 text/plain; version=0.0.4）",
+	// oapi-codegen 生成物（文件头标注 DO NOT EDIT）：HandlerWithOptions 的
+	// 默认 ErrorHandlerFunc 由生成器控制，不可手改；服务端实际派发均经
+	// 自定义错误处理器，JSON 错误体契约不在生成物上破缺。
+	"internal/controlplane/api_gen.go": "oapi-codegen 生成物（DO NOT EDIT），默认 ErrorHandlerFunc 由生成器控制",
 }
 
 // findHTTPErrorSites 返回 content 中**非注释**部分的 `http.Error(` 出现行号（1-based）。

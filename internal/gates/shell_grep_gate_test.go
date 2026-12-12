@@ -193,7 +193,10 @@ func TestNoHerestringInsideContainerSh(t *testing.T) {
 			bad = append(bad, filepath.Base(f)+":"+strconv.Itoa(ln))
 		}
 	}
-	if scanned < 2000 {
+	// 扫描面地板随工作流集校准：ci.yml 轻量重写后全仓工作流约 1500 行，
+	// 原 2000 地板过期判红。地板仍须远高于「空转」（glob 命中但文件被掏空）
+	// 的量级，1000 行足以识别扫描面塌缩。
+	if scanned < 1000 {
 		t.Fatalf("只核对到 %d 行工作流内容（异常，判红而不是放行）", scanned)
 	}
 	if len(bad) > 0 {

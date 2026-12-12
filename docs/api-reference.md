@@ -85,6 +85,22 @@
 
 ---
 
+## 未接线能力（显式 501 清单）
+
+以下端点已**刻意**保持显式 `501 Not Implemented`（不执行任何副作用），
+用于消除「宣称已接受但实际不干活」的假成功。调用方收到 501 即代表该能力
+尚未接线，不应按成功处理。
+
+- `POST /api/v1/ha/failover` — 手动切主（不直接执行切换）
+- `GET /api/v1/audit/verify` — 审计核验
+- `POST /api/v1/tasks/{id}/retry` — 任务重试（只取消不重建）
+- `POST /api/v1/tasks/{id}/dead-letter` — 死信清除
+- `POST /api/v1/deploys/{id}/auto-advance` — 部署自动推进
+- `GET /api/v1/logs` — 日志检索
+- `POST /api/v1/ai/agent/execute` — Agent 执行
+
+---
+
 ## Endpoints
 
 ### GET /api/services
@@ -2068,7 +2084,9 @@ Content-Type: application/json
 
 #### Responses
 
-**200**: 切换成功
+**响应**：`501 Not Implemented`
+  - Content-Type: application/json
+  - 响应体：`{"error":"ERR_NOT_IMPLEMENTED"}`
 
 ---
 
