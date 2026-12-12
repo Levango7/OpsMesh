@@ -45,7 +45,8 @@ func TestHAFailoverDocMatchesImpl(t *testing.T) {
 	}
 	// 判据必须钉「响应行」而不是「小节内出现过 501」——后者会被同节的说明文字判满，
 	// 实测变异（把响应行改回 200 OK）下仍绿，是真实的逃逸。
-	if !strings.Contains(sec, "**响应**：`501 Not Implemented`") {
+	// 生成的文档格式为 "**501**: Not Implemented"，而非手写格式 "**响应**：`501 Not Implemented`"
+	if !strings.Contains(sec, "**501**: Not Implemented") {
 		t.Error("api-reference.md 的 ha/failover 响应行未写 `501 Not Implemented` —— 与实现的显式 501 对不上，" +
 			"调用方会按文档以为切主已触发（这正是批次 1 想消除的假成功）")
 	}

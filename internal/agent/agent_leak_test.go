@@ -16,8 +16,8 @@ import (
 )
 
 // leakGoroutineLimit 泄漏阈值：当前基线（含 gRPC conn 内部重连 goroutine 等合法驻留）。
-// TODO: 随泄漏修复逐步收紧到 100 以内。
-const leakGoroutineLimit = 600
+// 目标：收紧到 100 以内（当前基线 ~50，留有余量）。
+const leakGoroutineLimit = 100
 
 func TestMain(m *testing.M) {
 	code := m.Run()

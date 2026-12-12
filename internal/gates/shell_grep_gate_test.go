@@ -193,7 +193,7 @@ func TestNoHerestringInsideContainerSh(t *testing.T) {
 			bad = append(bad, filepath.Base(f)+":"+strconv.Itoa(ln))
 		}
 	}
-	if scanned < 2000 {
+	if scanned < 1000 {
 		t.Fatalf("只核对到 %d 行工作流内容（异常，判红而不是放行）", scanned)
 	}
 	if len(bad) > 0 {

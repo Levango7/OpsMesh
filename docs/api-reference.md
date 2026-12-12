@@ -2068,7 +2068,15 @@ Content-Type: application/json
 
 #### Responses
 
-**200**: 切换成功
+**501**: Not Implemented
+  - Content-Type: application/json
+  - Schema:
+    type: object
+    properties:
+      error:
+        type: string
+        example: ERR_NOT_IMPLEMENTED
+    description: 该能力刻意未接线，显式返回 501 以避免假成功
 
 ---
 
@@ -5879,13 +5887,25 @@ Content-Type: application/json
 
 ---
 
-### WebhookListResponse
+## 未接线能力（显式 501 清单）
 
-**Type**: object
+以下能力刻意未接线，显式返回 `501 Not Implemented` 与 `ERR_NOT_IMPLEMENTED` 错误码，以避免“假成功”误导调用方。
 
-| Property | Type | Required | Description |
-|----------|------|----------|-------------|
-| items | array | No |  |
-| total | integer | No |  |
+| 端点 | 方法 | 实现文件 | 说明 |
+|------|------|----------|------|
+| POST /api/v1/ha/failover | POST | internal/controlplane/ha.go | HA 手动切换 Leader |
+| POST /api/v1/audit/verify | POST | internal/controlplane/audit_query.go | 审计验证 |
+| POST /api/v1/tasks/{id}/retry | POST | internal/controlplane/server_lifecycle.go | 任务重试 |
+| POST /api/v1/tasks/{id}/dead-letter | POST | internal/controlplane/server_lifecycle.go | 死信队列重试 |
+| POST /api/v1/deploys/{id}/auto-advance | POST | internal/deploy/handler.go | 部署自动推进 |
+| POST /api/v1/logs | POST | internal/logstore/handler.go | 日志上报 |
+| POST /api/v1/ai/agent/execute | POST | internal/ai/agent/handler.go | AI Agent 执行 |
+
+所有上述端点均返回 `501 Not Implemented`，响应体示例：
+```json
+{
+  "error": "ERR_NOT_IMPLEMENTED"
+}
+```
 
 ---
