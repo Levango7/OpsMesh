@@ -79,22 +79,24 @@
 
 | 编号 | 能力名称 | 描述 | 当前状态 | 技术方案 | 依赖组件 |
 |------|----------|------|----------|----------|----------|
-| AI-01 | 异常检测引擎 | 自动学习指标基线，检测异常模式 | ✅ 已实现（Phase 1） | Z-Score + EWMA（滑动窗口统计） | `alertengine.AnomalyEngine`、`store.DeviceMetrics` |
-| AI-02 | 告警降噪 | 基于相似度的告警聚合去重 | 🟡 部分实现 | 标签分组聚合（`Aggregator`） | `alertengine.Aggregator` |
-| AI-03 | 告警根因推荐 | 基于拓扑关联的根因推断 | 🔴 规划中（Phase 2） | 拓扑最短路径 + 贝叶斯网络 | `cmdb`、`alertengine` |
-| AI-04 | 告警优先级预测 | 基于历史数据预测告警优先级 | 🔴 规划中（Phase 2） | 逻辑回归 / GBDT 排序模型 | `store.Audit`、`store.Alert` |
-| AI-05 | 告警抑制规则自动生成 | 从历史告警学习抑制规则 | 🔴 规划中（Phase 2） | 频繁项集挖掘 + 关联规则 | `alertengine.Inhibitor`、`store.Alert` |
-| AI-06 | 根因分析（RCA） | 自动定位故障根因 | 🔴 规划中（Phase 2） | 拓扑分析 + 日志关联 + 变更关联 | `cmdb`、`logstore`、`orchestration` |
-| AI-07 | 容量预测 | 预测资源容量需求 | 🟡 部分实现 | 线性回归趋势外推（#228 `aiops.CapacityForecaster` 纯函数核：预测值+95% 预测区间+置信度+依据）；ARIMA/Prophet/LSTM 仍规划 | `internal/aiops`、`store.DeviceMetrics`、`store.Quota` |
+| AI-01 | 异常检测引擎 | 自动学习指标基线，检测异常模式 | ✅ 已实现（Phase 1） | Z-Score + EWMA（滑动窗口统计）；Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地但未接入 `AnomalyEngine` | `alertengine.AnomalyEngine`、`store.DeviceMetrics` |
+| AI-02 | 告警降噪 | 基于相似度的告警聚合去重 | 🟡 部分实现 | 标签分组聚合（`Aggregator`，已接入）+ 相似度密度聚类核（`aiops.ClusterAlerts` DBSCAN，#253，未接入） | `alertengine.Aggregator`、`internal/aiops` |
+| AI-03 | 告警根因推荐 | 基于拓扑关联的根因推断 | 🟡 部分实现 | 拓扑最短路径 + 贝叶斯方向（`aiops.RankRootCauses` 算法核，#244，未接入） | `cmdb`、`alertengine` |
+| AI-04 | 告警优先级预测 | 基于历史数据预测告警优先级 | 🟡 部分实现 | 逻辑回归 / 特征权重（`aiops.PredictPriority` 算法核，#236，未接入） | `store.Audit`、`store.Alert` |
+| AI-05 | 告警抑制规则自动生成 | 从历史告警学习抑制规则 | 🟡 部分实现 | 频繁项集挖掘 + 关联规则（`alertengine.GenerateInhibitRules` 算法核，#237，未接入） | `alertengine.Inhibitor`、`store.Alert` |
+| AI-06 | 根因分析（RCA） | 自动定位故障根因 | 🟡 部分实现 | 拓扑/日志/指标/变更四源加权融合（`aiops.FuseEvidence` 算法核，#249，未接入） | `cmdb`、`logstore`、`orchestration` |
+| AI-07 | 容量预测 | 预测资源容量需求 | 🟡 部分实现 | 线性回归趋势外推（#228 `aiops.CapacityForecaster` 纯函数核：预测值+95% 预测区间+置信度+依据，未接入）；ARIMA/Prophet/LSTM 仍规划 | `internal/aiops`、`store.DeviceMetrics`、`store.Quota` |
 | AI-08 | AIOps Copilot | 自然语言交互式运维 | 🔴 规划中（Phase 4） | LLM + RAG + 意图识别 | `cmdb`、`alertengine`、`orchestration` |
 | AI-09 | 智能编排 | 自动生成运维剧本 | 🔴 规划中（Phase 4） | 知识图谱 + 约束求解 + LLM | `orchestration`、`dag`、`cmdb` |
-| AI-10 | 日志智能分析 | 自动发现日志异常模式 | 🔴 规划中（Phase 3） | Drain3 日志解析 + 异常检测 | `logstore` |
-| AI-11 | 模型管理 | 模型全生命周期管理 | 🔴 规划中（Phase 5） | 模型注册中心 + A/B 测试框架 | `store` |
-| AI-12 | 数据管道 | AI 数据采集与特征工程 | 🔴 规划中（Phase 3） | 时序库 + 特征库 | `store`、`logstore` |
+| AI-10 | 日志智能分析 | 自动发现日志异常模式 | 🟡 部分实现 | Drain3 日志解析（`logstore.Drain3Parser` 算法核，#238，未接入）+ 异常检测 | `logstore` |
+| AI-11 | 模型管理 | 模型全生命周期管理 | 🟡 部分实现 | 评估指标核（`aiops.MetricsFromConfusionMatrix`/Welch/Mann-Whitney，#251，未接入）；模型注册中心 + A/B 测试框架仍规划 | `store` |
+| AI-12 | 数据管道 | AI 数据采集与特征工程 | 🟡 部分实现 | 时序特征工程核（`aiops.RollingStats`/`TrendSlope`/`SeasonalityPeriod` 等，#246，未接入）；时序库 + 特征库仍规划 | `store`、`logstore` |
 | AI-13 | AI 安全与治理 | 模型安全、可解释性、合规 | 🔴 规划中（Phase 5） | 对抗防护 + 审计 + 解释器 | `store.Audit` |
 | AI-14 | 性能与成本优化 | 推理延迟、资源、成本控制 | 🔴 规划中（Phase 5） | 量化 + 剪枝 + 缓存 | — |
 
 状态图例：✅ 已实现 · 🟡 部分实现 · 🔴 规划中
+
+> **接线边界（2026-12-12 核实）**：AI-02 ~ AI-07、AI-10 ~ AI-12 的**纯函数算法核**均已落 main（PR #228/#236/#237/#238/#244/#246/#249/#251/#253/#260），但均为独立算法核，**未接入控制面派发/通知路径**——产出仅作候选建议，规则生效、任务下发、提案提交仍须人工确认或走既有审批链路。AI-01 的 `AnomalyEngine`（Z-Score/EWMA）已在控制面接线；Isolation Forest/LOF 核尚未接入 `AnomalyEngine`。
 
 ### AI 能力架构图
 
@@ -214,13 +216,13 @@
 
 #### 3.2.3 规划算法（Phase 2+）
 
-表：规划中的异常检测算法
+表：异常检测算法
 
 | 算法 | 类型 | 适用场景 | 引入版本 |
 |------|------|----------|----------|
 | IQR | 统计方法 | 鲁棒异常检测，不受极端值影响 | Phase 2 |
-| Isolation Forest | 机器学习 | 高维特征异常检测 | Phase 2 |
-| LOF | 机器学习 | 基于密度的局部异常检测 | Phase 3 |
+| Isolation Forest | 机器学习 | 高维特征异常检测 | ✅ 算法核已落地（`isolation_forest.go` #260），未接入 `AnomalyEngine` |
+| LOF | 机器学习 | 基于密度的局部异常检测 | ✅ 算法核已落地（`lof.go`），未接入 `AnomalyEngine` |
 | STL 分解 | 统计方法 | 季节性分解 + 残差异常检测 | Phase 3 |
 | Autoencoder | 深度学习 | 高维时序异常检测 | Phase 4 |
 
@@ -396,7 +398,7 @@ func (s *Server) evaluateAnomalyForDevice(deviceID string) []*alertengine.AlertE
 | 设备级规则 | ✅ | `AnomalyRule.DeviceID` 空匹配所有设备 |
 | 模型持久化 | 🔴 | 规划 Phase 2 引入快照持久化 |
 | 多指标覆盖 | 🟡 | 当前仅 `cpu_usage`/`mem_usage`，规划扩展 |
-| 高级算法 | 🔴 | IQR/Isolation Forest/LOF 规划 Phase 2+ |
+| 高级算法 | 🟡 | Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地，未接入 `AnomalyEngine`；IQR 仍规划 |
 | 季节性分解 | 🔴 | STL 分解规划 Phase 3 |
 
 ---
@@ -422,7 +424,9 @@ func (s *Server) evaluateAnomalyForDevice(deviceID string) []*alertengine.AlertE
 - 每组最多保留 `maxGroup` 条（默认 100），避免单次评估产出过多相似告警
 - 用途：避免告警淹没通知渠道，按设备/严重度等维度归并展示
 
-#### 4.2.2 规划增强：基于相似度的告警聚合（Phase 2）
+#### 4.2.2 基于相似度的告警聚合（算法核已落地 #253，未接入）
+
+> 实现状态（2026-12-12 核实）：`aiops.ClusterAlerts`（DBSCAN 密度聚类）+ `AlertSimilarity`/`AlertSimilarityWeighted`（文本归一化 Levenshtein + 标签 Jaccard + 指标值欧氏核加权）已落 main（PR #253），为**独立纯函数核**，未接入 `alertengine.Aggregator`/通知路径；输出 `AlertGroup{Representative, Related[], SimilarityScore}` 仅作候选聚合建议。
 
 表：基于相似度的告警聚合算法
 
@@ -1072,10 +1076,10 @@ AIOps Copilot 通过**调用现有 REST/gRPC API** 执行动作，不绕过既�
 
 | 算法 | 用途 | 说明 | 引入版本 |
 |------|------|------|----------|
-| Drain3 | 日志解析 | 在线日志解析，将日志聚类为模板 | Phase 3 |
+| Drain3 | 日志解析 | 在线日志解析，将日志聚类为模板 | ✅ 算法核已落地（`logstore.Drain3Parser` #238），未接入 logstore 既有 ES/倒排索引面 |
 | TF-IDF + 余弦相似度 | 日志聚类 | 离线日志聚类 | Phase 3 |
 | BERT | 日志分类 | 预训练 BERT 分类日志 | Phase 4 |
-| Isolation Forest | 日志异常检测 | 检测日志量异常 | Phase 3 |
+| Isolation Forest | 日志异常检测 | 检测日志量异常 | ✅ 算法核已落地（`isolation_forest.go` #260），未接入日志量异常检测路径 |
 | 关联规则挖掘 | 日志关联 | 挖掘跨设备日志关联 | Phase 3 |
 | LLM | 根因提取 | 从 ERROR 日志提取根因 | Phase 4 |
 
