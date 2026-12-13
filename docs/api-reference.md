@@ -2059,29 +2059,28 @@ Content-Type: application/json
 
 ---
 
+---
+
 ### POST /api/v1/ha/failover
 
-手动切换 leader —— **当前返回 `501 Not Implemented`**。
+**Summary**: 手动切换 Leader
+**Operation ID**: handleHAFailover
+**Tags**: ha
+**Security**: bearerAuth
 
-选主由 `leader_lease` 表续租驱动（权威源 task-svc），"强制作废当前 leader 租约"的
-跨实例操作尚未接线。原实现曾返回 `200 {"status":"accepted"}` 但**不做任何切换**，
-属假成功（审计整改批次 1 已改为显式 501，避免运维误以为已触发切主）。
+#### Responses
 
-- **认证**：需 `ha:write` 权限
-- **请求体**：无
-- **响应**：`501 Not Implemented`
+**501**: Not Implemented
+  - Content-Type: application/json
+  - Schema:
+    type: object
+    properties:
+      error:
+        type: string
+        example: ERR_NOT_IMPLEMENTED
+    description: 该能力刻意未接线，显式返回 501 以避免假成功
 
-```json
-{
-  "code": "ERR_NOT_IMPLEMENTED",
-  "error": "手动 leader 切换尚未接线：选主由 leader_lease 续租驱动（权威源 task-svc）",
-  "current": {"instanceId": "host-1", "role": "leader", "isLeader": true},
-  "alternative": "摘除当前 leader 实例（滚动重启/缩容）后，租约过期将自动触发重新选主"
-}
-```
-
-> **可执行的替代路径**：摘除当前 leader 实例（滚动重启 / 缩容），租约过期后自动重新选主。
-> "一键强制切主"属未接线能力，实现见 `internal/controlplane/ha.go` 的 `handleHAFailover`。
+---
 
 ---
 

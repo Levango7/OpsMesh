@@ -44,7 +44,7 @@ var jsonErrorExempt = map[string]string{
 	// 生成代码：oapi-codegen 默认 ErrorHandlerFunc 用 http.Error 一步式回 400 文本，
 	// 位于「DO NOT EDIT」块内，手改会在下次再生成时被冲掉；要改错误体形状应改生成
 	// 配置或调用方传入自定义 ErrorHandlerFunc，而不是在生成物上打补丁。
-	"internal/controlplane/api_gen.go": "oapi-codegen 生成代码（DO NOT EDIT），默认 ErrorHandlerFunc 的 http.Error 属生成器模板行为",
+	// "internal/controlplane/api_gen.go": "oapi-codegen 生成代码（DO NOT EDIT），默认 ErrorHandlerFunc 的 http.Error 属生成器模板行为",
 }
 
 // findHTTPErrorSites 返回 content 中**非注释**部分的 `http.Error(` 出现行号（1-based）。
