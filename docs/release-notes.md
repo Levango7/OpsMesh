@@ -36,15 +36,43 @@
 - `secretcrypto` base64 改 `StdEncoding.Strict()`；`pkg/provision/install.go` 的 `advertise`
   参数加白名单（#205）。
 
-### 升级前必读
+### 破坏性 / 行为变更（升级前必读）
 
-- **device-svc / task-svc 现在要求可验证的租户身份**：只发 `X-Tenant-ID` 不带 Bearer 的调用方
-  会收到 403。若走网关路径（路径 B），需确保网关注入头的同时**携带凭证**，否则会被判冲突或缺失。
+- **device-svc / task-svc 现在要求可验证的租户身份**（覆盖面最大的一条）：只发 `X-Tenant-ID`
+  不带 Bearer 的调用方会收到 **403**。若走网关路径，需确保网关注入头的同时**携带凭证**，
+  否则会被判冲突或缺失。
+- **`X-Tenant-ID` 与 JWT `tenant_id` 同时存在且不一致时一律 403**：此前是头覆盖 JWT 或降级
+  `default` 桶（静默放行）；现不再降级。依赖旧行为的调用方会开始收到 403。
+- **catalog 面不再接受 `?tenantID=` 自报租户**：租户一律从已认证上下文取，查询参数不参与。
+  直接拼 `?tenantID=` 调 catalog 接口的脚本会看到租户归属变化或 403。
+- **`POST /api/v1/aiops/execute` 带 `autoExecute=true` 返回 400**：错误码 `auto_execute_removed`，
+  替代路径 `POST /api/v1/aiops/propose`。该端点保留为**预检**（只裁决、不落任务），
+  旧调用方得到明确失败而非静默降级。
+- **模型给出的 `Safety.RiskLevel` / `RequiresConfirm` 只升不降**：模型把 high 写成 low 不得降级；
+  模型说 low 也不能把确定性判定的高危降下来。命中禁止执行清单的命令**直接剔除**而非"标高危照发"。
 - **必须同时下发 JWT Secret 到 8 个新接入的服务**（alert/config/log/portal/aio/gpu/runbook/incident），
   否则这些服务的租户校验只有头信任，等同未加固。
 - 部署清单版本字面量已全部 = `0.18.1`（Chart.yaml / values-production 14 处 tag /
   gitops segment / 5 份 K8s deployment / compose / deploy 脚本），由
   `deploy/scripts/validate-deploy-assets.sh` 对账。
+
+### 能力降级清单（如实标注；按能力表验收时跳过或先确认前置）
+
+- **8 个新接入服务的租户校验强度取决于 Secret 是否下发**：`jwtEnvName` 已在 chart 中配好，
+  但若部署时未注入对应 `<SVC>_JWT_SECRET`，`authSecret` 为空 ⇒ 只剩头信任，**等同未加固**。
+  验收时应确认这些服务的 Secret 实际存在，不能只看 chart 字段。
+- **ABAC 全站强制未启用**：`--abac-enforce` 默认空（kill switch，不强制），只有显式配置
+  `--abac-enforce-preset high-risk` 时才对仓库真实高风险路由定向强制。策略持久化、离线引擎、
+  全站强制闸门仍未落地。
+- **设备侧脚本路径的 `evaluate` 仍显式 501**：`buildABACScript` 对 `evaluate` 一律返回 501
+  （防假 ALLOWED），由 `TestBuildABACScript_EvaluateIsExplicit501` 钉住。控制面 HTTP 路径
+  （`POST /api/v1/abac action=evaluate`）已改为本地确定性评估（deny-overrides + 默认拒绝），
+  但**设备脚本路径不可用**。
+- **网关 RS256 凭证不授予用户身份**：`--jwt-public-key` 配置后网关 token 只作**租户凭证**
+  参与交叉校验，`sub` / `roles` 一律丢弃（产品决策 §1/§4.4：权限不得外移到网关）。
+  依赖网关 token 携带用户角色的调用方需改用其他鉴权路径。
+- **设备数上限可降级为只观测**：`--license-enforce-devices=false`（默认 `true`）时超限不拦截，
+  `/api/v1/license` 仍回显已用/剩余。这是给存量客户平滑切换用的应急开关，降级期间**配额不被强制**。
 
 ## v0.18.0 — 2026-11-07 派发口鉴权收口（408 条写路由全绿）+ 注入面清扫（616→576）+ AI 预算真执法与租户隔离 + CI 镜像源换源（TD-89）+ CVE-2026-78661
 
