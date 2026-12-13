@@ -289,10 +289,11 @@ type AnomalyAlert struct {
 // 注意：detector 实例自身线程安全，但同一规则多次 Evaluate 串行调用 Add/IsAnomaly
 // 才能保证统计量递推正确（并发调用同一规则会被 detector 内部锁串行化，结果正确）。
 type AnomalyEngine struct {
-	mu        sync.RWMutex
-	rules     map[string]*AnomalyRule // 按 ID 索引
-	detectors map[string]detector     // key = ruleID
-	now       func() time.Time        // 可注入时钟（便于测试）
+	mu          sync.RWMutex
+	rules       map[string]*AnomalyRule // 按 ID 索引
+	detectors   map[string]detector     // key = ruleID
+	now         func() time.Time        // 可注入时钟（便于测试）
+	batchScorer *BatchAnomalyScorer     // 批量异常评分器（惰性构造）
 }
 
 // NewAnomalyEngine 构造异常检测引擎。
@@ -447,6 +448,21 @@ func (e *AnomalyEngine) Evaluate(metricName, deviceID string, value float64) *An
 		}
 	}
 	return nil
+}
+
+// BatchScorer 返回引擎的批量异常评分器（惰性构造）。
+//
+// 评分器按 (metric, device) 维护滚动窗口，对整窗跑
+// DetectLOF / DetectIsolationForest 批量重评，产出仅作
+// 候选异常建议，不改变 Evaluate 的告警触发行为。
+// 多次调用返回同一实例。
+func (e *AnomalyEngine) BatchScorer() *BatchAnomalyScorer {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.batchScorer == nil {
+		e.batchScorer = NewBatchAnomalyScorer(0)
+	}
+	return e.batchScorer
 }
 
 // GetRule 返回规则拷贝（修改返回值不影响引擎内部状态）。
