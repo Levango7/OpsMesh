@@ -10,6 +10,13 @@
 - `NewLEVEEClientWithTLS` 启动时解析客户端证书 leaf：已过期直接失败；剩余 <30 天 WARN（`not_after` + 剩余天数）。轮换仍需重启，预检只把过期从运行期前移到启动期。
 - 验证：新增过期证书启动失败用例；真实 mTLS 投递用例继续通过。
 
+## [Unreleased] — 2026-12-15（多变量 Isolation Forest 批量评分，#268/#271）
+
+- `BatchAnomalyScorer` 新增按设备维度的多变量滚动窗口：`RecordMulti` 记录跨指标特征向量，`ScoreMultiIsolationForest` 以既有多维 `DetectIsolationForest` 核对整窗重评，捕捉单指标视角正常、多指标联合视角异常的样本。
+- 特征顺序按指标名排序固化；窗口内指标集合变更以 `ErrMultiMetricSetMismatch` 拒绝，空指标以 `ErrMultiNoMetrics` 拒绝。
+- 产出仅作候选异常建议，不改变既有告警触发行为（`Evaluate` 不变）。
+- 验证：#271 附 203 行测试，`go test ./internal/alertengine -count=1` 全包通过。
+
 ## [0.18.1] — 2026-12-10（租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证）
 
 > 本版归集 `v0.18.0..cf898975` 共 **121 个提交**（23 feat / 10 fix / 55 docs / 13 test），
