@@ -138,7 +138,8 @@ func STLDecompose(y []float64, period, seasonalWindow, trendWindow int, robust b
 		for i := 0; i < n; i++ {
 			r := math.Abs(residual[i]) / (6 * med)
 			if r < 1 {
-				weights[i] = math.Pow(1-r*r, 2)
+				w := 1 - r*r
+				weights[i] = w * w
 			}
 		}
 	}
@@ -198,7 +199,8 @@ func stlLoess(v []float64, window int, weights []float64) []float64 {
 			d := math.Abs(float64(j-i)) / float64(h)
 			tw := 0.0
 			if d < 1 {
-				tw = math.Pow(1-d*d*d, 3)
+				c := 1 - d*d*d
+				tw = c * c * c
 			}
 			w := tw
 			if weights != nil {
