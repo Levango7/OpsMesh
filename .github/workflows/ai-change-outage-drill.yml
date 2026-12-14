@@ -1,0 +1,61 @@
+name: ai-change-outage-drill
+
+# Manual two-process drill for the JOINT-P0-EXIT "LEVEE down" row.
+# It starts a real LEVEE serve (SQLite) and a real OpsMesh process, stops
+# LEVEE before the high-risk proposal is submitted, and proves the outbox
+# retries the exact persisted payload after LEVEE returns. No Docker, MySQL or
+# AWS resources are required.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  outage-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout OpsMesh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+
+      - name: Checkout LEVEE
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+        with:
+          repository: Levango7/LEVEE
+          ref: master
+          path: levee
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # was: @v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build OpsMesh
+        run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
+
+      - name: Build LEVEE
+        working-directory: levee
+        run: go build -o "$RUNNER_TEMP/levee" ./cmd/levee
+
+      - name: Run LEVEE-down outage drill
+        run: |
+          python3 scripts/drill/ai_change_outage_drill.py \
+            --work-dir "$RUNNER_TEMP/ai-change-outage" \
+            --opsmesh-bin "$RUNNER_TEMP/opsmesh" \
+            --levee-bin "$RUNNER_TEMP/levee"
+
+      - name: Upload sanitized drill evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: ai-change-outage-drill-evidence
+          path: ${{ runner.temp }}/ai-change-outage/evidence/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove drill work directory
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ai-change-outage"
