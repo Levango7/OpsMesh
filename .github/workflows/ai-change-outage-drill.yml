@@ -7,6 +7,10 @@ name: ai-change-outage-drill
 # AWS resources are required.
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/drill/ai_change_outage_drill.py
+      - .github/workflows/ai-change-outage-drill.yml
 
 permissions:
   contents: read
