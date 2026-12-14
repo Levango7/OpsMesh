@@ -79,7 +79,7 @@
 
 | 编号 | 能力名称 | 描述 | 当前状态 | 技术方案 | 依赖组件 |
 |------|----------|------|----------|----------|----------|
-| AI-01 | 异常检测引擎 | 自动学习指标基线，检测异常模式 | ✅ 已实现（Phase 1） | Z-Score + EWMA（滑动窗口统计）；Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地，并经 `BatchAnomalyScorer`（`batch_scorer.go` #262）对滚动窗口批量重评产出候选异常建议（不改变 `Evaluate` 告警触发行为） | `alertengine.AnomalyEngine`、`alertengine.BatchAnomalyScorer`、`store.DeviceMetrics` |
+| AI-01 | 异常检测引擎 | 自动学习指标基线，检测异常模式 | ✅ 已实现（Phase 1） | Z-Score + EWMA（滑动窗口统计）；Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地，并经 `BatchAnomalyScorer`（`batch_scorer.go` #262）对滚动窗口批量重评产出候选异常建议（不改变 `Evaluate` 告警触发行为）；多变量 Isolation Forest 经 `ScoreMultiIsolationForest`（#271）按 device 跨指标向量窗口批量重评 | `alertengine.AnomalyEngine`、`alertengine.BatchAnomalyScorer`、`store.DeviceMetrics` |
 | AI-02 | 告警降噪 | 基于相似度的告警聚合去重 | 🟡 部分实现 | 标签分组聚合（`Aggregator`，已接入）+ 相似度密度聚类核（`aiops.ClusterAlerts` DBSCAN，#253，未接入） | `alertengine.Aggregator`、`internal/aiops` |
 | AI-03 | 告警根因推荐 | 基于拓扑关联的根因推断 | 🟡 部分实现 | 拓扑最短路径 + 贝叶斯方向（`aiops.RankRootCauses` 算法核，#244，未接入） | `cmdb`、`alertengine` |
 | AI-04 | 告警优先级预测 | 基于历史数据预测告警优先级 | 🟡 部分实现 | 逻辑回归 / 特征权重（`aiops.PredictPriority` 算法核，#236，未接入） | `store.Audit`、`store.Alert` |
@@ -96,7 +96,7 @@
 
 状态图例：✅ 已实现 · 🟡 部分实现 · 🔴 规划中
 
-> **接线边界（2026-12-13 核实）**：AI-02 ~ AI-07、AI-10 ~ AI-12 的**纯函数算法核**均已落 main（PR #228/#236/#237/#238/#244/#246/#249/#251/#253/#260），但均为独立算法核，**未接入控制面派发/通知路径**——产出仅作候选建议，规则生效、任务下发、提案提交仍须人工确认或走既有审批链路。AI-01 的 `AnomalyEngine`（Z-Score/EWMA）已在控制面接线；Isolation Forest/LOF 核经 `BatchAnomalyScorer`（`AnomalyEngine.BatchScorer()` 惰性访问器，#262）按 (metric, device) 滚动窗口**批量重评**，产出仅作候选异常建议——`ScoreLOF`/`ScoreIsolationForest` 为批量语义，不适配流式 `detector` 接口，**不改变 `Evaluate` 的告警触发行为**。
+> **接线边界（2026-12-13 核实）**：AI-02 ~ AI-07、AI-10 ~ AI-12 的**纯函数算法核**均已落 main（PR #228/#236/#237/#238/#244/#246/#249/#251/#253/#260），但均为独立算法核，**未接入控制面派发/通知路径**——产出仅作候选建议，规则生效、任务下发、提案提交仍须人工确认或走既有审批链路。AI-01 的 `AnomalyEngine`（Z-Score/EWMA）已在控制面接线；Isolation Forest/LOF 核经 `BatchAnomalyScorer`（`AnomalyEngine.BatchScorer()` 惰性访问器，#262）按 (metric, device) 滚动窗口**批量重评**，产出仅作候选异常建议——`ScoreLOF`/`ScoreIsolationForest` 为批量语义，不适配流式 `detector` 接口，**不改变 `Evaluate` 的告警触发行为**。多变量 Isolation Forest（#271）按 device 维护跨指标特征向量窗口（`RecordMulti`/`MultiWindow`，特征序按指标名升序规范化，指标集合变更即报错），经 `ScoreMultiIsolationForest` 对整窗跑多维 `DetectIsolationForest`，捕捉单指标视角正常、多指标联合视角异常的样本——同为批量候选建议，**不改变 `Evaluate` 的告警触发行为**。
 
 ### AI 能力架构图
 
@@ -221,7 +221,7 @@
 | 算法 | 类型 | 适用场景 | 引入版本 |
 |------|------|----------|----------|
 | IQR | 统计方法 | 鲁棒异常检测，不受极端值影响 | Phase 2 |
-| Isolation Forest | 机器学习 | 高维特征异常检测 | ✅ 算法核已落地（`isolation_forest.go` #260），未接入 `AnomalyEngine` |
+| Isolation Forest | 机器学习 | 高维特征异常检测 | ✅ 算法核已落地（`isolation_forest.go` #260），经 `BatchAnomalyScorer` 接入 `AnomalyEngine` 域做批量候选评分（未接控制面派发） |
 | LOF | 机器学习 | 基于密度的局部异常检测 | ✅ 算法核已落地（`lof.go`），未接入 `AnomalyEngine` |
 | STL 分解 | 统计方法 | 季节性分解 + 残差异常检测 | Phase 3 |
 | Autoencoder | 深度学习 | 高维时序异常检测 | Phase 4 |
@@ -398,7 +398,7 @@ func (s *Server) evaluateAnomalyForDevice(deviceID string) []*alertengine.AlertE
 | 设备级规则 | ✅ | `AnomalyRule.DeviceID` 空匹配所有设备 |
 | 模型持久化 | 🔴 | 规划 Phase 2 引入快照持久化 |
 | 多指标覆盖 | 🟡 | 当前仅 `cpu_usage`/`mem_usage`，规划扩展 |
-| 高级算法 | 🟡 | Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地，未接入 `AnomalyEngine`；IQR 仍规划 |
+| 高级算法 | 🟡 | Isolation Forest（`isolation_forest.go` #260）与 LOF（`lof.go`）算法核已落地，经 `BatchAnomalyScorer` 接入 `AnomalyEngine` 域做批量候选评分（未接控制面派发）；IQR 仍规划 |
 | 季节性分解 | 🔴 | STL 分解规划 Phase 3 |
 
 ---
