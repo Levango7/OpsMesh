@@ -41,8 +41,9 @@ jobs:
         run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
 
       - name: Build LEVEE
-        working-directory: levee
-        run: go build -o "$RUNNER_TEMP/levee" ./cmd/levee
+        run: |
+          cd levee
+          GOWORK=off go build -o "$RUNNER_TEMP/levee" ./cmd/levee
 
       - name: Run LEVEE-down outage drill
         run: |
