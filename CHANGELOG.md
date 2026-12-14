@@ -17,6 +17,14 @@
 - 产出仅作候选异常建议，不改变既有告警触发行为（`Evaluate` 不变）。
 - 验证：#271 附 203 行测试，`go test ./internal/alertengine -count=1` 全包通过。
 
+## [Unreleased] — 2026-12-15（v0.18.1 之后合入的能力与修复补登）
+
+- **API**：新增 OpenAPI 3.0 规格与 oapi-codegen 生成类型（`131c6a63`）。
+- **AIOps 算法核心**（均已落地核心包）：告警优先级预测（#236）、AI-03 拓扑根因排序（#244）、AI-12 时序特征工程（#246）、AI-06 RCA 多源证据融合（#249）、AI-11 模型评估与 A/B 测试（#251）、AI-02 告警密度聚类 DBSCAN（#253）。
+- **告警引擎**：inhibit 规则生成（#237）。
+- **logstore**：Drain3 日志模板解析器（#238）。
+- **修复**：#241 补上缺失的 `model.ErrNotFound` 定义并升级 oapi-codegen 运行时；#255 删除误提交的 swaggo 生成物 `docs/api/docs.go`，恢复 lint；`dca33f6e` 修复 HA failover 文档 501 契约与 http.Error 白名单过期。
+
 ## [0.18.1] — 2026-12-10（租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证）
 
 > 本版归集 `v0.18.0..cf898975` 共 **121 个提交**（23 feat / 10 fix / 55 docs / 13 test），

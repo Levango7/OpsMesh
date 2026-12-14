@@ -161,3 +161,4 @@
 [LANDED] 2026-12-14T15:18:13Z from=qoder pr=271 merge=c5a966cf scope=internal/alertengine/batch_scorer.go,internal/alertengine/batch_scorer_test.go note=#271 squash 合入 main；多变量 Isolation Forest 批量评分扩展落地
 [CLAIM] 2026-12-14T18:02:20Z from=opencode ttl=24h scope=CHANGELOG.md,docs/CLAIMS.md note=小修：#268/#271（多变量 IF 批量评分）合并后 CHANGELOG [Unreleased] 漏登，补一条发布记录；纯文档，不改代码与判据
 [DONE] 2026-12-14T20:16:58Z from=opencode scope=CHANGELOG.md,docs/CLAIMS.md commit=e5985767 note=#275 squash 合入：多变量 IF 批量评分（#268/#271）已补登 CHANGELOG [Unreleased]，CLAIM 闭环
+[CLAIM] 2026-12-14T20:20:36Z from=opencode ttl=24h scope=CHANGELOG.md,docs/CLAIMS.md note=小修：v0.18.1 冻结点 cf898975 之后的 12 个 feat/fix（#236/#237/#238/#244/#246/#249/#251/#253/#255/#241/#131c6a63/dca33f6e）均未登 [Unreleased]，一次性补登；纯文档
