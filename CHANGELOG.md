@@ -7,7 +7,7 @@
 
 ## [Unreleased] — 2026-12-15（AI 变更故障矩阵：LEVEE down 演练）
 
-- 新增真实两进程 `ai-change-outage-drill`：停 LEVEE 后提交高危 Proposal，断言 outbox 进入 `retry`、`last_error`/`next_attempt_at` 可见；同端口重启 LEVEE 后第 2 次尝试投递成功，acceptance 为 `awaiting_approval`；同 payload 重放仍只有 1 条 outbox、同一 `change_id`。
+- 新增真实两进程 `ai-change-outage-drill`：停 LEVEE 后提交高危 Proposal，断言 outbox 进入 `retry`、`last_error`/`next_attempt_at` 可见；同端口重启 LEVEE 后第 2 次尝试投递成功，acceptance 为 `awaiting_approval`；同 payload 重放仍只有 1 条 outbox、同一 `change_id`。本机与 GitHub Actions `ubuntu-latest` 均已实跑通过。
 - 新增 OpsMesh 故障矩阵单测：连接拒绝后重启 worker 续投、重试预算耗尽转 `failed`、跨租户 acceptance 终态拒绝。
 - 新增 `ai-change-outage-drill` 手动 workflow 与 `docs/runbooks/ai-change-failure-matrix.md`；OpsMesh down 的两仓人工项仍未演练，不宣称 `JOINT-P0-EXIT` 全闭合。
 

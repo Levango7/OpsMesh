@@ -45,6 +45,8 @@ python3 scripts/drill/ai_change_outage_drill.py \
 脱敏回执写入 `evidence/levee-down-recovery.json`，不包含 token、口令或连接串。
 2026-12-14 本机实跑结果：`retry`（attempt=1）→ `delivered`（attempt=2），
 `state=awaiting_approval`，`change_id=run-dd65f4460bde8fb6`，重放 1 条 outbox、同一 Change。
+同一天 GitHub Actions `ubuntu-latest` 的 run `49340778432` 也通过，
+`change_id=run-a4ac5af5998ff255`，artifact `ai-change-outage-drill-evidence` 已回读核对。
 
 ## 3. 尚未自动化的两仓人工项
 
