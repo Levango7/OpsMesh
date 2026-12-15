@@ -25,8 +25,19 @@ func NewHandler(svc *service.Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// RegisterRoutes registers all HTTP routes.
+// RegisterRoutes registers all HTTP routes (business + infra).
+//
+// 便捷入口：测试与单 mux 场景直接用它。生产装配必须用 RegisterAPIRoutes +
+// RegisterInfraRoutes 分开挂载——业务路由经 RequireTenant，infra 路由（探针/
+// 版本）必须留在租户校验之外，否则探针无租户头会被 403（容器永远 unhealthy）。
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	h.RegisterAPIRoutes(mux)
+	h.RegisterInfraRoutes(mux)
+}
+
+// RegisterAPIRoutes registers the business routes. 调用方负责在挂载时套上
+// tenant.RequireTenant——本函数自身不做租户校验。
+func (h *Handler) RegisterAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/rules", h.handleRules)
 	mux.HandleFunc("/api/v1/rules/", h.handleRuleByID)
 	mux.HandleFunc("/api/v1/evaluate", h.handleEvaluate)
@@ -35,9 +46,14 @@ func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
 	// 前端 manualScale / cooldowns 两个入口必须在此注册。
 	mux.HandleFunc("/api/v1/scale", h.handleScale)
 	mux.HandleFunc("/api/v1/cooldowns", h.handleCooldowns)
-	// 健康端点口径（TD-77）：规范路径 /health（存活）+ /ready（就绪）。
-	// 本服务此前只有 /api/v1/health 且**没有就绪端点**，统一后净增 /ready。
-	// /api/v1/health 保留为别名，与 /health 指向同一 handler。
+}
+
+// RegisterInfraRoutes registers the probe/version endpoints.
+//
+// 这些路由**绝不能**被租户中间件包裹：Docker/compose 与 k8s 探针不带
+// X-Tenant-ID，套上 RequireTenant 会让 /health 恒 403，容器永远 unhealthy。
+// /api/v1/health 是 TD-77 的历史别名，仍需在租户校验之外可达。
+func (h *Handler) RegisterInfraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/health", h.handleHealth)
 	mux.HandleFunc("/ready", h.handleReady)
 	mux.HandleFunc("/api/v1/health", h.handleHealth)

@@ -12,6 +12,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/logx"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/evaluator"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/handler"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/k8s"
@@ -88,9 +89,7 @@ func main() {
 	svc := service.NewService(eng, reader, scaler)
 	h := handler.NewHandler(svc)
 
-	mux := http.NewServeMux()
-	mux.Handle("/metrics", metrics.GetHandler())
-	h.RegisterRoutes(mux)
+	mux := buildMux(h, os.Getenv("AUTOSCALER_SVC_JWT_SECRET"))
 
 	httpServer := &http.Server{
 		ReadHeaderTimeout: 15 * time.Second, // G112 Slowloris 防护
@@ -118,4 +117,24 @@ func main() {
 	}
 
 	logx.Info(context.Background(), "Server stopped", "service", "autoscaler-svc")
+}
+
+// buildMux 装配 autoscaler-svc 的 HTTP 路由，是 main 与回归测试共用的单一装配面。
+//
+// 关键约束：业务路由（/api/*）经 tenant.RequireTenant；infra 路由
+// （/health、/ready、/version、/api/v1/health）与 /metrics 挂在**外层** mux，
+// 不进租户校验。探针不带 X-Tenant-ID，一旦被 RequireTenant 包裹就会恒 403，
+// 容器永远 unhealthy。
+//
+// 说明：本服务 handler 内部另有 tenantFromRequest（缺失 X-Tenant-ID 即 401）作为
+// 第二道；套上 RequireTenant 后，缺租户的请求在中间件层即被 403 拒掉（与其余
+// 11 个服务口径一致），handler 内那道对「已注入租户」的请求继续生效。
+func buildMux(h *handler.Handler, authSecret string) *http.ServeMux {
+	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.GetHandler())
+	h.RegisterAPIRoutes(apiMux)
+	h.RegisterInfraRoutes(mux)
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
+	return mux
 }
