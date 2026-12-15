@@ -53,19 +53,7 @@ func main() {
 	svc := service.NewService(storeImpl, eng)
 	h := handler.NewHandler(svc)
 
-	mux := http.NewServeMux()
-	mux.Handle("/metrics", metrics.GetHandler())
-
-	apiMux := http.NewServeMux()
-	h.RegisterRoutes(apiMux)
-
-	authSecret := os.Getenv("INCIDENT_SVC_JWT_SECRET")
-	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
-
-	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ready"))
-	})
+	mux := buildMux(h, os.Getenv("INCIDENT_SVC_JWT_SECRET"))
 
 	httpServer := &http.Server{
 		ReadHeaderTimeout: 15 * time.Second, // G112 Slowloris 防护
@@ -93,4 +81,24 @@ func main() {
 	}
 
 	lgr.Info(context.Background(), "Server stopped")
+}
+
+// buildMux 装配 incident-svc 的 HTTP 路由，是 main 与回归测试共用的单一装配面。
+//
+// 关键约束：业务路由（/api/*）经 tenant.RequireTenant；infra 路由
+// （/health、/ready、/version、/api/v1/health）与 /metrics 挂在**外层** mux，
+// 不进租户校验。探针不带 X-Tenant-ID，一旦被 RequireTenant 包裹就会恒 403，
+// 容器永远 unhealthy（tenant pilot 曾把整套路由混挂进 apiMux 而引入此回归）。
+func buildMux(h *handler.Handler, authSecret string) *http.ServeMux {
+	mux := http.NewServeMux()
+	apiMux := http.NewServeMux()
+	mux.Handle("/metrics", metrics.GetHandler())
+	h.RegisterAPIRoutes(apiMux)
+	h.RegisterInfraRoutes(mux)
+	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ready"))
+	})
+	mux.Handle("/api/", tenant.RequireTenant(authSecret)(apiMux))
+	return mux
 }

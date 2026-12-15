@@ -24,14 +24,34 @@ func NewHandler(svc *service.Service) *Handler {
 	return &Handler{svc: svc}
 }
 
-// RegisterRoutes registers all HTTP routes.
+// RegisterRoutes registers all HTTP routes (business + infra).
+//
+// 便捷入口：测试与单 mux 场景直接用它。生产装配必须用 RegisterAPIRoutes +
+// RegisterInfraRoutes 分开挂载——业务路由经 RequireTenant，infra 路由（探针/
+// 版本）必须留在租户校验之外，否则 kubelet/健康检查无租户头会被 403。
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
+	h.RegisterAPIRoutes(mux)
+	h.RegisterInfraRoutes(mux)
+}
+
+// RegisterAPIRoutes registers the business routes. 调用方负责在挂载时套上
+// tenant.RequireTenant——本函数自身不做租户校验。
+func (h *Handler) RegisterAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/runbooks", h.handleRunbooks)
 	mux.HandleFunc("/api/v1/runbooks/", h.handleRunbookDetail)
 	mux.HandleFunc("/api/v1/trigger/webhook", h.handleWebhook)
-	// 健康端点口径（TD-77）：规范路径 /health（存活）+ /ready（就绪）。
-	// 本服务此前只有 /api/v1/health 且**没有就绪端点**，统一后净增 /ready。
-	// /api/v1/health 保留为别名，与 /health 指向同一 handler。
+}
+
+// RegisterInfraRoutes registers the probe/version endpoints.
+//
+// 这些路由**绝不能**被租户中间件包裹：Docker/compose 与 k8s 探针不带
+// X-Tenant-ID，套上 RequireTenant 会让 /health 与 /ready 恒 403，容器永远
+// unhealthy。历史上它们和业务路由混在同一个 apiMux 里，tenant pilot 把整个
+// apiMux 包进 RequireTenant 时一并被裹进去了——这正是本文件拆分的由来。
+//
+// /api/v1/health 是 TD-77 的历史别名，仍需在租户校验之外可达（deploy.sh 的
+// 运行时健康探测仍打这个路径）。
+func (h *Handler) RegisterInfraRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/health", h.handleHealth)
 	mux.HandleFunc("/ready", h.handleReady)
 	mux.HandleFunc("/api/v1/health", h.handleHealth)
