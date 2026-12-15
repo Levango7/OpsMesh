@@ -7,9 +7,10 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"opsmesh.io/log-svc/internal/service"
 	"opsmesh.io/log-svc/pkg/logstore"
+
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 func newTestMux(t *testing.T) (*http.ServeMux, logstore.LogStore) {
