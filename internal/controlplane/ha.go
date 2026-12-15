@@ -107,6 +107,36 @@ func (s *Server) recordLeaderGate(loop string, leader bool) {
 	s.metrics.IncLeaderGatedLoop(loop, result)
 }
 
+// leaderLeaseLoop 周期续租 store 层领导租约（SQLStore / MultiSchemaStore）。
+//
+// 修复：此前生产代码从未调用 RenewLeadership，SQLStore 的 isLeader 从未被置位，
+// IsLeader() 恒为 false，导致 10+ 处仅 leader 执行的后台循环（schedule/reclaim/
+// archive/audit/deployReconcile/workflowSchedule 等）在 SQL 模式下静默不跑。
+// MemoryStore.RenewLeadership 恒 true，本循环对其是 no-op；SQL 模式下每 interval
+// 抢占/续租一次 leader_lease，多副本只有租约持有者通过 IsLeader() 门控。
+func (s *Server) leaderLeaseLoop(ctx context.Context) {
+	const (
+		leaseTTL      = 15 * time.Second
+		leaseInterval = 5 * time.Second
+	)
+	if s.store == nil {
+		return
+	}
+	if s.store.RenewLeadership(leaseTTL) {
+		logx.Info(ctx, "leader 租约已获取", "ttl", leaseTTL.String())
+	}
+	ticker := time.NewTicker(leaseInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.store.RenewLeadership(leaseTTL)
+		}
+	}
+}
+
 // haStatusResponse HA 状态响应。
 type haStatusResponse struct {
 	Leader      haInstanceInfo   `json:"leader"`

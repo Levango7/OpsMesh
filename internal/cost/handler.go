@@ -12,8 +12,15 @@ import (
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志，客户端仅收到固定脱敏文案。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+}
 
 // ModelTier 模型层级
 type ModelTier string
@@ -810,7 +817,7 @@ func (h *CostHandler) HandleBudget(w http.ResponseWriter, r *http.Request) {
 				if _, ok2 := h.authorize(w, r, "platform:readall"); ok2 {
 					budgets, err := h.budget.ListBudgets(r.Context())
 					if err != nil {
-						paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+						writeInternalError(w, r, "HandleBudget", err)
 						return
 					}
 					paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{

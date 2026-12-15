@@ -1649,6 +1649,18 @@ gr = needs("github-release")
 if gr is not None and "promote" not in gr:
     errs.append("github-release 不再 needs promote ⇒ 提权失败也会对外发布 Release")
 
+# 发布说明校验必须在构建之前（2026-12 止血）：原形态把「能力降级清单 / 破坏性」校验放在
+# github-release 里，它要等 build-and-push → promote 全绿才轮到——校验失败时 12 个服务的
+# :<sha> 已推、:<版本> 与 :latest 已改标，客户已能拉到新版本却看不到 Release 正文，形成
+# 「镜像已推、Release 未建」的半发布态。这里钉住：build-and-push 的直接前置 job 里必须有
+# 一个真的在跑这两项小节校验。
+def _job_run(name):
+    return "\n".join(str(st.get("run") or "") for st in ((jobs.get(name) or {}).get("steps") or []))
+if "build-and-push" in jobs:
+    _bp_pre = needs("build-and-push") or []
+    if not any("能力降级清单" in _job_run(n) and "破坏性" in _job_run(n) for n in _bp_pre):
+        errs.append("build-and-push 之前没有校验发布说明（能力降级清单/破坏性）的前置 job ⇒ 校验失败时镜像已推、Release 未建")
+
 # 回核 job 的第 ③ 项（Release assets）靠 `gh release view`，而 gh 在 Actions 里**必须显式注入
 # GH_TOKEN**（GITHUB_TOKEN 不会自动进环境变量，本仓 shadow-observe.yml:218 即此形）。
 # 2026-10-13 v0.14.0 实测：缺这行 ⇒ ③ 恒报「Release 不存在」（gh 无凭证 exit=4），重跑也复现

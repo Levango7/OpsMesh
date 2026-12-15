@@ -398,7 +398,7 @@ func (g *Gateway) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "username already exists")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleRegister", err)
 		return
 	}
 	// userId 一并回给调用方（TD-60 契约对齐 §11.1-③）：控制面默认分支回的是
@@ -477,7 +477,7 @@ func (g *Gateway) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "old password does not match")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleChangePassword", err)
 		return
 	}
 	// 会话语义对齐 controlplane auth_login.go 改密 handler 的两条分支：
@@ -656,7 +656,7 @@ func (g *Gateway) effectivePermissions(roleIDs []string) []string {
 func (g *Gateway) listUsers(w http.ResponseWriter, r *http.Request, caller *authv1.ValidateTokenResponse) {
 	resp, err := g.svc.ListUsers(r.Context(), &emptypb.Empty{})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "listUsers", err)
 		return
 	}
 	tenant := tenantOrDefault(caller.GetTenantId())
@@ -748,7 +748,7 @@ func (g *Gateway) handleUsers(w http.ResponseWriter, r *http.Request, caller *au
 				writeError(w, http.StatusConflict, "username already exists")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, r, "handleUsers", err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
@@ -834,7 +834,7 @@ func (g *Gateway) handleUserDetail(w http.ResponseWriter, r *http.Request) {
 			u.Status = "rejected"
 		}
 		if err := g.svc.Store().UpdateUser(u); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, r, "handleUserDetail", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": u.Status})
@@ -911,7 +911,7 @@ func (g *Gateway) handleRoles(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		resp, err := g.svc.ListRoles(r.Context(), nil)
 		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, r, "handleRoles", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"roles": resp.Roles})
@@ -934,7 +934,7 @@ func (g *Gateway) handleRoles(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusConflict, "role already exists")
 				return
 			}
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, r, "handleRoles", err)
 			return
 		}
 		writeJSON(w, http.StatusCreated, map[string]string{"status": "created"})
@@ -1003,7 +1003,7 @@ func (g *Gateway) handlePermissions(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := g.svc.ListPermissions(r.Context(), nil)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handlePermissions", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"permissions": resp.Permissions})
@@ -1138,6 +1138,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防表名/SQL 片段/内部地址等实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }
 
 // defaultTenantID 与 controlplane tenantguard.TenantOrDefault 的兜底值一致：

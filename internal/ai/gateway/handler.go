@@ -5,14 +5,21 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防模型端点/上游响应/内部地址随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+}
 
 // AIGatewayHandler AI 网关 HTTP handler
 type AIGatewayHandler struct {
@@ -155,7 +162,7 @@ func (h *AIGatewayHandler) HandleChat(w http.ResponseWriter, r *http.Request) {
 		MaxTokens: req.MaxTokens,
 	})
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleChat", err)
 		return
 	}
 
@@ -193,7 +200,7 @@ func (h *AIGatewayHandler) HandleEmbed(w http.ResponseWriter, r *http.Request) {
 
 	embedding, err := h.gateway.Embed(r.Context(), req.Provider, req.Text)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleEmbed", err)
 		return
 	}
 
@@ -233,7 +240,7 @@ func (h *AIGatewayHandler) HandleRAGIngest(w http.ResponseWriter, r *http.Reques
 		if len(req.Documents[i].Embedding) == 0 {
 			emb, err := h.gateway.Embed(r.Context(), h.embedProvider, req.Documents[i].Content)
 			if err != nil {
-				paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("embed doc %d: %s", i, err.Error())})
+				writeInternalError(w, r, "HandleRAGIngest", err)
 				return
 			}
 			req.Documents[i].Embedding = emb
@@ -241,7 +248,7 @@ func (h *AIGatewayHandler) HandleRAGIngest(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := h.retriever.vectorStore.Upsert(authctx.NewContext(r.Context(), actx), req.Documents); err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleRAGIngest", err)
 		return
 	}
 
@@ -279,7 +286,7 @@ func (h *AIGatewayHandler) HandleRAGSearch(w http.ResponseWriter, r *http.Reques
 
 	docs, err := h.retriever.Retrieve(authctx.NewContext(r.Context(), actx), req.Query, req.Filter)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleRAGSearch", err)
 		return
 	}
 

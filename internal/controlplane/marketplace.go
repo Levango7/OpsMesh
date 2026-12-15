@@ -226,7 +226,7 @@ func (s *Server) handleInstallPlugin(w http.ResponseWriter, r *http.Request, id 
 	// 真实安装：下载插件→校验 SHA256→保存到插件目录。
 	if p.DownloadURL != "" {
 		if err := downloadAndVerifyPlugin(p); err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("plugin download/verify failed: %v", err)})
+			writeInternalError(r.Context(), w, "marketplace.plugin.install", err)
 			return
 		}
 	}
@@ -274,7 +274,7 @@ func (s *Server) handleUninstallPlugin(w http.ResponseWriter, r *http.Request, i
 	// 真实卸载：删除插件文件。
 	if p.DownloadURL != "" {
 		if err := removePluginFiles(p); err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("plugin removal failed: %v", err)})
+			writeInternalError(r.Context(), w, "marketplace.plugin.remove", err)
 			return
 		}
 	}

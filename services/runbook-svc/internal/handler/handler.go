@@ -189,7 +189,7 @@ func (h *Handler) createRunbook(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "createRunbook", err)
 		return
 	}
 
@@ -203,7 +203,7 @@ func (h *Handler) listRunbooks(w http.ResponseWriter, r *http.Request) {
 	}
 	runbooks, err := h.svc.ListRunbooks(r.Context(), tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "listRunbooks", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, runbooks)
@@ -220,7 +220,7 @@ func (h *Handler) getRunbook(w http.ResponseWriter, r *http.Request, id string) 
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "getRunbook", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, rb)
@@ -261,7 +261,7 @@ func (h *Handler) updateRunbook(w http.ResponseWriter, r *http.Request, id strin
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "updateRunbook", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
@@ -277,7 +277,7 @@ func (h *Handler) deleteRunbook(w http.ResponseWriter, r *http.Request, id strin
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "deleteRunbook", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -304,7 +304,7 @@ func (h *Handler) triggerRunbook(w http.ResponseWriter, r *http.Request, id stri
 		case service.ErrRunbookDisabled:
 			writeError(w, http.StatusConflict, err.Error())
 		default:
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeInternalError(w, r, "triggerRunbook", err)
 		}
 		return
 	}
@@ -319,7 +319,7 @@ func (h *Handler) getHistory(w http.ResponseWriter, r *http.Request, id string) 
 	}
 	history, err := h.svc.GetHistory(r.Context(), id, tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "getHistory", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, history)
@@ -334,7 +334,7 @@ func (h *Handler) getExecutionLogs(w http.ResponseWriter, r *http.Request, id, e
 	}
 	history, err := h.svc.GetHistory(r.Context(), id, tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "getExecutionLogs", err)
 		return
 	}
 	for _, rec := range history {
@@ -378,7 +378,7 @@ func (h *Handler) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	records, err := h.svc.HandleWebhook(r.Context(), &payload, tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleWebhook", err)
 		return
 	}
 
@@ -411,4 +411,11 @@ func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

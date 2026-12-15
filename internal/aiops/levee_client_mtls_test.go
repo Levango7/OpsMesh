@@ -51,13 +51,18 @@ func newClientPKI(t *testing.T) *clientPKI {
 
 func (p *clientPKI) leafFiles(t *testing.T, server bool) (certFile, keyFile string, cert tls.Certificate) {
 	t.Helper()
+	return p.leafFilesWithValidity(t, server, time.Now().Add(-time.Hour), time.Now().Add(time.Hour))
+}
+
+func (p *clientPKI) leafFilesWithValidity(t *testing.T, server bool, notBefore, notAfter time.Time) (certFile, keyFile string, cert tls.Certificate) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(time.Now().UnixNano()),
 		Subject:      pkix.Name{CommonName: "opsmesh-mtls-test-leaf"},
-		NotBefore:    time.Now().Add(-time.Hour),
-		NotAfter:     time.Now().Add(time.Hour),
+		NotBefore:    notBefore,
+		NotAfter:     notAfter,
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}
@@ -131,4 +136,14 @@ func TestLEVEEClientTLSValidation(t *testing.T) {
 	require.ErrorContains(t, err, "https://")
 	_, err = NewLEVEEClientWithTLS("https://levee.example", "token", time.Second, "", "", caFile)
 	require.ErrorContains(t, err, "contains no certificates")
+}
+
+func TestLEVEEClientRejectsExpiredClientCertificate(t *testing.T) {
+	pki := newClientPKI(t)
+	now := time.Now()
+	certFile, keyFile, _ := pki.leafFilesWithValidity(t, false, now.Add(-2*time.Hour), now.Add(-time.Hour))
+
+	_, err := NewLEVEEClientWithTLS("https://levee.example", "", time.Second, certFile, keyFile, "")
+	require.ErrorContains(t, err, "client certificate expired",
+		"an expired service identity must fail at startup, not as an opaque handshake error later")
 }

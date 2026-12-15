@@ -657,7 +657,7 @@ func (g *Gateway) handleProvisionAuto(w http.ResponseWriter, r *http.Request) {
 		FallbackAdvertise: "http://127.0.0.1:8081",
 	}, cidrs, tenant)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleProvisionAuto", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, sum)
@@ -693,7 +693,7 @@ func (g *Gateway) handleServeAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := os.Open(binPath)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "cannot open agent binary: "+err.Error())
+		writeInternalError(w, r, "handleServeAgent", err)
 		return
 	}
 	defer f.Close()
@@ -847,4 +847,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防文件路径/内部地址等实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

@@ -3,7 +3,6 @@ package agent
 import (
 	"context"
 	"encoding/base64"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -368,30 +367,30 @@ func TestAgentWorker_ABACDeviceGate(t *testing.T) {
 	t.Run("allowed executes", func(t *testing.T) {
 		guard, _, _ := newDeviceGuardFixture(t, config.ABACDeviceModeEnforce, allowTaskPolicy(), nil)
 		a, client := newGuardedTestAgent(t, guard)
-		out := filepath.Join(t.TempDir(), "allowed.txt")
+		// 2026-12 安全加固后内联命令禁止重定向（> 被 checkShellMetachars 拦截），
+		// 改用纯 stdout 输出断言「确实执行了」。
 		res := runOneGuardedTask(t, a, client, proto.Task{
 			TaskID:  "task-allow",
 			Type:    proto.TaskTypeShell,
-			Command: "echo ok>" + out,
+			Command: "echo ok",
 			AgentID: "dev-1",
 		})
 		if res.GetResult().GetExitCode() != 0 {
 			t.Fatalf("allow 任务应执行成功，得到 exit=%d stderr=%q",
 				res.GetResult().GetExitCode(), res.GetResult().GetStderr())
 		}
-		if _, err := os.Stat(out); err != nil {
-			t.Fatalf("allow 任务应实际执行（输出文件缺失）: %v", err)
+		if !strings.Contains(res.GetResult().GetStdout(), "ok") {
+			t.Fatalf("allow 任务应实际执行并输出 ok，得到 stdout=%q", res.GetResult().GetStdout())
 		}
 	})
 
 	t.Run("denied skips and fails", func(t *testing.T) {
 		guard, _, _ := newDeviceGuardFixture(t, config.ABACDeviceModeEnforce, denyTaskPolicy(), nil)
 		a, client := newGuardedTestAgent(t, guard)
-		out := filepath.Join(t.TempDir(), "denied.txt")
 		res := runOneGuardedTask(t, a, client, proto.Task{
 			TaskID:  "task-deny",
 			Type:    proto.TaskTypeShell,
-			Command: "echo no>" + out,
+			Command: "echo no",
 			AgentID: "dev-1",
 		})
 		if res.GetResult().GetExitCode() != -1 {
@@ -400,8 +399,8 @@ func TestAgentWorker_ABACDeviceGate(t *testing.T) {
 		if !strings.HasPrefix(res.GetResult().GetStderr(), "abac denied: ") {
 			t.Fatalf("失败原因应以 abac denied: 开头，得到 %q", res.GetResult().GetStderr())
 		}
-		if _, err := os.Stat(out); !os.IsNotExist(err) {
-			t.Fatalf("deny 任务不得执行（输出文件存在或 stat 异常: %v）", err)
+		if strings.Contains(res.GetResult().GetStdout(), "no") {
+			t.Fatalf("deny 任务不得执行（不应有命令输出），得到 stdout=%q", res.GetResult().GetStdout())
 		}
 	})
 }

@@ -11,11 +11,13 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/service"
 )
 
@@ -204,6 +206,8 @@ func writeCanaryError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrTaskInvalid):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		// 未知 canary 错误：原始 err 只进服务端日志，不随响应体外泄。
+		logx.Error(context.Background(), "internal error: task-svc writeCanaryError", err)
+		writeError(w, http.StatusInternalServerError, "internal server error")
 	}
 }

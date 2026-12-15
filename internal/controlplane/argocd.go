@@ -245,7 +245,7 @@ func (s *Server) handleSyncArgoCDApp(w http.ResponseWriter, r *http.Request, id 
 		now := time.Now()
 		a.UpdatedAt = now
 		s.store.UpdateApp(actx.TenantID, a)
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("argocd sync failed: %v", err)})
+		writeInternalError(r.Context(), w, "argocd.sync", err)
 		return
 	}
 

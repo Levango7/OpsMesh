@@ -3,7 +3,6 @@ package knowledge
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -11,7 +10,15 @@ import (
 	gateway "github.com/Levango7/OpsMesh/internal/ai/gateway"
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
+	"github.com/Levango7/OpsMesh/internal/logx"
 )
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+}
 
 // KnowledgeHandler 知识库 HTTP handler
 type KnowledgeHandler struct {
@@ -75,7 +82,7 @@ func (h *KnowledgeHandler) HandleSync(w http.ResponseWriter, r *http.Request) {
 	if req.Source == "" {
 		results, err := h.syncEng.SyncAll(ctx)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "HandleSync", err)
 			return
 		}
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
@@ -127,7 +134,7 @@ func (h *KnowledgeHandler) HandleSearch(w http.ResponseWriter, r *http.Request) 
 
 	docs, err := h.retriever.Retrieve(ctx, req.Query, req.Filter)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleSearch", err)
 		return
 	}
 
@@ -135,7 +142,7 @@ func (h *KnowledgeHandler) HandleSearch(w http.ResponseWriter, r *http.Request) 
 	if req.Rerank && len(docs) > 1 {
 		reranked, err := h.reranker.Rerank(ctx, req.Query, docs)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "HandleSearch", err)
 			return
 		}
 		docs = reranked
@@ -182,7 +189,7 @@ func (h *KnowledgeHandler) HandleIngest(w http.ResponseWriter, r *http.Request) 
 		if len(req.Documents[i].Embedding) == 0 {
 			emb, err := h.gw.Embed(r.Context(), "openai", req.Documents[i].Content)
 			if err != nil {
-				paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("embed doc %d: %s", i, err.Error())})
+				writeInternalError(w, r, "HandleIngest", err)
 				return
 			}
 			req.Documents[i].Embedding = emb
@@ -194,7 +201,7 @@ func (h *KnowledgeHandler) HandleIngest(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := h.store.Upsert(authctx.NewContext(r.Context(), actx), req.Documents); err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleIngest", err)
 		return
 	}
 
@@ -237,7 +244,7 @@ func (h *KnowledgeHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		docs, err = h.store.Search(authctx.NewContext(r.Context(), actx), "", listLimit, nil)
 	}
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleList", err)
 		return
 	}
 
@@ -261,7 +268,7 @@ func (h *KnowledgeHandler) HandleDelete(w http.ResponseWriter, r *http.Request, 
 	}
 
 	if err := h.store.Delete(authctx.NewContext(r.Context(), actx), []string{id}); err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleDelete", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -282,7 +289,7 @@ func (h *KnowledgeHandler) HandleStats(w http.ResponseWriter, r *http.Request) {
 
 	count, err := h.store.Count(authctx.NewContext(r.Context(), actx))
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleStats", err)
 		return
 	}
 	configs := h.syncEng.GetConfigs()

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	pkgmetrics "github.com/Levango7/OpsMesh/pkg/metrics"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/service"
@@ -177,7 +178,7 @@ func (h *Handler) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	m, err := h.svc.GetGPUMetrics(nodeID, gpuCount)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleMetrics", err)
 		return
 	}
 	// 前端消费 {metrics: [...]}（stores/gpu.js fetchMetrics），首元素为节点级聚合。
@@ -513,4 +514,11 @@ func decodeWorkload(body []byte) (*models.Workload, error) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

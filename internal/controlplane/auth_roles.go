@@ -44,6 +44,23 @@ func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"roles": s.store.ListRoles()})
 }
 
+// ensureGrantablePermissions 校验「权限上限」：调用方只能授予自己已持有的权限。
+// 持有 role:write 的非管理员角色（如自定义运维角色）若可创建/修改含任意权限的角色，
+// 再把该角色挂到自己名下即可提权到 admin；此校验堵住该提权路径。
+// 返回首个调用方未持有的权限（空串表示全部可授予）。
+func ensureGrantablePermissions(callerPerms, requested []string) string {
+	held := make(map[string]struct{}, len(callerPerms))
+	for _, p := range callerPerms {
+		held[p] = struct{}{}
+	}
+	for _, p := range requested {
+		if _, ok := held[p]; !ok {
+			return p
+		}
+	}
+	return ""
+}
+
 // handleCreateRole 处理 POST /api/v1/roles：创建角色（需 role:write 权限）。
 // 请求体：{name, description, permissions[]}。
 func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
@@ -64,6 +81,12 @@ func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Name == "" {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "role name is required"})
+		return
+	}
+	// 权限上限：调用方不得授予自己未持有的权限（防 role:write 提权）。
+	if over := ensureGrantablePermissions(s.userPermissions(caller), body.Permissions); over != "" {
+		s.auditAuthzDenied(r, "role:write", "cannot grant unheld permission: "+over)
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cannot grant permissions caller does not hold: " + over})
 		return
 	}
 	role := &store.Role{
@@ -130,6 +153,12 @@ func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request, id str
 		existing.Description = body.Description
 	}
 	if body.Permissions != nil {
+		// 权限上限：调用方不得授予自己未持有的权限（防 role:write 提权）。
+		if over := ensureGrantablePermissions(s.userPermissions(caller), body.Permissions); over != "" {
+			s.auditAuthzDenied(r, "role:write", "cannot grant unheld permission: "+over)
+			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "cannot grant permissions caller does not hold: " + over})
+			return
+		}
 		existing.Permissions = body.Permissions
 	}
 	if !s.store.UpdateRole(existing) {

@@ -435,8 +435,6 @@ func TestCheckShellMetachars_Safe(t *testing.T) {
 		"systemctl status nginx",
 		"systemctl status nginx | grep Active",
 		"echo hello && echo world",
-		"echo hello 1>&2",
-		"cmd &>file",
 		"ping -c 1 127.0.0.1",
 	}
 	for _, c := range safe {
@@ -488,15 +486,22 @@ func TestCheckShellMetachars_AllowLogicalAnd(t *testing.T) {
 	}
 }
 
-func TestCheckShellMetachars_AllowFdRedirect(t *testing.T) {
-	if err := checkShellMetachars("echo hi 1>&2"); err != nil {
-		t.Fatalf(">& fd 重定向应放行: %v", err)
+// TestCheckShellMetachars_RejectRedirect 2026-12 安全加固：重定向 > < 与 ${} 一律拒绝
+// （agent 通常以 root 运行，放行重定向等于允许写 authorized_keys / cron 等任意文件）。
+func TestCheckShellMetachars_RejectRedirect(t *testing.T) {
+	cases := []string{
+		"echo hi 1>&2",
+		"cmd &>file",
+		"echo x > /etc/cron.d/backdoor",
+		"echo x >> /root/.ssh/authorized_keys",
+		"cat < /etc/shadow",
+		"echo ${IFS}id",
+		"echo ${PATH}",
 	}
-}
-
-func TestCheckShellMetachars_AllowCombinedRedirect(t *testing.T) {
-	if err := checkShellMetachars("cmd &>file"); err != nil {
-		t.Fatalf("&> 合并重定向应放行: %v", err)
+	for _, c := range cases {
+		if err := checkShellMetachars(c); err == nil {
+			t.Errorf("危险命令 %q 应被拒绝，但通过了", c)
+		}
 	}
 }
 
