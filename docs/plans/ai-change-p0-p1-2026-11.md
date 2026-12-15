@@ -97,7 +97,7 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 | OPS-RES-P0-04 | Resolution 接收失败/不可用的告警显示“结果待回传”，不消失 | outbox/告警状态 | LEVEE 重试成功后状态更新；无伪 resolved |
 | OPS-ASSESS-P1-01 | 人工 RecommendationAssessment 入口；模型只能读，不可写最终评估 | P1 | 只有授权人可提交；评估与变更结果分开 |
 
-**2026-12-15 故障矩阵进展**：LEVEE down 场景已用真实两进程实跑（`ai-change-outage-drill`）：提案在 LEVEE 停机时进入 outbox `retry`，重启后第 2 次尝试投递成功，acceptance 为 `awaiting_approval` 且只创建一个 Change；同 payload 重放仍只有 1 条 outbox、同一 `change_id`。OpsMesh 侧新增 `TestProposalOutboxSurvivesLEVEEDownAndDeliversAfterRestart`、`TestProposalOutboxRetryBudgetEndsAsVisibleFailure`、`TestProposalOutboxAcceptanceIdentityMismatchIsTerminal`。OpsMesh down 的两仓人工项仍未演练，详见 `docs/runbooks/ai-change-failure-matrix.md`；不把单侧测试当作 JOINT-P0-EXIT 全闭合。
+**2026-12-15 故障矩阵进展**：LEVEE down 场景已用真实两进程实跑（`ai-change-outage-drill`）：提案在 LEVEE 停机时进入 outbox `retry`，重启后第 2 次尝试投递成功，acceptance 为 `awaiting_approval` 且只创建一个 Change；同 payload 重放仍只有 1 条 outbox、同一 `change_id`。OpsMesh 侧新增 `TestProposalOutboxSurvivesLEVEEDownAndDeliversAfterRestart`、`TestProposalOutboxRetryBudgetEndsAsVisibleFailure`、`TestProposalOutboxAcceptanceIdentityMismatchIsTerminal`。**OpsMesh down 也已有进程级两仓演练**（`ai-change-opsmesh-down-drill`）：OpsMesh 停进程时 LEVEE 完成双人高审批 no-op 变更，Resolution 保持 pending；重启后 sweep 补投，pinned `change_id` 从 404 变为可读回执，重放 `duplicate=true` 且同一 `resolution_id`，告警保持 `firing`、`alert_resolution=unknown`，不伪 resolved。边界：该演练用 demo memory store 且重启后新建 service key，不证明生产 store 的旧 API key 跨重启有效；详见 `docs/runbooks/ai-change-failure-matrix.md`。
 
 **P0-2 退出**：告警结果只由经校验的 Resolution 标记，`ack`/`silence` 不被当作处理完成。
 
