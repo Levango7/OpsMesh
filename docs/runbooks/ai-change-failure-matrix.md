@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | AI down | LEVEE `needs_repair` 诚实返回测试（`TestAcceptAIProposalWithoutEngineReportsNeedsRepairHonestly` 等）；OpsMesh 不伪造 `plan_hash` | 单侧自动化 |
 | LEVEE down | `ai-change-outage-drill`（真实两进程：停 LEVEE → 提案进 outbox retry → 重启 LEVEE → 恰好投递一次）；`TestProposalOutboxSurvivesLEVEEDownAndDeliversAfterRestart`；`TestProposalOutboxRetryBudgetEndsAsVisibleFailure` | **已实跑** |
-| OpsMesh down | LEVEE `TestReportOpsMeshResultOutboxRetainsPendingOnFailure`、`TestSweepResolutionOutboxReplaysAfterRestart`、`TestReportOpsMeshResultOutboxUnsupportedTerminalizesOutbox` | LEVEE 单侧自动化；两仓人工项未跑 |
+| OpsMesh down | LEVEE `TestReportOpsMeshResultOutboxConnectionRefusedThenSweepDelivers`、`TestSweepResolutionOutboxReplaysAfterRestart`；两仓进程级 `ai-change-opsmesh-down-drill`（真实停/重启 + 补投 + 重放 + 告警不伪 resolved） | **已实跑（demo memory store；生产持久化 API key 未验）** |
 | 证据过期 | LEVEE `TestApplyGate_ExpiredManifestRefuses`、`TestAcceptAIProposalExpiredReplayReturnsOriginalReceipt`；OpsMesh evidence 过期拒绝测试 | 单侧自动化 |
 | 重放 | 本 runbook 的 drill 断言同 payload 重放仍只有 1 条 outbox、同一 `change_id`；LEVEE `TestAcceptAIProposal_ManifestIsIdempotent` 等 | **已实跑（LEVEE down 场景）** |
 | 跨租户 | LEVEE `TestGetAIProposalManifest_CrossTenantReturnsNil` 等；OpsMesh `TestProposalOutboxAcceptanceIdentityMismatchIsTerminal`（租户身份不匹配终态失败） | 单侧自动化 |
@@ -48,19 +48,46 @@ python3 scripts/drill/ai_change_outage_drill.py \
 同一天 GitHub Actions `ubuntu-latest` 的 run `49340778432` 也通过，
 `change_id=run-a4ac5af5998ff255`，artifact `ai-change-outage-drill-evidence` 已回读核对。
 
-## 3. 尚未自动化的两仓人工项
+## 3. OpsMesh-down 两仓进程级演练（已自动化）
 
-`OpsMesh down` 的 LEVEE 侧 outbox 已有单测，但“LEVEE 完成变更时 OpsMesh 停机、
-重启后补投 Resolution、告警不消失/不伪 resolved”的两仓组合仍需人工演练：
+手动触发 GitHub Actions workflow `ai-change-opsmesh-down-drill`，或在本机构建两个二进制后运行：
 
-1. 用 `mysql-replica-governance-lab` 起 A/B/C，并让 LEVEE 指向可用的 OpsMesh；
-2. 在 apply 前停掉 OpsMesh 进程，确认 LEVEE run 仍能完成终态，Resolution 行
-   保持 `pending`；
-3. 重启 OpsMesh（持久化 store），确认 LEVEE 的 resolution outbox sweep 补投成功；
-4. 在告警详情读取 Resolution，确认 `ack`/`silence` 未被当成处理完成；
-5. 保存 LEVEE outbox 行、OpsMesh 回执与告警详情的脱敏证据。
+```bash
+go build -o /tmp/opsmesh ./cmd/opsmesh
+(cd /path/to/LEVEE && GOWORK=off go build -o /tmp/levee-opsmesh-down ./scripts/drill/opsmesh_down)
+python3 scripts/drill/opsmesh_down_resolution_drill.py \
+  --work-dir /tmp/opsmesh-down \
+  --opsmesh-bin /tmp/opsmesh \
+  --levee-driver /tmp/levee-opsmesh-down
+```
 
-在上述人工项完成前，`JOINT-P0-EXIT` 只能声明“LEVEE down 场景已实跑、其余为单侧自动化或待演练”。
+脚本会：
+
+1. 起真实 OpsMesh（demo memory store），登录、建 `levee:resolution` service key，
+   提交一条 high-risk Proposal，确认 demo 告警 `alert-demo-1` 存在且为 `firing`；
+2. **停掉 OpsMesh 进程**并确认端口关闭；
+3. 由 LEVEE 驱动创建/计划/双人审批/apply 一条本地 no-op 变更，终态
+   Resolution 写入 outbox；内联投递得到 connection refused，行保持 `pending`、
+   `attempts=1`、`last_error` 可见；
+4. 重启 OpsMesh（memory store 重置），重新登录并签发新 service key；
+5. 重启后的实例对 pinned `change_id` 读取返回 404（还没有回执）；
+6. LEVEE sweep 等真实 30s 退避到期后投递，outbox 转 `delivered`；
+7. 回读 Resolution：`schema_version=ai-change/v1`、`final_state=succeeded`、
+   `alert_resolution=unknown`、`verification=unknown`、`learning_eligible=false`；
+8. 用存储的 payload 原样重放一次，OpsMesh 返回 `duplicate=true` 且同一
+   `resolution_id`；告警仍存在且状态保持 `firing`（没有把“变更执行完成”
+   伪装成“告警已解决”）。
+
+脱敏回执写入 `evidence/opsmesh-down-resolution.json`。
+2026-12-15 本机 WSL 实跑结果：`run-5e714a1340f812cf`，pending(attempt=1) →
+delivered，回执 `final_state=succeeded / alert_resolution=unknown`，重放
+`duplicate=true`，告警状态 `firing`。
+
+**边界（必须连同结论一起读）**：该演练证明的是进程级 OpsMesh 停机和重启后的
+补投；它使用 demo memory store，并在重启后**新建** service key，因此不证明
+生产 MySQL/PG store 中旧 API key 跨重启仍然有效。生产持久化形态仍需在真实
+部署复跑。`JOINT-P0-EXIT` 的进程级 OpsMesh-down 行现在有自动化证据；生产
+存储/密钥持久化不是本演练的结论。
 
 ## 4. 安全边界
 
