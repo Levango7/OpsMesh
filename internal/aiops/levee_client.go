@@ -3,18 +3,16 @@ package aiops
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
@@ -30,6 +28,19 @@ type LEVEEClient struct {
 	// Configured() accept a deployment with no bearer token: the certificate
 	// is the service identity.
 	mtls bool
+
+	// TLS material paths are retained so ReloadTLS can re-read the same files
+	// after an operator atomically replaces them.
+	certFile string
+	keyFile  string
+	caFile   string
+	// transport is nil for bearer-only clients. When TLS is in use it wraps an
+	// atomically swappable *http.Transport so reload never races with Submit.
+	transport *switchableTransport
+
+	certNotAfter atomic.Int64
+	observerMu   sync.RWMutex
+	observer     func(time.Time)
 }
 
 // LeveeProposalAcceptance is the subset of ai-change/v1 ProposalAcceptance the
@@ -105,40 +116,9 @@ func NewLEVEEClientWithTLS(endpoint, token string, timeout time.Duration, certFi
 	if usesTLS && endpoint != "" && !strings.HasPrefix(strings.ToLower(endpoint), "https://") {
 		return nil, fmt.Errorf("levee mTLS: TLS credentials require an https:// endpoint")
 	}
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	mtls := false
-	if certFile != "" {
-		cert, err := tls.LoadX509KeyPair(certFile, keyFile)
-		if err != nil {
-			return nil, fmt.Errorf("levee mTLS: load client key pair: %w", err)
-		}
-		leaf, perr := x509.ParseCertificate(cert.Certificate[0])
-		if perr != nil {
-			return nil, fmt.Errorf("levee mTLS: parse client certificate: %w", perr)
-		}
-		cert.Leaf = leaf
-		now := time.Now().UTC()
-		if !leaf.NotAfter.After(now) {
-			return nil, fmt.Errorf("levee mTLS: client certificate expired at %s", leaf.NotAfter.UTC().Format(time.RFC3339))
-		}
-		if leaf.NotAfter.Before(now.Add(30 * 24 * time.Hour)) {
-			logx.Warn(context.Background(), "aiops: LEVEE client certificate expires within 30 days",
-				"not_after", leaf.NotAfter.UTC().Format(time.RFC3339),
-				"days_left", int(leaf.NotAfter.Sub(now).Hours()/24))
-		}
-		tlsCfg.Certificates = []tls.Certificate{cert}
-		mtls = true
-	}
-	if caFile != "" {
-		pemBytes, err := os.ReadFile(caFile)
-		if err != nil {
-			return nil, fmt.Errorf("levee mTLS: read CA: %w", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pemBytes) {
-			return nil, fmt.Errorf("levee mTLS: CA file %q contains no certificates", caFile)
-		}
-		tlsCfg.RootCAs = pool
+	tlsCfg, leaf, mtls, err := loadTLSClientConfig(certFile, keyFile, caFile)
+	if err != nil {
+		return nil, err
 	}
 	httpClient := &http.Client{
 		Timeout: timeout,
@@ -146,10 +126,17 @@ func NewLEVEEClientWithTLS(endpoint, token string, timeout time.Duration, certFi
 		// to a redirect target.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
+	var transport *switchableTransport
 	if usesTLS {
-		httpClient.Transport = &http.Transport{TLSClientConfig: tlsCfg}
+		transport = newSwitchableTransport(&http.Transport{TLSClientConfig: tlsCfg})
+		httpClient.Transport = transport
 	}
-	return &LEVEEClient{endpoint: endpoint, token: token, http: httpClient, mtls: mtls}, nil
+	client := &LEVEEClient{
+		endpoint: endpoint, token: token, http: httpClient, mtls: mtls,
+		certFile: certFile, keyFile: keyFile, caFile: caFile, transport: transport,
+	}
+	client.recordCertExpiry(leaf)
+	return client, nil
 }
 
 // Configured reports whether an endpoint and a service identity (bearer token
