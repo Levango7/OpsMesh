@@ -10,8 +10,16 @@ import (
 	gateway "github.com/Levango7/OpsMesh/internal/ai/gateway"
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部地址/模型端点/实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+}
 
 // AgentHandler Agent HTTP handler
 type AgentHandler struct {
@@ -107,7 +115,7 @@ func (h *AgentHandler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "ai.agent.execute", err)
 		return
 	}
 
@@ -174,7 +182,7 @@ func (h *AgentHandler) HandleClassify(w http.ResponseWriter, r *http.Request) {
 	classifier := NewIntentClassifier(h.gateway)
 	agentType, confidence, err := classifier.Classify(r.Context(), req.Input)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleClassify", err)
 		return
 	}
 
@@ -206,7 +214,7 @@ func (h *AgentHandler) HandleDecompose(w http.ResponseWriter, r *http.Request) {
 	classifier := NewIntentClassifier(h.gateway)
 	tasks, err := classifier.DecomposePrompt(r.Context(), req.Input)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleDecompose", err)
 		return
 	}
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/version"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/service"
@@ -122,7 +123,7 @@ func (h *Handler) createRule(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "createRule", err)
 		return
 	}
 
@@ -194,7 +195,7 @@ func (h *Handler) listRules(w http.ResponseWriter, r *http.Request) {
 	}
 	rules, err := h.svc.ListRules(r.Context(), tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "listRules", err)
 		return
 	}
 
@@ -223,7 +224,7 @@ func (h *Handler) updateRule(w http.ResponseWriter, r *http.Request, id string) 
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "updateRule", err)
 		return
 	}
 
@@ -240,7 +241,7 @@ func (h *Handler) deleteRule(w http.ResponseWriter, r *http.Request, id string) 
 			writeError(w, http.StatusNotFound, "rule not found")
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "deleteRule", err)
 		return
 	}
 
@@ -265,7 +266,7 @@ func (h *Handler) handleEvaluate(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.svc.Evaluate(r.Context(), req.RuleID, tid)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleEvaluate", err)
 		return
 	}
 
@@ -311,7 +312,7 @@ func (h *Handler) handleScale(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleScale", err)
 		return
 	}
 
@@ -363,4 +364,11 @@ func writeJSON(w http.ResponseWriter, status int, data interface{}) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

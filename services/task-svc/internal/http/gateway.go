@@ -13,12 +13,14 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/pkg/auth"
 	"github.com/Levango7/OpsMesh/pkg/tenant"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
@@ -173,7 +175,7 @@ func (g *Gateway) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		Limit:    limit,
 	})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleListTasks", err)
 		return
 	}
 	out := make([]taskResponse, 0, len(resp.Tasks))
@@ -396,7 +398,7 @@ func (g *Gateway) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := g.svc.ListSchedules(r.Context(), &taskv1.ListSchedulesRequest{TenantId: tenantID})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(w, r, "handleListSchedules", err)
 		return
 	}
 	out := make([]scheduleResponse, 0, len(resp.Schedules))
@@ -716,6 +718,13 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// writeInternalError 500 统一出口：原始 err 只写服务端日志，客户端仅收到固定脱敏文案
+// （防表名/SQL 片段/内部地址等实现细节随错误体泄露）。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
+}
+
 // writeAuthError 将认证错误映射到 HTTP 状态码。
 func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
@@ -748,7 +757,9 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrClaimEpochMismatch):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		// 未知 service 错误：原始 err 只进服务端日志，不随响应体外泄。
+		logx.Error(context.Background(), "internal error: task-svc writeServiceError", err)
+		writeError(w, http.StatusInternalServerError, "internal server error")
 	}
 }
 

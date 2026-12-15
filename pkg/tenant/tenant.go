@@ -28,6 +28,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/pkg/httpx"
 )
 
@@ -392,7 +393,9 @@ func (m *Manager) QuotaMiddleware(resourceType ResourceType, amount int) func(ht
 					httpx.WriteError(w, http.StatusTooManyRequests, err.Error())
 					return
 				}
-				httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+				// 内部错误：原始 err 只进服务端日志，客户端仅收到固定脱敏文案。
+				logx.Error(r.Context(), "internal error: tenant quota middleware", err)
+				httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 				return
 			}
 

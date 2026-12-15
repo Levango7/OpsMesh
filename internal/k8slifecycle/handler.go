@@ -18,6 +18,13 @@ import (
 	"github.com/Levango7/OpsMesh/internal/store/sqlstore"
 )
 
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防集群地址/kubeconfig 路径等内部细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
+}
+
 // SSH执行配置常量
 const (
 	sshDialTimeout        = 30 * time.Second
@@ -598,7 +605,7 @@ func (h *K8sLifecycleHandler) HandleUpgradePlan(w http.ResponseWriter, r *http.R
 	node := NodeSpec{Host: req.Host, User: req.User, SSHKey: req.SSHKey}
 	plan, err := h.upgradeMgr.PlanUpgrade(r.Context(), UpgradeSpec{ClusterID: req.ClusterID, TargetVersion: req.TargetVersion}, node)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleUpgradePlan", err)
 		return
 	}
 
@@ -814,14 +821,14 @@ func (h *K8sLifecycleHandler) HandleNodeScale(w http.ResponseWriter, r *http.Req
 	case "add":
 		added, err := h.nodeScaler.AddNodes(r.Context(), spec, req.JoinCmd)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "HandleNodeScale", err)
 			return
 		}
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"added": added})
 	case "remove":
 		removed, err := h.nodeScaler.RemoveNodes(r.Context(), spec, req.CPNode)
 		if err != nil {
-			paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "HandleNodeScale", err)
 			return
 		}
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"removed": removed})
@@ -845,7 +852,7 @@ func (h *K8sLifecycleHandler) HandleEtcdBackup(w http.ResponseWriter, r *http.Re
 
 	result, err := h.etcdMgr.Backup(r.Context(), spec)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleEtcdBackup", err)
 		return
 	}
 
@@ -869,7 +876,7 @@ func (h *K8sLifecycleHandler) HandleEtcdRestore(w http.ResponseWriter, r *http.R
 	}
 
 	if err := h.etcdMgr.Restore(r.Context(), req.EtcdBackupSpec, req.BackupPath); err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleEtcdRestore", err)
 		return
 	}
 
@@ -887,7 +894,7 @@ func (h *K8sLifecycleHandler) HandleEtcdListBackups(w http.ResponseWriter, r *ht
 	backupDir := r.URL.Query().Get("backupDir")
 	files, err := h.etcdMgr.ListBackups(r.Context(), cpNode, backupDir)
 	if err != nil {
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		writeInternalError(w, r, "HandleEtcdListBackups", err)
 		return
 	}
 

@@ -1153,7 +1153,7 @@ dom.TenantID = tokTenant // token 权威：纳管设备归属以 token 内租户
 `verifyBootstrapToken`（`server_bootstrap.go:22`）校验 agent 分发端点（`/install.sh`、`/bin/opsmesh-agent`）的访问令牌：
 
 - demo 模式放宽（本地体验不要求 token）。
-- 否则接受 `?token=xxx` 查询参数 或 `Authorization: Bearer xxx` 头。
+- 否则仅接受 `Authorization: Bearer xxx` 头（2026-12 起移除 `?token=xxx` 查询参数回退，避免凭证落入访问日志/Referer）。
 - 与 `cfg.ProvisionSecret` 做 `hmac.Equal` 常量时间比对，防时序侧信道。
 - 无 token 或 token 不匹配 → 401 Unauthorized。
 

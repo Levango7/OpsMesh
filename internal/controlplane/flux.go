@@ -337,7 +337,7 @@ func (s *Server) handleSyncFluxApp(w http.ResponseWriter, r *http.Request, id st
 			a.UpdatedAt = time.Now()
 		}
 		fluxStore.mu.Unlock()
-		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("flux sync failed: %v", err)})
+		writeInternalError(r.Context(), w, "flux.sync", err)
 		return
 	}
 

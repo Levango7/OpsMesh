@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/version"
 	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
@@ -242,7 +243,7 @@ func main() {
 		}
 		compressed, removed, kept, err := reducer.CompressAlerts(alerts)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -448,7 +449,7 @@ func main() {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetCPUUsage(nodeID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeSamples(w, promClient, samples)
@@ -459,7 +460,7 @@ func main() {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetMemoryUsage(nodeID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeSamples(w, promClient, samples)
@@ -470,7 +471,7 @@ func main() {
 		nodeID := r.URL.Query().Get("node_id")
 		samples, err := promClient.GetDiskUsage(nodeID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeSamples(w, promClient, samples)
@@ -480,7 +481,7 @@ func main() {
 	apiMux.HandleFunc("/api/v1/prometheus/gpu", func(w http.ResponseWriter, r *http.Request) {
 		samples, err := promClient.GetGPUUtilization()
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeSamples(w, promClient, samples)
@@ -501,7 +502,7 @@ func main() {
 		}
 		result, err := promClient.Query(req.Query, time.Now())
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			writeInternalError(w, r, "services.aio-svc.cmd.aio-svc.main.go", err)
 			return
 		}
 		writeJSON(w, http.StatusOK, result)
@@ -565,6 +566,13 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func writeInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal server error"})
 }
 
 // envPort 读取 HTTP 监听端口，规范键优先、历史键回退（TD-77）。

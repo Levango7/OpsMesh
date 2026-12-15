@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
+	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
@@ -88,6 +89,13 @@ func (h *Handler) respondError(w http.ResponseWriter, code int, msg string) {
 	h.respondJSON(w, code, map[string]string{"error": msg})
 }
 
+// respondInternalError 500 统一出口：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，防内部实现细节随错误体泄露。
+func (h *Handler) respondInternalError(w http.ResponseWriter, r *http.Request, op string, err error) {
+	logx.Error(r.Context(), "internal error: "+op, err)
+	h.respondError(w, http.StatusInternalServerError, "internal server error")
+}
+
 // handleAnalyze 执行故障根因分析。
 // Body: {"alert":{"alertID":"...","deviceID":"...","severity":"critical","metric":"cpu_usage","message":"..."},"metrics":{"cpu":{"usage":95},"memory":{"usage":80}},"logs":[{"level":"ERROR","source":"nginx","message":"connection refused"}]}
 func (h *Handler) handleAnalyze(w http.ResponseWriter, r *http.Request) {
@@ -107,7 +115,7 @@ func (h *Handler) handleAnalyze(w http.ResponseWriter, r *http.Request) {
 		if err == ErrDisabled {
 			h.respondError(w, http.StatusServiceUnavailable, "aiops engine not enabled")
 		} else {
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			h.respondInternalError(w, r, "handleAnalyze", err)
 		}
 		return
 	}
@@ -147,7 +155,7 @@ func (h *Handler) handleRemediate(w http.ResponseWriter, r *http.Request) {
 				"hint":       "AI 只产出提案；修复命令须提交为待审批任务，由管理员在任务审批页批准后执行",
 			})
 		default:
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			h.respondInternalError(w, r, "handleRemediate", err)
 		}
 		return
 	}
@@ -182,7 +190,7 @@ func (h *Handler) handleRemediateNL(w http.ResponseWriter, r *http.Request) {
 		if err == ErrDisabled {
 			h.respondError(w, http.StatusServiceUnavailable, "aiops engine not enabled")
 		} else {
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			h.respondInternalError(w, r, "handleRemediateNL", err)
 		}
 		return
 	}
@@ -228,7 +236,7 @@ func (h *Handler) handleExecute(w http.ResponseWriter, r *http.Request) {
 				"hint":       "AI 只产出提案；修复命令须提交为待审批任务，由管理员在任务审批页批准后执行",
 			})
 		default:
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			h.respondInternalError(w, r, "handleExecute", err)
 		}
 		return
 	}
@@ -291,7 +299,7 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 			errors.Is(err, proto.ErrEvidenceExpired), errors.Is(err, proto.ErrProposalSecret), errors.Is(err, proto.ErrInvalidProposal):
 			h.respondError(w, http.StatusUnprocessableEntity, err.Error())
 		default:
-			h.respondError(w, http.StatusInternalServerError, err.Error())
+			h.respondInternalError(w, r, "handlePropose", err)
 		}
 		return
 	}

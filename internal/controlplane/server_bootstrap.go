@@ -29,15 +29,15 @@ func (s *Server) verifyBootstrapToken(w http.ResponseWriter, r *http.Request) bo
 	if s.cfg != nil {
 		expected = s.cfg.ProvisionSecret
 	}
-	// 提取请求 token：优先 Authorization: Bearer，回退 ?token= 查询参数。
+	// 提取请求 token：仅接受 Authorization: Bearer 头。
+	// 安全加固（2026-12）：移除 ?token= 查询参数回退——URL 里的凭证会落入
+	// 反向代理/网关访问日志、浏览器历史与 Referer，且常被运维贴进工单/聊天记录。
 	got := ""
 	if tok, err := extractBearer(r); err == nil && tok != "" {
 		got = tok
-	} else if q := r.URL.Query().Get("token"); q != "" {
-		got = q
 	}
 	if expected == "" || got == "" || !hmac.Equal([]byte(got), []byte(expected)) {
-		paginate.JSONError(w, http.StatusUnauthorized, "bootstrap token required (Authorization: Bearer <secret> or ?token=<secret>)")
+		paginate.JSONError(w, http.StatusUnauthorized, "bootstrap token required (Authorization: Bearer <secret>)")
 		return false
 	}
 	return true

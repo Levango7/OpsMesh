@@ -1434,12 +1434,13 @@ func (b *limitedBuffer) String() string {
 //   - "\n" "\r"  换行/回车符，高危（可拼接任意命令，如 "ls\nrm -rf /"），拦截。
 //     此前漏检换行符导致 "ls\nrm -rf /" 可绕过白名单首 token 校验，安全加固补齐。
 //   - ";"  命令分隔符，高危（可拼接任意命令），拦截。
-//   - "&"  单个 & 为后台执行符，高危（可脱离 agent 控制），拦截；但允许以下合法模式：
-//     "&&"（条件拼接，合法运维常用，如 systemctl status nginx && echo ok）、
-//     ">&"/"&>"（fd 重定向/合并重定向，如 echo hello 1>&2、cmd &>file），
-//     通过先剔除这些合法模式再检测剩余 & 实现。
+//   - "&"  单个 & 为后台执行符，高危（可脱离 agent 控制），拦截；允许 "&&"（条件拼接，
+//     合法运维常用，如 systemctl status nginx && echo ok），通过先剔除 && 再检测剩余 & 实现。
 //   - "$(" 命令替换注入，高危（可执行任意子命令），拦截。
+//   - "${" 参数展开，高危（可借 ${IFS} 绕过空白/分隔符限制拼出任意命令），拦截。
 //   - "`"  反引号命令替换，高危（可执行任意子命令），拦截。
+//   - ">"/"<" 重定向，高危（agent 通常以 root 运行，可写任意文件如 authorized_keys / cron，
+//     或读任意文件外带），拦截。需要重定向的运维操作请走脚本通道（ScriptBody）。
 //   - "|"  管道符暂不拦截——合法运维用途过多（如 systemctl status nginx | grep Active），
 //     拦截会严重损害可用性。纵深防御应配合控制面侧 SubmitTask 校验 + IAM 鉴权。
 //     如需拦截管道符，可在控制面侧 validateCommand 中按部署策略决定（可配置化演进）。
@@ -1457,14 +1458,9 @@ func checkShellMetachars(command string) error {
 	if strings.Contains(command, ";") {
 		return errors.New("shell command contains dangerous metacharacters (';'): command rejected")
 	}
-	// 检测单个 &（后台执行），允许合法模式：
-	//   - "&&"  条件拼接（合法运维常用）
-	//   - ">&"  fd 重定向/合并（如 1>&2、2>&1）
-	//   - "&>"  重定向 stdout+stderr 到文件（如 cmd &>file）
-	// 实现方式：将上述合法模式替换为空串后，若仍含 & 说明存在单个 & 后台执行符。
+	// 检测单个 &（后台执行），允许合法模式 "&&"（条件拼接，合法运维常用）。
+	// 实现方式：将 "&&" 替换为空串后，若仍含 & 说明存在单个 & 后台执行符。
 	cmd := command
-	cmd = strings.ReplaceAll(cmd, ">&", "")
-	cmd = strings.ReplaceAll(cmd, "&>", "")
 	cmd = strings.ReplaceAll(cmd, "&&", "")
 	if strings.Contains(cmd, "&") {
 		return errors.New("shell command contains dangerous metacharacters ('&'): command rejected")
@@ -1472,8 +1468,17 @@ func checkShellMetachars(command string) error {
 	if strings.Contains(command, "$(") {
 		return errors.New("shell command contains dangerous metacharacters ('$()'): command rejected")
 	}
+	if strings.Contains(command, "${") {
+		return errors.New("shell command contains dangerous metacharacters ('${}'): command rejected")
+	}
 	if strings.Contains(command, "`") {
 		return errors.New("shell command contains dangerous metacharacters (backtick): command rejected")
+	}
+	if strings.Contains(command, ">") {
+		return errors.New("shell command contains dangerous metacharacters ('>'): command rejected")
+	}
+	if strings.Contains(command, "<") {
+		return errors.New("shell command contains dangerous metacharacters ('<'): command rejected")
 	}
 	return nil
 }

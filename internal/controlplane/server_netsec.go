@@ -426,8 +426,9 @@ func (s *Server) pingStore(ctx context.Context) error {
 //
 // 校验规则：
 //   - demo 模式（s.cfg.Demo == true）：放宽，不要求 token（保持本地一键体验）。
-//   - 否则接受 ?token=xxx 查询参数 或 Authorization: Bearer xxx 头，
-//     与 s.cfg.ProvisionSecret 做 hmac.Equal 常量时间比对，防时序侧信道。
+//   - 否则仅接受 Authorization: Bearer xxx 头（2026-12 起不再接受 ?token= 查询参数，
+//     避免凭证落入访问日志/Referer），与 s.cfg.ProvisionSecret 做 hmac.Equal 常量时间比对，
+//     防时序侧信道。
 //   - 无 token 或 token 不匹配 → 401 Unauthorized。
 //
 // 返回 true 表示放行，false 表示已写入 401 响应（调用方应直接 return）。
