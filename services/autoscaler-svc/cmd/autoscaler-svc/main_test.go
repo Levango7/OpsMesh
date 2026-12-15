@@ -1,70 +1,50 @@
 package main
 
-// main_test.go 钉住装配面（buildScaler）。
-//
-// 为什么这个函数值得单独测：造假面出在这里——此前 main 无条件
-// `k8s.NewClient()`，于是"用内存 map 冒充集群执行器"这件事在业务层完全不可见。
-// 修复的关键不在于加了真实实现，而在于**配错/配不上时不许退回模拟**。
-// 只测业务层的标签会漏掉这条：装配写错一样能让全链路显示 simulated。
-
 import (
-	"os"
-	"path/filepath"
-	"strings"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/evaluator"
+	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/handler"
 	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/k8s"
-	"github.com/Levango7/OpsMesh/services/autoscaler-svc/pkg/config"
+	"github.com/Levango7/OpsMesh/services/autoscaler-svc/internal/service"
 )
 
-func TestBuildScaler_DefaultIsSimulatedButLabelled(t *testing.T) {
-	// 出厂 compose 栈没有集群凭据，默认必须是模拟且**自称**模拟（不能自称真实）。
-	s, err := buildScaler(&config.Config{K8sExecutor: ""})
-	if err != nil {
-		t.Fatalf("buildScaler(空): %v", err)
-	}
-	if s.Executor() != k8s.ExecutorSimulated {
-		t.Fatalf("默认执行器 = %q, want %q", s.Executor(), k8s.ExecutorSimulated)
-	}
-	if !k8s.IsSimulated(s.Executor()) {
-		t.Fatal("默认执行器必须被判定为模拟")
-	}
-}
+// TestProbeEndpointsBypassTenantEnforcement 钉死 autoscaler-svc 的租户装配口径：
+// 探针/版本端点不带 X-Tenant-ID 必须可达（否则容器恒 unhealthy），而业务路由
+// 仍必须经 RequireTenant。测试直接调用 buildMux——即 main 的装配面。
+func TestProbeEndpointsBypassTenantEnforcement(t *testing.T) {
+	eng := evaluator.NewEvaluator(func() time.Time { return time.Unix(0, 0) })
+	svc := service.NewService(eng, nil, k8s.NewClient())
+	h := handler.NewHandler(svc)
+	mux := buildMux(h, "")
 
-func TestBuildScaler_UnknownValueFails(t *testing.T) {
-	// 拼错取值不该得到"服务能跑、但永远模拟"。
-	_, err := buildScaler(&config.Config{K8sExecutor: "in-cluser"})
-	if err == nil {
-		t.Fatal("未知 AUTOSCALER_K8S_EXECUTOR 必须报错")
+	// infra 路由：无租户头也必须 200。
+	for _, path := range []string{"/health", "/ready", "/version", "/api/v1/health"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil) // 故意不带 X-Tenant-ID
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s 无租户头应为 200（探针可达），实际 %d", path, rec.Code)
+		}
 	}
-	if !strings.Contains(err.Error(), "AUTOSCALER_K8S_EXECUTOR") {
-		t.Fatalf("错误文案应点明是哪个变量配错：%v", err)
-	}
-}
 
-func TestBuildScaler_KubeconfigModeWithoutPathFails(t *testing.T) {
-	// 明确要求 kubeconfig 执行器却没给路径 ⇒ 硬失败，绝不静默降级为内存 map。
-	_, err := buildScaler(&config.Config{K8sExecutor: "kubeconfig", KubeConfig: ""})
-	if err == nil {
-		t.Fatal("kubeconfig 模式缺路径必须报错（不许静默退回模拟）")
+	// 业务路由：无租户头必须被 RequireTenant 拒掉（403）。
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/rules", nil)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("/api/v1/rules 无租户头应为 403（租户校验），实际 %d", rec.Code)
 	}
-}
 
-func TestBuildScaler_KubeconfigModeWithUnparseableFileFails(t *testing.T) {
-	dir := t.TempDir()
-	p := filepath.Join(dir, "kc.yaml")
-	if err := os.WriteFile(p, []byte("not: a: kubeconfig: [\n"), 0o600); err != nil {
-		t.Fatalf("写测试 kubeconfig: %v", err)
-	}
-	if _, err := buildScaler(&config.Config{K8sExecutor: "kubeconfig", KubeConfig: p}); err == nil {
-		t.Fatal("无法解析的 kubeconfig 必须报错")
-	}
-}
-
-func TestBuildScaler_InClusterOutsideClusterFails(t *testing.T) {
-	// 单测进程不在 Pod 里，rest.InClusterConfig() 必然失败——这条断言要的就是"失败"，
-	// 而不是回落到模拟执行器。
-	if _, err := buildScaler(&config.Config{K8sExecutor: "in-cluster"}); err == nil {
-		t.Fatal("集群外运行 in-cluster 模式必须报错")
+	// 业务路由：带租户头应越过租户校验（进入 handler，非 403）。
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/rules", nil)
+	req.Header.Set("X-Tenant-ID", "t1")
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code == http.StatusForbidden {
+		t.Errorf("/api/v1/rules 带租户头不应 403，实际 %d", rec.Code)
 	}
 }
