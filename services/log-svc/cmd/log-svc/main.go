@@ -17,6 +17,7 @@ import (
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
+	"opsmesh.io/log-svc/internal/httpapi"
 	"opsmesh.io/log-svc/internal/server"
 	"opsmesh.io/log-svc/internal/service"
 	"opsmesh.io/log-svc/pkg/config"
@@ -90,7 +91,7 @@ func main() {
 	}
 
 	// Start health check server
-	healthServer := newHealthServer(cfg.Health.Address, store)
+	healthServer := newHealthServer(cfg.Health.Address, store, svc)
 
 	// Handle graceful shutdown
 	sigCh := make(chan os.Signal, 1)
@@ -207,9 +208,12 @@ func resolveHealthAddr(fallback string, lgr *applog.Logger) string {
 // 本服务此前只提供 /healthz+/readyz，为避免打断既有外部探针，两者同时注册、
 // 指向同一个 handler——别名不是拷贝实现，故两份路径永远同生同死。
 // 旧路径计划在下个版本摘除，摘除前请先确认无外部依赖（见 docs/tech-debt.md TD-77）。
-func newHealthServer(addr string, store logstore.LogStore) *http.Server {
+func newHealthServer(addr string, store logstore.LogStore, svc *service.Service) *http.Server {
 	mux := http.NewServeMux()
 	apiMux := http.NewServeMux()
+	if svc != nil {
+		httpapi.New(svc).Register(apiMux)
+	}
 	handleHealth := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)

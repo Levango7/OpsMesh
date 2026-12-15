@@ -91,7 +91,7 @@ func TestResolveHealthAddrPortKeyTransition(t *testing.T) {
 // 不是第二份实现。若有人把别名改成独立实现，两者就会漂移，而外部探针
 // （helm values 里 log-svc 的 probe.path 目前仍写 /healthz）会静默拿到旧行为。
 func TestHealthPathContract(t *testing.T) {
-	srv := newHealthServer(":0", nil)
+	srv := newHealthServer(":0", nil, nil)
 	mux := srv.Handler
 
 	// 规范路径。
