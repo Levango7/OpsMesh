@@ -31,12 +31,19 @@ var (
 // action 标签只取 "ack"/"resolve" 两个字面量（本文件控制），不会引入无界基数。
 const externalNotifyFailureMetric = "alert_external_notify_failures"
 
+// IncidentSink 把已触发的告警转发给事件面（incident-svc）。
+// 抽成接口是为了让 service 可测、且不直接依赖 incident 客户端实现。
+type IncidentSink interface {
+	IngestAlert(ctx context.Context, a *store.Alert) error
+}
+
 // Service implements the alert service business logic.
 type Service struct {
-	engine   *engine.Engine
-	store    store.AlertStore
-	notifier notify.Notifier
-	breaker  *circuit.Breaker
+	engine       *engine.Engine
+	store        store.AlertStore
+	notifier     notify.Notifier
+	breaker      *circuit.Breaker
+	incidentSink IncidentSink
 }
 
 // NewService creates a new Service.
@@ -50,6 +57,12 @@ func NewService(eng *engine.Engine, s store.AlertStore) *Service {
 // SetNotifier sets the notifier for the service (optional).
 func (s *Service) SetNotifier(n notify.Notifier) {
 	s.notifier = n
+}
+
+// SetIncidentSink sets the incident-svc forwarder (optional). Fired alerts are
+// best-effort forwarded to it; failures never fail the evaluation itself.
+func (s *Service) SetIncidentSink(sink IncidentSink) {
+	s.incidentSink = sink
 }
 
 // SetCircuitBreaker sets the circuit breaker for notifications (optional).
@@ -226,6 +239,28 @@ func (s *Service) Evaluate(ctx context.Context, req *alertv1.EvaluateRequest) (*
 			Metric:    ev.Metric,
 			CreatedAt: ev.FiredAt,
 		})
+
+		// 旁路转发到事件面（incident-svc）：尽力而为，失败只记指标+日志，绝不影响评估本身。
+		if s.incidentSink != nil {
+			sa := &store.Alert{
+				AlertID:   alert.Id,
+				TenantID:  ev.TenantID,
+				RuleID:    ev.RuleID,
+				DeviceID:  ev.DeviceID,
+				Severity:  ev.Severity,
+				Message:   ev.Message,
+				Status:    "firing",
+				Metric:    ev.Metric,
+				CreatedAt: ev.FiredAt,
+			}
+			if err := s.incidentSink.IngestAlert(ctx, sa); err != nil {
+				metrics.AddBusinessMetric("incident_forward_failures", 1, map[string]string{"tenant_id": ev.TenantID})
+				logx.Warn(ctx, "[alert-svc] 转发告警到 incident-svc 失败",
+					"service", "alert-svc", "alertID", alert.Id, "tenantID", ev.TenantID, "err", err)
+			} else {
+				metrics.AddBusinessMetric("incident_forwarded", 1, map[string]string{"tenant_id": ev.TenantID})
+			}
+		}
 
 		if s.notifier != nil && s.notifier.IsEnabled() {
 			details := make(map[string]interface{}, len(ev.Values))
