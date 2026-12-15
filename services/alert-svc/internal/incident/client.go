@@ -98,11 +98,14 @@ func (c *Client) IngestAlert(ctx context.Context, a *store.Alert) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		snippet, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if readErr != nil {
+			snippet = nil
+		}
 		return fmt.Errorf("ingest rejected: status %d: %s", resp.StatusCode, strings.TrimSpace(string(snippet)))
 	}
-	// 排空响应体以便连接复用。
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	// 排空响应体以便连接复用；排空失败不影响本次 ingest 结果。
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096)) //nolint:errcheck // 尽力而为的排空
 	return nil
 }
 
