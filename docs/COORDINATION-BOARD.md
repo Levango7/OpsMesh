@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  internal/controlplane/ai_proposal_outbox_failure_test.go,scripts/drill/ai_change_outage_drill.py,.github/workflows/ai-change-outage-drill.yml,docs/runbooks/ai-change-failure-matrix.md,docs/plans/ai-change-p0-p1-2026-11.md,CHANGELOG.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
 
 TASKS:
   (无)
