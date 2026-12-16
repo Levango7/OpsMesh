@@ -120,6 +120,8 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
+  docs/adr/2026-12-16-task-svc-event-authority.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  operator/go.mod,services/alert-svc/go.mod,services/auth-svc/go.mod,services/config-svc/go.mod,services/device-svc/go.mod,services/gpu-svc/go.mod,services/log-svc/go.mod,services/tf-provider/go.mod,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/alert-svc/cmd/alert-svc/main.go,services/alert-svc/internal/incident,services/alert-svc/internal/service,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/autoscaler-svc/cmd/autoscaler-svc/main.go,services/autoscaler-svc/internal/handler/handler.go,services/autoscaler-svc/cmd/autoscaler-svc/main_test.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/log-svc/internal/httpapi/,services/log-svc/cmd/log-svc/main.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
