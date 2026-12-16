@@ -76,3 +76,17 @@ GET /api/v1/events/stream
 - **订阅成功本身不写审计**：旧文档曾承诺 `Action=subscribe_sse`，但代码中从无该动作
   （2026-11-07 现测：`grep -rn "subscribe_sse" --include=*.go .` 命中 **0**，全仓仅文档两处命中）。
   本次按事实纠正该承诺，不新增审计动作；`docs/api-specification.md` §7.5 的同句一并纠正。
+
+## 服务间回灌（task-svc → 控制面，TD-60 #4 方案 A）
+
+task-svc 拥有新任务（`TASK_SVC_OWNS_NEW_TASKS=true`）时，任务状态变更不再由控制面本地产生，而是由 task-svc 回灌：
+
+- 端点：`POST /internal/v1/events/ingest`（审计走同构的 `POST /internal/v1/audit/ingest`）
+- 请求体：`{"type": "...", "tenantID": "...", "data": {...}}`
+  - `type` 白名单：`task_status` / `alert_new` / `device_online` / `device_offline` / `agent_logs`，未知类型 400；
+  - `tenantID` 必填，且与令牌的租户声明不一致时 403（不允许跨租户伪造）；
+  - `data` 原样成为 SSE `data` 行的 JSON。
+- 鉴权：`Authorization: Bearer <服务令牌>`（HS256，服务间签名；需 `events:ingest` / `audit:ingest`，标记高危审计另需 `audit:highrisk`）。
+  控制面未配置 JWT secret 时两个端点一律 503——内部回灌口永不匿名可达。
+- 客户端：task-svc 通过 `TASK_SVC_CONTROLPLANE_URL` 启用 `events.HTTPIngest`；未设置时保持桩实现并启动告警。
+- 模型与归属裁决见 `docs/adr/2026-12-16-task-svc-event-authority.md`。

@@ -83,6 +83,9 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)                     // GET 活跃告警（M7）
 	mux.HandleFunc("/api/v1/alerts/", s.handleAlertRouting)              // 子路径：{id}/ack、{id}/silence
 	mux.HandleFunc("/api/v1/events/stream", s.handleEventsStream)        // SSE 实时推送（替代 5s 轮询）
+	// TD-60 #4 方案 A：task-svc 归属侧权威后的服务间回灌入口。
+	// 不在 /api/v1/* 之下（不走用户 JWT/默认拒绝），鉴权由端点自身用服务令牌完成。
+	s.registerInternalIngest(mux)
 	// 自动纳管：install.sh 分发脚本 + agent 二进制分发 + 自动纳管触发
 	mux.HandleFunc("/install.sh", s.handleInstallSh)
 	mux.HandleFunc("/bin/opsmesh-agent", s.handleServeAgent)

@@ -1,7 +1,7 @@
 # ADR：task-svc 事件/审计/SSE 与调度权威的接线模型（issue #4）
 
 - 日期：2026-12-16
-- 状态：**Proposed（待 owner 裁决）**
+- 状态：**Accepted（owner 2026-12-16 批准方案 A）**；第一步（服务间回灌）已实施，调度单权威收口（A2）待实施
 - 关联：deep-dive 第 4 项、`internal/controlplane/cutover/router.go`（切流归属裁决）、`docs/adr/2026-11-25-ai-store-persistence.md`（同类“能力已备但未接线”的先例）、`docs/tech-debt.md`
 - 边界：本 ADR 只裁决**权威与接线模型**，不新增通用 AI 功能、不改任务数据契约、不动产品决策。
 
@@ -94,3 +94,8 @@ svc.SetSSEBridge(events.StubSSEBridge{})
 2. 审计落库的落点：复用控制面既有审计表，还是 task-svc 独立审计存储后聚合？
 3. SSE bridge 的真实实现：task-svc 直连控制面 SSE hub 的传输方式（gRPC stream / HTTP / 共享 Redis pub-sub）——需运维输入。
 4. 调度双轨的收口粒度：仅裁决“定时 + 租约”，还是连“批量/canary”的触发权威一并在 `TaskOwnsNewTasks` 下收口？
+
+## 实施状态
+
+- **A1（已实施）**：控制面新增 `/internal/v1/events/ingest` 与 `/internal/v1/audit/ingest`（服务令牌 + 租户交叉校验 + 类型白名单 + 未配密钥 503），task-svc 在 `TASK_SVC_CONTROLPLANE_URL` 设置时注入 `events.HTTPIngest`，任务事件真正到达 `/api/v1/events`，审计写入控制面同一条审计链；未设置时保持桩实现并告警（默认行为不变）。
+- **A2（待实施）**：调度单权威——控制面在 `TaskOwnsNewTasks()` 为 true 时停本地 `scheduleLoop`/`reclaimLoop` 自触发，并在 `internal/gates` 增加"stub 接线 + 归属为 true"的守卫用例。

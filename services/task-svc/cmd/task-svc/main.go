@@ -151,15 +151,34 @@ func main() {
 	}
 	defer func() { _ = elector.Close() }()
 
-	// A-2 阶段：事件总线/审计/SSE 桥接注入（接口注入模式，生产环境由 main 注入真实实现）。
-	// 默认 LogBus/LogAuditSink/StubSSEBridge（开发/单机可见）；生产环境可通过环境变量切换。
+	// A-2/#4 阶段：事件总线/审计/SSE 桥接注入（接口注入模式，生产由 main 注入真实实现）。
+	// 配置了 TASK_SVC_CONTROLPLANE_URL ⇒ 用 HTTPIngest 把 SSE 与审计回灌控制面
+	// （TD-60 #4 方案 A：task-svc 是归属侧权威，控制面只做聚合展示与审计链）。
+	// 未配置 ⇒ 保持本地日志实现（开发/单机），并显式告警而不是让前端"悄悄收不到"。
 	svc.SetEventBus(events.LogBus{})
-	svc.SetAuditSink(events.LogAuditSink{})
-	svc.SetSSEBridge(events.StubSSEBridge{})
-	// 审计整改批次2：显式告警——默认 SSE 桩只写日志、不向 /api/v1/events 转发，
-	// 依赖 SSE 的前端会收不到任务状态推送。生产部署必须注入真实 bridge。
-	logx.Warn(context.Background(), "[task-svc] SSE bridge = stub（仅日志，不转发）——依赖 /api/v1/events 的前端收不到任务状态推送；生产需注入真实实现",
-		"service", "task-svc", "sseBridge", "stub")
+	if cfg.ControlplaneURL != "" {
+		if cfg.JWTSecret == "" {
+			// 配了回灌却没有密钥：要么匿名发送（不可接受），要么静默不发（更难发现）。
+			// 与"STORE_TYPE=sql 却没 DSN"同一原则——声明了能力就必须真的具备。
+			lgr.Fatalf("TASK_SVC_CONTROLPLANE_URL 已配置但 JWT_SECRET 为空：无法签发服务令牌，拒绝启动")
+		}
+		ingest, err := events.NewHTTPIngest(cfg.ControlplaneURL, cfg.JWTSecret, "task-svc")
+		if err != nil {
+			lgr.Fatalf("事件/审计回灌初始化失败: %v", err)
+		}
+		defer func() { _ = ingest.Close() }()
+		svc.SetAuditSink(ingest)
+		svc.SetSSEBridge(ingest)
+		logx.Info(context.Background(), "[task-svc] 事件/审计回灌已启用",
+			"service", "task-svc", "controlplane", cfg.ControlplaneURL)
+	} else {
+		svc.SetAuditSink(events.LogAuditSink{})
+		svc.SetSSEBridge(events.StubSSEBridge{})
+		// 审计整改批次2：默认 SSE 桩只写日志、不向 /api/v1/events 转发，
+		// 依赖 SSE 的前端会收不到任务状态推送。生产部署必须配置回灌地址。
+		logx.Warn(context.Background(), "[task-svc] SSE bridge = stub（仅日志，不转发）——依赖 /api/v1/events 的前端收不到任务状态推送；生产需配置 TASK_SVC_CONTROLPLANE_URL",
+			"service", "task-svc", "sseBridge", "stub")
+	}
 
 	cb := circuit.New("task-execution", 5, 30*time.Second)
 	svc.SetCircuitBreaker(cb)
