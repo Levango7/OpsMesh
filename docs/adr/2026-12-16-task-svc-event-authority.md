@@ -1,7 +1,7 @@
 # ADR：task-svc 事件/审计/SSE 与调度权威的接线模型（issue #4）
 
 - 日期：2026-12-16
-- 状态：**Accepted（owner 2026-12-16 批准方案 A）**；第一步（服务间回灌）已实施，调度单权威收口（A2）待实施
+- 状态：**Accepted（owner 2026-12-16 批准方案 A）**；A1（服务间回灌）与 A2（调度单权威）均已实施
 - 关联：deep-dive 第 4 项、`internal/controlplane/cutover/router.go`（切流归属裁决）、`docs/adr/2026-11-25-ai-store-persistence.md`（同类“能力已备但未接线”的先例）、`docs/tech-debt.md`
 - 边界：本 ADR 只裁决**权威与接线模型**，不新增通用 AI 功能、不改任务数据契约、不动产品决策。
 
@@ -98,4 +98,4 @@ svc.SetSSEBridge(events.StubSSEBridge{})
 ## 实施状态
 
 - **A1（已实施）**：控制面新增 `/internal/v1/events/ingest` 与 `/internal/v1/audit/ingest`（服务令牌 + 租户交叉校验 + 类型白名单 + 未配密钥 503），task-svc 在 `TASK_SVC_CONTROLPLANE_URL` 设置时注入 `events.HTTPIngest`，任务事件真正到达 `/api/v1/events`，审计写入控制面同一条审计链；未设置时保持桩实现并告警（默认行为不变）。
-- **A2（待实施）**：调度单权威——控制面在 `TaskOwnsNewTasks()` 为 true 时停本地 `scheduleLoop`/`reclaimLoop` 自触发，并在 `internal/gates` 增加"stub 接线 + 归属为 true"的守卫用例。
+- **A2（已实施）**：调度单权威——控制面在 `TASK_SVC_OWNS_NEW_TASKS=true` 时不再启动本地 `scheduleLoop`/`reclaimLoop`（启动日志写明移交），定时派生与租约回收只由 task-svc 的 scheduler 执行；`internal/gates/task_ownership_gate_test.go` 把「两条 loop 必须先过归属门控」变成构建期红，`internal/controlplane/task_ownership_test.go` 覆盖开关判定。
