@@ -41,7 +41,7 @@
 > - **M1–M7**：功能演进项（`README.md` API 速查表 / flag 说明 / `module-design.md`，表示已落地的演进能力）
 > - **M1–M4**：里程碑（`product-roadmap.md` 第 8 章，表示规划阶段）
 >
-> **成熟度说明**：本文档描述的 18 个功能模块均为 **✅ 功能完整（CI 验证中）**，不标注"生产可用"。CI 集成测试/安全扫描/lint/race 检测需 GitHub Actions runner 真跑，当前标记「阻塞·待外部」（详见 `DELIVERY.md` §7）。
+> **成熟度说明**：本文档描述的 18 个功能模块均为 **✅ 功能完整**，不标注"生产可用"。CI 集成测试/安全扫描/lint/race 检测均在 GitHub Actions runner 真实执行（PR / push 触发，详见 `DELIVERY.md` §7）。
 
 表：18 个功能模块清单
 

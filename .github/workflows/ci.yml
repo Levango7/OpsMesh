@@ -37,6 +37,8 @@ env:
 jobs:
   build-test:
     runs-on: ubuntu-latest
+    # 实测 5 次 run 最大 29.1 分钟（2026-12-16 取数），给 ~2x 预算防跑飞占满 runner。
+    timeout-minutes: 60
     # PostgreSQL 测试后端：A3-3 的 48 条 UPSERT 真库 PREPARE 与并发/语义回归
     # 全部经 OPSMESH_TEST_PG_DSN 门控。不接 service 时这些用例在 CI 全 skip，
     # 「有测试」不等于「被测过」——本地 PG15 通过不能替代 CI 常驻门禁。
@@ -334,13 +336,9 @@ jobs:
         # 实测：build-test（无 DSN，SQL 测试 skip）整体覆盖率 48%，< 50% 门禁。
         # 门禁最初从 40% 提到 50% 超出实际可达水平（CI 首次真正执行到此步骤才暴露）；
         # 调回 45%：高于基线 40%，留 5% 余量激励后续补测（见 docs/tech-debt.md）。
-        # 2026-12-11：131c6a63 引入 43k 行 oapi-codegen 生成客户端（api_gen.go，DO NOT EDIT、
-        # 手写测试不覆盖生成物），把整体覆盖率从 52.2% 摊薄到 44.7% 误触门禁。
-        # 生成代码不计入分母：合并 profile 时剔除 api_gen.go 的行（go tool cover 按
-        # 文件路径过滤），手写代码的分母回到 spec 引入前的口径，门限 45% 不动。
+        # 2026-12-16：131c6a63 引入的 oapi-codegen 生成物 api_gen.go（45k 行、生产零调用方）
+        # 已删除，覆盖率分母回到纯手写代码口径，不再需要剔除生成文件。
         run: |
-          grep -v 'internal/controlplane/api_gen.go' coverage.out > coverage.nogen.out
-          head -1 coverage.nogen.out > coverage.out && tail -n +2 coverage.nogen.out >> coverage.out
           go tool cover -func=coverage.out > coverage.func.txt
           total=$(awk '/^total:/ {gsub("%","",$NF); print $NF}' coverage.func.txt)
           echo "整体覆盖率: ${total}%"
@@ -354,13 +352,13 @@ jobs:
           # 已配置 CODECOV_TOKEN 时，上报失败阻断 CI；未配置 token（fork/无 secret PR）则不失败。
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
 
-  # OpenAPI 契约测试（2026-12-10 131c6a63 引入 spec 与生成类型后的常驻门禁）：
-  # 逐端点探测 404/500，保证生成客户端与控制面路由不漂移。
-  # 与 7a4badae 直接推送版不同的是它独立成 job、不替换任何既有门禁
-  # （原 ci.yml 已含 golangci-lint 钉版步骤，build-test 全量门禁原样保留）。
+  # 控制面端点契约测试（2026-12-10 引入，2026-12-16 改为直挂真实 handler）：
+  # 逐端点探测 404/500，保证公开路由已接线且不返回内部错误。
+  # 不再依赖 oapi-codegen 生成物（api_gen.go 已删除）。
   contract-tests:
     name: Contract Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
@@ -380,6 +378,8 @@ jobs:
   services:
     runs-on: ubuntu-latest
     needs: build-test
+    # 实测 5 次 run 最大 19.7 分钟，给 ~2x 预算。
+    timeout-minutes: 45
     # MySQL 测试后端：激活各服务模块门控于 OPSMESH_TEST_MYSQL_DSN 的存储层
     # 集成测试（如 task-svc 选主租约、RBAC 回填回填测试同款约定）。
     # 没有它，services 的 SQL 路径测试在 CI 全部 skip——「有测试」不等于「被测过」。
@@ -455,6 +455,7 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     needs: build-test
+    timeout-minutes: 25
     services:
       mysql:
         image: mirror.gcr.io/library/mysql:8
@@ -537,6 +538,7 @@ jobs:
   security:
     runs-on: ubuntu-latest
     needs: build-test
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
@@ -735,6 +737,7 @@ jobs:
   proto:
     runs-on: ubuntu-latest
     needs: build-test
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: proto
@@ -772,6 +775,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: build-test
     if: github.event_name == 'push'
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -891,6 +895,7 @@ jobs:
     needs: [build-test, integration, security, services, proto, frontend, race, release-dryrun]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # GITHUB_TOKEN 权限（job 级最小化）：goreleaser 上传产物到 GitHub Release
     # 需要 contents:write。本 workflow 无顶级 permissions 块，默认 token 是只读
     # （首跑实测 PATCH /releases/:id 403 Resource not accessible by integration）。
@@ -1009,6 +1014,7 @@ jobs:
   frontend:
     name: Frontend (Vue3 Enterprise)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444  # was: @v5
@@ -1146,6 +1152,7 @@ jobs:
     name: E2E (real backend)
     runs-on: ubuntu-latest
     needs: [build-test, frontend]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
@@ -1243,6 +1250,7 @@ jobs:
     name: E2E (security)
     runs-on: ubuntu-latest
     needs: [build-test, frontend]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 登录 Docker Hub（提升匿名拉取配额；未配置 secrets 时自动跳过）
@@ -1373,6 +1381,8 @@ jobs:
     name: Race detector
     runs-on: ubuntu-latest
     needs: build-test
+    # 实测 5 次 run 最大 60.2 分钟（2026-12-16 取数），给 1.5x 预算；超时说明回归不是慢。
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
