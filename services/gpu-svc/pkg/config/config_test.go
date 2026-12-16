@@ -11,6 +11,8 @@ func clearEnv(t *testing.T) {
 		"GPU_SVC_HTTP_PORT", "GPU_SVC_SHUTDOWN_TIMEOUT", "OLLAMA_URL",
 		"GPU_SVC_OLLAMA_URL", "GPU_SVC_METRICS_INTERVAL",
 		"OTEL_EXPORTER_OTLP_ENDPOINT", "LOG_LEVEL",
+		"GPU_SVC_MYSQL_ENABLED", "GPU_SVC_MYSQL_ADDR", "GPU_SVC_MYSQL_USER",
+		"GPU_SVC_MYSQL_PASSWORD", "GPU_SVC_MYSQL_DATABASE", "GPU_SVC_MYSQL_TLS",
 	} {
 		t.Setenv(k, "")
 	}
@@ -24,6 +26,12 @@ func TestLoad_Defaults(t *testing.T) {
 		ShutdownTimeout: 10 * time.Second,
 		OllamaURL:       "http://localhost:11434",
 		MetricsInterval: 30 * time.Second,
+		MySQLEnabled:    false,
+		MySQLAddr:       "127.0.0.1:3306",
+		MySQLUser:       "root",
+		MySQLPassword:   "rootpass",
+		MySQLDatabase:   "opsmesh",
+		MySQLTLS:        "skip-verify",
 		OTelEndpoint:    "",
 		LogLevel:        "info",
 	}

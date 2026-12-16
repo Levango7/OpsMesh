@@ -26,6 +26,7 @@ import (
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/quota"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/scheduler"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/service"
+	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/store"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/workload"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/pkg/config"
 )
@@ -72,6 +73,30 @@ func main() {
 	}
 	qMgr := quota.NewManager(nil)
 	collector := metrics.NewCollector(nil)
+
+	// 持久化：GPU_SVC_MYSQL_ENABLED=true 时把节点/负载状态写入 MySQL，
+	// 重启后从数据库恢复；未配置时保持纯内存模式（历史行为）。
+	if cfg.MySQLEnabled {
+		dsn := fmt.Sprintf("%s:%s@tcp(%s)/%s?parseTime=true&tls=%s",
+			cfg.MySQLUser, cfg.MySQLPassword, cfg.MySQLAddr, cfg.MySQLDatabase, cfg.MySQLTLS)
+		gs, err := store.NewMySQLStore(dsn)
+		if err != nil {
+			lgr.Fatalf("Failed to open gpu-svc mysql: %v", err)
+		}
+		nodeMgr.SetStore(gs)
+		wlMgr.SetStore(gs)
+		if n, err := nodeMgr.Hydrate(); err != nil {
+			logx.Warn(context.Background(), "gpu node hydrate from mysql failed", "service", "gpu-svc", "error", err)
+		} else {
+			logx.Info(context.Background(), "gpu nodes hydrated from mysql", "service", "gpu-svc", "count", n)
+		}
+		if w, err := wlMgr.Hydrate(); err != nil {
+			logx.Warn(context.Background(), "gpu workloads hydrate from mysql failed", "service", "gpu-svc", "error", err)
+		} else {
+			logx.Info(context.Background(), "gpu workloads hydrated from mysql", "service", "gpu-svc", "count", w)
+		}
+		logx.Info(context.Background(), "gpu-svc MySQL persistence enabled", "service", "gpu-svc", "addr", cfg.MySQLAddr, "database", cfg.MySQLDatabase)
+	}
 
 	svc := service.NewService(nodeMgr, sched, wlMgr, oc, qMgr, collector)
 	// issue #98：按配置装配华为昇腾 NPU 采集器（npu-smi）。默认不启用；

@@ -20,6 +20,14 @@ var ErrWorkloadInvalid = errors.New("workload invalid")
 // ErrInvalidStateTransition is returned when an invalid status change is attempted.
 var ErrInvalidStateTransition = errors.New("invalid workload state transition")
 
+// Store 是负载持久化接口。生产实现见 services/gpu-svc/internal/store（GPUStore
+// 的负载子集）。nil = 纯内存模式（历史行为）。
+type Store interface {
+	CreateWorkload(w *models.Workload) (*models.Workload, error)
+	UpdateWorkload(w *models.Workload) error
+	ListWorkloads(status string) []*models.Workload
+}
+
 // validTransitions defines allowed status transitions.
 var validTransitions = map[models.WorkloadStatus][]models.WorkloadStatus{
 	models.WorkloadStatusPending:    {models.WorkloadStatusScheduling, models.WorkloadStatusRunning, models.WorkloadStatusCompleted, models.WorkloadStatusFailed, models.WorkloadStatusCancelled},
@@ -34,6 +42,7 @@ var validTransitions = map[models.WorkloadStatus][]models.WorkloadStatus{
 type Manager struct {
 	mu        sync.RWMutex
 	workloads map[string]*models.Workload
+	store     Store // nil = 纯内存模式（历史行为）
 	now       func() time.Time
 }
 
@@ -46,6 +55,40 @@ func NewManager(now func() time.Time) *Manager {
 		workloads: make(map[string]*models.Workload),
 		now:       now,
 	}
+}
+
+// SetStore 接入 MySQL 持久化。启用后所有状态变更写穿透到数据库，
+// 并在启动时通过 Hydrate 恢复。nil 保持纯内存模式。
+func (m *Manager) SetStore(s Store) {
+	m.mu.Lock()
+	m.store = s
+	m.mu.Unlock()
+}
+
+// Hydrate 从数据库恢复历史负载到内存。已存在的 ID 不覆盖。
+func (m *Manager) Hydrate() (int, error) {
+	m.mu.RLock()
+	s := m.store
+	m.mu.RUnlock()
+	if s == nil {
+		return 0, nil
+	}
+	wls := s.ListWorkloads("")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, wl := range wls {
+		if wl == nil || wl.ID == "" {
+			continue
+		}
+		if _, exists := m.workloads[wl.ID]; exists {
+			continue
+		}
+		cp := *wl
+		m.workloads[wl.ID] = &cp
+		n++
+	}
+	return n, nil
 }
 
 // Submit creates a new workload.
@@ -74,7 +117,20 @@ func (m *Manager) Submit(wl *models.Workload) error {
 
 	cp := *wl
 	m.workloads[wl.ID] = &cp
+	if err := m.persistLocked(&cp); err != nil {
+		return err
+	}
 	return nil
+}
+
+// persistLocked 在已持有写锁时写穿透。CreateWorkload 是 upsert
+// （INSERT ... ON DUPLICATE KEY UPDATE），新提交与后续更新都能落库。
+func (m *Manager) persistLocked(w *models.Workload) error {
+	if m.store == nil || w == nil {
+		return nil
+	}
+	_, err := m.store.CreateWorkload(w)
+	return err
 }
 
 // Get retrieves a workload by ID.
@@ -133,6 +189,9 @@ func (m *Manager) Update(wl *models.Workload) error {
 
 	cp := *wl
 	m.workloads[wl.ID] = &cp
+	if err := m.persistLocked(&cp); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -154,7 +213,7 @@ func (m *Manager) Cancel(id string) error {
 	wl.Status = models.WorkloadStatusCancelled
 	wl.UpdatedAt = now
 	wl.FinishedAt = &now
-	return nil
+	return m.persistLocked(wl)
 }
 
 // Scale updates the replicas count for a workload.
@@ -173,7 +232,7 @@ func (m *Manager) Scale(id string, replicas int) error {
 
 	wl.Replicas = replicas
 	wl.UpdatedAt = m.now()
-	return nil
+	return m.persistLocked(wl)
 }
 
 // AssignNode assigns a node to a workload (scheduling result).
@@ -195,7 +254,7 @@ func (m *Manager) AssignNode(id string, nodeIDs []string) error {
 	wl.Status = models.WorkloadStatusRunning
 	wl.UpdatedAt = now
 	wl.StartedAt = &now
-	return nil
+	return m.persistLocked(wl)
 }
 
 // MarkCompleted marks a workload as completed.
@@ -216,7 +275,7 @@ func (m *Manager) MarkCompleted(id string) error {
 	wl.Status = models.WorkloadStatusCompleted
 	wl.UpdatedAt = now
 	wl.FinishedAt = &now
-	return nil
+	return m.persistLocked(wl)
 }
 
 // MarkFailed marks a workload as failed with an error message.
@@ -238,7 +297,7 @@ func (m *Manager) MarkFailed(id, errMsg string) error {
 	wl.ErrorMsg = errMsg
 	wl.UpdatedAt = now
 	wl.FinishedAt = &now
-	return nil
+	return m.persistLocked(wl)
 }
 
 // GetRunningWorkloads returns all running workloads.

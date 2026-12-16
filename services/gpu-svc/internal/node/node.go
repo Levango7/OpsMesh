@@ -20,19 +20,19 @@ var ErrNodeAlreadyExists = errors.New("gpu node already exists")
 // ErrNodeInvalid is returned when node data is invalid.
 var ErrNodeInvalid = errors.New("gpu node invalid")
 
-// Store is the interface for node persistence.
+// Store 是节点持久化接口。生产实现见 services/gpu-svc/internal/store（GPUStore
+// 的节点子集）。nil = 纯内存模式（历史行为）。
 type Store interface {
-	CreateNode(*models.GPUNode) error
-	GetNode(id string) *models.GPUNode
-	ListNodes() []*models.GPUNode
-	UpdateNode(*models.GPUNode) error
-	DeleteNode(id string) error
+	UpsertNode(node *models.GPUNode) error
+	ListNodes(status string) []*models.GPUNode
+	DeleteNode(id string) bool
 }
 
 // Manager handles GPU node registration and lifecycle.
 type Manager struct {
 	mu    sync.RWMutex
 	nodes map[string]*models.GPUNode
+	store Store // nil = 纯内存模式（历史行为）
 	now   func() time.Time
 }
 
@@ -45,6 +45,41 @@ func NewManager(now func() time.Time) *Manager {
 		nodes: make(map[string]*models.GPUNode),
 		now:   now,
 	}
+}
+
+// SetStore 接入 MySQL 持久化。启用后所有状态变更写穿透到数据库，
+// 并在启动时通过 Hydrate 恢复。nil 保持纯内存模式。
+func (m *Manager) SetStore(s Store) {
+	m.mu.Lock()
+	m.store = s
+	m.mu.Unlock()
+}
+
+// Hydrate 从数据库恢复历史节点到内存。幂等：已存在的节点不覆盖
+// （注册流程仍会拒绝重复 ID）。返回恢复条数。
+func (m *Manager) Hydrate() (int, error) {
+	m.mu.RLock()
+	s := m.store
+	m.mu.RUnlock()
+	if s == nil {
+		return 0, nil
+	}
+	nodes := s.ListNodes("")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, nd := range nodes {
+		if nd == nil || nd.ID == "" {
+			continue
+		}
+		if _, exists := m.nodes[nd.ID]; exists {
+			continue
+		}
+		cp := *nd
+		m.nodes[nd.ID] = &cp
+		n++
+	}
+	return n, nil
 }
 
 // RealGPUs detects real GPUs on the machine using nvidia-smi.
@@ -118,7 +153,18 @@ func (m *Manager) Register(node *models.GPUNode) error {
 
 	cp := *node
 	m.nodes[node.ID] = &cp
+	if err := m.persistLocked(&cp); err != nil {
+		return err
+	}
 	return nil
+}
+
+// persistLocked 在已持有写锁时写穿透。UpsertNode 是 upsert，新注册与后续更新都能落库。
+func (m *Manager) persistLocked(n *models.GPUNode) error {
+	if m.store == nil || n == nil {
+		return nil
+	}
+	return m.store.UpsertNode(n)
 }
 
 // Get retrieves a node by ID.
@@ -165,6 +211,9 @@ func (m *Manager) Update(node *models.GPUNode) error {
 
 	cp := *node
 	m.nodes[node.ID] = &cp
+	if err := m.persistLocked(&cp); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -176,6 +225,9 @@ func (m *Manager) Unregister(id string) error {
 		return ErrNodeNotFound
 	}
 	delete(m.nodes, id)
+	if m.store != nil {
+		m.store.DeleteNode(id)
+	}
 	return nil
 }
 
@@ -188,7 +240,7 @@ func (m *Manager) UpdateHeartbeat(id string) error {
 		return ErrNodeNotFound
 	}
 	node.LastHeartbeat = m.now()
-	return nil
+	return m.persistLocked(node)
 }
 
 // GetHealth returns the health status of a node.
@@ -233,7 +285,7 @@ func (m *Manager) SetNodeStatus(id string, status models.NodeStatus) error {
 	}
 	node.Status = status
 	node.UpdatedAt = m.now()
-	return nil
+	return m.persistLocked(node)
 }
 
 // GetOnlineNodes returns all online nodes.
