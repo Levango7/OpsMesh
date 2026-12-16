@@ -1,5 +1,6 @@
 # Changelog
 
+- **task-svc 调度单权威（TD-60 #4 方案 A 收口）**：`TASK_SVC_OWNS_NEW_TASKS=true` 时控制面不再启动本地 `scheduleLoop`/`reclaimLoop`，定时派生与租约回收只由 task-svc 的 scheduler 执行，杜绝双引擎重复派生；新增 `internal/gates` 归属门禁（两条 loop 必须位于归属开关块内）与开关判定单测。默认行为不变。
 - **task-svc 事件权威接线（TD-60 #4 方案 A，第一步）**：新增服务间回灌端点 `POST /internal/v1/{events,audit}/ingest`（服务令牌、租户交叉校验、事件类型白名单；未配置密钥时 503）；task-svc 设置 `TASK_SVC_CONTROLPLANE_URL` 后由 `events.HTTPIngest` 回灌任务事件，`/api/v1/events` 能收到 task-svc 产生的任务状态，审计写入控制面同一条审计链；未设置时行为不变。
 本文件记录 OpsMesh 所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 

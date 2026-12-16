@@ -49,6 +49,14 @@ func envOrEmpty(k string) string {
 	return strings.TrimSpace(os.Getenv(k))
 }
 
+// taskOwnsNewTasks 任务归属是否已整体移交 task-svc（TASK_SVC_OWNS_NEW_TASKS=true）。
+// 启动期裁决用：归属移交后，定时派生与租约回收由 task-svc 自己的 scheduler 负责，
+// 控制面必须停掉本地两条 loop，否则两个引擎各派生一遍（TD-60 #4 方案 A 收口项）。
+func (s *Server) taskOwnsNewTasks() bool {
+	rt := s.cutoverRouter
+	return rt != nil && rt.TaskOwnsNewTasks()
+}
+
 // selfCheckCutoverRoster 启动/重载自检：名册条目数 + 逐条核对**本侧是否存在该账号**。
 // 本侧不存在 ⇒ 告警而不是阻断：名字可能是拼写错误（该查），也可能是迁移后本侧已清理（正常）。
 // 这一步是设计 §5「写入前必须校验」在本侧能做到的那一半——对侧存在性只有 auth-svc 能答。

@@ -592,11 +592,20 @@ func (s *Server) Start() error {
 			"port", s.httpPort,
 			"hint", "确保该端口仅对内网/反向代理开放、TLS 由上游终止；Cookie 已强制 Secure，浏览器直连明文端口会丢弃会话")
 	}
-	go s.reclaimLoop(ctx)               // 任务租约回收：周期复位失联 agent 的 running 任务（仅 leader）
+	// TD-60 #4 方案 A：任务归属移交后（TASK_SVC_OWNS_NEW_TASKS=true），定时派生与
+	// 租约回收由 task-svc 的 scheduler 负责（它自己的 store 与 leader 选主）。控制面
+	// 这两条 loop 只在仍拥有新任务时启动，避免双引擎各自派生/复位造成重复实例。
+	// 默认（env 未设置）行为不变。
+	if !s.taskOwnsNewTasks() {
+		go s.reclaimLoop(ctx)  // 任务租约回收：周期复位失联 agent 的 running 任务（仅 leader）
+		go s.scheduleLoop(ctx) // F4 定时/周期调度：周期派生到点模板任务的 pending 实例（仅 leader）
+	} else {
+		logx.Info(ctx, "任务归属已移交 task-svc：控制面本地定时派生/租约回收不启动",
+			"owned_by", "task-svc", "hint", "scheduler 见 services/task-svc/internal/scheduler")
+	}
 	go s.leaderLeaseLoop(ctx)           // 领导租约续期：SQL 模式下驱动 store.IsLeader()（仅 leader 循环门控依赖）
 	go s.instanceHeartbeatLoop(ctx)     // 控制面实例心跳：HA 多实例枚举（审计整改批次16）
 	go s.sseRedisSubscribeLoop(ctx)     // SSE 跨副本订阅：Redis Pub/Sub → 本实例 fan-out（ADR-2）
-	go s.scheduleLoop(ctx)              // F4 定时/周期调度：周期派生到点模板任务的 pending 实例（仅 leader）
 	go s.monitorTaskTimeouts(ctx)       // Wave 4-D：任务超时监控，超时 running 任务自动取消（仅 leader）
 	go s.archiveLoop(ctx)               // F5 离线超龄自动归档（仅 leader）
 	go s.auditMaintenanceLoop(ctx)      // P1-3 审计归档保留 + 哈希链自检（仅 leader）
