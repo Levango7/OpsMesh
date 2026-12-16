@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	alertv1 "github.com/Levango7/OpsMesh/services/alert-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/engine"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/escalation"
+	"github.com/Levango7/OpsMesh/services/alert-svc/internal/incident"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/notify"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/rpcauth"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/server"
@@ -82,6 +84,13 @@ func main() {
 	eng := engine.NewEngine(nil)
 
 	svc := service.NewService(eng, st)
+
+	// 事件面接线：告警触发后尽力而为转发到 incident-svc（与 PagerDuty 外发相互独立）。
+	// 未配置地址时保持旧行为（只落库 + 可选 PagerDuty），不引入隐式依赖。
+	if url := strings.TrimSpace(os.Getenv("ALERT_SVC_INCIDENT_URL")); url != "" {
+		svc.SetIncidentSink(incident.NewClient(url, 10*time.Second))
+		lgr.Info(context.Background(), "incident-svc alert forwarding enabled", "target", url)
+	}
 
 	var cb *circuit.Breaker
 	if cfg.PagerDutyEnabled {
