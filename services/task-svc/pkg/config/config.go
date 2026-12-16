@@ -49,6 +49,11 @@ type Config struct {
 	LeaderHolderID string `json:"leaderHolderID"`
 	// LeaderTTL 租约有效期。副本失联后其余副本等待该时长方可接管。
 	LeaderTTL time.Duration `json:"leaderTTL"`
+
+	// ControlplaneURL 控制面 HTTP 基地址（如 http://controlplane:8080）。
+	// 非空时启用事件/审计回灌（SSE 推送 + 审计落控制面同一链路）；
+	// 空=保持本地日志模式（开发/单机）。
+	ControlplaneURL string `json:"controlplaneURL"`
 }
 
 // Load returns a Config populated from environment variables with defaults.
@@ -71,6 +76,7 @@ func Load() *Config {
 		LeaderLeaseName:    getEnv("TASK_SVC_LEADER_LEASE", "task-svc-leader"),
 		LeaderHolderID:     getEnv("TASK_SVC_LEADER_HOLDER", getEnv("HOSTNAME", "task-svc-single")),
 		LeaderTTL:          getEnvDuration("TASK_SVC_LEADER_TTL", 15*time.Second),
+		ControlplaneURL:    getEnv("TASK_SVC_CONTROLPLANE_URL", ""),
 	}
 	// 审计整改批次2：选主默认值不再无条件 stub——SQL 形态默认走 mysql 真选主，
 	// 避免多副本部署忘记设置 TASK_SVC_LEADER_MODE 时重复调度（stub 的 IsLeader 恒 true）。

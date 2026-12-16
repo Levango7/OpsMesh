@@ -60,7 +60,6 @@ var authzWiringExempt = map[string]string{
 	"pkg/tenant.(Manager).QuotaMiddleware": "与 TD-97① 同源：配额中间件已写好，但用量/扣减的计量入口（RecordUsage 类）在生产代码里零调用点，接它等于接一个空转的账本",
 	"pkg/auth.AuthMiddleware":              "pkg/auth 整套服务间鉴权中间件无人接：该包实际只被 pkg/tenant/auth_bridge.go 与 task-svc 用 ValidateServiceToken 一个符号；接线属裁决单 #4 的 A/B 方案范围",
 	"pkg/auth.RequirePermission":           "同上——一个按权限名把关的 RBAC 中间件躺在 pkg 里，而真正的权限闸是 controlplane 的 requireProd；两份定义并存本身就是漂移风险，待 owner 裁「合并到 pkg/auth」还是「删除避免误用」",
-	"pkg/auth.ServiceAuthMiddleware":       "同 pkg/auth 其余两条：服务间 mTLS/token 的 HTTP 装配点无人用",
 }
 
 // authzWiredMustFind 是扫描面的对照拍：这些符号确实已接线，扫不到就说明特征或路径失效了。
@@ -69,6 +68,7 @@ var authzWiredMustFind = map[string]string{
 	"pkg/compress.Middleware":                                     "与鉴权无关但同为 *Middleware 命名，用来验证扫描与限定名统计没写坏",
 	"internal/aiops.(Handler).SetAuthorize":                       "本周刚接线的注入入口——它正是本门禁要防的那个缺陷",
 	"internal/controlplane/credentials.EnforceInitialCredentials": "首启凭据加固，已接线（device/controlplane 启动路径）",
+	"pkg/auth.ServiceAuthMiddleware":                              "服务间回灌端点 /internal/v1/{events,audit}/ingest 的鉴权闸（TD-60 #4 方案 A）",
 }
 
 type authzDef struct {
