@@ -249,10 +249,17 @@ func (e *Escalator) StartEscalation(alertID, policyID string) (*EscalationState,
 		return nil, fmt.Errorf("escalation: policy %s is disabled", policyID)
 	}
 
+	return e.startLocked(alertID, policy), nil
+}
+
+// startLocked records a brand-new active escalation for an alert. Caller must
+// hold e.mu. Shared by StartEscalation (explicit policy ID) and StartForAlert
+// (tenant-resolved policy) so the state shape can never drift between them.
+func (e *Escalator) startLocked(alertID string, policy *EscalationPolicy) *EscalationState {
 	state := &EscalationState{
 		ID:           escID(alertID),
 		AlertID:      alertID,
-		PolicyID:     policyID,
+		PolicyID:     policy.ID,
 		CurrentLevel: -1,
 		Status:       "active",
 		StartedAt:    e.now(),
@@ -260,7 +267,52 @@ func (e *Escalator) StartEscalation(alertID, policyID string) (*EscalationState,
 		ChannelsUsed: make(map[int][]string),
 	}
 	e.escalations[state.ID] = state
-	return state, nil
+	return state
+}
+
+// StartForAlert begins escalation tracking for a freshly fired alert, resolving
+// the escalation policy from the alert's tenant. This is the production entry
+// point: the alert-fire path calls it so a fired alert actually enters the state
+// machine that checkEscalations then advances (without it, e.escalations stays
+// empty and the background loop does nothing).
+//
+// Policy resolution is deliberately conservative because EscalationPolicy
+// carries only TenantID (no severity/label matcher):
+//   - 0 enabled policies for the tenant   -> (false, nil): nothing to escalate;
+//   - exactly 1 enabled policy             -> start it, (true, nil);
+//   - more than 1 enabled policy           -> (false, error): ambiguous, the
+//     caller logs instead of guessing which policy to apply.
+//
+// It is idempotent: re-firing the same alert ID returns (true, nil) without
+// resetting an already-active escalation.
+func (e *Escalator) StartForAlert(tenantID, alertID string) (bool, error) {
+	if alertID == "" {
+		return false, fmt.Errorf("escalation: alert ID is required")
+	}
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if state, ok := e.escalations[escID(alertID)]; ok && state.Status == "active" {
+		return true, nil
+	}
+
+	var match *EscalationPolicy
+	for _, p := range e.policies {
+		if p == nil || !p.Enabled || p.TenantID != tenantID {
+			continue
+		}
+		if match != nil {
+			return false, fmt.Errorf("escalation: tenant %q has multiple enabled policies; cannot choose one automatically", tenantID)
+		}
+		match = p
+	}
+	if match == nil {
+		return false, nil
+	}
+
+	e.startLocked(alertID, match)
+	return true, nil
 }
 
 // Acknowledge marks an escalation as acknowledged, stopping further escalation.
