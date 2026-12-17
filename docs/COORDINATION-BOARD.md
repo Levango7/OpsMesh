@@ -121,10 +121,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 LEAD: ?
 ACTIVE CLAIMS:
   docs/adr/2026-12-16-task-svc-event-authority.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  internal/aiops/levee_client.go,internal/aiops/levee_client_reload.go,internal/aiops/levee_client_reload_test.go,internal/config/config.go,internal/controlplane/server.go,internal/metrics/metrics.go,internal/metrics/app_gauges.go,internal/metrics/cert_gauge.go,internal/metrics/cert_gauge_test.go,docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md <- zcode  (ttl=24h by zcode)
   internal/controlplane/auth_cutover.go,internal/controlplane/server_lifecycle.go,internal/controlplane/task_ownership_test.go,internal/gates/task_ownership_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   internal/controlplane/internal_ingest.go,internal/controlplane/internal_ingest_test.go,internal/controlplane/server_lifecycle.go,services/task-svc/internal/events/http_ingest.go,services/task-svc/internal/events/http_ingest_test.go,services/task-svc/pkg/config/config.go,services/task-svc/cmd/task-svc/main.go,internal/gates/authz_wiring_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,docs/sse-protocol.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   operator/go.mod,services/alert-svc/go.mod,services/auth-svc/go.mod,services/config-svc/go.mod,services/device-svc/go.mod,services/gpu-svc/go.mod,services/log-svc/go.mod,services/tf-provider/go.mod,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/gpu-svc/internal/node/,services/gpu-svc/internal/workload/,services/gpu-svc/cmd/gpu-svc/main.go,services/gpu-svc/pkg/config/,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
 
 TASKS:
   (无)
