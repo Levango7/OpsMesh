@@ -20,7 +20,7 @@ type MySQLStore struct {
 
 // NewMySQLStore creates a new MySQLStore with the given DSN.
 func NewMySQLStore(dsn string) (*MySQLStore, error) {
-	db, err := sql.Open("mysql", dsn)
+	db, err := sql.Open("mysql", ensureParseTime(dsn))
 	if err != nil {
 		return nil, fmt.Errorf("failed to open mysql connection: %w", err)
 	}
