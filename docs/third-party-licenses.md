@@ -242,7 +242,7 @@ Apache-2.0 §4(d) 是**可机械核实**的义务（不是判断题）：再分�
 
 | 模块 | 版本 | 依赖类型 |
 |---|---|---|
-| `github.com/andybalholm/brotli` | v1.1.0 | 直接 |
+| `github.com/andybalholm/brotli` | v1.2.8 | 直接 |
 | `github.com/apapsch/go-jsonmerge/v2` | v2.0.0 | 间接 |
 | `github.com/apparentlymart/go-textseg/v15` | v15.0.0 | 间接 |
 | `github.com/beorn7/perks` | v1.0.1 | 间接 |
