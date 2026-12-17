@@ -1192,6 +1192,16 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	s.taskServiceClient = NewStubTaskServiceClient()
 	s.resultServiceClient = NewStubResultServiceClient()
 
+	if s.leveeClient != nil && s.metrics != nil {
+		s.leveeClient.SetExpiryObserver(s.metrics.SetLEVEEClientCertExpiry)
+	}
+	if s.leveeClient != nil {
+		// Started here rather than in the lifecycle loop so the rotation
+		// machinery is owned by the client construction path; <=0 is a no-op.
+		s.leveeClient.StartTLSReload(context.Background(),
+			time.Duration(s.cfg.AIOpsLEVEETLSReloadInterval)*time.Second)
+	}
+
 	return s, nil
 }
 

@@ -601,15 +601,16 @@ type Config struct {
 	AIOpsTimeout     int     // --aiops-timeout LLM 调用超时秒（默认 30；或 env OPSMESH_AIOPS_TIMEOUT）
 
 	// 高危 AI ChangeProposal 的 LEVEE 投递端（P0-3）。
-	AIOpsLEVEEEndpoint       string // --aiops-levee-endpoint（如 https://levee:8080；空=只持久入队不派发）
-	AIOpsLEVEEAPIToken       string // --aiops-levee-api-token（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN；mTLS 模式可空）
-	AIOpsLEVEETLSCert        string // --aiops-levee-tls-cert（mTLS 客户端证书路径）
-	AIOpsLEVEETLSKey         string // --aiops-levee-tls-key（mTLS 客户端私钥路径）
-	AIOpsLEVEETLSCA          string // --aiops-levee-tls-ca（校验 LEVEE 服务端证书的 CA；空=系统根）
-	AIOpsLEVEETimeout        int    // 单次投递超时秒（默认 15）
-	AIOpsLEVEEOutboxInterval int    // 派发轮询秒（默认 5）
-	AIOpsLEVEEMaxAttempts    int    // 最大投递次数（默认 8）
-	AIOpsLEVEEApprovers      string // 高危 workflow 中的 LEVEE 人工审批人（逗号分隔；空=不声明）
+	AIOpsLEVEEEndpoint          string // --aiops-levee-endpoint（如 https://levee:8080；空=只持久入队不派发）
+	AIOpsLEVEEAPIToken          string // --aiops-levee-api-token（推荐 env OPSMESH_AIOPS_LEVEE_API_TOKEN；mTLS 模式可空）
+	AIOpsLEVEETLSCert           string // --aiops-levee-tls-cert（mTLS 客户端证书路径）
+	AIOpsLEVEETLSKey            string // --aiops-levee-tls-key（mTLS 客户端私钥路径）
+	AIOpsLEVEETLSCA             string // --aiops-levee-tls-ca（校验 LEVEE 服务端证书的 CA；空=系统根）
+	AIOpsLEVEETLSReloadInterval int    // 客户端证书/CA 重新加载轮询秒（0=关闭；仅 TLS 模式生效）
+	AIOpsLEVEETimeout           int    // 单次投递超时秒（默认 15）
+	AIOpsLEVEEOutboxInterval    int    // 派发轮询秒（默认 5）
+	AIOpsLEVEEMaxAttempts       int    // 最大投递次数（默认 8）
+	AIOpsLEVEEApprovers         string // 高危 workflow 中的 LEVEE 人工审批人（逗号分隔；空=不声明）
 }
 
 // Load 解析 flag 并用环境变量兜底，返回 *Config。
@@ -835,6 +836,7 @@ func Load() *Config {
 	aiopsLEVEETLSCert := flag.String("aiops-levee-tls-cert", "", "LEVEE 提案投递 mTLS 客户端证书路径（须与 key 同时提供；或 env OPSMESH_AIOPS_LEVEE_TLS_CERT）")
 	aiopsLEVEETLSKey := flag.String("aiops-levee-tls-key", "", "LEVEE 提案投递 mTLS 客户端私钥路径（或 env OPSMESH_AIOPS_LEVEE_TLS_KEY）")
 	aiopsLEVEETLSCA := flag.String("aiops-levee-tls-ca", "", "校验 LEVEE 服务端证书的 CA 路径（空=系统根；或 env OPSMESH_AIOPS_LEVEE_TLS_CA）")
+	aiopsLEVEETLSReloadInterval := flag.Int("aiops-levee-tls-reload-interval", 0, "mTLS 客户端证书/CA 重新加载轮询秒（0=关闭；仅 TLS 模式生效；或 env OPSMESH_AIOPS_LEVEE_TLS_RELOAD_INTERVAL）")
 	aiopsLEVEETimeout := flag.Int("aiops-levee-timeout", 15, "单次 LEVEE 提案投递超时秒（默认 15）")
 	aiopsLEVEEOutboxInterval := flag.Int("aiops-levee-outbox-interval", 5, "LEVEE 提案 outbox 派发轮询秒（默认 5）")
 	aiopsLEVEEMaxAttempts := flag.Int("aiops-levee-max-attempts", 8, "LEVEE 提案最大投递次数（默认 8）")
@@ -1038,71 +1040,72 @@ func Load() *Config {
 			}
 			return out
 		}(),
-		TenantRateLimit:          valInt("tenant-rate-limit", *tenantRateLimit, "OPSMESH_TENANT_RATE_LIMIT"),
-		TrustGatewayHeaders:      valBool("trust-gateway-headers", *trustGatewayHeaders, "OPSMESH_TRUST_GATEWAY_HEADERS"),
-		CookieSecure:             valBool("cookie-secure", *cookieSecure, "OPSMESH_COOKIE_SECURE"),
-		AllowedOrigins:           val("allowed-origins", *allowedOrigins, "OPSMESH_ALLOWED_ORIGINS"),
-		SessionStore:             val("session-store", *sessionStore, "OPSMESH_SESSION_STORE"),
-		DeviceFPDeadline:         parseDeviceFPDeadline(val("device-fp-deadline", *deviceFPDeadline, "OPSMESH_DEVICE_FP_DEADLINE")),
-		OTELEndpoint:             val("otel-endpoint", *otelEndpoint, "OPSMESH_OTEL_ENDPOINT"),
-		OTELServiceName:          val("otel-service-name", *otelServiceName, "OPSMESH_OTEL_SERVICE_NAME"),
-		OTELStdout:               valBool("otel-stdout", *otelStdout, "OPSMESH_OTEL_STDOUT"),
-		CBFailureThreshold:       valInt("cb-failure-threshold", *cbFailureThreshold, "OPSMESH_CB_FAILURE_THRESHOLD"),
-		CBRecoveryTimeout:        valDur("cb-recovery-timeout", *cbRecoveryTimeout, "OPSMESH_CB_RECOVERY_TIMEOUT"),
-		CBHalfOpenMaxCalls:       valInt("cb-half-open-max-calls", *cbHalfOpenMaxCalls, "OPSMESH_CB_HALF_OPEN_MAX_CALLS"),
-		CBRateLimitPerSec:        valInt("cb-rate-limit-per-sec", *cbRateLimitPerSec, "OPSMESH_CB_RATE_LIMIT_PER_SEC"),
-		WebhookAllowPrivate:      valBool("webhook-allow-private", *webhookAllowPrivate, "OPSMESH_WEBHOOK_ALLOW_PRIVATE"),
-		ProvisionCIDRWhitelist:   val("provision-cidr-whitelist", *provisionCidrWhitelist, "OPSMESH_PROVISION_CIDR_WHITELIST"),
-		PluginManifest:           val("plugin-manifest", *pluginManifest, "OPSMESH_PLUGIN_MANIFEST"),
-		PluginAllowPrivate:       valBool("plugin-allow-private", *pluginAllowPrivate, "OPSMESH_PLUGIN_ALLOW_PRIVATE"),
-		InhibitRulesFile:         val("inhibit-rules-file", *inhibitRulesFile, "OPSMESH_INHIBIT_RULES_FILE"),
-		AnomalyDetection:         valBool("anomaly-detection", *anomalyDetection, "OPSMESH_ANOMALY_DETECTION"),
-		AnomalyWindowSize:        valInt("anomaly-window-size", *anomalyWindowSize, "OPSMESH_ANOMALY_WINDOW_SIZE"),
-		AnomalyThreshold:         valFloat64("anomaly-threshold", *anomalyThreshold, "OPSMESH_ANOMALY_THRESHOLD"),
-		LogPushEnabled:           valBool("log-push-enabled", *logPushEnabled, "OPSMESH_LOG_PUSH_ENABLED"),
-		LogPushFiles:             parseLogPushFiles(val("log-push-files", *logPushFiles, "OPSMESH_LOG_PUSH_FILES")),
-		LogPushPattern:           val("log-push-pattern", *logPushPattern, "OPSMESH_LOG_PUSH_PATTERN"),
-		LogPushEndpoint:          val("log-push-endpoint", *logPushEndpoint, "OPSMESH_LOG_PUSH_ENDPOINT"),
-		LogPushBackend:           val("log-push-backend", *logPushBackend, "OPSMESH_LOG_PUSH_BACKEND"),
-		LogLevel:                 val("log-level", *logLevel, "OPSMESH_LOG_LEVEL"),
-		DebugPprof:               valBool("debug-pprof", *debugPprof, "OPSMESH_DEBUG_PPROF"),
-		MetricsCacheTTL:          valDur("metrics-cache-ttl", *metricsCacheTTL, "OPSMESH_METRICS_CACHE_TTL"),
-		QuotaEnabled:             valBool("quota-enabled", *quotaEnabled, "OPSMESH_QUOTA_ENABLED"),
-		QuotaMaxDevices:          valInt("quota-max-devices", *quotaMaxDevices, "OPSMESH_QUOTA_MAX_DEVICES"),
-		QuotaMaxTasks:            valInt("quota-max-tasks", *quotaMaxTasks, "OPSMESH_QUOTA_MAX_TASKS"),
-		QuotaMaxAlerts:           valInt("quota-max-alerts", *quotaMaxAlerts, "OPSMESH_QUOTA_MAX_ALERTS"),
-		AllowStubStores:          valBool("allow-stub-stores", *allowStubStores, "OPSMESH_ALLOW_STUB_STORES"),
-		AllowInsecureStore:       valBool("allow-insecure-store", *allowInsecureStore, "OPSMESH_ALLOW_INSECURE_STORE"),
-		AIGatewayProviders:       val("ai-gateway-providers", *aiGatewayProviders, "OPSMESH_AI_GATEWAY_PROVIDERS"),
-		AIGatewayEmbedProvider:   val("ai-gateway-embed-provider", *aiGatewayEmbedProvider, "OPSMESH_AI_GATEWAY_EMBED_PROVIDER"),
-		AIOpsEnabled:             valBool("aiops-enabled", *aiopsEnabled, "OPSMESH_AIOPS_ENABLED"),
-		AIOpsProvider:            val("aiops-provider", *aiopsProvider, "OPSMESH_AIOPS_PROVIDER"),
-		AIOpsModel:               val("aiops-model", *aiopsModel, "OPSMESH_AIOPS_MODEL"),
-		AIOpsBaseURL:             val("aiops-base-url", *aiopsBaseURL, "OPSMESH_AIOPS_BASE_URL"),
-		AIOpsAPIKey:              val("aiops-api-key", *aiopsAPIKey, "OPSMESH_AIOPS_API_KEY"),
-		AIOpsTemperature:         valFloat64("aiops-temperature", *aiopsTemperature, "OPSMESH_AIOPS_TEMPERATURE"),
-		AIOpsMaxTokens:           valInt("aiops-max-tokens", *aiopsMaxTokens, "OPSMESH_AIOPS_MAX_TOKENS"),
-		AIOpsTimeout:             valInt("aiops-timeout", *aiopsTimeout, "OPSMESH_AIOPS_TIMEOUT"),
-		AIOpsLEVEEEndpoint:       val("aiops-levee-endpoint", *aiopsLEVEEEndpoint, "OPSMESH_AIOPS_LEVEE_ENDPOINT"),
-		AIOpsLEVEEAPIToken:       val("aiops-levee-api-token", *aiopsLEVEEAPIToken, "OPSMESH_AIOPS_LEVEE_API_TOKEN"),
-		AIOpsLEVEETLSCert:        val("aiops-levee-tls-cert", *aiopsLEVEETLSCert, "OPSMESH_AIOPS_LEVEE_TLS_CERT"),
-		AIOpsLEVEETLSKey:         val("aiops-levee-tls-key", *aiopsLEVEETLSKey, "OPSMESH_AIOPS_LEVEE_TLS_KEY"),
-		AIOpsLEVEETLSCA:          val("aiops-levee-tls-ca", *aiopsLEVEETLSCA, "OPSMESH_AIOPS_LEVEE_TLS_CA"),
-		AIOpsLEVEETimeout:        valInt("aiops-levee-timeout", *aiopsLEVEETimeout, "OPSMESH_AIOPS_LEVEE_TIMEOUT"),
-		AIOpsLEVEEOutboxInterval: valInt("aiops-levee-outbox-interval", *aiopsLEVEEOutboxInterval, "OPSMESH_AIOPS_LEVEE_OUTBOX_INTERVAL"),
-		AIOpsLEVEEMaxAttempts:    valInt("aiops-levee-max-attempts", *aiopsLEVEEMaxAttempts, "OPSMESH_AIOPS_LEVEE_MAX_ATTEMPTS"),
-		AIOpsLEVEEApprovers:      val("aiops-levee-approvers", *aiopsLEVEEApprovers, "OPSMESH_AIOPS_LEVEE_APPROVERS"),
-		AutomationEvalInterval:   valDur("automation-eval-interval", *automationEvalInterval, "OPSMESH_AUTOMATION_EVAL_INTERVAL"),
-		ABACShadow:               valBool("abac-shadow", *abacShadow, "OPSMESH_ABAC_SHADOW"),
-		ABACEnforce:              parseABACEnforceEntries(val("abac-enforce", *abacEnforce, "OPSMESH_ABAC_ENFORCE"), abacEnforcePresetName),
-		ABACEnforcePreset:        abacEnforcePresetName,
-		ABACBundleSigningKey:     val("abac-bundle-signing-key", *abacBundleSigningKey, "OPSMESH_ABAC_BUNDLE_SIGNING_KEY"),
-		ABACBundleKeyID:          val("abac-bundle-key-id", *abacBundleKeyID, "OPSMESH_ABAC_BUNDLE_KEY_ID"),
-		ABACBundleTTL:            valDur("abac-bundle-ttl", *abacBundleTTL, "OPSMESH_ABAC_BUNDLE_TTL"),
-		ABACDecisionRetention:    valDur("abac-decision-retention", *abacDecisionRetention, "OPSMESH_ABAC_DECISION_RETENTION"),
-		ABACBundleEnabled:        valBool("abac-bundle-enabled", *abacBundleEnabled, "OPSMESH_ABAC_BUNDLE_ENABLED"),
-		ABACBundlePublicKeys:     parseABACBundlePublicKeys(val("abac-bundle-public-keys", *abacBundlePublicKeys, "OPSMESH_ABAC_BUNDLE_PUBLIC_KEYS")),
-		ABACBundleCachePath:      val("abac-bundle-cache-path", *abacBundleCachePath, "OPSMESH_ABAC_BUNDLE_CACHE_PATH"),
+		TenantRateLimit:             valInt("tenant-rate-limit", *tenantRateLimit, "OPSMESH_TENANT_RATE_LIMIT"),
+		TrustGatewayHeaders:         valBool("trust-gateway-headers", *trustGatewayHeaders, "OPSMESH_TRUST_GATEWAY_HEADERS"),
+		CookieSecure:                valBool("cookie-secure", *cookieSecure, "OPSMESH_COOKIE_SECURE"),
+		AllowedOrigins:              val("allowed-origins", *allowedOrigins, "OPSMESH_ALLOWED_ORIGINS"),
+		SessionStore:                val("session-store", *sessionStore, "OPSMESH_SESSION_STORE"),
+		DeviceFPDeadline:            parseDeviceFPDeadline(val("device-fp-deadline", *deviceFPDeadline, "OPSMESH_DEVICE_FP_DEADLINE")),
+		OTELEndpoint:                val("otel-endpoint", *otelEndpoint, "OPSMESH_OTEL_ENDPOINT"),
+		OTELServiceName:             val("otel-service-name", *otelServiceName, "OPSMESH_OTEL_SERVICE_NAME"),
+		OTELStdout:                  valBool("otel-stdout", *otelStdout, "OPSMESH_OTEL_STDOUT"),
+		CBFailureThreshold:          valInt("cb-failure-threshold", *cbFailureThreshold, "OPSMESH_CB_FAILURE_THRESHOLD"),
+		CBRecoveryTimeout:           valDur("cb-recovery-timeout", *cbRecoveryTimeout, "OPSMESH_CB_RECOVERY_TIMEOUT"),
+		CBHalfOpenMaxCalls:          valInt("cb-half-open-max-calls", *cbHalfOpenMaxCalls, "OPSMESH_CB_HALF_OPEN_MAX_CALLS"),
+		CBRateLimitPerSec:           valInt("cb-rate-limit-per-sec", *cbRateLimitPerSec, "OPSMESH_CB_RATE_LIMIT_PER_SEC"),
+		WebhookAllowPrivate:         valBool("webhook-allow-private", *webhookAllowPrivate, "OPSMESH_WEBHOOK_ALLOW_PRIVATE"),
+		ProvisionCIDRWhitelist:      val("provision-cidr-whitelist", *provisionCidrWhitelist, "OPSMESH_PROVISION_CIDR_WHITELIST"),
+		PluginManifest:              val("plugin-manifest", *pluginManifest, "OPSMESH_PLUGIN_MANIFEST"),
+		PluginAllowPrivate:          valBool("plugin-allow-private", *pluginAllowPrivate, "OPSMESH_PLUGIN_ALLOW_PRIVATE"),
+		InhibitRulesFile:            val("inhibit-rules-file", *inhibitRulesFile, "OPSMESH_INHIBIT_RULES_FILE"),
+		AnomalyDetection:            valBool("anomaly-detection", *anomalyDetection, "OPSMESH_ANOMALY_DETECTION"),
+		AnomalyWindowSize:           valInt("anomaly-window-size", *anomalyWindowSize, "OPSMESH_ANOMALY_WINDOW_SIZE"),
+		AnomalyThreshold:            valFloat64("anomaly-threshold", *anomalyThreshold, "OPSMESH_ANOMALY_THRESHOLD"),
+		LogPushEnabled:              valBool("log-push-enabled", *logPushEnabled, "OPSMESH_LOG_PUSH_ENABLED"),
+		LogPushFiles:                parseLogPushFiles(val("log-push-files", *logPushFiles, "OPSMESH_LOG_PUSH_FILES")),
+		LogPushPattern:              val("log-push-pattern", *logPushPattern, "OPSMESH_LOG_PUSH_PATTERN"),
+		LogPushEndpoint:             val("log-push-endpoint", *logPushEndpoint, "OPSMESH_LOG_PUSH_ENDPOINT"),
+		LogPushBackend:              val("log-push-backend", *logPushBackend, "OPSMESH_LOG_PUSH_BACKEND"),
+		LogLevel:                    val("log-level", *logLevel, "OPSMESH_LOG_LEVEL"),
+		DebugPprof:                  valBool("debug-pprof", *debugPprof, "OPSMESH_DEBUG_PPROF"),
+		MetricsCacheTTL:             valDur("metrics-cache-ttl", *metricsCacheTTL, "OPSMESH_METRICS_CACHE_TTL"),
+		QuotaEnabled:                valBool("quota-enabled", *quotaEnabled, "OPSMESH_QUOTA_ENABLED"),
+		QuotaMaxDevices:             valInt("quota-max-devices", *quotaMaxDevices, "OPSMESH_QUOTA_MAX_DEVICES"),
+		QuotaMaxTasks:               valInt("quota-max-tasks", *quotaMaxTasks, "OPSMESH_QUOTA_MAX_TASKS"),
+		QuotaMaxAlerts:              valInt("quota-max-alerts", *quotaMaxAlerts, "OPSMESH_QUOTA_MAX_ALERTS"),
+		AllowStubStores:             valBool("allow-stub-stores", *allowStubStores, "OPSMESH_ALLOW_STUB_STORES"),
+		AllowInsecureStore:          valBool("allow-insecure-store", *allowInsecureStore, "OPSMESH_ALLOW_INSECURE_STORE"),
+		AIGatewayProviders:          val("ai-gateway-providers", *aiGatewayProviders, "OPSMESH_AI_GATEWAY_PROVIDERS"),
+		AIGatewayEmbedProvider:      val("ai-gateway-embed-provider", *aiGatewayEmbedProvider, "OPSMESH_AI_GATEWAY_EMBED_PROVIDER"),
+		AIOpsEnabled:                valBool("aiops-enabled", *aiopsEnabled, "OPSMESH_AIOPS_ENABLED"),
+		AIOpsProvider:               val("aiops-provider", *aiopsProvider, "OPSMESH_AIOPS_PROVIDER"),
+		AIOpsModel:                  val("aiops-model", *aiopsModel, "OPSMESH_AIOPS_MODEL"),
+		AIOpsBaseURL:                val("aiops-base-url", *aiopsBaseURL, "OPSMESH_AIOPS_BASE_URL"),
+		AIOpsAPIKey:                 val("aiops-api-key", *aiopsAPIKey, "OPSMESH_AIOPS_API_KEY"),
+		AIOpsTemperature:            valFloat64("aiops-temperature", *aiopsTemperature, "OPSMESH_AIOPS_TEMPERATURE"),
+		AIOpsMaxTokens:              valInt("aiops-max-tokens", *aiopsMaxTokens, "OPSMESH_AIOPS_MAX_TOKENS"),
+		AIOpsTimeout:                valInt("aiops-timeout", *aiopsTimeout, "OPSMESH_AIOPS_TIMEOUT"),
+		AIOpsLEVEEEndpoint:          val("aiops-levee-endpoint", *aiopsLEVEEEndpoint, "OPSMESH_AIOPS_LEVEE_ENDPOINT"),
+		AIOpsLEVEEAPIToken:          val("aiops-levee-api-token", *aiopsLEVEEAPIToken, "OPSMESH_AIOPS_LEVEE_API_TOKEN"),
+		AIOpsLEVEETLSCert:           val("aiops-levee-tls-cert", *aiopsLEVEETLSCert, "OPSMESH_AIOPS_LEVEE_TLS_CERT"),
+		AIOpsLEVEETLSKey:            val("aiops-levee-tls-key", *aiopsLEVEETLSKey, "OPSMESH_AIOPS_LEVEE_TLS_KEY"),
+		AIOpsLEVEETLSCA:             val("aiops-levee-tls-ca", *aiopsLEVEETLSCA, "OPSMESH_AIOPS_LEVEE_TLS_CA"),
+		AIOpsLEVEETLSReloadInterval: valInt("aiops-levee-tls-reload-interval", *aiopsLEVEETLSReloadInterval, "OPSMESH_AIOPS_LEVEE_TLS_RELOAD_INTERVAL"),
+		AIOpsLEVEETimeout:           valInt("aiops-levee-timeout", *aiopsLEVEETimeout, "OPSMESH_AIOPS_LEVEE_TIMEOUT"),
+		AIOpsLEVEEOutboxInterval:    valInt("aiops-levee-outbox-interval", *aiopsLEVEEOutboxInterval, "OPSMESH_AIOPS_LEVEE_OUTBOX_INTERVAL"),
+		AIOpsLEVEEMaxAttempts:       valInt("aiops-levee-max-attempts", *aiopsLEVEEMaxAttempts, "OPSMESH_AIOPS_LEVEE_MAX_ATTEMPTS"),
+		AIOpsLEVEEApprovers:         val("aiops-levee-approvers", *aiopsLEVEEApprovers, "OPSMESH_AIOPS_LEVEE_APPROVERS"),
+		AutomationEvalInterval:      valDur("automation-eval-interval", *automationEvalInterval, "OPSMESH_AUTOMATION_EVAL_INTERVAL"),
+		ABACShadow:                  valBool("abac-shadow", *abacShadow, "OPSMESH_ABAC_SHADOW"),
+		ABACEnforce:                 parseABACEnforceEntries(val("abac-enforce", *abacEnforce, "OPSMESH_ABAC_ENFORCE"), abacEnforcePresetName),
+		ABACEnforcePreset:           abacEnforcePresetName,
+		ABACBundleSigningKey:        val("abac-bundle-signing-key", *abacBundleSigningKey, "OPSMESH_ABAC_BUNDLE_SIGNING_KEY"),
+		ABACBundleKeyID:             val("abac-bundle-key-id", *abacBundleKeyID, "OPSMESH_ABAC_BUNDLE_KEY_ID"),
+		ABACBundleTTL:               valDur("abac-bundle-ttl", *abacBundleTTL, "OPSMESH_ABAC_BUNDLE_TTL"),
+		ABACDecisionRetention:       valDur("abac-decision-retention", *abacDecisionRetention, "OPSMESH_ABAC_DECISION_RETENTION"),
+		ABACBundleEnabled:           valBool("abac-bundle-enabled", *abacBundleEnabled, "OPSMESH_ABAC_BUNDLE_ENABLED"),
+		ABACBundlePublicKeys:        parseABACBundlePublicKeys(val("abac-bundle-public-keys", *abacBundlePublicKeys, "OPSMESH_ABAC_BUNDLE_PUBLIC_KEYS")),
+		ABACBundleCachePath:         val("abac-bundle-cache-path", *abacBundleCachePath, "OPSMESH_ABAC_BUNDLE_CACHE_PATH"),
 		ABACBundleRefreshInterval: valDur("abac-bundle-refresh-interval", *abacBundleRefreshInterval,
 			"OPSMESH_ABAC_BUNDLE_REFRESH_INTERVAL"),
 		ABACBundleBaseURL:  val("abac-bundle-base-url", *abacBundleBaseURL, "OPSMESH_ABAC_BUNDLE_BASE_URL"),

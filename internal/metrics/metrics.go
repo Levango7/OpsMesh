@@ -68,6 +68,9 @@ type M struct {
 	devicesOffline int64
 	alertsActive   int64
 	ticketsOpen    int64
+	// leveeClientCertExpiry 是 OpsMesh→LEVEE 客户端证书的 NotAfter（Unix 秒）；
+	// 0=未配置 mTLS。作为 gauge 暴露，供证书到期告警直接使用。
+	leveeClientCertExpiry int64
 	// TD-66 P3：API 网关路由级时序（每实例一份——包级 map 会让不同 M 实例/测试
 	// 互相污染，间隔期断言读到别人的计数）。
 	gatewayReqs map[string]int64   // "route|tenant|status" -> count

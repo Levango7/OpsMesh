@@ -86,5 +86,6 @@ func (m *M) appendAppGaugeMetrics(b []byte) []byte {
 	b = append(b, "# HELP opsmesh_store_write_failures_total 存储层被吞掉的写/读错误累计数（Store 接口不返回 error，失败仅经此序列可见）\n"...)
 	b = append(b, "# TYPE opsmesh_store_write_failures_total counter\n"...)
 	b = append(b, fmt.Sprintf("opsmesh_store_write_failures_total %d\n", m.storeFailures)...)
+	b = m.appendCertGauge(b)
 	return b
 }
