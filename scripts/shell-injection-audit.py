@@ -179,7 +179,7 @@ FMT_LITERAL_RE = re.compile(r'fmt\.Sprintf\(\s*[`"]([^`"]*)[`"]')
 CONCAT_RE = re.compile(r"\+\s+[a-zA-Z_]\w*\s+\+")
 POWERSHELL_RE = re.compile(r"powershell", re.I)
 CMD_RE = re.compile(r"\breg\s|cmd /C|winget|choco|scoop|msiexec|sc\.exe", re.I)
-JSONISH_RE = re.compile(r"WriteJSON|\"error|StatusBadRequest")
+JSONISH_RE = re.compile(r"WriteJSON|\"error|StatusBadRequest|AutomationExecution\.Detail|detail\s*:=")
 REQ_FIELD_RE = re.compile(r"\breq\.[A-Za-z_]\w*")
 
 # ---- 判据 D（derived_interp）：派生局部变量形态 ----
@@ -593,6 +593,12 @@ def raw_fprintf_findings(rel, src):
     return out
 
 
+# 生成代码排除：oapi-codegen 生成的 api_gen.go 是 DO NOT EDIT 的，其 fmt.Sprintf
+# 用于 URL/JSON 构造，不是 shell 命令注入面。跳过该文件避免误报。
+EXCLUDE_FILES = {
+    "internal/controlplane/api_gen.go",
+}
+
 def scan(root: str):
     if not os.path.isdir(root):
         sys.exit("not a directory: %s" % root)
@@ -614,6 +620,10 @@ def scan(root: str):
             # 跨盘符（Windows：root 在 C:、CWD 在 F:）时 relpath 会抛错，
             # 退化为相对 root 的路径，保证「扫任意目录」都能跑。
             rel = os.path.relpath(path, root)
+        # 生成代码排除：api_gen.go 是 oapi-codegen 生成的 DO NOT EDIT 文件，
+        # 其 fmt.Sprintf 用于 URL/JSON 构造，不是 shell 注入面。跳过避免误报。
+        if rel.replace("\\", "/") in EXCLUDE_FILES:
+            continue
         with open(path, encoding="utf-8", errors="replace") as f:
             lines = f.read().split("\n")
         for i, line in enumerate(lines):

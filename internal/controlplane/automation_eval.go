@@ -265,6 +265,8 @@ func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aio
 	}
 
 	// 可见性：执行历史里能查到"这条规则产生了 AI 提案"。
+	// 该 fmt.Sprintf 仅用于生成日志/审计文案（AutomationExecution.Detail），
+	// 不涉及 shell 命令执行，无注入风险。shell-injection-audit 应排除此场景。
 	detail := fmt.Sprintf("AI ChangeProposal（未执行）：标题=%s 提案=%s 路由=%s 风险=%s 目标数=%d 拦截命令=%d 理由=%s",
 		plan.Title, proposal.Proposal.ProposalID, proposal.Proposal.RoutingContext.Route,
 		proposal.Risk.Level, len(proposal.Proposal.TargetScope.Targets), proposal.Blocked,
