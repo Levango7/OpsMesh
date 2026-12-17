@@ -37,6 +37,14 @@ type IncidentSink interface {
 	IngestAlert(ctx context.Context, a *store.Alert) error
 }
 
+// EscalationStarter begins escalation tracking for a freshly fired alert.
+// Abstracted so the service does not depend on the escalation package and stays
+// unit-testable. The alert path treats it as best-effort: a failure (including
+// an ambiguous tenant with several policies) never fails the evaluation itself.
+type EscalationStarter interface {
+	StartForAlert(tenantID, alertID string) (bool, error)
+}
+
 // Service implements the alert service business logic.
 type Service struct {
 	engine       *engine.Engine
@@ -44,6 +52,7 @@ type Service struct {
 	notifier     notify.Notifier
 	breaker      *circuit.Breaker
 	incidentSink IncidentSink
+	escalator    EscalationStarter
 }
 
 // NewService creates a new Service.
@@ -63,6 +72,13 @@ func (s *Service) SetNotifier(n notify.Notifier) {
 // best-effort forwarded to it; failures never fail the evaluation itself.
 func (s *Service) SetIncidentSink(sink IncidentSink) {
 	s.incidentSink = sink
+}
+
+// SetEscalationStarter wires the escalation engine (optional). When set, every
+// fired alert is offered to it so escalation tracking begins; failures never
+// fail the evaluation (mirrors the incident-sink pattern).
+func (s *Service) SetEscalationStarter(es EscalationStarter) {
+	s.escalator = es
 }
 
 // SetCircuitBreaker sets the circuit breaker for notifications (optional).
@@ -239,6 +255,17 @@ func (s *Service) Evaluate(ctx context.Context, req *alertv1.EvaluateRequest) (*
 			Metric:    ev.Metric,
 			CreatedAt: ev.FiredAt,
 		})
+
+		// 进入升级状态机：告警已落库，按租户启用策略开始升级跟踪；失败（含多策略歧义）
+		// 只记指标+日志，绝不影响评估本身——与 incident 转发、外发通知同一条原则。
+		if s.escalator != nil {
+			if started, err := s.escalator.StartForAlert(ev.TenantID, alert.Id); err != nil {
+				logx.Warn(ctx, "[alert-svc] 启动升级失败",
+					"service", "alert-svc", "alertID", alert.Id, "tenantID", ev.TenantID, "err", err)
+			} else if started {
+				metrics.AddBusinessMetric("alert_escalations_started", 1, map[string]string{"tenant_id": ev.TenantID})
+			}
+		}
 
 		// 旁路转发到事件面（incident-svc）：尽力而为，失败只记指标+日志，绝不影响评估本身。
 		if s.incidentSink != nil {

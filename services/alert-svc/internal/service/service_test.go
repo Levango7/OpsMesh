@@ -410,3 +410,63 @@ func TestSilenceAlert(t *testing.T) {
 		t.Fatalf("SilenceAlert failed: %v", err)
 	}
 }
+
+// fakeEscalationStarter records StartForAlert calls so the test can assert that
+// a fired alert actually enters the escalation state machine.
+type fakeEscalationStarter struct {
+	tenants []string
+	alerts  []string
+}
+
+func (f *fakeEscalationStarter) StartForAlert(tenantID, alertID string) (bool, error) {
+	f.tenants = append(f.tenants, tenantID)
+	f.alerts = append(f.alerts, alertID)
+	return true, nil
+}
+
+// TestEvaluateStartsEscalation 钉住生产接线：触发告警必须交给升级引擎（修前
+// StartEscalation 全仓零调用，告警永不升级）；不触发时不得调用。
+func TestEvaluateStartsEscalation(t *testing.T) {
+	svc := newTestService()
+	ctx := context.Background()
+	fs := &fakeEscalationStarter{}
+	svc.SetEscalationStarter(fs)
+
+	if _, err := svc.CreateRule(ctx, &alertv1.CreateRuleRequest{Rule: &alertv1.AlertRule{
+		Name: "High CPU", TenantId: "tenant-1", Metric: "cpu_usage",
+		Op: ">", Threshold: 80, Severity: "critical", Enabled: true,
+	}}); err != nil {
+		t.Fatalf("CreateRule failed: %v", err)
+	}
+
+	resp, err := svc.Evaluate(ctx, &alertv1.EvaluateRequest{
+		TenantId: "tenant-1", DeviceId: "device-1",
+		Metrics: map[string]float64{"cpu_usage": 95},
+	})
+	if err != nil {
+		t.Fatalf("Evaluate failed: %v", err)
+	}
+	if len(resp.GetAlerts()) != 1 {
+		t.Fatalf("95 > 80 应触发 1 条告警，实际 %d", len(resp.GetAlerts()))
+	}
+	if len(fs.alerts) != 1 {
+		t.Fatalf("每条触发告警应进入升级，实际调用 %d 次", len(fs.alerts))
+	}
+	if got, want := fs.alerts[0], resp.GetAlerts()[0].GetId(); got != want {
+		t.Fatalf("升级入参 alertID=%q，want %q", got, want)
+	}
+	if fs.tenants[0] != "tenant-1" {
+		t.Fatalf("升级入参 tenantID=%q，want tenant-1", fs.tenants[0])
+	}
+
+	// 不触发时（读数低于阈值）不得启动升级。
+	if _, err := svc.Evaluate(ctx, &alertv1.EvaluateRequest{
+		TenantId: "tenant-1", DeviceId: "device-2",
+		Metrics: map[string]float64{"cpu_usage": 50},
+	}); err != nil {
+		t.Fatalf("Evaluate(50) failed: %v", err)
+	}
+	if len(fs.alerts) != 1 {
+		t.Fatalf("未触发告警不应启动升级，累计调用 %d 次", len(fs.alerts))
+	}
+}

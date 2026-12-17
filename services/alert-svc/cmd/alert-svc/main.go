@@ -93,9 +93,11 @@ func main() {
 	}
 
 	var cb *circuit.Breaker
+	var pdNotifier notify.Notifier
 	if cfg.PagerDutyEnabled {
 		pdClient := notify.NewPagerDutyClient(cfg.PagerDutyRoutingKey, cfg.PagerDutyAPIURL, 10*time.Second, false)
 		cb = circuit.New("pagerduty", 5, 30*time.Second)
+		pdNotifier = pdClient
 		svc.SetNotifier(pdClient)
 		svc.SetCircuitBreaker(cb)
 		// 通道已启用 ⇒ 先把失败计数的两条序列登记成 0，让"第一次失败"就能被 increase() 看见。
@@ -108,6 +110,31 @@ func main() {
 
 	esc := escalation.NewEscalator()
 	escHandler := server.NewEscalationHandler(esc)
+
+	// 升级引擎接线：告警触发（Evaluate）时进入升级状态机——修前 StartEscalation 全仓零调用，
+	// 后台 checkEscalations 遍历的 e.escalations 恒空，P1「未确认→升级上级」实际从不工作。
+	// 外部通道（PagerDuty）启用时把每个升级级别经 TriggerEvent 外发；未启用则只推进状态不发。
+	svc.SetEscalationStarter(esc)
+	if pdNotifier != nil {
+		esc.SetNotificationFunc(func(alertID string, level int, channels []string) error {
+			if !channelsInclude(channels, "pagerduty") {
+				// 该级别不要求 PagerDuty（或要求尚未实现的通道）：只推进状态，不外发。
+				return nil
+			}
+			source, summary, severity := "", fmt.Sprintf("alert %s escalated to level %d", alertID, level), "warning"
+			if a := st.Alert(alertID); a != nil {
+				source = a.DeviceID
+				summary = fmt.Sprintf("[升级 L%d] %s", level, a.Message)
+				if a.Severity != "" {
+					severity = a.Severity
+				}
+			}
+			return pdNotifier.TriggerEvent(source, summary, severity, alertID, map[string]interface{}{
+				"escalation_level": level,
+				"channels":         channels,
+			})
+		})
+	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	esc.Start(ctx)
@@ -248,4 +275,19 @@ func maskRoutingKey(key string) string {
 		return "****"
 	}
 	return key[:4] + "..." + key[len(key)-4:]
+}
+
+// channelsInclude reports whether an escalation level targets the given channel.
+// An empty channel list is treated as "use the sole configured external
+// channel" so a level that does not name channels is not silently dropped.
+func channelsInclude(channels []string, want string) bool {
+	if len(channels) == 0 {
+		return true
+	}
+	for _, c := range channels {
+		if strings.EqualFold(c, want) {
+			return true
+		}
+	}
+	return false
 }

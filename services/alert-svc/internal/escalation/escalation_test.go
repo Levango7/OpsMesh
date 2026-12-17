@@ -488,3 +488,81 @@ func TestEscalatorResolveNotFound(t *testing.T) {
 		t.Error("expected error resolving non-existent escalation")
 	}
 }
+
+// TestStartForAlertSinglePolicy 钉住生产入口：告警触发时按租户唯一启用策略进入
+// 升级状态机（修前 StartEscalation 全仓零调用，escalations 恒空、后台循环空转）。
+func TestStartForAlertSinglePolicy(t *testing.T) {
+	e := NewEscalator()
+	_ = e.AddPolicy(&EscalationPolicy{
+		ID: "p1", TenantID: "tenant-1", Enabled: true,
+		Levels: []EscalationLevel{{Level: 0, Timeout: time.Minute, Channels: []string{"pagerduty"}}},
+	})
+
+	started, err := e.StartForAlert("tenant-1", "alert-1")
+	if err != nil {
+		t.Fatalf("StartForAlert failed: %v", err)
+	}
+	if !started {
+		t.Fatal("启用策略下应启动升级，却返回未启动")
+	}
+	active := e.ListActiveEscalations()
+	if len(active) != 1 {
+		t.Fatalf("应有 1 条进行中升级，实际 %d", len(active))
+	}
+	if active[0].AlertID != "alert-1" || active[0].PolicyID != "p1" {
+		t.Fatalf("升级状态归属不对：%+v", active[0])
+	}
+}
+
+// TestStartForAlertIdempotent 钉住幂等：同一告警重复触发不得重置/新增升级。
+func TestStartForAlertIdempotent(t *testing.T) {
+	e := NewEscalator()
+	_ = e.AddPolicy(&EscalationPolicy{ID: "p1", TenantID: "tenant-1", Enabled: true,
+		Levels: []EscalationLevel{{Level: 0, Timeout: time.Minute}}})
+
+	for i := 0; i < 3; i++ {
+		if started, err := e.StartForAlert("tenant-1", "alert-1"); err != nil || !started {
+			t.Fatalf("第 %d 次 StartForAlert 应幂等启动：started=%v err=%v", i+1, started, err)
+		}
+	}
+	if n := len(e.ListActiveEscalations()); n != 1 {
+		t.Fatalf("重复触发只应有 1 条升级，实际 %d", n)
+	}
+}
+
+// TestStartForAlertNoEnabledPolicy 钉住：租户无启用策略时不算错误，也不启动。
+func TestStartForAlertNoEnabledPolicy(t *testing.T) {
+	e := NewEscalator()
+	// 仅有别的租户、或已禁用的策略——都不应被选中。
+	_ = e.AddPolicy(&EscalationPolicy{ID: "other", TenantID: "tenant-2", Enabled: true})
+	_ = e.AddPolicy(&EscalationPolicy{ID: "disabled", TenantID: "tenant-1", Enabled: false})
+
+	started, err := e.StartForAlert("tenant-1", "alert-1")
+	if err != nil {
+		t.Fatalf("无启用策略不应报错：%v", err)
+	}
+	if started {
+		t.Fatal("无启用策略不应启动升级")
+	}
+	if n := len(e.ListActiveEscalations()); n != 0 {
+		t.Fatalf("不应有进行中升级，实际 %d", n)
+	}
+}
+
+// TestStartForAlertAmbiguousPolicies 钉住：同租户多启用策略时拒绝臆测，返回错误。
+func TestStartForAlertAmbiguousPolicies(t *testing.T) {
+	e := NewEscalator()
+	_ = e.AddPolicy(&EscalationPolicy{ID: "p1", TenantID: "tenant-1", Enabled: true})
+	_ = e.AddPolicy(&EscalationPolicy{ID: "p2", TenantID: "tenant-1", Enabled: true})
+
+	started, err := e.StartForAlert("tenant-1", "alert-1")
+	if err == nil {
+		t.Fatal("多启用策略属歧义，应返回错误而不是静默选一个")
+	}
+	if started {
+		t.Fatal("歧义时不应启动任何升级")
+	}
+	if n := len(e.ListActiveEscalations()); n != 0 {
+		t.Fatalf("歧义时不应留下升级状态，实际 %d", n)
+	}
+}
