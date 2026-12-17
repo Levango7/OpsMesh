@@ -95,15 +95,9 @@ func (s *Server) processAutomationRules() {
 							Logs:    nil,
 							Metrics: s.buildDeviceContext(alert.DeviceID),
 						},
-						aiops.RemediationConstraints{
-							MaxSteps:        5,
-							RiskTolerance:   "low",
-							RequireApproval: true, // AI 源动作一律需审批
-							TimeoutSec:      30,
-							AutoExecute:     false, // 自动执行授权已撤销
-						},
+						remediationConstraints(),
 					); err == nil && plan != nil {
-						s.submitRemediationProposal(rule, plan, alert)
+						s.submitRemediationProposal(rule, plan, alert, remediationConstraints())
 					}
 				}
 			}
@@ -235,13 +229,31 @@ func (s *Server) buildDeviceContext(deviceID string) *aiops.DeviceContext {
 	}
 }
 
+// remediationConstraints 返回 AI 源修复方案的统一约束。
+// 与下发前剧本门禁（aiops.GateRemediationPlan）共用同一组参数，
+// 保证可行性判定与提案组装口径一致。
+func remediationConstraints() aiops.RemediationConstraints {
+	return aiops.RemediationConstraints{
+		MaxSteps:        5,
+		RiskTolerance:   aiops.RiskLow,
+		RequireApproval: true, // AI 源动作一律需审批
+		TimeoutSec:      30,
+		AutoExecute:     false, // 自动执行授权已撤销
+	}
+}
+
 // submitRemediationProposal 用真实 Alert 生成 ai-change/v1 ChangeProposal 并留痕。
 //
 // P0-2：这里只生成可校验提案、路由和证据，不调用 CreateTask，不生成 TaskID；
 // automation_executions(status=proposed) 与审计事件仅表示“生成了提案”，
 // 不表示已审批、已执行或已解决。高危提案由 P0-3 送入 LEVEE 治理。
 // 直接下发函数仍刻意不存在，旁路必须结构上不存在。
-func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aiops.RemediationPlan, alert *proto.Alert) {
+//
+// DISPATCH 接线（AI-09/AI-13）：下发提案前先过剧本可行性门禁
+// aiops.GateRemediationPlan——把方案适配为剧本 DAG 并校验合法性、
+// 危险命令与约束可行性，非法/不可满足即 fail-closed 拦截（不生成提案）；
+// 可行则把确定性执行序与人读解释附进提案详情。
+func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aiops.RemediationPlan, alert *proto.Alert, c aiops.RemediationConstraints) {
 	if s.aiopsEngine == nil || plan == nil {
 		return
 	}
@@ -252,6 +264,13 @@ func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aio
 		tenantID = rule.TenantID
 		ruleID = rule.ID
 		ruleName = rule.Name
+	}
+
+	_, expl, gateErr := aiops.GateRemediationPlan(plan, c)
+	if gateErr != nil {
+		logx.Error(context.Background(), "controlplane: aiops remediation playbook gate blocked proposal", gateErr,
+			"ruleID", ruleID, "title", plan.Title)
+		return
 	}
 
 	proposal, err := s.aiopsEngine.SubmitRemediationProposal(context.Background(), &aiops.ProposeRemediationRequest{
@@ -271,6 +290,9 @@ func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aio
 		plan.Title, proposal.Proposal.ProposalID, proposal.Proposal.RoutingContext.Route,
 		proposal.Risk.Level, len(proposal.Proposal.TargetScope.Targets), proposal.Blocked,
 		strings.Join(proposal.Risk.Reasons, "；"))
+	if expl != nil {
+		detail += fmt.Sprintf("；剧本执行序=%s；解释=%s", expl.Decision, strings.Join(expl.Evidence, "；"))
+	}
 	if s.store != nil {
 		s.store.CreateAutomationExecution(tenantID, &model.AutomationExecution{
 			ID:        fmt.Sprintf("aiprop-%d", time.Now().UnixNano()),
