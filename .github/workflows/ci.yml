@@ -527,6 +527,12 @@ jobs:
         # 详见 CHANGELOG「真缺陷修复：SQL 后端 GetK8sCluster 恒返 nil」条）。
         run: go test -race -count=1 -timeout 300s -v -run 'TestKubeconfigLegacyMigration_MySQL' ./internal/controlplane/
 
+      - name: AI 提案 outbox 多副本/租约真库（MySQL 双连接）
+        # 同一 MySQL 上开两个独立连接池模拟两个控制面副本，两个 worker 并发
+        # drain 同一张 outbox：只允许一条提案被提交一次。该用例门控于
+        # OPSMESH_TEST_MYSQL_DSN，不在此显式执行就会以 skip 通过。
+        run: go test -race -count=1 -timeout 300s -v -run 'TestProposalOutboxMySQLTwoReplicasExactlyOnce' ./internal/controlplane/
+
       - name: CMDB 检索的真库等价性（TD-91：这组用例此前在 CI 无执行方，以 skip 通过）
         # 同 logstore/kubeconfig 两步的理由：门控于 OPSMESH_TEST_MYSQL_DSN 的用例不单列执行方就永远 skip。
         # 本步钉住的是**用户可见契约**：无论库里有没有 020/021 建的全文索引，同一组查询必须给出相同命中集
