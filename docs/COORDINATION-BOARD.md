@@ -120,16 +120,19 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  docs/adr/2026-12-16-task-svc-event-authority.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  internal/controlplane/auth_cutover.go,internal/controlplane/server_lifecycle.go,internal/controlplane/task_ownership_test.go,internal/gates/task_ownership_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  internal/controlplane/internal_ingest.go,internal/controlplane/internal_ingest_test.go,internal/controlplane/server_lifecycle.go,services/task-svc/internal/events/http_ingest.go,services/task-svc/internal/events/http_ingest_test.go,services/task-svc/pkg/config/config.go,services/task-svc/cmd/task-svc/main.go,internal/gates/authz_wiring_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,docs/sse-protocol.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  operator/go.mod,services/alert-svc/go.mod,services/auth-svc/go.mod,services/config-svc/go.mod,services/device-svc/go.mod,services/gpu-svc/go.mod,services/log-svc/go.mod,services/tf-provider/go.mod,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  go.mod,go.sum,services/alert-svc/go.mod,services/alert-svc/go.sum,services/device-svc/go.mod,services/device-svc/go.sum,services/task-svc/go.mod,services/task-svc/go.sum,docs/third-party-licenses.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/alert-svc/internal/escalation/escalation.go,services/alert-svc/internal/escalation/escalation_test.go,services/alert-svc/internal/service/service.go,services/alert-svc/internal/service/service_test.go,services/alert-svc/cmd/alert-svc/main.go,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/auth-svc/internal/store/,services/device-svc/internal/store/,services/task-svc/internal/store/,services/runbook-svc/internal/store/,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/gpu-svc/internal/node/,services/gpu-svc/internal/workload/,services/gpu-svc/cmd/gpu-svc/main.go,services/gpu-svc/pkg/config/,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
 
 TASKS:
   (无)
 
 ISSUES:
+  CLAIM 过期未闭环：docs/adr/2026-12-16-task-svc-event-authority.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
+  CLAIM 过期未闭环：internal/controlplane/auth_cutover.go,internal/controlplane/server_lifecycle.go,internal/controlplane/task_ownership_test.go,internal/gates/task_ownership_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,CHANGELOG.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
+  CLAIM 过期未闭环：internal/controlplane/internal_ingest.go,internal/controlplane/internal_ingest_test.go,internal/controlplane/server_lifecycle.go,services/task-svc/internal/events/http_ingest.go,services/task-svc/internal/events/http_ingest_test.go,services/task-svc/pkg/config/config.go,services/task-svc/cmd/task-svc/main.go,internal/gates/authz_wiring_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,docs/sse-protocol.md,CHANGELOG.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
+  CLAIM 过期未闭环：operator/go.mod,services/alert-svc/go.mod,services/auth-svc/go.mod,services/config-svc/go.mod,services/device-svc/go.mod,services/gpu-svc/go.mod,services/log-svc/go.mod,services/tf-provider/go.mod,docs/CLAIMS.md（认领人 opencode，ttl 24h）
   CLAIM 过期未闭环：services/alert-svc/cmd/alert-svc/main.go,services/alert-svc/internal/incident,services/alert-svc/internal/service,docs/CLAIMS.md（认领人 opencode，ttl 24h）
   CLAIM 过期未闭环：services/autoscaler-svc/cmd/autoscaler-svc/main.go,services/autoscaler-svc/internal/handler/handler.go,services/autoscaler-svc/cmd/autoscaler-svc/main_test.go,docs/CLAIMS.md（认领人 opencode，ttl 24h）
   CLAIM 过期未闭环：services/log-svc/internal/httpapi/,services/log-svc/cmd/log-svc/main.go,docs/CLAIMS.md（认领人 opencode，ttl 24h）
