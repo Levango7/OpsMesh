@@ -69,9 +69,9 @@ func TestBatchStatus_ResponseUsesControlplaneVocabulary(t *testing.T) {
 	// 推进任务到 done（本地 store 状态机：pending → claimed → done）。
 	// SubmitResult 必须携带领取时的 ClaimEpoch（防双跑所有权令牌），否则被
 	// 状态机以「越权上报」拒绝（日志可见 reportEpoch=0 vs taskEpoch=1）。
-	tk, err := s.store.ClaimTask("dev-rf-0")
-	if err != nil || tk == nil {
-		t.Fatalf("ClaimTask 失败: %v", err)
+	tk := s.store.ClaimTask("dev-rf-0")
+	if tk == nil {
+		t.Fatalf("ClaimTask 失败")
 	}
 	s.store.SubmitResult(&proto.TaskResult{
 		TaskID:     created.Tasks[0].TaskID,
