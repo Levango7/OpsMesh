@@ -1,7 +1,7 @@
 # 第三方依赖许可证清单（自动生成，勿手改）
 
 > 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止文档与 go.sum 漂移）  
-> 生成时间：2026-12-18T16:25:20Z  
+> 生成时间：2026-12-18T21:04:52Z  
 > 依赖来源：根模块 + `services/*/go.mod` + `operator/go.mod` 的全部 `go.sum`（187 个 module@version）  
 > 许可证识别：读本地 Go 模块缓存里各模块自带的 LICENSE 文件，按签名表分类为常见 SPDX 名。
 
@@ -334,7 +334,6 @@ agent 镜像跑在 debian-slim 上；手写口径会落后于构建文件，推�
 | `Dockerfile.service` | `alpine:3.23` |
 | `Dockerfile.task-svc` | `debian:bookworm-slim` |
 | `deploy/docker/Dockerfile.controlplane` | `alpine:3.23` |
-| `deploy/docker/Dockerfile.micro` | `alpine:3.23` |
 | `operator/Dockerfile` | `gcr.io/distroless/static-debian12:nonroot` |
 
 镜像内的系统包（alpine 的 busybox/apk-tools、debian 的 coreutils/bash 等）触发的是

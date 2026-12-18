@@ -13,6 +13,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -23,8 +24,13 @@ import (
 	logv1 "opsmesh.io/log-svc/api/proto/v1"
 	"opsmesh.io/log-svc/internal/service"
 
+	applog "github.com/Levango7/OpsMesh/pkg/log"
 	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
+
+// lgr 服务端结构化日志。内部错误详情只进日志、不进 HTTP 响应体。
+// pkg/log.Init 幂等（main 启动时也调用过一次），这里保证 httpapi 单测可独立输出 JSON 日志。
+var lgr = applog.Init("log-svc")
 
 const (
 	defaultLimit = 100
@@ -96,7 +102,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.svc.SearchLogs(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(r.Context(), w, "logs.search", err)
 		return
 	}
 	entries := make([]logEntryDTO, 0, len(resp.GetEntries()))
@@ -135,7 +141,7 @@ func (h *Handler) stats(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.svc.GetLogStats(r.Context(), req)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(r.Context(), w, "logs.stats", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
@@ -158,7 +164,7 @@ func (h *Handler) sources(w http.ResponseWriter, r *http.Request) {
 	}
 	resp, err := h.svc.ListLogSources(r.Context(), &logv1.ListLogSourcesRequest{TenantId: tid})
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		writeInternalError(r.Context(), w, "logs.sources", err)
 		return
 	}
 	sources := resp.GetSources()
@@ -240,4 +246,13 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+// writeInternalError 内部错误统一出口（500）。
+// 语义与 controlplane.writeInternalError 对齐：原始 err 只写服务端日志（保留排障能力），
+// 客户端仅收到固定脱敏文案，避免把存储/后端内部细节（DSN、表名、路径等）回吐给调用方。
+// op 为排障定位用的操作名，仅进日志、不进响应。
+func writeInternalError(ctx context.Context, w http.ResponseWriter, op string, err error) {
+	lgr.Error(ctx, "log-svc: "+op, err)
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

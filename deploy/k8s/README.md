@@ -68,5 +68,5 @@ docker build -f Dockerfile.service \
 `deploy-opsmesh.sh --load-images` 已按此契约实现，与 `.github/workflows/release.yml`、
 `deploy/docker/docker-compose.prod.yml` 一致。
 
-> 各服务目录下的独立 `Dockerfile` 与 `deploy/docker/Dockerfile.micro` 为历史遗留、已被
-> `Dockerfile.service` 取代，请勿使用。
+> 微服务镜像统一由 `Dockerfile.service` 模板构建（服务名经 `--build-arg SERVICE` 注入）；
+> 历史遗留的 `deploy/docker/Dockerfile.micro` 已删除，请勿在服务目录下另建独立 Dockerfile。
