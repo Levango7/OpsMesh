@@ -2159,23 +2159,6 @@ func nodePort(node NodeSpec) int {
 	return 22
 }
 
-// extractCertificateKey 从 kubeadm upload-certs 输出中提取 certificate-key
-func extractCertificateKey(out string) string {
-	// kubeadm upload-certs 输出示例：
-	// [upload-certs] Storing the certificates in Secret "kubeadm-certs" in the "kube-system" Namespace
-	// [upload-certs] Using certificate key: a1b2c3d4e5f6...
-	re := regexp.MustCompile(`Using certificate key:\s*([a-f0-9]{64})`)
-	if m := re.FindStringSubmatch(out); len(m) > 1 {
-		return m[1]
-	}
-	// 备选：直接匹配 64 位十六进制字符串
-	re2 := regexp.MustCompile(`\b([a-f0-9]{64})\b`)
-	if m := re2.FindStringSubmatch(out); len(m) > 1 {
-		return m[1]
-	}
-	return ""
-}
-
 // distributeCertsViaSCP 通过 SCP 分发证书文件（备选方案）
 func (h *K8sLifecycleHandler) distributeCertsViaSCP(srcHost, dstHost string) error {
 	// 将 /etc/kubernetes/pki 目录通过 scp 复制到目标节点
