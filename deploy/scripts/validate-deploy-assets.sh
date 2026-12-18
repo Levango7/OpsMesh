@@ -699,7 +699,7 @@ sec "8. 构建上下文自洽（Dockerfile 的 COPY 源必须存在于干净检�
 MISSING_COPY=""
 IGNORED_COPY=""
 CHECKED=0
-for df in Dockerfile Dockerfile.agent Dockerfile.service deploy/docker/Dockerfile.controlplane deploy/docker/Dockerfile.micro; do
+for df in Dockerfile Dockerfile.agent Dockerfile.service deploy/docker/Dockerfile.controlplane; do
     [ -f "$df" ] || continue
     dfdir="$(dirname "$df")"
     CHECKED=$((CHECKED + 1))

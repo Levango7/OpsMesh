@@ -198,7 +198,7 @@ go build ./... && go vet ./... && go test ./...
 
 - 远端：`github.com/Levango7/OpsMesh`，分支 `main`
 - 根提交链：以 `git rev-list --count HEAD` 实测为准（初始 README → 内核实现 → 六大运维模块 → CI/容器加固 → 文档同步，持续演进中）
-- 提交内容：~1,714 Go 文件（含 847 测试，实测口径见 §2）+ ~347 前端文件（`web/enterprise/src/`）+ 7 个 Dockerfile（`Dockerfile`、`Dockerfile.agent`、`Dockerfile.service`、`Dockerfile.task-svc`、`deploy/docker/Dockerfile.controlplane`、`deploy/docker/Dockerfile.micro`、`operator/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 设计文档 + `.github/workflows/ci.yml` + `.gitignore`
+- 提交内容：~1,771 Go 文件（含 883 测试，实测口径见 §2）+ ~339 前端文件（`web/enterprise/src/`）+ 6 个 Dockerfile（`Dockerfile`、`Dockerfile.agent`、`Dockerfile.service`、`Dockerfile.task-svc`、`deploy/docker/Dockerfile.controlplane`、`operator/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 设计文档 + `.github/workflows/ci.yml` + `.gitignore`
 
 ---
 ## 9. 生产安全加固
