@@ -69,3 +69,9 @@ changelog:
 release:
   draft: false
   prerelease: auto
+  # 单一 Release 所有者（2026-12-19）：Release 对象与正文由 release.yml 的 github-release 创建
+  # （正文取 docs/release-notes.md 本版小节，且排在 promote + verify-preflight 之后）。
+  # ci.yml 的 release job 先等该 Release 存在再跑本配置，故这里显式 keep-existing：
+  # 只追加二进制资产、不改正文。改成 append/prepend/replace 会让 goreleaser 的自动 changelog
+  # 覆盖掉经三条硬断言校验过的发布说明。断言见 deploy/scripts/validate-deploy-assets.sh §17。
+  mode: keep-existing

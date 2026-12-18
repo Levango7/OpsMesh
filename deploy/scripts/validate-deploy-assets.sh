@@ -1614,7 +1614,7 @@ if [[ -f .github/workflows/release.yml ]]; then
     if [[ -z "$PY" ]]; then
         bad "本机/CI 没有 python，第 17 节无法执行（判红而不是跳过）"
     else
-        CHAIN_OUT="$("$PY" - .github/workflows/release.yml <<'PY'
+        CHAIN_OUT="$("$PY" - .github/workflows/release.yml .github/workflows/ci.yml .goreleaser.yml <<'PY'
 import re, sys
 try:
     import yaml
@@ -1704,6 +1704,37 @@ _pf = jobs.get("verify-preflight") or {}
 _pf_run = " ".join(str(st.get("run") or "") for st in (_pf.get("steps") or []))
 if "--pre-release" not in _pf_run:
     errs.append("verify-preflight 没有以 --pre-release 调用回核 ⇒ ③ 会在 Release 创建前被判红，或被静默跳过而不计入 SKIP")
+
+# 单一 Release 所有者（2026-12-19）：Release 对象与正文归本 workflow 的 github-release；
+# ci.yml 的 release job（goreleaser）只补二进制产物，必须在 goreleaser 之前等到 Release
+# 已发布（否则 goreleaser 先到会以 draft:false 自建未经 verify-preflight 的 Release，
+# 正文也会变成自动 changelog —— "谁先到谁建" 的双所有者形态，v0.10.0 实测约 24 分钟无资产窗口）。
+# 两条断言：① .goreleaser.yml 的 release.mode 显式为 keep-existing（不改写校验过的正文）；
+# ② ci.yml release job 里有注入 GH_TOKEN 的 `gh release view` 等待 step，且排在 goreleaser 之前。
+if len(sys.argv) >= 4:
+    try:
+        ci_doc = yaml.safe_load(open(sys.argv[2], encoding="utf-8")) or {}
+        gr_doc = yaml.safe_load(open(sys.argv[3], encoding="utf-8")) or {}
+    except Exception as e:
+        ci_doc, gr_doc = {}, {}
+        errs.append(f"无法解析 ci.yml / .goreleaser.yml（单一所有者判据失去比较对象）：{e}")
+    if (gr_doc.get("release") or {}).get("mode") != "keep-existing":
+        errs.append(".goreleaser.yml 的 release.mode 不是 keep-existing ⇒ goreleaser 可能改写/覆盖 github-release 经校验的 Release 正文")
+    rel_steps = (((ci_doc.get("jobs") or {}).get("release") or {}).get("steps") or [])
+    wait_idx = gore_idx = None
+    for i, st in enumerate(rel_steps):
+        run = str(st.get("run") or "")
+        if wait_idx is None and "gh release view" in run:
+            wait_idx = i
+            env = st.get("env") or {}
+            if not (env.get("GH_TOKEN") or env.get("GITHUB_TOKEN")):
+                errs.append("ci.yml release job 的「等待 Release」step 未注入 GH_TOKEN ⇒ gh 无凭证恒判不存在，等待会恒超时")
+        if gore_idx is None and str(st.get("uses") or "").startswith("goreleaser/goreleaser-action"):
+            gore_idx = i
+    if wait_idx is None:
+        errs.append("ci.yml release job 缺「等待 Release 对象」step（gh release view）⇒ 双所有者/抢建 Release 形态回归")
+    elif gore_idx is not None and wait_idx > gore_idx:
+        errs.append("ci.yml release job 的等待 Release step 排在 goreleaser 之后 ⇒ 等待无意义，goreleaser 仍会抢先建 Release")
 
 # 串行闸：发布链必须是"同一时刻只跑一条"。两个 tag 短间隔推送时，promote 会并发重打 :latest，
 # 最终 :latest 由最后完成者而不是版本最新者决定（与 §20 里"feature 分支刻意不打 latest"同源）。

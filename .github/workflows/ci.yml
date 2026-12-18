@@ -38,6 +38,7 @@ jobs:
   coord-gate:
     name: Coordination Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: Run coord-gate
@@ -45,6 +46,51 @@ jobs:
           PY=python3
           command -v "$PY" >/dev/null 2>&1 || PY=python
           "$PY" scripts/coord-gate.py
+
+  # 部署脚本快检（无 needs，约 1 分钟）：CHANGELOG 归版账目 + 升级演练脚本契约。
+  # 这些判据在 security job 的 validate-deploy-assets.sh §16/§25 已覆盖，但 security
+  # needs build-test（~25–30 分钟）⇒ 判据红了要等半小时才看见。本 job 无 needs，把
+  # 「文档账目 / 演练脚本契约」两类纯静态判据左移到 PR 首分钟（与 coord-gate 同款理由）。
+  # 分工：这里只跑「不依赖 helm/docker/集群」的判据本体与自测；渲染/资产一致性等其余
+  # 20+ 节仍由 security 的 validate-deploy-assets.sh 兜底（判据实现只有一份，不复制逻辑）。
+  deploy-scripts:
+    name: Deploy scripts quick gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - name: CHANGELOG 归版账目（判据 + 自测）
+        run: |
+          set -euo pipefail
+          python3 deploy/scripts/changelog-fold-gate.py CHANGELOG.md deploy/scripts/changelog-fold-exempt.tsv
+          bash deploy/scripts/changelog-fold-gate.selftest.sh
+      - name: 升级演练脚本契约（LF / 语法 / 样本数 / 接线 / 无 DSN 拒跑）
+        run: |
+          set -euo pipefail
+          S=deploy/scripts/upgrade-rehearsal.sh
+          test -f "$S" || { echo "::error::缺少 $S"; exit 1; }
+          # LF：CRLF 会让容器/CI 里 bash 把 CR 读进字符串，判据静默跑偏。
+          cr="$(tr -d -c '\r' < "$S" | wc -c | tr -d ' ')"
+          if [ "$cr" != "0" ]; then echo "::error::$S 含 $cr 个 CR 字节（必须 LF）"; exit 1; fi
+          bash -n "$S"
+          # 样本数钉死：红 13 / 绿 5 / 合计 18（删样本而门还判绿 = 门禁空转）。
+          red="$(grep -cE '^[[:space:]]*expect_verdict red ' "$S" || true)"
+          green="$(grep -cE '^[[:space:]]*expect_verdict green ' "$S" || true)"
+          all="$(grep -cE '^[[:space:]]*expect_verdict (green|red) ' "$S" || true)"
+          if [ "$red" != "13" ] || [ "$green" != "5" ] || [ "$all" != "18" ]; then
+            echo "::error::样本数变了（红=$red 绿=$green 合计=$all，约定 13/5/18）⇒ 有人删样本而门禁还判绿，或新增样本未同步本节"
+            exit 1
+          fi
+          # 四个判据必须在主流程里被真正调用（函数存在 ≠ 被接线）。
+          wired="$(grep -cE '^[[:space:]]*judge_(trx|data|equiv|replay) ["$]' "$S" || true)"
+          if [ "$wired" != "4" ]; then echo "::error::judge_* 主流程调用点 $wired 处（约定 4）⇒ 判据写了却没被调用"; exit 1; fi
+          # 无 BASE_DSN 时 --selftest 必须 exit 2（不能没有库也判绿）。
+          set +e
+          BASE_DSN='' bash "$S" --selftest >/dev/null 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" != "2" ]; then echo "::error::无 BASE_DSN 时 --selftest 退出码 $rc（约定 2=前置条件缺失）"; exit 1; fi
+          echo "✅ 升级演练脚本契约通过（LF / bash -n / 13红5绿18 / judge_* 4 处 / 无 DSN exit 2）"
 
   build-test:
     runs-on: ubuntu-latest
@@ -892,8 +938,13 @@ jobs:
   # Release：推送 v* tag 时触发 goreleaser 跨平台发布（linux/amd64+arm64）。
   # 产物：tar.gz 归档 + sha256 checksums + SBOM（配置见 .goreleaser.yml）。
   # 仅在 build-test/integration/security/services/proto/frontend/race 全绿后执行，避免发布未验证产物。
-  # fetch-depth: 0 取全量历史，goreleaser 据此生成 changelog。
+  # fetch-depth: 0 取全量历史（goreleaser 需要 tag 历史；keep-existing 下正文不覆盖）。
   # 安装 syft（SBOM 生成依赖）+ 钉死 goreleaser 版本 + cosign 签名产物。
+  # 【单一 Release 所有者，2026-12-19】Release 对象与正文的唯一创建者是 release.yml 的
+  # github-release（docs/release-notes.md 本版小节 + 三条硬断言，且排在 promote + verify-preflight
+  # 之后）。本 job 只负责二进制产物：先等该 Release 存在，再跑 goreleaser；.goreleaser.yml 的
+  # release.mode: keep-existing ⇒ 只追加资产、不改正文。改这条前先看
+  # deploy/scripts/validate-deploy-assets.sh §17 的两条单一所有者断言（它们钉住了等待步骤的顺序）。
   release:
     # needs 补齐：services/proto/frontend/race 均无 if 限制（tag push 正常触发），
     # 与 build-test/integration/security 一样是发布前质量门禁——
@@ -906,7 +957,9 @@ jobs:
     needs: [build-test, integration, security, services, proto, frontend, race, release-dryrun]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # 45→60（2026-12-19）：新增「等 release.yml 的 Release 对象」轮询（上限 25 分钟），
+    # 之后还要 goreleaser 构建 + 黑盒冒烟 + cosign 签名，45 分钟不够。
+    timeout-minutes: 60
     # GITHUB_TOKEN 权限（job 级最小化）：goreleaser 上传产物到 GitHub Release
     # 需要 contents:write。本 workflow 无顶级 permissions 块，默认 token 是只读
     # （首跑实测 PATCH /releases/:id 403 Resource not accessible by integration）。
@@ -942,6 +995,35 @@ jobs:
           GOPATH_BIN="$(go env GOPATH)/bin"
           export PATH="$GOPATH_BIN:$PATH"
           syft version
+      - name: 等待 Release 对象（release.yml 的 github-release 创建；本 job 只补产物）
+        # 单一所有者（2026-12-19）：Release 对象与正文归 release.yml 的 github-release。
+        # goreleaser 在 keep-existing 下只追加资产、不改正文，但若它先跑到，就会以 draft:false
+        # 自建一个未经 verify-preflight 的 Release 并挂上 goreleaser 自动 changelog（= 此前
+        # "谁先到谁建"的双所有者形态，v0.10.0 实测有约 24 分钟无资产窗口）。故先等到 Release 已发布。
+        # 正常时序下 release.yml 早于本 job 到达（实测 v0.10.0：github-release 09:42Z、goreleaser
+        # 10:06Z），轮询第一轮即过；release.yml 失败时这里等满后判红——不发布一条镜像链/预检
+        # 未过的版本，是刻意 fail-closed（而不是自己抢先建一个 Release）。
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          WAIT_SECS=1500   # 25 分钟上限（job timeout 60m 给 goreleaser 构建/冒烟/签名留足时间）
+          waited=0
+          while :; do
+            state="$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null || true)"
+            if [ "$state" = "false" ]; then
+              echo "✅ Release $TAG 已由 release.yml 创建（已发布），本 job 继续只补产物"
+              break
+            fi
+            if [ "$waited" -ge "$WAIT_SECS" ]; then
+              echo "::error::等待 ${WAIT_SECS}s 后 Release $TAG 仍不存在（或仍是 draft）——它应由 release.yml 的 github-release 在 promote + verify-preflight 全绿后创建。本 job 刻意不自建 Release（单一所有者）；请查该 tag 的 release.yml run。"
+              exit 1
+            fi
+            echo "等待 Release $TAG（release.yml github-release）… 已等 ${waited}s / ${WAIT_SECS}s（当前状态: ${state:-不存在}）"
+            sleep 30
+            waited=$((waited + 30))
+          done
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # was: @v7
         with:
           # 钉死 goreleaser v2.18.0（2026 最新稳定版），防 latest 供应链漂移。
@@ -1013,9 +1095,12 @@ jobs:
           echo "=== 签名完成 ==="
           ls -la dist/*.sig 2>/dev/null || echo "无签名文件生成"
           # 把 .sig 签名文件上传到 GitHub Release（goreleaser 已创建 Release，此处追加资产）
+          # tag 用 ${GITHUB_REF_NAME}（vX.Y.Z）：Release 的 tag 就是 ref 原名（goreleaser
+          # 用 {{ .Tag }}、release.yml 的 softprops 用 github.ref_name）。原写法 #v 传的是
+          # X.Y.Z，会找不到 Release——只在配置了 COSIGN_PRIVATE_KEY 时才会执行到，此前未暴露。
           for f in dist/*.sig; do
             [ -f "$f" ] || continue
-            gh release upload "${GITHUB_REF_NAME#v}" "$f" --clobber
+            gh release upload "${GITHUB_REF_NAME}" "$f" --clobber
           done
 
   # 前端 CI —— Vue3 Enterprise（web/enterprise）。
@@ -1382,18 +1467,23 @@ jobs:
         if: always()
         run: docker compose -f docker-compose.e2e-sec.yaml down -v
 
-  # race：独立竞态检测 job（L6）。专门跑 go test -race -count=3 增加数据竞争检测概率。
-  # 与 build-test 的 -race step 互补：build-test 跑一次 -race + coverage，
-  # 本 job 跑三次 -count=3 聚焦并发热点，提升 flaky race 捕获率（race detector 概率性，
-  # 单跑可能漏报，重复跑增大触发窗口）。
-  # needs: build-test（先过基础门禁再跑 race）；不被其他 job 依赖，独立附加检查，
-  # 失败阻断 CI 但不影响现有 job 配置。
+  # race：独立竞态检测 job（L6）。跑 go test -race 增加数据竞争检测概率（race detector
+  # 概率性，单跑可能漏报，重复跑增大触发窗口）。
+  # 频次（2026-12-19 降频）：PR 上单跑 -count=1（实测 -count=3 近 4 次 43.7–59.3 分钟，
+  # 长期是 PR 关键路径；-count=1 约 1/3，且 build-test 的 -race + coverage 腿仍在）；
+  # main 推送与 v* tag 保留 -count=3（更深的检出概率；tag 上本 job 是 release 的 needs）。
+  # needs: build-test（先过基础门禁再跑 race）；tag 上被 release job needs，
+  # PR 上为独立附加检查。
   race:
     name: Race detector
     runs-on: ubuntu-latest
     needs: build-test
-    # 实测 5 次 run 最大 60.2 分钟（2026-12-16 取数），给 1.5x 预算；超时说明回归不是慢。
+    # 实测 5 次 run 最大 60.2 分钟（2026-12-16 取数，-count=3），给 1.5x 预算；超时说明回归不是慢。
     timeout-minutes: 90
+    env:
+      # PR = 1，其余（push main / tag / 手动）= 3。release job 的 needs 含本 job ⇒
+      # tag 上仍是 -count=3 的完整门禁，发布语义不变。
+      RACE_COUNT: ${{ github.event_name == 'pull_request' && '1' || '3' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
@@ -1401,8 +1491,8 @@ jobs:
           go-version: "1.26.12"
       - name: Download modules
         run: go mod download
-      - name: Race detector (go test -race -count=3)
-        # -count=3 重跑三次增加竞态检测概率（race detector 概率性，单跑可能漏报）。
+      - name: Race detector (go test -race -count=1 PR / -count=3 main·tag)
+        # -count=${RACE_COUNT}：PR 单跑、main/tag 重跑三次（race detector 概率性，单跑可能漏报）。
         # 不带 -coverprofile：与 build-test 的覆盖率 step 解耦，专注 race 检测。
         # 分批同 build-test Test 步（7GB runner 全仓一次性跑会被守护杀掉，
         # 见该步注释）；-count=3 下每批窗口放宽。
@@ -1413,12 +1503,13 @@ jobs:
           TSAN_OPTIONS: "hardlimit_mb=2560 exitcode=66"
         run: |
           set -e
+          echo "RACE_COUNT=${RACE_COUNT} (event=${GITHUB_EVENT_NAME})"
           # 2026-11-16：1800s→2400s 只为预算余量，检测语义一字不动（-count=3 不变、断言数不变）。
           # 取证：controlplane 套件在该 runner 代际上实测贴壁 30m 墙；2026-11-15 该腿两次
           # `panic: test timed out after 30m0s`（0 断言失败、0 数据竞争；main 合入 #73 后同一腿也红），
           # 换证 runner 通过数在 ~38m；按 "红点折入本族 PR + 登记 CLAIMS/CHANGELOG" 先例放宽预算。
-          go test -race -p 1 -count=3 -timeout 2400s ./internal/controlplane/...
-          go test -race -p 1 -count=3 -timeout 900s ./internal/store/...
+          go test -race -p 1 -count="${RACE_COUNT}" -timeout 2400s ./internal/controlplane/...
+          go test -race -p 1 -count="${RACE_COUNT}" -timeout 900s ./internal/store/...
           # agent 包同 build-test 注：TSan 在该包 goroutine 密集场景下内部分配器
           # 恒 OOM（hardlimit 无法约束），race 检测改为 count=1 降载尝试；若仍
           # OOM 则移除该批（覆盖已由本 job 其它批 + build-test 无 race 批保证）。
@@ -1428,5 +1519,5 @@ jobs:
           # 空清单必须判红：`go test "${RACE_PKGS[@]}"` 零参数时只测当前目录，
           # 而 process substitution 里 go list 的失败不会触发 set -e —— 会静默少跑一整批。
           if [ "${#RACE_PKGS[@]}" -eq 0 ]; then echo "::error::go list 未产出包清单（这批会静默少跑，等于门禁失效）"; exit 1; fi
-          go test -race -p 2 -count=3 -timeout 1800s "${RACE_PKGS[@]}"
-          go test -race -p 2 -count=3 -timeout 300s ./cmd/...
+          go test -race -p 2 -count="${RACE_COUNT}" -timeout 1800s "${RACE_PKGS[@]}"
+          go test -race -p 2 -count="${RACE_COUNT}" -timeout 300s ./cmd/...
