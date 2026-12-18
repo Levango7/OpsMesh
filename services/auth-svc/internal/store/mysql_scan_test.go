@@ -49,10 +49,10 @@ const judgedSitesFloor = 0
 var scanSiteExemptions = map[string]string{
 	"mysql.go:293": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT；含 B1 TOTP 三列）",
 	"mysql.go:332": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT；含 B1 TOTP 三列）",
-	"mysql.go:614": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
-	"mysql.go:648": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
-	"mysql.go:766": "permissions 表无可空且无 DEFAULT 的列（description/perm_group 带 DEFAULT ''）",
-	"mysql.go:794": "refresh_tokens 表无可空且无 DEFAULT 的列（tenant_id/device_fp 带 DEFAULT ''）",
+	"mysql.go:618": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
+	"mysql.go:652": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
+	"mysql.go:770": "permissions 表无可空且无 DEFAULT 的列（description/perm_group 带 DEFAULT ''）",
+	"mysql.go:798": "refresh_tokens 表无可空且无 DEFAULT 的列（tenant_id/device_fp 带 DEFAULT ''）",
 }
 
 // riskyNullableColumns 解析建表来源，得到 table → {可空且无 DEFAULT 的列}。
