@@ -109,7 +109,7 @@ func TestEndpointComplete_RealEvalRoundTrip(t *testing.T) {
 		t.Fatalf("eval.Run: %v", err)
 	}
 	if rep.Passed != 1 || rep.Accuracy < 0.99 {
-		t.Fatalf("真实评估应 100% 通过: passed=%d accuracy=%.2f results=%+v", rep.Passed, rep.Accuracy, rep.Results)
+		t.Fatalf("真实评估应 100%% 通过: passed=%d accuracy=%.2f results=%+v", rep.Passed, rep.Accuracy, rep.Results)
 	}
 	if gotPath != "/chat/completions" {
 		t.Errorf("请求路径 = %q, want /chat/completions（OpenAI 兼容）", gotPath)

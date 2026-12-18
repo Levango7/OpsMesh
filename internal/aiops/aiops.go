@@ -145,10 +145,19 @@ func (e *Engine) IsEnabled() bool {
 	return e.cfg.Enabled && e.cfg.Model != ""
 }
 
+// errNotStarted 引擎已 Enabled 但尚未 Start：NewEngine 只装配置，LLM 组件
+// （an/gen/nl）在 Start 里才初始化。守卫它，让调用方拿到明确 error 而不是
+// nil-pointer panic（通知路径 notifyAlertGroup 在评估循环里同步调用 Analyze，
+// panic 会拖垮整个告警评估——2026-12-17 实测踩中）。
+var errNotStarted = errors.New("aiops: engine not started (LLM components not initialized; call Start first)")
+
 // Analyze 执行故障根因分析。
 func (e *Engine) Analyze(ctx context.Context, alertCtx *AlertContext) (*RootCause, error) {
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
+	}
+	if e.an == nil {
+		return nil, errNotStarted
 	}
 	rc, err := e.an.Analyze(ctx, alertCtx)
 	if err != nil {
@@ -163,6 +172,9 @@ func (e *Engine) Analyze(ctx context.Context, alertCtx *AlertContext) (*RootCaus
 func (e *Engine) GenerateRemediation(ctx context.Context, req *RemediationRequest) (*RemediationPlan, error) {
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
+	}
+	if e.gen == nil {
+		return nil, errNotStarted
 	}
 	if req != nil && req.Constraints.AutoExecute {
 		return nil, ErrAutoExecuteRemoved
@@ -180,6 +192,9 @@ func (e *Engine) GenerateRemediation(ctx context.Context, req *RemediationReques
 func (e *Engine) NaturalLanguage(ctx context.Context, input string, devices []string) (*RemediationPlan, error) {
 	if !e.IsEnabled() {
 		return nil, ErrDisabled
+	}
+	if e.nl == nil {
+		return nil, errNotStarted
 	}
 	plan, err := e.nl.Parse(ctx, input, devices)
 	if err != nil {
