@@ -1797,6 +1797,60 @@ func TestEvaluateAnomalyForDevice_WithMetrics(t *testing.T) {
 	_ = events
 }
 
+// TestEvaluateAnomalyForDevice_MessageContainsExplanation 异常判定须带人读解释。
+//
+// 可解释性硬约束（ai-design L35）：异常判定触发时，告警消息须附
+// AI 解释（ExplainAnomaly 的 Reason），含「AI 解释：」与「异常」字样。
+func TestEvaluateAnomalyForDevice_MessageContainsExplanation(t *testing.T) {
+	s := newAlertsTestServer()
+	s.anomalyEngine = alertengine.NewAnomalyEngine()
+	s.anomalyEngine.AddRule(&alertengine.AnomalyRule{
+		ID:         "rule-cpu-baseline",
+		MetricName: "cpu_usage",
+		Detector:   "baseline",
+		WindowSize: 50,
+		Threshold:  3.0,
+		Severity:   "critical",
+		TenantID:   "default",
+	})
+	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+
+	// 基线：cpu_usage 50/50.5 交替 50 次（stdDev=0.25，非零）。
+	for i := 0; i < 50; i++ {
+		cpu := 50.0
+		if i%2 == 1 {
+			cpu = 50.5
+		}
+		s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+			DeviceID: "dev-seg-a-1",
+			CPU:      proto.CPUMetrics{Usage: cpu},
+			Memory:   proto.MemMetrics{Usage: 60.0},
+		})
+		s.evaluateAnomalyForDevice("dev-seg-a-1")
+	}
+
+	// 飙升：cpu_usage -> 100，触发异常。
+	s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+		DeviceID: "dev-seg-a-1",
+		CPU:      proto.CPUMetrics{Usage: 100.0},
+		Memory:   proto.MemMetrics{Usage: 60.0},
+	})
+	events := s.evaluateAnomalyForDevice("dev-seg-a-1")
+	if len(events) == 0 {
+		t.Fatal("evaluateAnomalyForDevice 未返回异常事件")
+	}
+	found := false
+	for _, ev := range events {
+		if strings.Contains(ev.Message, "AI 解释：") && strings.Contains(ev.Message, "异常") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("告警消息未包含 AI 解释：%q", events[0].Message)
+	}
+}
+
 // =============================================================================
 // newDeployHandler / newOrchestrationHandler 测试
 // =============================================================================

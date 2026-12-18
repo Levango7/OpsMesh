@@ -170,12 +170,18 @@ func (s *Server) evaluateAnomalyForDevice(deviceID string) []*alertengine.AlertE
 		if alert == nil {
 			continue
 		}
+		// 可解释性硬约束（ai-design L35）：异常判定须产出人读解释与置信度。
+		// 解释失败不阻断告警流程——判定本身 fail-closed 已完成，解释为 fail-open 附加。
+		explainSuffix := ""
+		if expl, err := aiops.ExplainAnomaly(alert.Value, alert.Mean, alert.StdDev, alert.Threshold); err == nil {
+			explainSuffix = "；AI 解释：" + expl.Reason
+		}
 		ev := &alertengine.AlertEvent{
 			RuleID:   alert.RuleID,
 			TenantID: "default",
 			DeviceID: deviceID,
 			Severity: alert.Severity,
-			Message:  "异常检测触发：指标 " + opsSQLString(alert.MetricName) + "=" + opsSQLString(strconv.FormatFloat(alert.Value, 'f', 2, 64)) + " 偏离基线（均值=" + opsSQLString(strconv.FormatFloat(alert.Mean, 'f', 2, 64)) + ", 标准差=" + opsSQLString(strconv.FormatFloat(alert.StdDev, 'f', 2, 64)) + ", Z-Score=" + opsSQLString(strconv.FormatFloat(alert.ZScore, 'f', 2, 64)) + "）",
+			Message:  "异常检测触发：指标 " + opsSQLString(alert.MetricName) + "=" + opsSQLString(strconv.FormatFloat(alert.Value, 'f', 2, 64)) + " 偏离基线（均值=" + opsSQLString(strconv.FormatFloat(alert.Mean, 'f', 2, 64)) + ", 标准差=" + opsSQLString(strconv.FormatFloat(alert.StdDev, 'f', 2, 64)) + ", Z-Score=" + opsSQLString(strconv.FormatFloat(alert.ZScore, 'f', 2, 64)) + "）" + explainSuffix,
 			Labels: map[string]string{
 				"ruleID":   alert.RuleID,
 				"deviceID": deviceID,

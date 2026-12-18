@@ -276,6 +276,7 @@ type AnomalyAlert struct {
 	Mean       float64   // 检测器均值（EWMA 时为 ewma）
 	StdDev     float64   // 检测器标准差
 	ZScore     float64   // 实际 Z-Score（带符号）
+	Threshold  float64   // 触发所用异常阈值（σ 倍数；规则未配时取默认 3.0）
 	Severity   string    // 告警级别
 	Timestamp  time.Time // 触发时刻
 }
@@ -424,6 +425,11 @@ func (e *AnomalyEngine) Evaluate(metricName, deviceID string, value float64) *An
 
 	now := e.now()
 	for _, m := range matches {
+		// 规则未配阈值时与检测器内部默认一致取 3.0（3σ）。
+		thr := m.rule.Threshold
+		if thr <= 0 {
+			thr = 3.0
+		}
 		// 先判后加：基于历史基线判断异常，再更新统计量。
 		isAnomaly := m.d.IsAnomaly(value)
 		mean, stdDev := m.d.Stats() // 更新前的统计量（用于构造告警）
@@ -443,6 +449,7 @@ func (e *AnomalyEngine) Evaluate(metricName, deviceID string, value float64) *An
 			Mean:       mean,
 			StdDev:     stdDev,
 			ZScore:     zscore,
+			Threshold:  thr,
 			Severity:   m.rule.Severity,
 			Timestamp:  now,
 		}

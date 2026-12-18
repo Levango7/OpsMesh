@@ -283,6 +283,64 @@ func TestAnomalyEngine_Evaluate(t *testing.T) {
 	}
 }
 
+// TestAnomalyEngine_Evaluate_Threshold 告警携带触发所用异常阈值。
+//
+// 可解释性接线依赖 alert.Threshold：规则显式配阈值时取规则值，
+// 未配（<=0）时与检测器内部默认一致取 3.0（3σ）。
+func TestAnomalyEngine_Evaluate_Threshold(t *testing.T) {
+	// 规则显式配 2.0σ。
+	e := NewAnomalyEngine()
+	e.AddRule(&AnomalyRule{
+		ID:         "rule-cpu-2s",
+		MetricName: "cpu_usage",
+		Detector:   "baseline",
+		WindowSize: 50,
+		Threshold:  2.0,
+		Severity:   "warning",
+		TenantID:   "default",
+	})
+	for i := 0; i < 50; i++ {
+		cpu := 50.0
+		if i%2 == 1 {
+			cpu = 50.5
+		}
+		e.Evaluate("cpu_usage", "dev-1", cpu)
+	}
+	alert := e.Evaluate("cpu_usage", "dev-1", 100)
+	if alert == nil {
+		t.Fatalf("Evaluate(cpu_usage, dev-1, 100) = nil, want alert")
+	}
+	if alert.Threshold != 2.0 {
+		t.Errorf("Threshold = %v, want 2.0（规则显式配 2.0σ）", alert.Threshold)
+	}
+
+	// 规则未配阈值（<=0）：默认 3.0。
+	e2 := NewAnomalyEngine()
+	e2.AddRule(&AnomalyRule{
+		ID:         "rule-cpu-default",
+		MetricName: "cpu_usage",
+		Detector:   "baseline",
+		WindowSize: 50,
+		Threshold:  0, // 未配
+		Severity:   "warning",
+		TenantID:   "default",
+	})
+	for i := 0; i < 50; i++ {
+		cpu := 50.0
+		if i%2 == 1 {
+			cpu = 50.5
+		}
+		e2.Evaluate("cpu_usage", "dev-1", cpu)
+	}
+	alert2 := e2.Evaluate("cpu_usage", "dev-1", 100)
+	if alert2 == nil {
+		t.Fatalf("Evaluate(cpu_usage, dev-1, 100) = nil, want alert")
+	}
+	if alert2.Threshold != 3.0 {
+		t.Errorf("Threshold = %v, want 3.0（未配时默认 3.0σ）", alert2.Threshold)
+	}
+}
+
 // TestAnomalyEngine_NoRule 无匹配规则返回 nil。
 func TestAnomalyEngine_NoRule(t *testing.T) {
 	e := NewAnomalyEngine()
