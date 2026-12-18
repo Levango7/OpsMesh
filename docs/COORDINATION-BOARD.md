@@ -131,9 +131,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：services/alert-svc/internal/escalation/escalation.go,services/alert-svc/internal/escalation/escalation_test.go,services/alert-svc/internal/service/service.go,services/alert-svc/internal/service/service_test.go,services/alert-svc/cmd/alert-svc/main.go,CHANGELOG.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---
