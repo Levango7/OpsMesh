@@ -151,7 +151,7 @@ func TestCheckTimeoutMissingRequest(t *testing.T) {
 }
 
 func TestCheckTimeoutFlowDeleted(t *testing.T) {
-	e, _ := newTestEngine()
+	e, advance := newTestEngine()
 	f := newFlow("f1", "t1", TriggerShell, StepAnyOf, "alice")
 	f.Steps[0].Timeout = 1 * time.Minute
 	_ = e.CreateFlow(f)
@@ -163,12 +163,22 @@ func TestCheckTimeoutFlowDeleted(t *testing.T) {
 	}
 
 	// fail-closed 后 API 无法构造"pending 请求 + 流已删"场景，
-	// 直接移除流模拟该异常态，验证 CheckTimeout 对缺失流的防御不变。
+	// 直接移除流模拟该异常态：快照语义下 CheckTimeout 不再回查 live flow，
+	// 超时判定按请求创建时的快照 Timeout 进行（B-2 快照统一，与 task-svc 权威侧同构）。
 	e.mu.Lock()
 	delete(e.flows, "f1")
 	e.mu.Unlock()
-	if _, err := e.CheckTimeout("r1"); err != ErrFlowNotFound {
-		t.Errorf("CheckTimeout with deleted flow: %v want %v", err, ErrFlowNotFound)
+	advance(2 * time.Minute)
+	fired, err := e.CheckTimeout("r1")
+	if err != nil {
+		t.Fatalf("CheckTimeout with deleted flow: %v want snapshot-based evaluation", err)
+	}
+	if !fired {
+		t.Error("CheckTimeout with deleted flow should still fire by snapshot timeout")
+	}
+	got, _ := e.GetRequest("r1")
+	if got.Status != StatusRejected {
+		t.Errorf("status = %q want rejected (snapshot timeout)", got.Status)
 	}
 }
 

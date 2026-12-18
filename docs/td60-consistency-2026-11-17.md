@@ -120,6 +120,18 @@ RPC，不触碰 T-1~T-8 的 HTTP 路由/分页/词表差异（那些仍按本表
 | A-6 | 口令强度 | 最小 8 位，不要求特殊字符 | 最小 12 位 + 特殊字符（更严） | P2（**2026-12-17 待 owner**：8 vs 12+特殊字符属产品语义拍板——影响存量用户改密/注册体验与切流公告文案，不硬实现；选项与推荐见 docs/projects/owner-decisions-2026-12-17.md） | `internal/controlplane/credentials/password.go:24`；`services/auth-svc/internal/http/password.go` |
 | A-7 | `GET /api/v1/roles/{id}` | 无独立 GET 详情（靠列表） | 有 | P2（**2026-12-17 已修**：controlplane `handleRoleRouting` 补 GET 分支 `handleGetRole`（鉴权与列表同口径=有效登录，404 文案与 PUT/DELETE 一致），双轨能力对齐；契约测试 `td60_p2_test.go`） | `server_lifecycle.go:203`；`services/auth-svc/internal/http/gateway.go:141` |
 
+> **B-2 相关注记（approval 语义，2026-12-18 定版；2026-12-18 快照统一批次后已同构）**：
+> 目标语义=**快照**（审批人于请求创建时定格，合规可预期；task-svc 权威侧既有语义，
+> `services/task-svc/internal/approval` 用 `rs.SnapshotStep()`）。
+> **step② 快照统一改造已实施（本批次，2026-12-18）**：controlplane `internal/approval`
+> 已镜像权威实现——RequestStep 增加 Mode/Approvers/Timeout 快照字段与 SnapshotStep()
+> 还原（json 键 mode/approvers/timeout），Submit 时定格，applyDecision 传 flow=nil 不再
+> 实时查 flows，CheckTimeout/ListPendingApprovals 走快照。旧数据（无快照）兼容：包级
+> validateDecision 回退 live flow（与权威侧同构），引擎决策路径 fail-closed ErrStepNotActive；
+> 引擎为内存态无持久化，不存在跨重启存量行，无需数据迁移。两侧同构锚点测试见
+> `internal/approval/snapshot_test.go`（TestSnapshotStep_MirrorAnchor 等）。
+> DeleteFlow fail-closed（ErrFlowInUse）行为保持不变。详见 docs/projects/owner-decisions-2026-12-17.md B-2。
+
 **已对齐（本轮复核确认，旧报告的若干缺口已闭合）**：
 
 - `/auth/me` 已补 `permissions`、`roleIDs`、`tenantId`、`status`、`mustChangePassword`，与 controlplane `store.User` 形状一致

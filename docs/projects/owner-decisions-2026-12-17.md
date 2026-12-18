@@ -13,13 +13,13 @@
 
 | # | 事项 | 背景（出处） | 选项 | lead 推荐 | 影响 | 截止 | owner 结论 |
 |---|---|---|---|---|---|---|---|
-| A-1 | auth 批次名单与顺序 | TD-60-cutover-schedule.md:386；名册机制已就绪（`AUTH_CUTOVER_ROSTER_FILE`，批次 A=1 个非 admin 用户已入排期） | ① 按现排期（批次 A 1 人 → 逐批追加）；② 最大客户单独成批；③ 调整批次构成 | ①（与 11-24 门禁/11-25 条件切换排期一致） | 批次构成决定观察窗解释力与回退半径；`admin` 永不入册不变 | 2026-11-24 | ☐ |
-| A-2 | 观察窗长度 | TD-60-cutover-schedule.md:387、§6.2:288（2 个工作日或覆盖一次登录高峰，取长） | ① 2 个工作日；② 覆盖一次登录高峰（取长） | ②（p99/429 高峰样本不足会误判绿） | 每域 ±1~3 天工期；闸门日连锁顺延 | 2026-11-24 | ☐ |
-| A-3 | 一次性口令（OTP）交付渠道 | TD-60-cutover-schedule.md:388、P7:132、G8:156（OTP 与「需重登一次」通知须同批送达并影子登录） | ① 运维统一代发（credentials.txt + 通道自选）；② 管理员逐个当面交付；③ 邮件自动化 | ①（谁发/何时发写进 runbook §0，与重登通知同一批次） | 漏发=名册用户锁死（§9 R3），是回退主因 | 2026-11-24 | ☐ |
-| A-4 | 是否接受 batch 聚合计数差异 | TD-60-cutover-schedule.md:389；T-4 词表已统一（completed/partial/failed/running），但 task-svc 批次索引为内存态（重启丢失）与本地批次元数据不共享 | ① 接受差异并写进 runbook（对账以任务实例为准）；② 不接受，先统一批次元数据归属（依赖 T-2 拍板） | ①（T-4/T-5/T-8 已闭合后剩余差异仅内存索引存活期，任务实例两侧同库同语义） | 影响 12-11/12-18 观察判据「batch 计数与任务实际状态一致」的解释口径 | 2026-12-04 | ☐ |
-| A-5 | task leader 生产部署形态 | TD-60-cutover-schedule.md:390（实现已完成：controlplane 经 gRPC `LeaderElectorService`/MySQL LeaseOps 取 leader；剩余是 env / K8s Lease 参数确认） | ① MySQL LeaseOps + 现有 env；② K8s Lease 对象 | ①（gRPC 通道已落地并有租约续期回归；K8s Lease 引新运维面） | leader≠1 是 task 回退触发条件之一（§7） | 2026-12-07 | ☐ |
-| A-6 | §8 角色表 7 个「待填」 | TD-60-cutover-schedule.md:322-330（项目 owner、域 owner×3、执行 owner、观察员、回退执行人、门禁 owner、变更记录员）；P6 门禁 :131 | 逐行填实（可兼任，但签收三方不得同一人） | 由 owner 直接填；P6 不过则 S1 Go/No-Go 无效 | 阻塞全部签字点（S1~S6 证据包要求角色无待填） | 2026-11-19（P5 第一周清单 :359） | ☐ |
-| A-7 | T-2 batch/canary 路由归属 | td60-consistency-2026-11-17.md §3.1 T-2、§6 P1#1；TD-60-cutover-schedule.md:239（删除范围按 T-2 归属定）、:366。现状：canary 路径族/DLQ/词表已在 task-svc 补齐（T-3/T-4/T-8 已修），但 `TASK_SVC_PROXY_ENABLED=true` 时 controlplane 仍无条件注册本地 batch/canary handler | ① 代理模式下 batch/canary 改走 task-svc（`registerBatchCanaryRoutes` 纳入同一判据）；② 明确「batch/canary 保持本地」并把批次视图 owner 固定为 controlplane，写进 runbook 边界 | ②（batch 索引为内存态、两侧同库；保持本地可避免切流期批次视图分裂，删除阶段（12-21）再按 ① 收口） | 决定 12-21 task 删除清单范围与双写/计数漂移风险；S3 证据要求「batch/canary 归属决策记录」 | 2026-12-07（S3） | ☐ |
+| A-1 | auth 批次名单与顺序 | TD-60-cutover-schedule.md:227/:370（批次 A=1 个非 admin 用户，G9 判据 :157）；名册机制已就绪（`AUTH_CUTOVER_ROSTER_FILE`，2026-12-18 核实：auth_cutover.go:41、cutover/roster.go:42-46、cmd/opsmesh/main.go:335，批次 A=1 个非 admin 用户已入排期） | ① 按现排期（批次 A 1 人 → 逐批追加）；② 最大客户单独成批；③ 调整批次构成 | ①（与 11-24 门禁/11-25 条件切换排期一致） | 批次构成决定观察窗解释力与回退半径；`admin` 永不入册不变 | 2026-11-24 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：①按现排期 |
+| A-2 | 观察窗长度 | TD-60-cutover-schedule.md:387、§6.2:288（2 个工作日或覆盖一次登录高峰，取长）（2026-12-18 核实属实） | ① 2 个工作日；② 覆盖一次登录高峰（取长） | ②（p99/429 高峰样本不足会误判绿） | 每域 ±1~3 天工期；闸门日连锁顺延 | 2026-11-24 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：②覆盖一次登录高峰（取长） |
+| A-3 | 一次性口令（OTP）交付渠道 | TD-60-cutover-schedule.md:388、P7:132、G8:156（OTP 与「需重登一次」通知须同批送达并影子登录）；R3 风险核实属实（:343「OTP 未送达」为锁死触发之一） | ① 运维统一代发（credentials.txt + 通道自选）；② 管理员逐个当面交付；③ 邮件自动化 | ①（谁发/何时发写进 runbook §0，与重登通知同一批次） | 漏发=名册用户锁死（§9 R3），是回退主因 | 2026-11-24 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：①运维统一代发 |
+| A-4 | 是否接受 batch 聚合计数差异 | TD-60-cutover-schedule.md:389；T-4 词表已统一（completed/partial/failed/running）。**2026-12-18 核实（更新原描述）**：controlplane 批次元数据已有 TaskRecord 写穿持久化（server_batch.go:101-118 `saveBatchToTaskRecord` + :144-161 `loadTaskRecord` 恢复），仅 task-svc 侧 batchIndex 为纯内存（gateway_batch.go:62-71 注释「重启后丢失」） | ① 接受差异并写进 runbook（对账以任务实例为准）；② 不接受，先统一批次元数据归属（依赖 T-2 拍板） | ①（T-4/T-5/T-8 已闭合后剩余差异仅 task-svc 索引存活期，两侧任务实例同库同语义） | 影响 12-11/12-18 观察判据「batch 计数与任务实际状态一致」的解释口径 | 2026-12-04 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：①接受差异并写进 runbook（对账以任务实例为准） |
+| A-5 | task leader 生产部署形态 | TD-60-cutover-schedule.md:390（实现已完成：controlplane 经 gRPC `LeaderElectorService`/MySQL LeaseOps 取 leader；剩余是 env / K8s Lease 参数确认）。**2026-12-18 核实强化**：K8s Lease 仅有接口无真实实现（leader/leader.go:76-78 不 import client-go，main 仅 stub/mysql 两模式，task-svc-deployment.yaml:10 明示不访问 K8s API）——①是唯一已实现路径，非偏好 | ① MySQL LeaseOps + 现有 env；② K8s Lease 对象 | ①（gRPC 通道已落地并有租约续期回归；K8s Lease 引新运维面） | leader≠1 是 task 回退触发条件之一（§7） | 2026-12-07 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：①MySQL LeaseOps |
+| A-6 | §8 角色表 7 个「待填」 | TD-60-cutover-schedule.md:322-330（项目 owner、域 owner×3、执行 owner、观察员、回退执行人、门禁 owner、变更记录员）；P6 门禁 :131 | 逐行填实（可兼任，但签收三方不得同一人） | 由 owner 直接填；P6 不过则 S1 Go/No-Go 无效 | 阻塞全部签字点（S1~S6 证据包要求角色无待填） | 2026-11-19（P5 第一周清单 :359） | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：已填实（见 TD-60-cutover-schedule.md §8 角色表，2026-12-18 lead 代填，用户为项目 owner） |
+| A-7 | T-2 batch/canary 路由归属 | td60-consistency-2026-11-17.md §3.1 T-2、§6 P1#1；TD-60-cutover-schedule.md:239（删除范围按 T-2 归属定）、:366。现状：canary 路径族/DLQ/词表已在 task-svc 补齐（T-3/T-4/T-8 已修），但 `TASK_SVC_PROXY_ENABLED=true` 时 controlplane 仍无条件注册本地 batch/canary handler。**2026-12-18 核实风险披露**：代理模式下确实存在视图分裂——总闸开时单个建任务经 handleTaskProxy 走 task-svc（server_lifecycle.go:826-843），而 POST /tasks/batch 与 batch-exec/canary 族仍无条件落本地（:399 无判据、handleBatchExec 走 s.store.CreateTask :296）——本地批次引用的任务与 task-svc 队列分裂 | ① 代理模式下 batch/canary 改走 task-svc（`registerBatchCanaryRoutes` 纳入同一判据）；② 明确「batch/canary 保持本地」并把批次视图 owner 固定为 controlplane，写进 runbook 边界 | ②（batch 索引为内存态、两侧同库；②切流窗口内不加新路由代码——①需新增转发接线+测试，恰是切流期最不该引入的变更面；batch/canary 属低频管理操作，风险有界。**绑定收口点**：12-21 task 删除清单阶段必须按 ① 收口或随删除一并裁撤，已写进 TD-60-cutover-schedule.md §5 12-21 删除行与 §11 结论注记） | 决定 12-21 task 删除清单范围与双写/计数漂移风险；S3 证据要求「batch/canary 归属决策记录」 | 2026-12-07（S3） | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：②暂保持本地，绑定收口点 |
 
 ---
 
@@ -27,9 +27,9 @@
 
 | # | 事项 | 背景（出处） | 变更内容 | 变更理由 | 回滚方式 | owner 结论 |
 |---|---|---|---|---|---|---|
-| B-1 | A-1 auth 管理面：由「保持本地」改「转发」（已实施，待追认） | 原裁决：TD-60 预演 §1「管理面保持本地 + 404 management plane is local」；新裁决：td60-consistency-2026-11-17.md §3.3 A-1 行注、§6 P1#6 | `internal/controlplane/svcproxy/proxy.go` Rules 新增 3 条 auth 管理面规则（`/api/v1/auth-svc/users\|roles\|permissions` → auth-svc `/api/v1/users\|roles\|permissions`，权限逐条对齐本地 handler），`Lookup` 改最长前缀匹配 | v1 裁决下双轨前缀的管理端点 404，用户/角色管理页切流即断；转发使管理面随域切流无损，且双轨总开关 `AUTH_SVC_PROXY_ENABLED` 门控不变 | 运行时：`AUTH_SVC_PROXY_ENABLED=false` 重启即回本地（不动代码）；代码级：revert svcproxy Rules 三条规则 + `td60_auth_management_proxy_test.go`（Lookup 最长前缀可保留，兼容既有精确命中） | ☐ 追认 / ☐ 改回 |
-| B-2 | internal/approval 审批流语义修复已同步（待追认定版） | workbuddy 裁决单 docs/INBOX-KILO.md:50-65（改法 A=实时流语义改注释 / B=快照语义改结构，当时未书面裁决）；本轮「审批流 fail-closed / 控制面 approval 副本修复」两批已完成并含 6 组单测守护（863dd9e 系） | 现行为=实时流语义 + fail-closed：UpdateFlow 即影响在途请求的审批人校验；DeleteFlow 后在途请求除 Cancel 外无法收尾（approve/timeout 均显式拒绝，不再静默） | fail-closed 消除「删流后 pending 永久悬挂被当成已批准」的审计风险；A 改法零数据迁移 | 若 owner 选 B（快照语义）：RequestStep 结构变更 + 旧数据兼容，另立批次实施；期间维持现状并写进 operations 文档 | ☐ 追认 A / ☐ 改 B |
-| B-3 | P2 处置口径备案（已实施，无需拍板，供核验） | td60-consistency-2026-11-17.md §3/§6 各行「2026-12-17 已修」标注 | A-4（Cookie-only 定版 + API 文档标注）、A-5（响应体补齐）、A-7（controlplane 补 GET /roles/{id}）、T-6（词表补齐）、T-7（task-svc 补 POST /tasks/batch 而非删路由）、D-7（deviceID 补齐）、D-8（metrics 无数据定 404） | 见各行为注；T-7 未取「删路由」因该面仍被 api-reference/openapi/api_gen 与 smoke-task-cutover.sh 消费，删路由属 API 面收缩，若 owner 偏好删除可另裁 | 各项均为纯增量/语义对齐，revert 对应 commit 即可；D-8 如需恢复 200+空 降级需连同 smoke 脚本回滚 | ☐ 已核验 |
+| B-1 | A-1 auth 管理面：由「保持本地」改「转发」（已实施，待追认） | 原裁决：TD-60 预演 §1「管理面保持本地 + 404 management plane is local」；新裁决：td60-consistency-2026-11-17.md §3.3 A-1 行注、§6 P1#6 | `internal/controlplane/svcproxy/proxy.go` Rules 新增 3 条 auth 管理面规则（`/api/v1/auth-svc/users\|roles\|permissions` → auth-svc `/api/v1/users\|roles\|permissions`，权限逐条对齐本地 handler），`Lookup` 改最长前缀匹配 | v1 裁决下双轨前缀的管理端点 404，用户/角色管理页切流即断；转发使管理面随域切流无损，且双轨总开关 `AUTH_SVC_PROXY_ENABLED` 门控不变 | 运行时：`AUTH_SVC_PROXY_ENABLED=false` 重启即回本地（不动代码）；代码级：revert svcproxy Rules 三条规则 + `td60_auth_management_proxy_test.go`（Lookup 最长前缀可保留，兼容既有精确命中） | ✅ 追认（owner 委托 lead 代决 2026-12-18，证据核实：proxy.go users/roles/permissions 三规则 :241/:263/:279 + Lookup 最长前缀 :446-452 + 总闸 :91-96） |
+| B-2 | internal/approval 审批流语义修复已同步（待追认定版）——**2026-12-18 重大修正**：原描述「两副本均实时流语义」不实 | workbuddy 裁决单 docs/INBOX-KILO.md:50-65；本轮「审批流 fail-closed / 控制面 approval 副本修复」两批已完成并含 6 组单测守护（863dd9e 系）。**核实（2026-12-18）**：controlplane 副本=实时流（applyDecision :329-335 实时查 flows、state_machine.go:137 用 flow.StepByOrder）；task-svc 副本=**快照语义**（applyDecision 传 flow=nil :324-326，state_machine.go:131-148 用 rs.SnapshotStep()）；controlplane engine.go:118 旧注释「不影响在途请求（快照）」与行为矛盾，已由 lead 另提交修正注释 | 两副本语义不同构已定版：**目标语义=快照（审批人于请求创建时定格，合规可预期）**。①立即生效——operations/一致性文档写明「两副本语义暂不同构，切流期以 task-svc（权威侧）快照语义为准，controlplane 侧存量在途请求按实时流收尾」；②快照统一改造（controlplane RequestStep 快照化 + 旧数据兼容）**已实施（本批次，2026-12-18）**：controlplane `internal/approval` 已镜像 task-svc 权威侧快照语义（RequestStep.Mode/Approvers/Timeout 快照字段 + SnapshotStep 还原；applyDecision 传 flow=nil；CheckTimeout/ListPendingApprovals 走快照），旧数据（无快照）兼容=包级 validateDecision 回退 live flow、引擎决策路径 fail-closed ErrStepNotActive，测试钉住（internal/approval/snapshot_test.go） | fail-closed 消除「删流后 pending 永久悬挂被当成已批准」的审计风险；快照语义合规可预期；快照统一改造另立批次避免切流期引入结构变更 | 快照统一改造（②）如需回退：revert 对应批次 commit 即可（结构改造+旧数据兼容，独立于切流开关）；①文档口径按 operations 文档同步更新 | ✅ 定版快照语义、分两步实施（owner 委托 lead 代决 2026-12-18，证据核实后）；step② 快照统一改造已实施（本批次，2026-12-18） |
+| B-3 | P2 处置口径备案（已实施，无需拍板，供核验） | td60-consistency-2026-11-17.md §3/§6 各行「2026-12-17 已修」标注 | A-4（Cookie-only 定版 + API 文档标注）、A-5（响应体补齐）、A-7（controlplane 补 GET /roles/{id}）、T-6（词表补齐）、T-7（task-svc 补 POST /tasks/batch 而非删路由）、D-7（deviceID 补齐）、D-8（metrics 无数据定 404） | 见各行为注；T-7 未取「删路由」因该面仍被 api-reference/openapi/api_gen 与 smoke-task-cutover.sh 消费，删路由属 API 面收缩，若 owner 偏好删除可另裁 | 各项均为纯增量/语义对齐，revert 对应 commit 即可；D-8 如需恢复 200+空 降级需连同 smoke 脚本回滚 | ✅ 已核验（owner 委托 lead 代决 2026-12-18，证据核实后：各项均为纯增量/语义对齐，revert 路径齐备） |
 
 ---
 
@@ -39,24 +39,24 @@
 > `docs/p0-bid-access-estimate-2026-11-10.md`（已裁：方案甲 + B1 插队触发器；工程归属待指派）、
 > `docs/INBOX-QODER.md:29`（六条准入 P0 请 kilo 拍板优先级与归属）。
 
-| # | 准入项 | 现状（2026-12-17 核实） | 归属建议 | 依据 / 影响 |
-|---|---|---|---|---|
-| C-1 | A1 多架构（ARM64）构建与纳管 | **在途**：kilo CLAIM 2026-12-17T23:40（Makefile 交叉编译 + Dockerfile TARGETARCH + verify-multiarch.sh + SOP 文档） | kilo lead 线（维持） | 信创 ARM64 准入；主干敏感区（构建链） |
-| C-2 | A3 国产数据库（PG 协议方言） | 方案文档在途：docs/pg-dialect-a3-2-a3-3-plan-2026-11-23.md（A3-2/A3-3 分解）；全仓最重项（2-3 周） | kilo 主干敏感区，按 pg-dialect 计划排批次；机动线可承接纯测试面 | 信创数据库准入；与 MySQL 门控测试（B3）共用 DSN 通道 |
-| C-3 | B1 2FA/MFA（TOTP） | **在途**：kilo CLAIM 2026-12-18T23:30（pkg/totp 标准库 RFC 6238 + auth-svc enroll/activate/disable/verify 四端点 + 登录二因子挑战流 + controlplane 透传/审计；opt-in，不动 needMFA 设备指纹语义） | kilo（维持）；插队触发器已裁（等保必测标书出现即提前，p0-bid-access-estimate:62-70） | 等保一票否决项；现状 `needMFA=true` 仍下发 token 是审计红点（architecture-audit:184） |
-| C-4 | D1 离线安装包（airgap） | 既有能力：build-airgap-bundle.sh / install-airgap.sh 已在库；kilo 在途 CLAIM 仅做文档增强，不重建 | kilo（文档收口）+ 机动线可做离线环境实装演练（不进主干） | 交付面准入；成本低，建议最先落 |
-| C-5 | F1 规模化压测证据 | 既有 loadgen 周检基线机制（delivery-schedule §3），无「可交付的压测报告」产物 | 机动线（ZCode/qoder）：复现脚本 + 报告模板 + 归档；不进主干敏感区 | 投标证据链；与 loadgen 基线共用脚本避免双口径 |
+| # | 准入项 | 现状（2026-12-17 核实） | 归属建议 | 依据 / 影响 | owner 结论 |
+|---|---|---|---|---|---|
+| C-1 | A1 多架构（ARM64）构建与纳管 | **已落地（2026-12-18 核实）**：f489d6b3（Makefile 双架构 + Dockerfile TARGETARCH + verify-multiarch.sh + SOP 文档，全量测试绿） | kilo lead 线（维持） | 信创 ARM64 准入；主干敏感区（构建链） | ✅ 已定（owner 委托 lead 代决 2026-12-18）：归属 kilo 维持，已交付 |
+| C-2 | A3 国产数据库（PG 协议方言） | 方案文档在途：docs/pg-dialect-a3-2-a3-3-plan-2026-11-23.md（A3-2/A3-3 分解）；全仓最重项（2-3 周） | kilo 主干敏感区，按 pg-dialect 计划排批次；机动线可承接纯测试面 | 信创数据库准入；与 MySQL 门控测试（B3）共用 DSN 通道 | ✅ 已定（owner 委托 lead 代决 2026-12-18）：kilo 主导按 pg-dialect 计划排批次；机动线可承接纯测试面 |
+| C-3 | B1 2FA/MFA（TOTP） | **已落地（2026-12-18 核实）**：f489d6b3（pkg/totp RFC 6238 + auth-svc 四端点 + 挑战流 + controlplane 透传审计 + 前端登录面；全量测试绿） | kilo（维持）；插队触发器已裁（等保必测标书出现即提前，p0-bid-access-estimate:62-70） | 等保一票否决项；现状 `needMFA=true` 仍下发 token 是审计红点（architecture-audit:184） | ✅ 已定（owner 委托 lead 代决 2026-12-18）：归属 kilo，已交付 |
+| C-4 | D1 离线安装包（airgap） | 既有能力：build-airgap-bundle.sh / install-airgap.sh 已在库；kilo 文档增强已随 f489d6b3 交付 | kilo（文档收口）+ 机动线可做离线环境实装演练（不进主干） | 交付面准入；成本低，建议最先落 | ✅ 已定（owner 委托 lead 代决 2026-12-18）：kilo 文档收口（已随 f489d6b3 增强）；离线实装演练归机动线（不进主干） |
+| C-5 | F1 规模化压测证据 | 既有 loadgen 周检基线机制（delivery-schedule §3），无「可交付的压测报告」产物 | 机动线（ZCode/qoder）：复现脚本 + 报告模板 + 归档；不进主干敏感区 | 投标证据链；与 loadgen 基线共用脚本避免双口径 | ✅ 已定（owner 委托 lead 代决 2026-12-18）：归属机动线（ZCode/qoder）：复现脚本+报告模板+归档，不进主干 |
 
 ### C-6 口令策略（TD-60 P2 A-6，非标书项，随域切流处理）
 
 | 项 | 内容 |
 |---|---|
-| 背景 | controlplane 最小 8 位无特殊字符要求（internal/controlplane/credentials/password.go）vs auth-svc 12 位 + 特殊字符（services/auth-svc/internal/http/password.go）；td60-consistency-2026-11-17.md §3.3 A-6 |
+| 背景 | （2026-12-18 核实更新，原「controlplane 最小 8 位无特殊字符」描述过时）两侧均已 12+四类：controlplane（internal/controlplane/credentials/password.go:24-27 changePasswordMinLen=12、:211-245 ValidateStrongPassword 四类）与 auth-svc（services/auth-svc/internal/http/password.go:31-40 同严 + top-100 黑名单）一致；策略仅注册/改密/建用户时校验（controlplane auth_login.go:74/:532、auth_users.go:148；auth-svc gateway.go:421/:496/:774），登录不校验——无存量锁死风险。td60-consistency-2026-11-17.md §3.3 A-6 |
 | 选项 | ① 双侧统一按更严（12+特殊），切流公告写明「改密/注册按更严一侧」；② 双侧统一按 8 位（放松，不建议）；③ 维持现状，runbook 写明差异 |
-| lead 推荐 | ①（收紧方向与审计口径一致，公告成本一次性） |
+| lead 推荐 | ①（收紧方向与审计口径一致，公告成本一次性）——核实后 ①/③ 等价（两侧本已同严） |
 | 影响 | 存量用户改密/注册体验；切流公告文案；口令校验两侧各一套测试需同步 |
 | 截止 | 2026-12-29（device Go/No-Go 前随域公告） |
-| owner 结论 | ☐ |
+| owner 结论 | ✅ 已定（owner 委托 lead 代决 2026-12-18，证据核实后）：维持现策略（12+四类+auth-svc 黑名单），切流公告按此口径写明；无需代码改动 |
 
 ---
 
@@ -64,15 +64,15 @@
 
 | 项 | 结论 | 日期 | 签字人 |
 |---|---|---|---|
-| A-1 批次名单 | | | |
-| A-2 观察窗长度 | | | |
-| A-3 OTP 渠道 | | | |
-| A-4 batch 计数差异 | | | |
-| A-5 leader 生产形态 | | | |
-| A-6 角色表填实 | | | |
-| A-7 T-2 batch/canary 归属 | | | |
-| A-8 口令策略（C-6） | | | |
-| B-1 A-1 管理面转发追认 | | | |
-| B-2 approval 语义追认 | | | |
-| B-3 P2 处置核验 | | | |
-| C-1~C-5 准入归属 | | | |
+| A-1 批次名单 | ✅ 已定：①按现排期 | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-2 观察窗长度 | ✅ 已定：②覆盖一次登录高峰（取长） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-3 OTP 渠道 | ✅ 已定：①运维统一代发 | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-4 batch 计数差异 | ✅ 已定：①接受差异（对账以任务实例为准） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-5 leader 生产形态 | ✅ 已定：①MySQL LeaseOps | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-6 角色表填实 | ✅ 已定：已填实（TD-60 §8 角色表，2026-12-18 lead 代填） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-7 T-2 batch/canary 归属 | ✅ 已定：②暂保持本地，绑定收口点 | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| A-8 口令策略（C-6） | ✅ 已定：维持现策略（12+四类+auth-svc 黑名单） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| B-1 A-1 管理面转发追认 | ✅ 追认（证据核实） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| B-2 approval 语义追认 | ✅ 定版快照语义、分两步实施；step② 快照统一改造已实施（2026-12-18） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| B-3 P2 处置核验 | ✅ 已核验 | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| C-1~C-5 准入归属 | ✅ 归属维持（C-1/C-3/C-4 已交付；C-2 kilo 主导；C-5 机动线） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |

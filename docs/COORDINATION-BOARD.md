@@ -120,24 +120,18 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
+  cmd/eval/,docs/CLAIMS.md                       <- kilo  (ttl=4h by kilo)
   go.mod,go.sum,services/alert-svc/go.mod,services/alert-svc/go.sum,services/device-svc/go.mod,services/device-svc/go.sum,services/task-svc/go.mod,services/task-svc/go.sum,docs/third-party-licenses.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  internal/controlplane/ai_proposal_outbox_ha_test.go,.github/workflows/ci.yml,docs/CLAIMS.md <- zcode  (ttl=12h by zcode)
+internal/controlplane/server_lifecycle.go,internal/controlplane/server_batch.go,internal/controlplane/server_tasks.go,internal/controlplane/td60_task_batch_status_test.go,internal/controlplane/td60_task_pagination_test.go,internal/gates/not_implemented_doc_gate_test.go,docs/api-reference.md,services/task-svc/internal/http/gateway.go,services/task-svc/internal/http/gateway_batch.go,services/task-svc/internal/http/gateway_canary.go,services/task-svc/internal/http/gateway_td60_task_test.go,services/task-svc/internal/models/models.go,docs/td60-consistency-2026-11-17.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
+  internal/controlplane/server_lifecycle.go,internal/controlplane/server_tasks.go,internal/controlplane/auth_roles.go,internal/controlplane/td60_p2_test.go,services/auth-svc/internal/http/gateway.go,services/auth-svc/internal/http/gateway_td60_auth_test.go,services/task-svc/internal/models/models.go,services/device-svc/internal/http/gateway.go,services/device-svc/internal/http/gateway_td60_device_test.go,docs/td60-consistency-2026-11-17.md,docs/projects/owner-decisions-2026-12-17.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
+  pkg/totp/,services/auth-svc/internal/store/,services/auth-svc/internal/http/gateway.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/service/service.go,internal/controlplane/auth_login.go,internal/controlplane/auth_totp.go,docs/operations.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
   services/alert-svc/internal/escalation/escalation.go,services/alert-svc/internal/escalation/escalation_test.go,services/alert-svc/internal/service/service.go,services/alert-svc/internal/service/service_test.go,services/alert-svc/cmd/alert-svc/main.go,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   services/auth-svc/internal/store/,services/device-svc/internal/store/,services/task-svc/internal/store/,services/runbook-svc/internal/store/,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/gpu-svc/internal/cache/,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  services/task-svc/internal/service/service.go,services/task-svc/internal/store/store.go,services/task-svc/internal/store/mysql.go,services/task-svc/internal/http/pagination.go,services/task-svc/internal/http/gateway_td60_task_test.go,internal/controlplane/td60_task_proxy_dlq_test.go <- kilo  (ttl=8h by kilo)
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：docs/adr/2026-12-16-task-svc-event-authority.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：internal/controlplane/auth_cutover.go,internal/controlplane/server_lifecycle.go,internal/controlplane/task_ownership_test.go,internal/gates/task_ownership_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,CHANGELOG.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：internal/controlplane/internal_ingest.go,internal/controlplane/internal_ingest_test.go,internal/controlplane/server_lifecycle.go,services/task-svc/internal/events/http_ingest.go,services/task-svc/internal/events/http_ingest_test.go,services/task-svc/pkg/config/config.go,services/task-svc/cmd/task-svc/main.go,internal/gates/authz_wiring_gate_test.go,docs/adr/2026-12-16-task-svc-event-authority.md,docs/sse-protocol.md,CHANGELOG.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：operator/go.mod,services/alert-svc/go.mod,services/auth-svc/go.mod,services/config-svc/go.mod,services/device-svc/go.mod,services/gpu-svc/go.mod,services/log-svc/go.mod,services/tf-provider/go.mod,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：services/alert-svc/cmd/alert-svc/main.go,services/alert-svc/internal/incident,services/alert-svc/internal/service,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：services/autoscaler-svc/cmd/autoscaler-svc/main.go,services/autoscaler-svc/internal/handler/handler.go,services/autoscaler-svc/cmd/autoscaler-svc/main_test.go,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：services/gpu-svc/internal/node/,services/gpu-svc/internal/workload/,services/gpu-svc/cmd/gpu-svc/main.go,services/gpu-svc/pkg/config/,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：services/log-svc/internal/httpapi/,services/log-svc/cmd/log-svc/main.go,docs/CLAIMS.md（认领人 opencode，ttl 24h）
-  CLAIM 过期未闭环：services/runbook-svc/internal/handler/handler.go,services/runbook-svc/cmd/runbook-svc/,services/incident-svc/internal/handler/handler.go,services/incident-svc/cmd/incident-svc/,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---
