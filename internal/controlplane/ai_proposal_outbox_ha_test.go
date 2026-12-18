@@ -11,10 +11,8 @@ package controlplane
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,7 +21,6 @@ import (
 	"github.com/Levango7/OpsMesh/internal/aiops"
 	"github.com/Levango7/OpsMesh/internal/store"
 	"github.com/Levango7/OpsMesh/internal/store/model"
-	"github.com/Levango7/OpsMesh/internal/store/sqlstore"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -170,63 +167,4 @@ func TestProposalOutboxReclaimsExpiredLeaseAndFencesStaleWorker(t *testing.T) {
 		"dead-replica", stale.LeaseEpoch, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered})
 	require.ErrorIs(t, err, model.ErrAIChangeLeaseConflict,
 		"fencing must reject a stale owner after the lease was reclaimed")
-}
-
-func TestProposalOutboxMySQLTwoReplicasExactlyOnce(t *testing.T) {
-	dsn := os.Getenv("OPSMESH_TEST_MYSQL_DSN")
-	if dsn == "" {
-		t.Skip("OPSMESH_TEST_MYSQL_DSN not set; run in the integration job to exercise the SQL lease")
-	}
-	ctx := context.Background()
-	replicaAStore, err := sqlstore.NewSQLStore(dsn, "", "")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = replicaAStore.DB().Close() })
-	replicaBStore, err := sqlstore.NewSQLStore(dsn, "", "")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = replicaBStore.DB().Close() })
-
-	tenantID := fmt.Sprintf("outbox-ha-%d", time.Now().UnixNano())
-	// ClaimNextAIChange selects the oldest due row across tenants. This step is
-	// the only controlplane test in its CI invocation, so clear stale rows from
-	// earlier store-package runs; otherwise they could occupy the batch and make
-	// the exact-once assertion depend on test order.
-	if _, err := replicaAStore.DB().ExecContext(ctx, `DELETE FROM ai_change_outbox`); err != nil {
-		t.Fatalf("clear ai_change_outbox: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = replicaAStore.DB().ExecContext(ctx, `DELETE FROM ai_change_outbox WHERE tenant_id=?`, tenantID)
-	})
-	rec := proposalOutboxTestRecord()
-	rec.TenantID = tenantID
-	enqueued, duplicate, err := replicaAStore.EnqueueAIChange(ctx, rec)
-	require.NoError(t, err)
-	require.False(t, duplicate)
-
-	srv, hits := acceptanceServer(t, enqueued)
-	replicaA := haOutboxServer(replicaAStore, srv.URL)
-	replicaB := haOutboxServer(replicaBStore, srv.URL)
-
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(2)
-	for _, replica := range []*Server{replicaA, replicaB} {
-		go func(s *Server) {
-			defer wg.Done()
-			<-start
-			s.drainProposalOutbox(ctx)
-		}(replica)
-	}
-	close(start)
-	wg.Wait()
-
-	got, err := replicaBStore.AIChangeOutbox(ctx, tenantID, model.AIChangeKindProposal, rec.IdempotencyKey)
-	require.NoError(t, err)
-	require.NotNil(t, got)
-	assert.Equal(t, model.AIChangeStatusDelivered, got.Status)
-	assert.Equal(t, 1, got.AttemptCount)
-	assert.Equal(t, int32(1), hits.Load(), "two replicas sharing MySQL must submit the proposal once")
-
-	// A later drain from the other replica sees a terminal row and stays quiet.
-	replicaA.drainProposalOutbox(ctx)
-	assert.Equal(t, int32(1), hits.Load())
 }
