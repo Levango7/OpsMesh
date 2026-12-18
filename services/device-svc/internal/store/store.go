@@ -197,7 +197,7 @@ func (m *MemoryStore) DeleteDevice(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.devices[id]
-	if !ok {
+	if !ok || d.Retired {
 		return false
 	}
 	d.Retired = true

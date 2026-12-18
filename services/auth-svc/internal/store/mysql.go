@@ -583,7 +583,11 @@ func (s *MySQLStore) ConsumeTOTPChallenge(tokenHash string) (*TOTPChallenge, boo
 	if err != nil {
 		return nil, false // 不存在/已消费/读失败——统一按无效挑战处理
 	}
-	_, _ = tx.Exec("DELETE FROM totp_challenges WHERE token_hash = ?", tokenHash)
+	if _, err := tx.Exec("DELETE FROM totp_challenges WHERE token_hash = ?", tokenHash); err != nil {
+		logx.Error(context.Background(), "[store] ConsumeTOTPChallenge delete 失败", err,
+			"service", "auth-svc")
+		return nil, false
+	}
 	if err := tx.Commit(); err != nil {
 		logx.Error(context.Background(), "[store] ConsumeTOTPChallenge commit 失败", err,
 			"service", "auth-svc")

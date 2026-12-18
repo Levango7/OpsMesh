@@ -20,7 +20,7 @@ package totp
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- RFC 6238/4226 TOTP mandates HMAC-SHA1 for authenticator interoperability; this is not password storage.
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
@@ -96,15 +96,29 @@ func TOTP(secret string, t time.Time) (string, error) {
 	return TOTPWithParams(secret, t, Step, Digits)
 }
 
+// unixStep 把时刻 t 转成 RFC 6238 的步数 T = floor((unix - T0) / X)，T0=0。
+// 1970 年之前的时刻没有可表示的 8 字节移动因子，直接拒绝而不是让转换回绕；
+// step 必须至少 1 秒，避免 int64(step.Seconds()) 为 0 时除零。
+func unixStep(t time.Time, step time.Duration) (int64, error) {
+	if step < time.Second {
+		return 0, fmt.Errorf("totp: step must be at least one second")
+	}
+	unix := t.Unix()
+	if unix < 0 {
+		return 0, fmt.Errorf("totp: time is before Unix epoch")
+	}
+	t0 := unix / int64(step.Seconds())
+	return t0, nil
+}
+
 // TOTPWithParams 显式参数形态（测试用 RFC 6238 附录 B 向量需要 8 位/不同步长；
 // 生产路径统一走 TOTP 的默认参数，与认证器出厂参数一致）。
 func TOTPWithParams(secret string, t time.Time, step time.Duration, digits int) (string, error) {
-	if step <= 0 {
-		return "", fmt.Errorf("totp: step must be positive")
+	t0, err := unixStep(t, step)
+	if err != nil {
+		return "", err
 	}
-	// RFC 6238 §4.1：T = floor((unix - T0) / X)，T0 恒为 0。
-	t0 := t.Unix() / int64(step.Seconds())
-	return HOTP(secret, uint64(t0), digits)
+	return HOTP(secret, uint64(t0), digits) // #nosec G115 -- unixStep rejects negative t0.
 }
 
 // Validate 验证用户提交的 code 是否为 secret 在 t 时刻（含 ±Skew 步漂移）的有效
@@ -122,10 +136,18 @@ func validateWindow(secret, code string, t time.Time, step time.Duration, digits
 	if code == "" || secret == "" {
 		return false
 	}
-	t0 := t.Unix() / int64(step.Seconds())
+	t0, err := unixStep(t, step)
+	if err != nil {
+		return false
+	}
 	matched := 0
 	for d := -int64(skew); d <= int64(skew); d++ {
-		want, err := HOTP(secret, uint64(t0+d), digits)
+		counter := t0 + d
+		if counter < 0 {
+			// No representable pre-epoch counter; skip rather than wrap.
+			continue
+		}
+		want, err := HOTP(secret, uint64(counter), digits) // #nosec G115 -- counter >= 0 checked above.
 		if err != nil {
 			return false
 		}

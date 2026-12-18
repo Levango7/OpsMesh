@@ -77,31 +77,31 @@ wait_ds_up 25 || { no "device-svc 未就绪"; tail -8 "$OUT/devicesvc.log"; exit
 
 echo "== 1. 探针面（匿名可达，不挂租户）=="
 c=$(curl -s -o /dev/null -w '%{http_code}' "$DS/health")
-[ "$c" = "200" ] && ok "/health 200（匿名探针）" || no "/health 应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "/health 200（匿名探针）"; else no "/health 应 200，实得 $c"; fi
 body=$(curl -s "$DS/ready")
-[ "$body" = "ready" ] && ok "/ready=ready（匿名探针）" || no "/ready 应为 ready，实得 '$body'"
+if [ "$body" = "ready" ]; then ok "/ready=ready（匿名探针）"; else no "/ready 应为 ready，实得 '$body'"; fi
 J=$(curl -s "$DS/version")
-grep -q '"service":"device-svc"' <<<"$J" && ok "/version 报告 device-svc" || no "/version 缺 service 标识：$J"
+if grep -q '"service":"device-svc"' <<<"$J"; then ok "/version 报告 device-svc"; else no "/version 缺 service 标识：$J"; fi
 
 echo "== 2. 业务面租户闸门（切流后权限边界不变）=="
 c=$(curl -s -o /dev/null -w '%{http_code}' "$DS/api/v1/devices")
-[ "$c" = "403" ] && ok "无租户身份 GET /api/v1/devices 403（RequireTenant 在位）" || no "无租户应 403，实得 $c"
+if [ "$c" = "403" ]; then ok "无租户身份 GET /api/v1/devices 403（RequireTenant 在位）"; else no "无租户应 403，实得 $c"; fi
 
 echo "== 3. 核心链路：建设备 → 列表 → 详情 → 心跳 → 状态 → 退役 =="
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' \
   -X POST "$DS/api/v1/devices" -d '{"id":"dev-smoke-1","tenantID":"default","name":"smoke-01","ip":"10.0.0.99","group":"segment-smoke","os":"linux","arch":"amd64"}')
-[ "$c" = "201" ] && ok "建设备 201" || no "建设备应 201，实得 $c"
+if [ "$c" = "201" ]; then ok "建设备 201"; else no "建设备应 201，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$DS/api/v1/devices")
-[ "$c" = "200" ] && ok "设备列表 200" || no "列表应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "设备列表 200"; else no "列表应 200，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$DS/api/v1/devices/dev-smoke-1")
-[ "$c" = "200" ] && ok "设备详情 200" || no "详情应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "设备详情 200"; else no "详情应 200，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' \
   -X POST "$DS/api/v1/devices/dev-smoke-1/heartbeat" -d '{"status":"online"}')
-[ "$c" = "200" ] && ok "心跳 200" || no "心跳应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "心跳 200"; else no "心跳应 200，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$DS/api/v1/devices/dev-smoke-1/status")
-[ "$c" = "200" ] && ok "设备状态 200" || no "状态应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "设备状态 200"; else no "状态应 200，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$DS/api/v1/devices/dev-smoke-1/metrics?tenantID=default")
-[ "$c" = "404" ] && ok "metrics 无数据 404（TD-60 D-8，与 controlplane 语义对齐）" || no "metrics 无数据应 404，实得 $c"
+if [ "$c" = "404" ]; then ok "metrics 无数据 404（TD-60 D-8，与 controlplane 语义对齐）"; else no "metrics 无数据应 404，实得 $c"; fi
 
 echo "== 4. 字段契约（TD-60 D-1/D-2/D-3）=="
 L=$(curl -s -H 'X-Tenant-ID: default' "$DS/api/v1/devices")
@@ -118,9 +118,9 @@ if grep -q 'no system inventory yet' <<<"$S"; then ok "D-3 /system 路由存在�
 
 echo "== 5. 退役（软删除，对齐 controlplane handleRetireDevice）=="
 R=$(curl -s -H 'X-Tenant-ID: default' -X DELETE "$DS/api/v1/devices/dev-smoke-1")
-grep -q '"status":"retired"' <<<"$R" && ok "退役返回 status=retired" || no "退役响应异常：$R"
+if grep -q '"status":"retired"' <<<"$R"; then ok "退役返回 status=retired"; else no "退役响应异常：$R"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$DS/api/v1/devices")
-[ "$c" = "200" ] && ok "退役后列表仍 200（retired 被过滤）" || no "退役后列表应 200，实得 $c"
+if [ "$c" = "200" ]; then ok "退役后列表仍 200（retired 被过滤）"; else no "退役后列表应 200，实得 $c"; fi
 
 echo
 echo "==================================================="

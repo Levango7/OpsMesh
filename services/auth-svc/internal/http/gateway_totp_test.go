@@ -27,16 +27,16 @@ func enrollTOTP(t *testing.T, mux *http.ServeMux, headers map[string]string) (st
 		t.Fatalf("enroll: got %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		OtpauthUri string `json:"otpauthUri"`
+		OtpauthURI string `json:"otpauthUri"`
 		Secret     string `json:"secret"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("enroll 响应解析失败: %v", err)
 	}
-	if resp.Secret == "" || !strings.HasPrefix(resp.OtpauthUri, "otpauth://totp/") {
+	if resp.Secret == "" || !strings.HasPrefix(resp.OtpauthURI, "otpauth://totp/") {
 		t.Fatalf("enroll 响应缺 secret/otpauthUri: %s", rec.Body.String())
 	}
-	return resp.Secret, resp.OtpauthUri
+	return resp.Secret, resp.OtpauthURI
 }
 
 // activateTOTP 用 secret 的当前码完成 activate。
@@ -54,12 +54,14 @@ func activateTOTP(t *testing.T, mux *http.ServeMux, headers map[string]string, s
 
 // TestTOTP_EnrollActivateLoginChallengeVerify 端到端：绑定→登录挑战→验码换会话。
 func TestTOTP_EnrollActivateLoginChallengeVerify(t *testing.T) {
-	_, mux, svc := newTestGateway()
+	g, mux, svc := newTestGateway()
 	headers := loginAsAdmin(t, mux, svc)
 
 	secret, uri := enrollTOTP(t, mux, headers)
-	// otpauth URI 指向正确 issuer/账号（认证器扫码即用）。
-	if !strings.Contains(uri, "issuer=OpsMesh") || !strings.Contains(uri, "OpsMesh%3Aadmin") {
+	// otpauth URI 指向正确 issuer/账号（认证器扫码即用）。label 中的冒号是
+	// path segment 的合法字符，url.PathEscape 不强制把它写成 %3A，两种形态都合法。
+	if !strings.Contains(uri, "issuer=OpsMesh") ||
+		(!strings.Contains(uri, "OpsMesh:admin") && !strings.Contains(uri, "OpsMesh%3Aadmin")) {
 		t.Errorf("otpauth URI label/issuer 不符: %s", uri)
 	}
 	activateTOTP(t, mux, headers, secret)
@@ -102,6 +104,8 @@ func TestTOTP_EnrollActivateLoginChallengeVerify(t *testing.T) {
 	}
 
 	// 重走登录拿新挑战，正确码换会话：200 + 双 Cookie + user 体。
+	// 前面的 login/verify 已消耗 IP 桶，这里重置测试 guard（本用例不测限流）。
+	g.guard = newLoginGuard()
 	rec = doReq(t, mux, http.MethodPost, "/api/v1/auth/login", `{"username":"admin","password":"admin123"}`, nil)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("重新挑战应 403: got %d", rec.Code)
@@ -299,11 +303,11 @@ func TestTOTP_ChallengeTokenNotStoredInPlaintext(t *testing.T) {
 	if ch.ChallengeToken == "" {
 		t.Fatal("无挑战 token")
 	}
-	if _, ok := svc.Store().ConsumeTOTPChallenge(ch.ChallengeToken); !ok {
-		t.Fatal("明文 token 应能经哈希命中（哈希口径自洽）")
+	if _, ok := svc.Store().ConsumeTOTPChallenge(auth.HashRefreshToken(ch.ChallengeToken)); !ok {
+		t.Fatal("明文 token 的哈希应能经 store 命中（存储侧只存哈希）")
 	}
 	// 消费后即删：同一明文第二次不再命中（单次有效在 store 层亦成立）。
-	if _, ok := svc.Store().ConsumeTOTPChallenge(ch.ChallengeToken); ok {
+	if _, ok := svc.Store().ConsumeTOTPChallenge(auth.HashRefreshToken(ch.ChallengeToken)); ok {
 		t.Fatal("挑战应单次有效（store 层读删）")
 	}
 }

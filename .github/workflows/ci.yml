@@ -1170,7 +1170,7 @@ jobs:
         run: |
           set -euo pipefail
           # 数组化同 image job：避免 SC2086 误判（CI actionlint 判红），语义不变。
-          mapfile -t imgs < <(printf '%s\n' mysql:8 redis:7; grep -hE '^[[:space:]]*FROM ' Dockerfile Dockerfile.agent | awk '{print $2}' | sort -u)
+          mapfile -t imgs < <(printf '%s\n' mysql:8 redis:7; grep -hE '^[[:space:]]*FROM ' Dockerfile Dockerfile.agent | awk '{for (i=2; i<=NF; i++) if ($i !~ /^--/) {print $i; break}}' | sort -u)
           echo "本次预热 refs："; printf '  - %s\n' "${imgs[@]}"
           bash deploy/scripts/docker-pull-retry.sh "${imgs[@]}"
       - name: 启动整栈（docker compose）
@@ -1290,7 +1290,7 @@ jobs:
         run: |
           set -euo pipefail
           # 数组化同 image job：避免 SC2086 误判（CI actionlint 判红），语义不变。
-          mapfile -t imgs < <(printf '%s\n' mysql:8 redis:7; grep -hE '^[[:space:]]*FROM ' Dockerfile Dockerfile.agent | awk '{print $2}' | sort -u)
+          mapfile -t imgs < <(printf '%s\n' mysql:8 redis:7; grep -hE '^[[:space:]]*FROM ' Dockerfile Dockerfile.agent | awk '{for (i=2; i<=NF; i++) if ($i !~ /^--/) {print $i; break}}' | sort -u)
           echo "本次预热 refs："; printf '  - %s\n' "${imgs[@]}"
           bash deploy/scripts/docker-pull-retry.sh "${imgs[@]}"
       - name: 启动安全栈（docker compose e2e-sec）

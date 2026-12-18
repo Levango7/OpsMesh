@@ -249,3 +249,27 @@ func TestDecodeSecret_NilInput(t *testing.T) {
 		t.Errorf("带填充 secret 应可解码: %v", err)
 	}
 }
+
+// TestTOTPWithParams_RejectsUnrepresentableCounter 1970 前时刻与小于 1 秒的步长
+// 不能进入 uint64 移动因子：前者回绕、后者除零，都必须 fail-closed。
+func TestTOTPWithParams_RejectsUnrepresentableCounter(t *testing.T) {
+	if _, err := TOTPWithParams(rfc4226Secret, time.Unix(-1, 0).UTC(), 30*time.Second, 6); err == nil {
+		t.Error("1970 之前的时刻应报错，不能回绕成巨大 counter")
+	}
+	if _, err := TOTPWithParams(rfc4226Secret, time.Unix(0, 0).UTC(), 500*time.Millisecond, 6); err == nil {
+		t.Error("小于 1 秒的 step 应报错，不能 int64(0) 除零")
+	}
+}
+
+// TestValidate_AtUnixEpoch 验证窗口在 t=0 时跳过 -1 步（不可表示）、仍接受 0/+1 步。
+func TestValidate_AtUnixEpoch(t *testing.T) {
+	code0, _ := HOTP(rfc4226Secret, 0, 6)
+	code1, _ := HOTP(rfc4226Secret, 1, 6)
+	atEpoch := time.Unix(0, 0).UTC()
+	if !Validate(rfc4226Secret, code0, atEpoch) {
+		t.Error("t=0 的当前步码应通过")
+	}
+	if !Validate(rfc4226Secret, code1, atEpoch) {
+		t.Error("t=0 的 +1 步码应通过")
+	}
+}

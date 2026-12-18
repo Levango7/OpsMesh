@@ -33,6 +33,7 @@ func newTD60Gateway(t *testing.T) (*http.ServeMux, *store.MemoryStore) {
 	t.Helper()
 	st := store.NewMemoryStore()
 	svc := service.NewService(st, st, st, st)
+	svc.SetCanaryStore(st)   // T-8 canary API needs a store; mirrors production wiring.
 	g := NewGateway(svc, "") // jwtSecret 空=仅租户隔离
 	mux := http.NewServeMux()
 	g.RegisterRoutes(mux)
