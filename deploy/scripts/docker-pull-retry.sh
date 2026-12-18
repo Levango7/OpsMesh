@@ -83,6 +83,13 @@ is_retryable() { # is_retryable <输出文本>：命中模式表返回 0
 pulled=0
 failed=0
 for img in "$@"; do
+    # 防御：跳过选项形态参数（如 --platform=$BUILDPLATFORM）。
+    # 根因在 .github/workflows/ci.yml 预热步骤 awk '{print $2}' 取错字段
+    # （Dockerfile 的 FROM --platform=... 行镜像名在 $3），属禁区待 kilo 修；
+    # 本包装器只拉镜像，选项形态非镜像 ref，跳过而非误当镜像拉取。
+    case "$img" in
+        --*) echo "skip ${img}（选项形态非镜像 ref）" >&2; continue ;;
+    esac
     attempt=1
     last_out=""
     last_rc=0
