@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  .github/workflows/ci.yml,deploy/scripts/smoke-device-cutover.sh,services/auth-svc/internal/http/gateway_totp.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/store/mysql.go,services/auth-svc/internal/store/mysql_scan_test.go,docs/CLAIMS.md <- zcode  (ttl=6h by zcode)
+  .github/workflows/_publish-image.yml,.github/workflows/release.yml,docs/CLAIMS.md <- zcode  (ttl=6h by zcode)
   cmd/eval/,docs/CLAIMS.md                       <- kilo  (ttl=4h by kilo)
   go.mod,go.sum,services/alert-svc/go.mod,services/alert-svc/go.sum,services/device-svc/go.mod,services/device-svc/go.sum,services/task-svc/go.mod,services/task-svc/go.sum,docs/third-party-licenses.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   internal/controlplane/server_lifecycle.go,internal/controlplane/server_batch.go,internal/controlplane/server_tasks.go,internal/controlplane/td60_task_batch_status_test.go,internal/controlplane/td60_task_pagination_test.go,internal/gates/not_implemented_doc_gate_test.go,docs/api-reference.md,services/task-svc/internal/http/gateway.go,services/task-svc/internal/http/gateway_batch.go,services/task-svc/internal/http/gateway_canary.go,services/task-svc/internal/http/gateway_td60_task_test.go,services/task-svc/internal/models/models.go,docs/td60-consistency-2026-11-17.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
@@ -134,6 +134,7 @@ TASKS:
   (无)
 
 ISSUES:
+  CLAIM 过期未闭环：.github/workflows/ci.yml,deploy/scripts/smoke-device-cutover.sh,services/auth-svc/internal/http/gateway_totp.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/store/mysql.go,services/auth-svc/internal/store/mysql_scan_test.go,docs/CLAIMS.md（认领人 zcode，ttl 6h）
   CLAIM 过期未闭环：pkg/totp/totp.go,internal/k8slifecycle/handler.go,docs/CLAIMS.md（认领人 zcode，ttl 6h）
 ```
 
