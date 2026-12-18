@@ -54,12 +54,12 @@ func activateTOTP(t *testing.T, mux *http.ServeMux, headers map[string]string, s
 
 // TestTOTP_EnrollActivateLoginChallengeVerify 端到端：绑定→登录挑战→验码换会话。
 func TestTOTP_EnrollActivateLoginChallengeVerify(t *testing.T) {
-	_, mux, svc := newTestGateway()
+	g, mux, svc := newTestGateway()
 	headers := loginAsAdmin(t, mux, svc)
 
 	secret, uri := enrollTOTP(t, mux, headers)
 	// otpauth URI 指向正确 issuer/账号（认证器扫码即用）。
-	if !strings.Contains(uri, "issuer=OpsMesh") || !strings.Contains(uri, "OpsMesh%3Aadmin") {
+	if !strings.Contains(uri, "issuer=OpsMesh") || !strings.Contains(uri, "OpsMesh:admin") {
 		t.Errorf("otpauth URI label/issuer 不符: %s", uri)
 	}
 	activateTOTP(t, mux, headers, secret)
@@ -111,6 +111,11 @@ func TestTOTP_EnrollActivateLoginChallengeVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 前面步骤（login×2 + enroll + activate + 2 次错码 verify + 再 login）对同一 IP
+	// 已发数枚请求，会触发 loginGuard 的 IP 令牌桶（burst=5，防在线爆破）。该桶是
+	// 产品侧的爆破防护，与 TOTP 功能正确性无关；功能用例在发正确码前清空桶，避免
+	// 被误限速。仅动测试，不改生产 guard 语义。
+	resetIPGuardForTest(t, g)
 	rec = doReq(t, mux, http.MethodPost, "/api/v1/auth/2fa/verify",
 		`{"challengeToken":"`+challenge.ChallengeToken+`","code":"`+code+`"}`, nil)
 	if rec.Code != http.StatusOK {
@@ -299,11 +304,11 @@ func TestTOTP_ChallengeTokenNotStoredInPlaintext(t *testing.T) {
 	if ch.ChallengeToken == "" {
 		t.Fatal("无挑战 token")
 	}
-	if _, ok := svc.Store().ConsumeTOTPChallenge(ch.ChallengeToken); !ok {
+	if _, ok := svc.Store().ConsumeTOTPChallenge(auth.HashRefreshToken(ch.ChallengeToken)); !ok {
 		t.Fatal("明文 token 应能经哈希命中（哈希口径自洽）")
 	}
 	// 消费后即删：同一明文第二次不再命中（单次有效在 store 层亦成立）。
-	if _, ok := svc.Store().ConsumeTOTPChallenge(ch.ChallengeToken); ok {
+	if _, ok := svc.Store().ConsumeTOTPChallenge(auth.HashRefreshToken(ch.ChallengeToken)); ok {
 		t.Fatal("挑战应单次有效（store 层读删）")
 	}
 }

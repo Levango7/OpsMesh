@@ -33,6 +33,19 @@ func newTestGateway() (*Gateway, *http.ServeMux, *service.Service) {
 	return g, mux, svc
 }
 
+// resetIPGuardForTest 清空 loginGuard 的 IP 令牌桶。
+//
+// 仅用于功能用例：某些端到端流程（如登录 + 绑定 + 多次验证）对同一 IP 的突发请求
+// 会超过产品侧爆破防护的 burst（guardRateBurst=5），从而在正确请求前被限速。该
+// 限速是刻意的安全行为，与功能正确性无关；功能用例在断言前清桶即可，不触碰生产
+// guard 语义（多副本各自进程内限流不变）。
+func resetIPGuardForTest(t *testing.T, g *Gateway) {
+	t.Helper()
+	g.guard.mu.Lock()
+	g.guard.ips = make(map[string]*guardRateRec)
+	g.guard.mu.Unlock()
+}
+
 // clearMustChangePassword 模拟 admin 已完成首登改密（seed 的 admin 带安全基线标记）。
 func clearMustChangePassword(t *testing.T, svc *service.Service) {
 	t.Helper()
