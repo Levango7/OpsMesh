@@ -20,7 +20,7 @@ package totp
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- RFC 6238 §5.1 MUST HMAC-SHA1（认证器兼容面最广），非自主选择的弱原语，换算法会破坏 TOTP 兼容
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
@@ -104,7 +104,7 @@ func TOTPWithParams(secret string, t time.Time, step time.Duration, digits int) 
 	}
 	// RFC 6238 §4.1：T = floor((unix - T0) / X)，T0 恒为 0。
 	t0 := t.Unix() / int64(step.Seconds())
-	return HOTP(secret, uint64(t0), digits)
+	return HOTP(secret, uint64(t0), digits) // #nosec G115 -- t0=floor(unix/step) 在 unix>=0 时非负，uint64 转换安全
 }
 
 // Validate 验证用户提交的 code 是否为 secret 在 t 时刻（含 ±Skew 步漂移）的有效
@@ -125,7 +125,7 @@ func validateWindow(secret, code string, t time.Time, step time.Duration, digits
 	t0 := t.Unix() / int64(step.Seconds())
 	matched := 0
 	for d := -int64(skew); d <= int64(skew); d++ {
-		want, err := HOTP(secret, uint64(t0+d), digits)
+		want, err := HOTP(secret, uint64(t0+d), digits) // #nosec G115 -- t0+d 在 unix>=0 时非负，uint64 转换安全
 		if err != nil {
 			return false
 		}
