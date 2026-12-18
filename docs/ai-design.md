@@ -221,7 +221,7 @@
 |------|------|----------|----------|
 | IQR | 统计方法 | 鲁棒异常检测，不受极端值影响 | Phase 2 |
 | Isolation Forest | 机器学习 | 高维特征异常检测 | ✅ 算法核已落地（`isolation_forest.go` #260），经 `BatchAnomalyScorer` 接入 `AnomalyEngine` 域做批量候选评分（未接控制面派发） |
-| LOF | 机器学习 | 基于密度的局部异常检测 | ✅ 算法核已落地（`lof.go`），未接入 `AnomalyEngine` |
+| LOF | 机器学习 | 基于密度的局部异常检测 | ✅ 算法核已落地（`lof.go`），经 `BatchAnomalyScorer` 接入 `AnomalyEngine` 域做批量候选评分（未接控制面派发） |
 | STL 分解 | 统计方法 | 季节性分解 + 残差异常检测 | Phase 3 |
 | Autoencoder | 深度学习 | 高维时序异常检测 | Phase 4 |
 
@@ -1080,7 +1080,7 @@ AIOps Copilot 通过**调用现有 REST/gRPC API** 执行动作，不绕过既�
 | Drain3 | 日志解析 | 在线日志解析，将日志聚类为模板 | ✅ 算法核已落地（`logstore.Drain3Parser` #238），未接入 logstore 既有 ES/倒排索引面 |
 | TF-IDF + 余弦相似度 | 日志聚类 | 离线日志聚类 | Phase 3 |
 | BERT | 日志分类 | 预训练 BERT 分类日志 | Phase 4 |
-| Isolation Forest | 日志异常检测 | 检测日志量异常 | ✅ 算法核已落地（`isolation_forest.go` #260），未接入日志量异常检测路径 |
+| Isolation Forest | 日志异常检测 | 检测日志量异常 | ✅ 算法核已落地（`isolation_forest.go` #260），经 `BatchAnomalyScorer` 可批量评分，未接入日志量异常检测路径 |
 | 关联规则挖掘 | 日志关联 | 挖掘跨设备日志关联 | Phase 3 |
 | LLM | 根因提取 | 从 ERROR 日志提取根因 | Phase 4 |
 
