@@ -3,8 +3,10 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"opsmesh.io/log-svc/internal/service"
@@ -132,5 +134,35 @@ func TestBadTimeIsRejected(t *testing.T) {
 	mux.ServeHTTP(rr, req)
 	if rr.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rr.Code)
+	}
+}
+
+// failingStore 模拟存储层故障，错误文本故意带内部细节（地址/DSN），
+// 用于验证 500 响应只回固定脱敏文案、不把内部错误回吐给调用方。
+type failingStore struct{}
+
+var errStoreDown = errors.New("dial tcp 10.0.0.9:3306: DSN opsmesh:secret@tcp(mysql:3306)/opsmesh refused")
+
+func (failingStore) Append(context.Context, *logstore.Entry) error { return errStoreDown }
+func (failingStore) Query(context.Context, logstore.Query) ([]logstore.Entry, error) {
+	return nil, errStoreDown
+}
+func (failingStore) Close() error { return nil }
+
+func TestInternalErrorResponseIsSanitized(t *testing.T) {
+	mux := http.NewServeMux()
+	New(service.NewService(failingStore{})).Register(mux)
+
+	for _, path := range []string{"/api/v1/logs", "/api/v1/logs/stats", "/api/v1/logs/sources"} {
+		rr, body := doGET(t, mux, "t1", path)
+		if rr.Code != http.StatusInternalServerError {
+			t.Fatalf("%s status = %d, want 500 (body=%s)", path, rr.Code, rr.Body.String())
+		}
+		if got, _ := body["error"].(string); got != "internal server error" {
+			t.Errorf("%s error = %q, want fixed sanitized message", path, got)
+		}
+		if strings.Contains(rr.Body.String(), "DSN") || strings.Contains(rr.Body.String(), "10.0.0.9") {
+			t.Errorf("%s leaked internal error detail: %s", path, rr.Body.String())
+		}
 	}
 }
