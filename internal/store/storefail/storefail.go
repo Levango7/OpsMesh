@@ -1,7 +1,7 @@
 // Package storefail 存储层失败可观测性（自 internal/store 抽出的独立层，TD-61 批次 1）。
 //
-// 搬迁说明：本包与 store 主包无任何内部依赖（仅标准库），是 god-package 拆分的
-// 第一个独立层。父包 internal/store 经 failures_shim.go 以类型别名 + 薄包装回导，
+// 搬迁说明：本包与 store 主包无任何内部依赖（仅标准库 + internal/logx），是
+// god-package 拆分的第一个独立层。父包 internal/store 以类型别名 + 薄包装回导，
 // 保证 327 个 store 内调用点与全部外部引用零改动。
 //
 // # 为什么需要它
@@ -33,24 +33,28 @@
 package storefail
 
 import (
+	"context"
 	"fmt"
-	lg "log"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Levango7/OpsMesh/internal/logx"
 )
 
 // storeLogf 存储层日志出口。
 //
-// 刻意保持与既有 log.Printf 完全一致的输出格式：本次改动只增加「错误可被记录」这一
-// 能力，不改变任何已有日志文本，避免影响依赖日志格式的既有行为与测试。
+// 已接入 internal/logx（原走标准库 log.Printf，2026-12 迁移）：消息文本原样保留，
+// 级别统一记为 ERROR——本函数只承接被吞掉的存储层失败（"…失败…"），语义上均为错误。
+// 输出随之从纯文本变为 logx 的 JSON 结构化行，受 --log-level / OPSMESH_LOG_LEVEL 统一控制。
 //
-// 已知待办：internal/store 目前全部走标准库 log（362 处），不经 internal/logx，
-// 因此这些日志不带 trace_id / tenant_id，无法与请求或 OTel span 关联。
-// 迁移到 logx 是一次独立的、可分批的改动，不应与本次安全补丁混做。
+// 已知边界：Record/storeLogf 的形参不含 ctx（480 余个调用点分布在 memory/sqlstore/
+// multischema 三层，逐点穿 ctx 是一次独立的改造），此处以 context.Background() 调用，
+// traceID 为空串；租户信息仍由 Record 按 format 里的 tenant=%s 标签解析进失败样本，
+// 不依赖日志字段。待后续调用点携带 ctx 后，本函数再升级为带 trace 的调用。
 func storeLogf(format string, args ...any) {
-	lg.Printf(format, args...)
+	logx.Error(context.Background(), fmt.Sprintf(format, args...), nil)
 }
 
 // FailureRingSize 最近失败样本的保留条数。内存有界，避免长期运行后无上限增长。

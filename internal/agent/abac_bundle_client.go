@@ -25,6 +25,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"expvar"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,7 +57,32 @@ const (
 	abacBundleSourceNone    = "none"
 	abacBundleSourceCache   = "cache"
 	abacBundleSourceNetwork = "network"
+
+	// abacBundleStatsLogInterval 只读观测统计日志的输出周期
+	// （M4 soak §3.2 前置 2：bundle fetch 状态码分布可观测）。
+	abacBundleStatsLogInterval = 5 * time.Minute
 )
+
+// fetchStats 计数键：固定小集合，绝不从请求/响应内容派生键，防止外部输入撑大键空间。
+// status_* 记录 HTTP 状态码分支（非 200/304/401/403/503 一律收敛到 status_other）；
+// rejected 记录「已收到 200 但内容未采纳」（读取失败/超限/解码失败/验签失败，
+// 正好对应 §3.1「签名校验失败 = 0」门禁）；updated 记录成功换代次数。
+const (
+	abacBundleStatRequestError = "request_error"
+	abacBundleStatNetworkError = "network_error"
+	abacBundleStatStatus200    = "status_200"
+	abacBundleStatStatus304    = "status_304"
+	abacBundleStatStatus401    = "status_401"
+	abacBundleStatStatus403    = "status_403"
+	abacBundleStatStatus503    = "status_503"
+	abacBundleStatStatusOther  = "status_other"
+	abacBundleStatRejected     = "rejected"
+	abacBundleStatUpdated      = "updated"
+)
+
+// abacBundleExpvarOnce 保护 expvar 全局注册表只注册一次（多次
+// NewABACBundleClient 不 panic；模式同 grpcclient.go 的 expvarOnce）。
+var abacBundleExpvarOnce sync.Once
 
 // ABACBundleLogger 是策略包客户端的最小日志接口。
 // 生产使用 logx 适配器（logger 传 nil 即默认）；测试可注入记录器。
@@ -101,6 +127,8 @@ type ABACBundleClient struct {
 	log       ABACBundleLogger
 	http      *http.Client
 	keys      *abacbundle.KeySet
+	// statsLogInterval 只读观测统计日志的周期（Start 循环使用；0 时取默认 5 分钟）。
+	statsLogInterval time.Duration
 	// now 可注入时钟（测试用）；生产为 time.Now。
 	now func() time.Time
 
@@ -109,6 +137,8 @@ type ABACBundleClient struct {
 	etag      string
 	source    string
 	fetchedAt time.Time
+	// fetchStats 拉取结果累计计数（键为上方固定常量集；mu 保护，只读观测导出用）。
+	fetchStats map[string]int64
 }
 
 // NewABACBundleClient 构造 agent 侧策略包客户端。
@@ -121,17 +151,20 @@ func NewABACBundleClient(cfg *config.Config, agentID, secret, controlURL string,
 		logger = logxABACBundleLogger{}
 	}
 	c := &ABACBundleClient{
-		agentID:  strings.TrimSpace(agentID),
-		secret:   secret,
-		baseURL:  normalizeABACBundleBaseURL(controlURL),
-		interval: abacBundleDefaultRefreshInterval,
-		log:      logger,
-		http:     &http.Client{Timeout: abacBundleFetchTimeout},
-		keys:     &abacbundle.KeySet{},
-		now:      time.Now,
-		source:   abacBundleSourceNone,
+		agentID:          strings.TrimSpace(agentID),
+		secret:           secret,
+		baseURL:          normalizeABACBundleBaseURL(controlURL),
+		interval:         abacBundleDefaultRefreshInterval,
+		statsLogInterval: abacBundleStatsLogInterval,
+		log:              logger,
+		http:             &http.Client{Timeout: abacBundleFetchTimeout},
+		keys:             &abacbundle.KeySet{},
+		now:              time.Now,
+		source:           abacBundleSourceNone,
+		fetchStats:       make(map[string]int64),
 	}
 	if cfg == nil {
+		publishABACBundleFetchExpvar(c)
 		return c
 	}
 	c.enabled = cfg.ABACBundleEnabled
@@ -158,7 +191,20 @@ func NewABACBundleClient(cfg *config.Config, agentID, secret, controlURL string,
 	if c.enabled && c.keyCount == 0 {
 		logger.Warn(context.Background(), "ABAC 策略包已启用但未配置有效验签公钥，拉取不会启动（配置 --abac-bundle-public-keys keyID:base64pubkey）")
 	}
+	publishABACBundleFetchExpvar(c)
 	return c
+}
+
+// publishABACBundleFetchExpvar 把 fetch 计数快照发布到 expvar（/debug/vars），
+// M4 soak §3.2 前置 2 的只读观测面。Once 模式与 grpcclient 一致：
+// expvar 包级注册表同名重复注册会 panic，测试多实例时闭包捕获首个实例
+// （生产进程单实例，无影响）。
+func publishABACBundleFetchExpvar(c *ABACBundleClient) {
+	abacBundleExpvarOnce.Do(func() {
+		expvar.Publish("agent_abac_bundle_fetch_total", expvar.Func(func() any {
+			return c.FetchStats()
+		}))
+	})
 }
 
 // parseABACBundlePublicKey 解析单条 `keyID:base64pubkey` 条目。
@@ -243,12 +289,35 @@ func (c *ABACBundleClient) Start(ctx context.Context) {
 	c.fetch(ctx)
 	ticker := time.NewTicker(c.interval)
 	defer ticker.Stop()
+	statsInterval := c.statsLogInterval
+	if statsInterval <= 0 {
+		statsInterval = abacBundleStatsLogInterval
+	}
+	statsTicker := time.NewTicker(statsInterval)
+	defer statsTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			c.fetch(ctx)
+		case <-statsTicker.C:
+			// M4 soak §3.2 前置 2：fetch 结果计数原先只散在各条日志里，这里每 5 分钟
+			// 输出一条汇总结构化日志（304 占比 = status_304/(status_200+status_304)，
+			// rejected 持续增长即签名/解码门禁异常）。只读观测，不触碰拉取语义。
+			s := c.FetchStats()
+			c.log.Info(ctx, "ABAC 策略包拉取统计（只读观测）",
+				"agentID", c.agentID,
+				"status200", s[abacBundleStatStatus200],
+				"status304", s[abacBundleStatStatus304],
+				"status401", s[abacBundleStatStatus401],
+				"status403", s[abacBundleStatStatus403],
+				"status503", s[abacBundleStatStatus503],
+				"statusOther", s[abacBundleStatStatusOther],
+				"requestError", s[abacBundleStatRequestError],
+				"networkError", s[abacBundleStatNetworkError],
+				"rejected", s[abacBundleStatRejected],
+				"updated", s[abacBundleStatUpdated])
 		}
 	}
 }
@@ -258,6 +327,7 @@ func (c *ABACBundleClient) Start(ctx context.Context) {
 func (c *ABACBundleClient) fetch(ctx context.Context) {
 	req, err := c.newRequest(ctx)
 	if err != nil {
+		c.recordFetchStat(abacBundleStatRequestError)
 		c.log.Error(ctx, "ABAC 策略包请求构造失败", err, "agentID", c.agentID)
 		return
 	}
@@ -267,6 +337,7 @@ func (c *ABACBundleClient) fetch(ctx context.Context) {
 		if ctx.Err() != nil {
 			return // 进程退出/循环取消，不当作拉取失败
 		}
+		c.recordFetchStat(abacBundleStatNetworkError)
 		c.log.Warn(ctx, "ABAC 策略包拉取失败（保留现有缓存）", "agentID", c.agentID, "url", req.URL.String(), "err", err.Error())
 		return
 	}
@@ -274,40 +345,49 @@ func (c *ABACBundleClient) fetch(ctx context.Context) {
 
 	switch resp.StatusCode {
 	case http.StatusOK:
+		c.recordFetchStat(abacBundleStatStatus200)
 		// 继续处理响应体。
 	case http.StatusNotModified:
+		c.recordFetchStat(abacBundleStatStatus304)
 		c.log.Debug(ctx, "ABAC 策略包未变更（304）", "agentID", c.agentID)
 		return
 	case http.StatusUnauthorized, http.StatusForbidden:
 		// 身份/授权问题：重试无意义，但不删除缓存（可能只是密钥轮换期间的暂时错配）。
+		c.recordFetchStat(fetchStatKeyForStatus(resp.StatusCode))
 		c.log.Warn(ctx, "ABAC 策略包请求被拒绝（401/403），保留现有缓存", "agentID", c.agentID, "status", resp.StatusCode)
 		return
 	case http.StatusServiceUnavailable:
+		c.recordFetchStat(abacBundleStatStatus503)
 		c.log.Info(ctx, "ABAC 策略包端点尚未就绪（503），保留现有缓存", "agentID", c.agentID)
 		return
 	default:
+		c.recordFetchStat(abacBundleStatStatusOther)
 		c.log.Warn(ctx, "ABAC 策略包拉取返回非预期状态，保留现有缓存", "agentID", c.agentID, "status", resp.StatusCode)
 		return
 	}
 
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, abacbundle.MaxBundleBytes+1))
 	if err != nil {
+		c.recordFetchStat(abacBundleStatRejected)
 		c.log.Warn(ctx, "ABAC 策略包响应读取失败（保留现有缓存）", "agentID", c.agentID, "err", err.Error())
 		return
 	}
 	if len(raw) > abacbundle.MaxBundleBytes {
+		c.recordFetchStat(abacBundleStatRejected)
 		c.log.Error(ctx, "ABAC 策略包超过大小上限，已丢弃", fmt.Errorf("bundle %d > %d bytes", len(raw), abacbundle.MaxBundleBytes), "agentID", c.agentID)
 		return
 	}
 
 	sb, err := abacbundle.Decode(raw)
 	if err != nil {
+		c.recordFetchStat(abacBundleStatRejected)
 		c.log.Error(ctx, "ABAC 策略包解码失败，已丢弃", err, "agentID", c.agentID)
 		return
 	}
 	now := c.now().UTC()
 	if err := c.keys.Verify(sb, now); err != nil {
 		// 签名无效/未知 keyId/过期 = 不可信工件：不落盘、不换代。
+		c.recordFetchStat(abacBundleStatRejected)
 		c.log.Error(ctx, "ABAC 策略包验签失败，已丢弃（保留现有缓存）", err,
 			"agentID", c.agentID, "bundleID", sb.Bundle.BundleID, "keyID", sb.Bundle.KeyID)
 		return
@@ -331,10 +411,56 @@ func (c *ABACBundleClient) fetch(ctx context.Context) {
 	c.source = abacBundleSourceNetwork
 	c.fetchedAt = now
 	c.mu.Unlock()
+	c.recordFetchStat(abacBundleStatUpdated)
 
 	c.log.Info(ctx, "ABAC 策略包已更新",
 		"agentID", c.agentID, "bundleID", sb.Bundle.BundleID, "keyID", sb.Bundle.KeyID,
 		"policies", len(sb.Bundle.Policies), "expiresAt", sb.Bundle.ExpiresAt.UTC().Format(time.RFC3339))
+}
+
+// recordFetchStat 累加一次拉取结果计数（mu 保护；键集合固定，见 fetchStats 常量组）。
+func (c *ABACBundleClient) recordFetchStat(key string) {
+	c.mu.Lock()
+	if c.fetchStats == nil {
+		c.fetchStats = make(map[string]int64)
+	}
+	c.fetchStats[key]++
+	c.mu.Unlock()
+}
+
+// FetchStats 返回拉取结果计数快照（只读观测；M4 soak §3.2 前置 2 的导出面）。
+// 返回副本，调用方修改不影响内部计数。
+func (c *ABACBundleClient) FetchStats() map[string]int64 {
+	if c == nil {
+		return nil
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	out := make(map[string]int64, len(c.fetchStats))
+	for k, v := range c.fetchStats {
+		out[k] = v
+	}
+	return out
+}
+
+// fetchStatKeyForStatus 把 HTTP 状态码收敛到固定标签集：
+// 已知分支逐码单列（200/304/401/403/503），其余一律 status_other，
+// 防止异常响应码把计数键空间撑大。
+func fetchStatKeyForStatus(code int) string {
+	switch code {
+	case http.StatusOK:
+		return abacBundleStatStatus200
+	case http.StatusNotModified:
+		return abacBundleStatStatus304
+	case http.StatusUnauthorized:
+		return abacBundleStatStatus401
+	case http.StatusForbidden:
+		return abacBundleStatStatus403
+	case http.StatusServiceUnavailable:
+		return abacBundleStatStatus503
+	default:
+		return abacBundleStatStatusOther
+	}
 }
 
 // newRequest 构造带 per-agent HMAC 签名与条件 ETag 的 GET 请求。

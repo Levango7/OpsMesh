@@ -16,6 +16,18 @@ export const authApi = {
       newPassword,
       changePasswordToken: changePasswordToken || undefined
     }),
+  // 2FA/TOTP（B1）：登录响应带 2faRequired+challengeToken（403）时，凭码换会话。
+  verify2fa: (challengeToken, code) =>
+    postJSON('/auth/2fa/verify', { challengeToken, code }),
+  // 登录态管理面（设置页接入待办，见 docs/operations.md 2FA 一节）。
+  enroll2fa: () => postJSON('/auth/2fa/enroll'),
+  activate2fa: (code) => postJSON('/auth/2fa/activate', { code }),
+  disable2fa: (password, code, userID) =>
+    postJSON('/auth/2fa/disable', {
+      password,
+      code: code || undefined,
+      userID: userID || undefined
+    }),
 
   // —— 用户管理 ——
   listUsers: (params) => getJSON('/users', params),

@@ -209,8 +209,8 @@ var Rules = []Rule{
 		// refresh/change-password + users/roles/permissions 管理）。
 		// 双轨期用 /api/v1/auth-svc/* 前缀转发到 auth-svc 的 /api/v1/auth/*，
 		// 与 controlplane 本地 /api/v1/auth/* 并存；切流阶段再评估替换。
-		// TD-60 A-1：只转发会话/认证端点；管理面（users/roles/permissions）
-		// v1 保持 controlplane 本地，不进入本规则的改写面。
+		// TD-60 A-1（2026-12-17 修法）：本规则只承载会话/认证端点；管理面
+		// （users/roles/permissions）由下方三条专属规则承载。
 		Domain:         "auth",
 		PublicPrefix:   "/api/v1/auth-svc",
 		UpstreamPrefix: "/api/v1/auth",
@@ -227,6 +227,62 @@ var Rules = []Rule{
 			{Method: http.MethodPost, PathPrefix: "/api/v1/auth/refresh", Perm: PermAuthenticated},
 			{Method: http.MethodPost, PathPrefix: "/api/v1/auth/change-password", Perm: PermAuthenticated},
 		},
+	},
+	{
+		// TD-60 A-1（2026-12-17 修法）：管理面（users）经双轨前缀转发到 auth-svc
+		// 的 /api/v1/users（auth-svc 网关的管理端点不在 /api/v1/auth/ 之下，
+		// 见 services/auth-svc/internal/http/gateway.go RegisterRoutes）。
+		// 此前 v1 裁决是「管理面保持本地」，双轨前缀下回 404 management plane is
+		// local（docs/td60-consistency-2026-11-17.md A-1）；本修法改为补齐转发规则。
+		// 权限分级逐条对齐 controlplane 本地 handleUsers/handleUserRouting
+		// （auth_users.go）：GET → user:read；DELETE → user:delete；
+		// POST {id}/approve|reject → user:approve；建号/改用户兜底 user:write。
+		Domain:         "auth",
+		PublicPrefix:   "/api/v1/auth-svc/users",
+		UpstreamPrefix: "/api/v1/users",
+		DomainPrefix:   "/api/v1/auth-svc/users",
+		EnvKey:         "AUTH_SVC_URL",
+		DefaultURL:     "http://127.0.0.1:8081",
+		Perm:           "user:write",
+		ForwardCookie:  true, // 同会话规则：auth-svc 自验 token，剥 Cookie 即恒 401
+		PermRules: []PermRule{
+			{Method: http.MethodGet, Perm: "user:read"},
+			{Method: http.MethodDelete, Perm: "user:delete"},
+			// 审批/拒绝的专属权限必须在兜底 user:write 之前命中
+			//（本地 auth_users.go:316,354 要求 user:approve）。
+			{Method: http.MethodPost, PathSuffix: "/approve", Perm: "user:approve"},
+			{Method: http.MethodPost, PathSuffix: "/reject", Perm: "user:approve"},
+		},
+	},
+	{
+		// TD-60 A-1（2026-12-17 修法）：角色管理转发，权限对齐本地 auth_roles.go：
+		// GET 列表/详情仅需有效 token（本地 handleListRoles 的 userFromToken 语义，
+		// 与 auth-svc 网关 managementHandler 对 role GET 的空权限点语义一致）；
+		// DELETE → role:delete；创建/更新兜底 role:write。
+		Domain:         "auth",
+		PublicPrefix:   "/api/v1/auth-svc/roles",
+		UpstreamPrefix: "/api/v1/roles",
+		DomainPrefix:   "/api/v1/auth-svc/roles",
+		EnvKey:         "AUTH_SVC_URL",
+		DefaultURL:     "http://127.0.0.1:8081",
+		Perm:           "role:write",
+		ForwardCookie:  true,
+		PermRules: []PermRule{
+			{Method: http.MethodGet, Perm: PermAuthenticated},
+			{Method: http.MethodDelete, Perm: "role:delete"},
+		},
+	},
+	{
+		// TD-60 A-1（2026-12-17 修法）：权限清单转发。本地 handlePermissions
+		// （auth_perms.go）为 GET-only + 仅需有效 token，规则与之一致。
+		Domain:         "auth",
+		PublicPrefix:   "/api/v1/auth-svc/permissions",
+		UpstreamPrefix: "/api/v1/permissions",
+		DomainPrefix:   "/api/v1/auth-svc/permissions",
+		EnvKey:         "AUTH_SVC_URL",
+		DefaultURL:     "http://127.0.0.1:8081",
+		Perm:           PermAuthenticated,
+		ForwardCookie:  true,
 	},
 }
 
@@ -387,22 +443,29 @@ var TaskExtras = []Rule{
 	},
 }
 
-// Lookup 按请求路径匹配转发规则（最长前缀语义由注册顺序保证：
-// server_lifecycle.go 按本表顺序注册，ServeMux 自身按最长模式匹配）。
+// Lookup 按请求路径匹配转发规则，取**最长公开前缀**命中（与 mux 的
+// ServeMux 最长模式语义一致）。此前是表序 first-match；TD-60 A-1（2026-12-17）
+// 引入 auth 管理面规则后，/api/v1/auth-svc 与 /api/v1/auth-svc/users 存在
+// 前缀嵌套，first-match 会把管理路径吞进会话规则——改为最长前缀后两者
+// 各归其位（会话端点归会话规则、管理子面归管理规则）。
 // device/task 域规则（*ProxyExtras）与五域共用同一匹配语义。
 func Lookup(path string) *Rule {
+	var best *Rule
 	for _, group := range [][]Rule{Rules, DeviceExtras, TaskExtras} {
 		for i := range group {
 			r := &group[i]
 			if r.PublicPrefix == "" {
 				continue
 			}
-			if path == r.PublicPrefix || strings.HasPrefix(path, r.PublicPrefix+"/") {
-				return r
+			if path != r.PublicPrefix && !strings.HasPrefix(path, r.PublicPrefix+"/") {
+				continue
+			}
+			if best == nil || len(r.PublicPrefix) > len(best.PublicPrefix) {
+				best = r
 			}
 		}
 	}
-	return nil
+	return best
 }
 
 // upstreamBase 解析后端地址：envKey 覆盖优先，缺省 defaultURL。
@@ -601,9 +664,19 @@ func DisabledDomains() (map[string]bool, error) {
 	return ParseDisabledProxyDomains(os.Getenv(EnvKey))
 }
 
-// authSessionSubpaths 是 auth-svc 双轨前缀下允许转发改写的会话/认证端点。
-// 管理面（users/roles/permissions）不在其中：TD-60 A-1 裁决 v1 管理面保持
-// controlplane 本地，auth-svc 的同名副本不参与双轨代理。
+// authSessionRuleDomainPrefix 是 auth 域会话/认证规则的 DomainPrefix。
+// RewriteProxyPath 的会话端点白名单只约束这一条规则；管理面规则
+// （/api/v1/auth-svc/users|roles|permissions）在自己前缀内全量转发。
+const authSessionRuleDomainPrefix = "/api/v1/auth-svc"
+
+// authSessionSubpaths 是 auth-svc 会话规则下允许转发改写的会话/认证端点。
+// 管理面（users/roles/permissions）不在其中——它们由专属规则承载；
+// 未知子路径不在其中（空串 = 不转发，handleServiceProxy 据此明确 404）。
+// B1 2FA：四条 /2fa/* 端点属认证流（enroll/activate/disable 登录态、verify
+// 携带签发侧挑战 token），随会话规则放行——控制面原生 /api/v1/auth/2fa/* 的
+// 转发（auth_totp.go forwardAuthToSvc）依赖本白名单；聚合代理
+// /api/v1/auth-svc/2fa/verify 场景无登录态会按代理层鉴权语义 401，属预期
+// （登录中流程请走控制面原生路径 /api/v1/auth/2fa/verify）。
 var authSessionSubpaths = map[string]bool{
 	"/login":           true,
 	"/logout":          true,
@@ -611,39 +684,22 @@ var authSessionSubpaths = map[string]bool{
 	"/register":        true,
 	"/change-password": true,
 	"/me":              true,
-}
-
-// AuthManagementPath 判断请求是否指向 auth-svc 双轨前缀下的管理面
-// （/api/v1/auth-svc/users|roles|permissions 及其子路径）。
-//
-// 调用方据此返回明确的 {"error":"management plane is local"}，而不是把路径
-// 改写成 /api/v1/auth/users 后由 auth-svc 回一个裸 404——后者会让客户端误判
-// "后端路由不存在"，掩盖这是产品裁决而非故障。
-func AuthManagementPath(path string) bool {
-	const prefix = "/api/v1/auth-svc/"
-	if !strings.HasPrefix(path, prefix) {
-		return false
-	}
-	rest := strings.TrimPrefix(path, prefix)
-	if i := strings.IndexByte(rest, '/'); i >= 0 {
-		rest = rest[:i]
-	}
-	switch rest {
-	case "users", "roles", "permissions":
-		return true
-	}
-	return false
+	"/2fa/enroll":      true,
+	"/2fa/activate":    true,
+	"/2fa/disable":     true,
+	"/2fa/verify":      true,
 }
 
 // rewriteProxyPath 把聚合层路径改写为后端真实路径：
 // 剥 domainPrefix，剩余子路径拼到 upstreamPrefix 之后。
 // 例：/api/v1/autoscaler/rules/123 → /api/v1/rules/123。
 //
-// auth 域例外（TD-60 A-1）：只有会话/认证端点参与改写；管理面与未知子路径
-// 返回空串（= 不转发），handleServiceProxy 据此给出明确错误。
+// auth 域会话规则例外（TD-60 A-1）：只有会话/认证端点参与改写；未知子路径
+// 返回空串（= 不转发），handleServiceProxy 据此给出明确错误。管理面规则
+// 不受该白名单约束，前缀内全量转发。
 func (r *Rule) RewriteProxyPath(path string) string {
 	rest := strings.TrimPrefix(path, r.DomainPrefix)
-	if r.Domain == "auth" && !authSessionSubpaths[rest] {
+	if r.Domain == "auth" && r.DomainPrefix == authSessionRuleDomainPrefix && !authSessionSubpaths[rest] {
 		return ""
 	}
 	if rest == "" || rest == "/" {

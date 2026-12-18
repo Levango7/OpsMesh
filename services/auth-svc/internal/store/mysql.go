@@ -25,6 +25,17 @@ type Store interface {
 	// SetMustChangePassword 置首登强制改密标记（A2 admin 轮换专用——ChangePassword
 	// 语义会清标记（正常用户改密完成），轮换后须显式置回 true）。
 	SetMustChangePassword(userID string, mustChange bool) error
+	// --- TOTP / 2FA（B1）---
+	// SetTOTPEnrollment 登记 enroll 暂存密钥（不启用）；重复 enroll 覆盖旧值。
+	SetTOTPEnrollment(userID, pendingSecret string) error
+	// ActivateTOTP 激活 2FA（暂存密钥转正 + enabled=true）；未 enroll 时报错。
+	ActivateTOTP(userID string) error
+	// DisableTOTP 关闭 2FA（清三件套；幂等）。
+	DisableTOTP(userID string) error
+	// SaveTOTPChallenge 保存一次性登录挑战（存储只存哈希）；实现应顺带清理过期行。
+	SaveTOTPChallenge(ch *TOTPChallenge)
+	// ConsumeTOTPChallenge 原子读删挑战（单次有效）；过期/不存在返回 false。
+	ConsumeTOTPChallenge(tokenHash string) (*TOTPChallenge, bool)
 	GetRole(id string) *Role
 	GetRoleByName(name string) *Role
 	ListRoles() []*Role
@@ -260,7 +271,7 @@ func (s *MySQLStore) Close() error {
 // GetUser returns a user by ID.
 func (s *MySQLStore) GetUser(id string) *User {
 	row := s.db.QueryRow(
-		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users WHERE id = ?",
+		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users WHERE id = ?",
 		id,
 	)
 	return s.scanUser(row)
@@ -269,7 +280,7 @@ func (s *MySQLStore) GetUser(id string) *User {
 // GetUserByUsername returns a user by username.
 func (s *MySQLStore) GetUserByUsername(username string) *User {
 	row := s.db.QueryRow(
-		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users WHERE username = ?",
+		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users WHERE username = ?",
 		username,
 	)
 	return s.scanUser(row)
@@ -278,11 +289,14 @@ func (s *MySQLStore) GetUserByUsername(username string) *User {
 func (s *MySQLStore) scanUser(row *sql.Row) *User {
 	var u User
 	var mustChange int
-	err := row.Scan(&u.ID, &u.TenantID, &u.Username, &u.Email, &u.PasswordHash, &u.Status, &u.CreatedAt, &mustChange)
+	var totpEnabled int
+	err := row.Scan(&u.ID, &u.TenantID, &u.Username, &u.Email, &u.PasswordHash, &u.Status, &u.CreatedAt, &mustChange,
+		&u.TOTPSecret, &u.TOTPPendingSecret, &totpEnabled)
 	if err != nil {
 		return nil
 	}
 	u.MustChangePassword = mustChange != 0
+	u.TOTPEnabled = totpEnabled != 0
 	u.RoleIDs = s.getUserRoleIDs(u.ID)
 	return &u
 }
@@ -305,7 +319,7 @@ func (s *MySQLStore) getUserRoleIDs(userID string) []string {
 
 // ListUsers returns all users.
 func (s *MySQLStore) ListUsers() []*User {
-	rows, err := s.db.Query("SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users")
+	rows, err := s.db.Query("SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users")
 	if err != nil {
 		return nil
 	}
@@ -314,10 +328,13 @@ func (s *MySQLStore) ListUsers() []*User {
 	for rows.Next() {
 		var u User
 		var mustChange int
-		if err := rows.Scan(&u.ID, &u.TenantID, &u.Username, &u.Email, &u.PasswordHash, &u.Status, &u.CreatedAt, &mustChange); err != nil {
+		var totpEnabled int
+		if err := rows.Scan(&u.ID, &u.TenantID, &u.Username, &u.Email, &u.PasswordHash, &u.Status, &u.CreatedAt, &mustChange,
+			&u.TOTPSecret, &u.TOTPPendingSecret, &totpEnabled); err != nil {
 			continue
 		}
 		u.MustChangePassword = mustChange != 0
+		u.TOTPEnabled = totpEnabled != 0
 		u.RoleIDs = s.getUserRoleIDs(u.ID)
 		users = append(users, &u)
 	}
@@ -472,6 +489,110 @@ func (s *MySQLStore) SetMustChangePassword(userID string, mustChange bool) error
 		return fmt.Errorf("user not found")
 	}
 	return nil
+}
+
+// --- TOTP / 2FA operations（B1）---
+
+// SetTOTPEnrollment 登记 enroll 暂存密钥（不启用；幂等覆盖）。
+func (s *MySQLStore) SetTOTPEnrollment(userID, pendingSecret string) error {
+	return s.execTOTP("set totp enrollment",
+		"UPDATE users SET totp_pending_secret = ? WHERE id = ?", pendingSecret, userID)
+}
+
+// ActivateTOTP 激活 2FA：单条 UPDATE 原子完成"暂存转正 + 清暂存 + 置位"。
+// WHERE 带 totp_pending_secret != ” 守卫：未 enroll（或被并发 disable 清空）时
+// affected=0，归一为 no-pending 错误——杜绝"未验码即启用"的半启用状态。
+func (s *MySQLStore) ActivateTOTP(userID string) error {
+	res, err := s.db.Exec(
+		"UPDATE users SET totp_secret = totp_pending_secret, totp_pending_secret = '', totp_enabled = 1 "+
+			"WHERE id = ? AND totp_pending_secret != ''",
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("activate totp: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		logx.Error(context.Background(), "[store] RowsAffected 读取失败", err,
+			"service", "auth-svc", "op", "ActivateTOTP", "userID", userID)
+	}
+	if rows == 0 {
+		return fmt.Errorf("no pending totp enrollment")
+	}
+	return nil
+}
+
+// DisableTOTP 关闭 2FA：清三件套（幂等——未启用也成功）。
+func (s *MySQLStore) DisableTOTP(userID string) error {
+	return s.execTOTP("disable totp",
+		"UPDATE users SET totp_secret = '', totp_pending_secret = '', totp_enabled = 0 WHERE id = ?", userID)
+}
+
+// execTOTP TOTP 类 UPDATE 的公共出口：affected=0 归一 user not found（与
+// SetMustChangePassword 同语义），错误统一带 op 包装便于日志定位。
+func (s *MySQLStore) execTOTP(op, query string, args ...any) error {
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		logx.Error(context.Background(), "[store] RowsAffected 读取失败", err,
+			"service", "auth-svc", "op", op)
+	}
+	if rows == 0 {
+		return fmt.Errorf("user not found")
+	}
+	return nil
+}
+
+// SaveTOTPChallenge 保存一次性登录挑战（只存哈希），并顺手清理过期行
+// （防 totp_challenges 无界增长；挑战量 = 启用 2FA 的登录量）。
+func (s *MySQLStore) SaveTOTPChallenge(ch *TOTPChallenge) {
+	if _, err := s.db.Exec("DELETE FROM totp_challenges WHERE expires_at < ?", time.Now()); err != nil {
+		logx.Error(context.Background(), "[store] SaveTOTPChallenge 过期行清理失败", err,
+			"service", "auth-svc")
+	}
+	if _, err := s.db.Exec(
+		"INSERT INTO totp_challenges (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?) "+
+			"ON DUPLICATE KEY UPDATE user_id = ?, expires_at = ?",
+		ch.TokenHash, ch.UserID, ch.ExpiresAt, ch.CreatedAt, ch.UserID, ch.ExpiresAt,
+	); err != nil {
+		logx.Error(context.Background(), "[store] SaveTOTPChallenge best-effort exec 失败", err,
+			"service", "auth-svc", "userID", ch.UserID)
+	}
+}
+
+// ConsumeTOTPChallenge 原子读删一次性挑战（单次有效）。
+// 事务内 SELECT ... FOR UPDATE 行锁串行化两个并发 verify：先到者锁行→校验→删除，
+// 后到者读不到行——同一挑战不可能被消费两次。过期行在读到时顺带删除（自清理）。
+func (s *MySQLStore) ConsumeTOTPChallenge(tokenHash string) (*TOTPChallenge, bool) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		logx.Error(context.Background(), "[store] ConsumeTOTPChallenge begin tx 失败", err,
+			"service", "auth-svc")
+		return nil, false
+	}
+	defer tx.Rollback()
+	var userID string
+	var expiresAt time.Time
+	err = tx.QueryRow(
+		"SELECT user_id, expires_at FROM totp_challenges WHERE token_hash = ? FOR UPDATE",
+		tokenHash,
+	).Scan(&userID, &expiresAt)
+	if err != nil {
+		return nil, false // 不存在/已消费/读失败——统一按无效挑战处理
+	}
+	_, _ = tx.Exec("DELETE FROM totp_challenges WHERE token_hash = ?", tokenHash)
+	if err := tx.Commit(); err != nil {
+		logx.Error(context.Background(), "[store] ConsumeTOTPChallenge commit 失败", err,
+			"service", "auth-svc")
+		return nil, false
+	}
+	if time.Now().After(expiresAt) {
+		return nil, false
+	}
+	return &TOTPChallenge{TokenHash: tokenHash, UserID: userID, ExpiresAt: expiresAt}, true
 }
 
 // --- Role operations ---

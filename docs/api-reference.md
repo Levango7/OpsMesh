@@ -867,12 +867,111 @@ Content-Type: application/json
 |----------|------|----------|-------------|
 | oldPassword | string | Yes |  |
 | newPassword | string | Yes |  |
-
 #### Responses
 
 **200**: 修改成功
 **400**: 
+
 **401**: 
+
+---
+
+### POST /api/v1/auth/2fa/enroll
+
+**Summary**: 2FA 绑定开始（TOTP，opt-in）
+**Description**: 登录态生成 TOTP 密钥落 pending（不启用），返回一次性 otpauth URI 与 secret（此后不再回传）。实现面在 auth-svc；控制面按切流名册转发。已启用时 409。
+**Operation ID**: handleTOTPEnroll
+**Tags**: auth
+**Security**: bearerAuth
+
+#### Responses
+
+**200**: `{otpauthUri, secret, issuer, account}`
+**401**: 未认证
+**403**: insufficient permissions
+**409**: totp already enabled
+**501**: 控制面未配置 auth-svc 对侧（本面不提供）
+
+---
+
+### POST /api/v1/auth/2fa/activate
+
+**Summary**: 2FA 绑定激活
+**Description**: 提交一个有效码（对照 pending 密钥）才启用 2FA。
+**Operation ID**: handleTOTPActivate
+**Tags**: auth
+**Security**: bearerAuth
+
+#### Request Body
+
+Content-Type: application/json
+
+**Schema**: object
+
+| Property | Type | Required | Description |
+|----------|------|----------|-------------|
+| code | string | Yes | 认证器当前 6 位码 |
+
+#### Responses
+
+**200**: `{status: "enabled"}`
+**400**: 无 pending / 码错
+**401**: 未认证
+
+---
+
+### POST /api/v1/auth/2fa/disable
+
+**Summary**: 2FA 关闭
+**Description**: 自服务需当前密码+有效 TOTP 码；持 user:write 的管理员可用 body {userID} 关闭任意用户（救援通道，审计留痕）。
+**Operation ID**: handleTOTPDisable
+**Tags**: auth
+**Security**: bearerAuth
+
+#### Request Body
+
+Content-Type: application/json
+
+**Schema**: object
+
+| Property | Type | Required | Description |
+|----------|------|----------|-------------|
+| password | string | See desc | 自服务必填 |
+| code | string | See desc | 已启用时自服务必填 |
+| userID | string | No | 管理员路径目标用户 |
+
+#### Responses
+
+**200**: `{status: "disabled"}`
+**401**: 密码或码错
+**403**: insufficient permissions
+**404**: user not found
+
+---
+
+### POST /api/v1/auth/2fa/verify
+
+**Summary**: 2FA 登录验证（换会话）
+**Description**: TOTPEnabled 用户登录时口令通过后收到 403 + {2faRequired, challengeToken}（120s、单次有效）；凭码换会话，响应形状与登录成功一致（双 HttpOnly Cookie + user）。错码计入账号锁定计数。
+**Operation ID**: handleTOTPVerify
+**Tags**: auth
+
+#### Request Body
+
+Content-Type: application/json
+
+**Schema**: object
+
+| Property | Type | Required | Description |
+|----------|------|----------|-------------|
+| challengeToken | string | Yes | 登录挑战 token |
+| code | string | Yes | 认证器当前 6 位码 |
+
+#### Responses
+
+**200**: 登录成功（同 /auth/login 形状）
+**401**: 挑战无效/过期或码错
+**429**: 限流
 
 ---
 
@@ -896,6 +995,12 @@ Content-Type: application/json
   - Schema: `#/components/schemas/AuthResponse`
 **400**: 
 **401**: 
+
+> **双轨差异（TD-60 A-4，2026-12-17 定版：有意设计）**：controlplane 入口的登录体带
+> `token`（Bearer JWT）；双轨的 auth-svc 入口（`AUTH_SVC_PROXY_ENABLED` 名册用户）
+> 登录体**不含 token**，会话仅经 `opsmesh_at`/`opsmesh_rt` HttpOnly Cookie 下发。
+> 依赖 Bearer/脚本直连的客户端在名册命中期间需改用 Cookie 会话或走 controlplane
+> 入口（切流 100% 后 controlplane 登录入口保留 cutover router 转发，行为同 auth-svc）。
 
 ---
 
@@ -2098,12 +2203,15 @@ Content-Type: application/json
 |---|---|---|
 | `POST /api/v1/ha/failover` | 恒 501 | 选主由 `leader_lease` 续租驱动（权威源 task-svc）；**摘除当前 leader 实例**（滚动重启 / 缩容），租约过期自动重选 |
 | `GET /api/v1/audit/verify` | 存储后端不支持链式校验 | 内存态 / 未迁移库（`supported=false`）；SQL 后端可用 |
-| `POST /api/v1/tasks/{id}/retry` | 恒 501（代理模式） | 需按原任务参数重建（含 `claim_epoch` / 审批语义）；当前只有死信队列的 retry 语义 |
-| `DELETE /api/v1/tasks/{id}/dead-letter` | 代理模式 | task-svc 无 purge 接口，`CancelTask` 不等于清除死信；走本地 controlplane |
 | `POST /api/v1/deploys/{id}/auto-advance` | 处理器未启用自动推进 | `auto-advance not enabled on this handler` |
 | `GET` / `POST /api/v1/deploys/federation` | 联邦未启用 | `federation not enabled` |
 | `POST /api/v1/logs` | ES / Loki 后端（按设计只读） | 日志须由 filebeat / promtail / fluent-bit 直推；或把 `log-backend` 配成 `memory` / `sql` |
 | `POST /api/v1/ai/agent/execute` | 运行中调用了未接线工具 | 响应带 `notWired`（工具名）与原 `result`；**业务数据不可信**，前端已置灰 |
+
+> TD-60 T-3（2026-12-17）：`POST /api/v1/tasks/{id}/retry` 与 `DELETE /api/v1/tasks/{id}/dead-letter`
+> 已不在本清单——task-svc 已补 DLQ retry/purge 真实实现（`POST /api/v1/tasks/{id}/retry` 复位死信
+> 重入队；`DELETE /api/v1/tasks/{id}/dead-letter` 删除任务行；`GET /api/v1/tasks/dead-letter` 列表），
+> 代理模式转发该实现，不再显式 501（`internal/gates/not_implemented_doc_gate_test.go` 同步摘除两行）。
 
 
 ### GET /api/v1/ha/health

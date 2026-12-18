@@ -139,6 +139,29 @@ func (s *Server) buildGRPC() (*grpc.Server, net.Listener, error) {
 		DeviceQuota: s.deviceQuotaOf(),
 	}
 	gs.RegisterService(&grpcx.Registration_ServiceDesc, grpcImpl)
+	// TD-60 agent 切流适配层（P8/R2）：--task-svc-agent-rpc（env OPSMESH_TASK_SVC_AGENT_RPC，
+	// 默认 false）显式开启时，agent PullTasks/ReportResult 代理到 task-svc TaskService。
+	// 仅当 task-svc 为**外部**地址（ShouldEmbedTaskService=false）才允许开启：指向本机
+	// 内嵌形态时本地 store 就是队列权威，代理只会多一跳回环。provider 闭包取
+	// s.taskServiceClient：Start() 顺序是 buildGRPC → Serve → initTaskClients，
+	// 真实 gRPC 客户端在 initTaskClients 才升级就绪，闭包保证升级后适配层自动跟随；
+	// 升级失败保留的 StubTaskServiceClient 会让每次领取/上报显式报错
+	//（不静默回落本地 store，切流语义必须显式失败——运维看到 agent 报错即知 task-svc 未就绪）。
+	if s.cfg != nil && s.cfg.TaskSvcAgentRPC {
+		if grpcserver.ShouldEmbedTaskService(s.cfg) {
+			logx.Warn(context.Background(),
+				"task-svc-agent-rpc 已开启但 task-svc 地址指向本机内嵌形态，代理不生效（agent 领取/上报保持本地 store）；"+
+					"如需切流请把 --task-svc-grpc-addr 指向外部 task-svc",
+				"taskSvcAddr", s.cfg.TaskSvcGRPCAddr)
+		} else {
+			grpcImpl.TaskRPC = grpcserver.NewTaskSvcAgentRPCFromProvider(func() grpcserver.TaskSvcAgentClient {
+				return s.taskServiceClient
+			})
+			logx.Info(context.Background(), "agent 领取/上报已代理到 task-svc（切流适配层开启）",
+				"target", s.cfg.TaskSvcGRPCAddr,
+				"hint", "task-svc 未就绪时 agent 领取/上报将显式报错，不回落本地 store；确认启动日志有「Task service 客户端初始化成功」")
+		}
+	}
 	if grpcserver.ShouldEmbedTaskService(s.cfg) {
 		taskv1.RegisterTaskServiceServer(gs, &grpcserver.TaskServiceImpl{Store: s.store, Agent: grpcImpl})
 	}

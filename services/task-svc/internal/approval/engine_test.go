@@ -721,32 +721,29 @@ func TestSnapshotSemantics_UpdateFlowDoesNotAffectInFlightRequest(t *testing.T) 
 	}
 }
 
-// TestSnapshotSemantics_DeleteFlowKeepsInFlightRequestLive 钉住「删除流不阻断在途请求」：
-// DeleteFlow 后 Approve / CheckTimeout 均按创建时快照继续（旧语义返回 ErrFlowNotFound）。
-func TestSnapshotSemantics_DeleteFlowKeepsInFlightRequestLive(t *testing.T) {
-	clock := newFakeClock()
-	e := New(WithNow(clock.Now))
+// TestDeleteFlow_FailClosedOnPendingRequests 钉住 fail-closed 语义：
+// ① 存在 pending 请求引用流时 DeleteFlow 必须拒绝且流仍在；
+// ② 请求转为终态（无 pending 引用）后删除成功。
+func TestDeleteFlow_FailClosedOnPendingRequests(t *testing.T) {
+	e := New()
 	mustCreateFlow(t, e, newFlow("f1", newStep("s1", 1, StepAnyOf, 10*time.Minute, "u1")))
 	mustSubmit(t, e, newRequest("r1", "f1"))
-	if err := e.DeleteFlow("f1"); err != nil {
-		t.Fatalf("DeleteFlow: %v", err)
+
+	if err := e.DeleteFlow("f1"); !errors.Is(err, ErrFlowInUse) {
+		t.Fatalf("存在 pending 请求时 DeleteFlow 应返回 ErrFlowInUse，得到 %v", err)
+	}
+	if _, err := e.GetFlow("f1"); err != nil {
+		t.Errorf("删除被拒后流应仍在，GetFlow 得到 %v", err)
 	}
 	if err := e.Approve("r1", "u1", ""); err != nil {
-		t.Fatalf("流删除后在途请求应仍可审批，得到 %v", err)
+		t.Fatalf("删除被拒后在途请求应仍可正常审批，得到 %v", err)
 	}
 
-	mustCreateFlow(t, e, newFlow("f2", newStep("s1", 1, StepAnyOf, 10*time.Minute, "u1")))
-	mustSubmit(t, e, newRequest("r2", "f2"))
-	if err := e.DeleteFlow("f2"); err != nil {
-		t.Fatalf("DeleteFlow: %v", err)
+	if err := e.DeleteFlow("f1"); err != nil {
+		t.Fatalf("请求终态后 DeleteFlow 应成功，得到 %v", err)
 	}
-	clock.Advance(11 * time.Minute)
-	timedOut, err := e.CheckTimeout("r2")
-	if err != nil || !timedOut {
-		t.Fatalf("流删除后步骤超时应按快照触发，得到 (%v, %v)", timedOut, err)
-	}
-	if got := mustGetRequest(t, e, "r2"); got.Status != StatusRejected {
-		t.Errorf("步骤超时后状态 = %q，期望 rejected", got.Status)
+	if _, err := e.GetFlow("f1"); !errors.Is(err, ErrFlowNotFound) {
+		t.Errorf("删除后 GetFlow 应返回 ErrFlowNotFound，得到 %v", err)
 	}
 }
 

@@ -15,6 +15,10 @@ export const useAuthStore = defineStore('auth', () => {
   const error = ref('')
   // 首登强制改密令牌（mustChangePassword=true 时由登录响应带回，5min 一次性）
   const changePasswordToken = ref('')
+  // 2FA 登录挑战（B1）：登录响应 2faRequired=true 时的 challengeToken（120s 一次性）。
+  // 非空 ⇒ 登录页渲染 TOTP 输码框；verifyTotp 成功或 cancelTotp 后清空。
+  const totpChallenge = ref('')
+  const totpCode = ref('')
 
   // 是否已登录：以 user 是否存在为准（会话由 Cookie 维持，前端不存令牌）。
   const isLoggedIn = computed(() => !!user.value)
@@ -61,11 +65,43 @@ export const useAuthStore = defineStore('auth', () => {
       }
       return j
     } catch (e) {
+      // 2FA（B1）：TOTP 启用用户的登录被 403 挑战拦下（口令已过、第二因子待验）。
+      // 不当错误展示：把挑战 token 交给登录页分支渲染输码框，用户凭码走 verifyTotp。
+      if (e.j?.['2faRequired'] && e.j?.challengeToken) {
+        totpChallenge.value = e.j.challengeToken
+        error.value = ''
+        return e.j
+      }
       error.value = e.j?.error || t('error.loginFailed')
       throw e
     } finally {
       loading.value = false
     }
+  }
+
+  // 2FA 验证（TOTP）：凭登录挑战 token + 认证器当前码换会话（响应形状与登录成功一致）。
+  async function verifyTotp(challengeToken, code) {
+    loading.value = true
+    error.value = ''
+    try {
+      const { j } = await authApi.verify2fa(challengeToken, code)
+      user.value = j.user || null
+      if (j.mustChangePassword) {
+        changePasswordToken.value = j.changePasswordToken || ''
+      }
+      return j
+    } catch (e) {
+      error.value = e.j?.error || t('error.loginFailed')
+      throw e
+    } finally {
+      loading.value = false
+    }
+  }
+
+  // 放弃本次 2FA 挑战（返回账号密码表单重登）。
+  function cancelTotp() {
+    totpChallenge.value = ''
+    totpCode.value = ''
   }
 
   // 强制改密（首次登录）
@@ -149,5 +185,5 @@ export const useAuthStore = defineStore('auth', () => {
   }
   setUnauthorizedHandler(onUnauthorized)
 
-  return { user, loading, error, isLoggedIn, changePasswordToken, permissions, hasPerm, login, register, changePassword, fetchMe, logout, clearSession, ready, initialized }
+  return { user, loading, error, isLoggedIn, changePasswordToken, totpChallenge, totpCode, permissions, hasPerm, login, verifyTotp, cancelTotp, register, changePassword, fetchMe, logout, clearSession, ready, initialized }
 })

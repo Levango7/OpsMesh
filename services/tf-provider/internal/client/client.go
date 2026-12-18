@@ -14,13 +14,20 @@ type Client struct {
 	baseURL    string
 	httpClient *http.Client
 	token      string
+	tenantID   string
 }
 
 // NewClient creates a new OpsMesh API client.
-func NewClient(baseURL, token string) *Client {
+//
+// tenantID 是可选的租户身份：非空时每个请求带 X-Tenant-ID 头（pkg/tenant
+// 中间件的网关注入模式，路径 B）。留空则不发该头——目标服务若已挂
+// tenant.RequireTenant，租户必须改由 JWT tenant_id 声明携带，否则 403。
+// 头与 JWT 同时存在且矛盾时服务端按设计一律 403（ErrTenantConflict）。
+func NewClient(baseURL, token, tenantID string) *Client {
 	return &Client{
-		baseURL: baseURL,
-		token:   token,
+		baseURL:  baseURL,
+		token:    token,
+		tenantID: tenantID,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
@@ -48,6 +55,9 @@ func (c *Client) doRequest(method, path string, body, result interface{}) error 
 	req.Header.Set("Accept", "application/json")
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.tenantID != "" {
+		req.Header.Set("X-Tenant-ID", c.tenantID)
 	}
 
 	resp, err := c.httpClient.Do(req)

@@ -19,28 +19,45 @@
 
       <!-- 表单 -->
       <form class="auth-form" data-testid="login-form" @submit.prevent="onSubmit">
-        <div class="field">
-          <label>{{ $t('login.username') }}</label>
-          <input
-            v-model.trim="username"
-            type="text"
-            autocomplete="username"
-            :placeholder="$t('login.username')"
-            :disabled="loading"
-            data-testid="login-username"
-          />
-        </div>
-        <div class="field">
-          <label>{{ $t('login.password') }}</label>
-          <input
-            v-model.trim="password"
-            type="password"
-            autocomplete="current-password"
-            :placeholder="$t('login.password')"
-            :disabled="loading"
-            data-testid="login-password"
-          />
-        </div>
+        <!-- 2FA（B1）：TOTP 挑战态只渲染验证码输入，隐藏账号密码表单 -->
+        <template v-if="needTotp">
+          <div class="field">
+            <label>{{ $t('login.totp_code') }}</label>
+            <input
+              v-model.trim="authStore.totpCode"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              :placeholder="$t('login.totp_placeholder')"
+              :disabled="loading"
+              data-testid="login-totp-code"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <div class="field">
+            <label>{{ $t('login.username') }}</label>
+            <input
+              v-model.trim="username"
+              type="text"
+              autocomplete="username"
+              :placeholder="$t('login.username')"
+              :disabled="loading"
+              data-testid="login-username"
+            />
+          </div>
+          <div class="field">
+            <label>{{ $t('login.password') }}</label>
+            <input
+              v-model.trim="password"
+              type="password"
+              autocomplete="current-password"
+              :placeholder="$t('login.password')"
+              :disabled="loading"
+              data-testid="login-password"
+            />
+          </div>
+        </template>
 
         <!-- 登录态失效（含分批切流导致的会话易主）跳回来时的原因提示：非错误、不阻断填写 -->
         <div v-if="notice" class="notice-msg" data-testid="login-notice">
@@ -95,12 +112,36 @@ const password = ref('')
 const error = ref('')
 const loading = ref(false)
 
+// 2FA（B1）：登录响应 2faRequired=true 后，challenge token 存于 authStore.totpChallenge。
+const needTotp = computed(() => !!authStore.totpChallenge)
+
 // ?reason=session_expired ⇒ 说明"为什么让你重登"。路由对象在单测里被 mock 成 {} 或最小对象，
 // 故整链可选访问，缺失时静默不显示。
 const notice = computed(() => (route?.query?.reason === LOGIN_REASON_SESSION_EXPIRED ? t('login.session_expired') : ''))
 
 async function onSubmit() {
   error.value = ''
+  // 2FA 挑战态：验证码提交走 verifyTotp（响应与登录成功同形状）。
+  if (needTotp.value) {
+    if (!authStore.totpCode) { error.value = t('login.totp_required'); return }
+    loading.value = true
+    try {
+      const result = await authStore.verifyTotp(authStore.totpChallenge, authStore.totpCode)
+      authStore.cancelTotp()
+      if (result.mustChangePassword) {
+        router.push('/change-password')
+      } else {
+        router.push('/overview')
+      }
+    } catch (e) {
+      // 错码/挑战过期：清挑战回账号密码表单（单次有效语义——须重走登录拿新挑战）。
+      authStore.cancelTotp()
+      error.value = e.j?.error || (e.s === 429 ? t('error.tooManyRequests') : t('login.totp_invalid'))
+    } finally {
+      loading.value = false
+    }
+    return
+  }
   if (!username.value) { error.value = t('login.need_username'); return }
   if (!password.value) { error.value = t('login.need_password'); return }
   loading.value = true
@@ -108,12 +149,15 @@ async function onSubmit() {
     const result = await authStore.login(username.value, password.value)
     if (result.mustChangePassword) {
       router.push('/change-password')
-    } else {
+    } else if (!authStore.totpChallenge) {
       router.push('/overview')
     }
+    // 2faRequired 分支：authStore 已置 totpChallenge，渲染层切到输码框，不跳转。
   } catch (e) {
     // 429（登录限流）时优先给出准确提示，其余场景透传后端 error 文案，最后才回退通用文案。
-    error.value = e.j?.error || (e.s === 429 ? t('error.tooManyRequests') : t('login.invalid_credentials'))
+    if (!authStore.totpChallenge) {
+      error.value = e.j?.error || (e.s === 429 ? t('error.tooManyRequests') : t('login.invalid_credentials'))
+    }
   } finally {
     loading.value = false
   }

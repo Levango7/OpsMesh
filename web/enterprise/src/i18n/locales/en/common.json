@@ -129,7 +129,11 @@
     "invalid_credentials": "Invalid username or password",
     "need_username": "Please enter username",
     "need_password": "Please enter password",
-    "session_expired": "Your session has expired. Please sign in again."
+    "session_expired": "Your session has expired. Please sign in again.",
+    "totp_code": "Two-factor code",
+    "totp_placeholder": "6-digit code from your authenticator",
+    "totp_required": "Please enter the 6-digit code",
+    "totp_invalid": "Invalid or expired verification code; please sign in again"
   },
   "register": {
     "title": "Sign Up",

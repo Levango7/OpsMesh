@@ -152,7 +152,11 @@ func (g *Gateway) handleTasks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleListTasks 处理 GET /api/v1/tasks?status=&agent_id=&limit=&tenantID=。
+// handleListTasks 处理 GET /api/v1/tasks?status=&agent_id=&limit=&tenantID=&page=&pageSize=。
+//
+// TD-60 T-5：page/pageSize 分页已补齐（与 controlplane 同形）——
+// 不传 page 返回裸数组（向后兼容）；传 page 返回 {data,total,page,pageSize,hasMore} 信封；
+// 参数非整数回 400。语义见 pagination.go（镜像 internal/controlplane/paginate）。
 func (g *Gateway) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	actx, err := g.extractAuth(r)
 	if err != nil {
@@ -182,11 +186,19 @@ func (g *Gateway) handleListTasks(w http.ResponseWriter, r *http.Request) {
 	for _, t := range resp.Tasks {
 		out = append(out, taskToResponse(t))
 	}
-	// task-svc 列表只支持 limit 截断（裸数组响应），不支持 page/pageSize 分页。
-	// controlplane 在 page>0 时返回 PaginateResult{Data,Total,Page,PageSize,HasMore} 分页结构。
-	// 双轨期前端不传 page 参数请求 task-svc（前端 tasks.js 仅传 limit），此差异不影响切流。
-	// 若后续需对齐分页，引入 internal/controlplane/paginate 包并解析 page/pageSize 参数。
-	writeJSON(w, http.StatusOK, out)
+	page, pageSize, pageActive, pageInvalid := parseListPage(q)
+	if pageInvalid {
+		writeError(w, http.StatusBadRequest, "invalid page/pageSize")
+		return
+	}
+	if !pageActive {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	data, hasMore := paginateList(out, page, pageSize)
+	writeJSON(w, http.StatusOK, listPageResult{
+		Data: data, Total: len(out), Page: page, PageSize: pageSize, HasMore: hasMore,
+	})
 }
 
 // handleCreateTask 处理 POST /api/v1/tasks。
@@ -252,11 +264,14 @@ func (g *Gateway) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleTaskRouting 统一分派 /api/v1/tasks/{id}/... 子路径（对齐 controlplane handleTaskRouting）：
-//   - GET  /api/v1/tasks/{id}          → GetTask
-//   - POST /api/v1/tasks/{id}/cancel   → CancelTask
-//   - GET  /api/v1/tasks/{id}/result   → GetTaskResult
-//   - POST /api/v1/tasks/{id}/approve  → ApproveTask
-//   - POST /api/v1/tasks/{id}/reject   → RejectTask
+//   - GET    /api/v1/tasks/{id}          → GetTask
+//   - POST   /api/v1/tasks/{id}/cancel   → CancelTask
+//   - GET    /api/v1/tasks/{id}/result   → GetTaskResult
+//   - POST   /api/v1/tasks/{id}/approve  → ApproveTask
+//   - POST   /api/v1/tasks/{id}/reject   → RejectTask
+//   - GET    /api/v1/tasks/dead-letter   → 死信列表（TD-60 T-3，字面量优先于 {id}）
+//   - POST   /api/v1/tasks/{id}/retry    → 死信重入队（TD-60 T-3）
+//   - DELETE /api/v1/tasks/{id}/dead-letter → 死信清除（TD-60 T-3）
 func (g *Gateway) handleTaskRouting(w http.ResponseWriter, r *http.Request) {
 
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/")
@@ -264,6 +279,16 @@ func (g *Gateway) handleTaskRouting(w http.ResponseWriter, r *http.Request) {
 	id := parts[0]
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "task id required")
+		return
+	}
+	// TD-60 T-3：DLQ 列表（controlplane 侧注册为字面量，优先于 {id} 通配；
+	// 本 handler 单入口分派，这里显式让位）。
+	if id == "dead-letter" && len(parts) == 1 {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+			return
+		}
+		g.handleListDeadLetterTasks(w, r)
 		return
 	}
 	switch {
@@ -277,9 +302,85 @@ func (g *Gateway) handleTaskRouting(w http.ResponseWriter, r *http.Request) {
 		g.handleApproveTask(w, r, id)
 	case len(parts) == 2 && parts[1] == "reject" && r.Method == http.MethodPost:
 		g.handleRejectTask(w, r, id)
+	case len(parts) == 2 && parts[1] == "retry" && r.Method == http.MethodPost:
+		g.handleRetryTask(w, r, id)
+	case len(parts) == 2 && parts[1] == "dead-letter" && r.Method == http.MethodDelete:
+		g.handlePurgeDeadLetterTask(w, r, id)
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
+}
+
+// ============================================================================
+// 死信队列（DLQ）—— TD-60 T-3（与 controlplane server_tasks.go 同语义/同响应体）
+// ============================================================================
+
+// handleListDeadLetterTasks 处理 GET /api/v1/tasks/dead-letter：列出死信任务
+// （DeadLetter=true 且 status=failed）。分页同 handleListTasks（page/pageSize opt-in 信封）。
+func (g *Gateway) handleListDeadLetterTasks(w http.ResponseWriter, r *http.Request) {
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	q := r.URL.Query()
+	limit := parseInt32(q.Get("limit"))
+	tenantID := actx.TenantID
+	if tid := q.Get("tenantID"); tid != "" && tenantID == "default" {
+		tenantID = tid
+	}
+	tasks, err := g.svc.ListDeadLetterTasks(r.Context(), tenantID, int(limit))
+	if err != nil {
+		writeInternalError(w, r, "handleListDeadLetterTasks", err)
+		return
+	}
+	out := make([]taskResponse, 0, len(tasks))
+	for _, t := range tasks {
+		out = append(out, taskToResponse(t))
+	}
+	page, pageSize, pageActive, pageInvalid := parseListPage(q)
+	if pageInvalid {
+		writeError(w, http.StatusBadRequest, "invalid page/pageSize")
+		return
+	}
+	if !pageActive {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	data, hasMore := paginateList(out, page, pageSize)
+	writeJSON(w, http.StatusOK, listPageResult{
+		Data: data, Total: len(out), Page: page, PageSize: pageSize, HasMore: hasMore,
+	})
+}
+
+// handleRetryTask 处理 POST /api/v1/tasks/{id}/retry：重新入队死信任务。
+// 响应体与 controlplane 本地实现逐字一致：{"status":"retry","taskID":id}。
+func (g *Gateway) handleRetryTask(w http.ResponseWriter, r *http.Request, id string) {
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if _, err := g.svc.RetryDeadLetterTask(r.Context(), id, actx.TenantID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "retry", "taskID": id})
+}
+
+// handlePurgeDeadLetterTask 处理 DELETE /api/v1/tasks/{id}/dead-letter：移除死信任务。
+// 响应体与 controlplane 本地实现逐字一致：{"status":"purged","taskID":id}。
+func (g *Gateway) handlePurgeDeadLetterTask(w http.ResponseWriter, r *http.Request, id string) {
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if err := g.svc.PurgeDeadLetterTask(r.Context(), id, actx.TenantID); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "purged", "taskID": id})
 }
 
 // handleGetTask 处理 GET /api/v1/tasks/{id}。

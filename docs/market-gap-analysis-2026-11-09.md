@@ -254,6 +254,8 @@
 | K8s 集群升级/回滚/证书轮换可用 | 三条动作后端 501（`k8slifecycle/handler.go:490/553/570`） |
 | SSE 事件契约 9 种 | 实际 11 种（`api-specification.md:1108`、`sse.js:24-36`） |
 
+> **2026-12-17 更正**：k8s `upgrade` / `rollback` / `cert-rotate` 三条链路已为真实实现（升级含审批预检、回滚、证书轮换），见 `internal/k8slifecycle/handler.go`（`HandleUpgrade`/`HandleRollback`/`HandleCertRotation` 及各 precheck/run/verify 链）；上文「501」表述已过期。
+
 ### 3.3 可用的**策略性表述**（真话，但不自曝短板）
 
 - 国产 OS：「支持纳管运行主流 Linux 发行版（含麒麟/UOS/openEuler）的设备；平台自身部署已在 Debian/Alpine 验证，国产 OS 适配按项目交付阶段完成。」——**不说「已互认」**。
@@ -275,6 +277,8 @@
    - `docs/deployment-scenarios.md:917`「≥50000 台设备纳管」⇒ 改「设计目标，无压测证据」。
    - `README.md:239`「9 事件名」⇒ 11 种（`docs/api-specification.md:1108` 与前端 `sse.js:24-36` 均为 11）。
    - `README.md:235` / `docs/product-design.md:114` 的 K8s 生命周期整行 ✅ ⇒ 标注 `upgrade` / `rollback` / `cert-rotate` **后端 501**（`internal/k8slifecycle/handler.go:490/553/570`）。
+
+   > **2026-12-17 更正**：k8s `upgrade` / `rollback` / `cert-rotate` 三条链路已为真实实现（升级含审批预检、回滚、证书轮换），见 `internal/k8slifecycle/handler.go`（`HandleUpgrade`/`HandleRollback`/`HandleCertRotation` 及各 precheck/run/verify 链）；上文「501」表述已过期。
 
 1. 订正 `docs/deployment-scenarios.md` 中国密/多 DB/ARM64 tag 的完成态口吻 ⇒ 统一标「规划中/按项目交付」。
 2. 订正 `docs/multi-os-support.md`：明确「设计稿，非现状基线」。
@@ -378,3 +382,5 @@ rg -n 'PermSpecs|len\(' internal/store/model/perm.go
 | `README.md:239` | 「9 事件名」 | 「11 种」 | `api-specification.md:1108`、`sse.js:24-36` |
 | `README.md:235` / `docs/product-design.md:114` | K8s 生命周期整行 ✅ | 标注 3 条动作 501 | `k8slifecycle/handler.go:490/553/570` |
 | `docs/product-design.md:142` / `docs/projects-2026-11-07.md:153` | 能力矩阵「34 ✅ / 1 ⚠️ / 1 ❌」 | 按 README 实测改「32 / 2 / 1」（或补齐矩阵） | README.md:223-264 逐行计数 |
+
+> **2026-12-17 更正**：k8s `upgrade` / `rollback` / `cert-rotate` 三条链路已为真实实现（升级含审批预检、回滚、证书轮换），见 `internal/k8slifecycle/handler.go`（`HandleUpgrade`/`HandleRollback`/`HandleCertRotation` 及各 precheck/run/verify 链）；上文「501」表述已过期。

@@ -36,7 +36,7 @@ func TestPrepareAIGatewayOptionsRegistersProviders(t *testing.T) {
 			t.Fatalf("第 %d 个 Gateway 注册数 = %d, want 2", i+1, len(providers))
 		}
 	}
-	if newBudgetedAIGatewayHandler(opts) == nil || newBudgetedAgentHandler(opts) == nil || newBudgetedKnowledgeHandler(opts) == nil {
+	if newBudgetedAIGatewayHandler(opts) == nil || newBudgetedAgentHandler(newKnowledgeStore(), opts) == nil || newBudgetedKnowledgeHandler(newKnowledgeStore(), opts) == nil {
 		t.Fatal("AI handler / agent / knowledge 必须都能带 Provider 配置构造")
 	}
 }

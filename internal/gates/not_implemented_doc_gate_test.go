@@ -6,8 +6,13 @@ package gates
 // 假成功（`ha/failover` 曾回 200 accepted、任务 `retry` 只取消不重建、代理模式
 // `dead-letter` 清除回 200），但文档没跟上 —— 有的条目留在旧文案（`ha/failover`，
 // 已由 ha_failover_doc_impl_gate_test.go 单钉），**有的端点则完全没写 501**
-// （`tasks/{id}/retry`、`tasks/{id}/dead-letter`、`deploys/{id}/auto-advance`），
-// 还有一整族端点在本文件里没有任何条目（`/api/v1/ai/agent/*` 六个）。
+// （`deploys/{id}/auto-advance`），还有一整族端点在本文件里没有任何条目
+//（`/api/v1/ai/agent/*` 六个）。
+//
+// 变更（TD-60 T-3，2026-12-17）：`tasks/{id}/retry` 与 `tasks/{id}/dead-letter` 已在
+// task-svc 真实接线（retry=复位死信、purge=删除任务行），代理模式转发该实现并撤掉 501，
+// 两行同步从本表与 docs/api-reference.md 501 清单移除（双向对账：实现撤 501 而文档
+// 留条目、或文档删条目而实现仍 501，都算漂移）。
 //
 // 判据（双向）：
 //   ① 文档「未接线能力（显式 501 清单）」小节必须包含下面每条路由；
@@ -32,8 +37,6 @@ var notImplementedRoutes = []struct {
 }{
 	{"/api/v1/ha/failover", "internal/controlplane/ha.go"},
 	{"/api/v1/audit/verify", "internal/controlplane/audit_query.go"},
-	{"/api/v1/tasks/{id}/retry", "internal/controlplane/server_lifecycle.go"},
-	{"/api/v1/tasks/{id}/dead-letter", "internal/controlplane/server_lifecycle.go"},
 	{"/api/v1/deploys/{id}/auto-advance", "internal/deploy/handler.go"},
 	{"/api/v1/logs", "internal/logstore/handler.go"},
 	{"/api/v1/ai/agent/execute", "internal/ai/agent/handler.go"},

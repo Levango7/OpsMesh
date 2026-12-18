@@ -51,6 +51,75 @@ type Incident struct {
 	ClosedAt   *time.Time `json:"closed_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 	UpdatedAt  time.Time  `json:"updated_at"`
+	// AICandidates AI-03/AI-04/AI-06 候选标注（见 IncidentAICandidates）。
+	// 只增不改：仅在查询面（GET /api/v1/incidents[/]）响应副本上填充，
+	// 不落 store、不参与 incident 创建/分级/根因判定的任何既有行为；
+	// AI 关闭时恒 nil（omitempty，序列化逐字节不变）。
+	AICandidates *IncidentAICandidates `json:"ai_candidates,omitempty"`
+}
+
+// IncidentRootCauseCandidate 是一条候选根因（AI-03 RankRootCauses 产出的
+// 线上形状）。仅候选建议，不参与 incident 任何判定路径。
+type IncidentRootCauseCandidate struct {
+	// Node 候选根因节点 ID（CI / 设备）。
+	Node string `json:"node"`
+	// Score 归一化嫌疑度 [0,1]（1 = 最可疑）。
+	Score float64 `json:"score"`
+	// Confidence 置信度 [0,1]。
+	Confidence float64 `json:"confidence"`
+	// Explains 候选能解释的（可达的）症状节点数。
+	Explains int `json:"explains"`
+	// Path 候选到其最近症状的最短因果路径。
+	Path []string `json:"path,omitempty"`
+}
+
+// IncidentFusedCandidate 是一条融合后的候选根因（AI-06 FuseEvidence 产出的
+// 线上形状）。仅候选建议，不参与 incident 任何判定路径。
+type IncidentFusedCandidate struct {
+	// Node 候选节点 ID。
+	Node string `json:"node"`
+	// Score 融合怀疑度 [0,1]。
+	Score float64 `json:"score"`
+	// Confidence 置信度 [0,1]。
+	Confidence float64 `json:"confidence"`
+	// Sources 佐证该候选的证据源集合（去重，按字典序）。
+	Sources []string `json:"sources"`
+}
+
+// IncidentAICandidates incident 查询面上的 AI 候选标注（AI-03/AI-04/AI-06，
+// 只增不改字段）。由 incident-svc 在 GET /api/v1/incidents[/] 返回前、
+// aiops Enabled（OPSMESH_AIOPS_ENABLED）时计算，作为**候选建议**附在
+// 响应副本上：
+//   - AI-03：aiops.RankRootCauses 候选根因（cmdb 拓扑未接入 incident-svc，
+//     图输入暂为 nil，rootCauseAvailable=false 并注明缺口）；
+//   - AI-04：aiops.PredictPriority 预测优先级（候选字段，不写真实 Severity）；
+//   - AI-06：aiops.FuseEvidence 证据融合候选（最小证据集 + evidenceCoverage
+//     如实标注缺源，不硬造假数据）。
+type IncidentAICandidates struct {
+	// ── AI-03 根因推荐候选 ──
+	// RootCauseAvailable 是否产出了候选根因。
+	RootCauseAvailable bool `json:"rootCauseAvailable"`
+	// RootCauseNote 未产出候选时的原因说明（如 cmdb 拓扑不可达）。
+	RootCauseNote string `json:"rootCauseNote,omitempty"`
+	// RootCauses 候选根因列表（Top-K）。
+	RootCauses []IncidentRootCauseCandidate `json:"rootCauses,omitempty"`
+
+	// ── AI-04 优先级预测候选 ──
+	// PredictedPriority 预测优先级（low / medium / high / critical）。
+	PredictedPriority string `json:"predictedPriority,omitempty"`
+	// PredictedPriorityScore 归一化预测分 [0,1]。
+	PredictedPriorityScore float64 `json:"predictedPriorityScore,omitempty"`
+	// PredictedPriorityConfidence 置信度 [0,1]。
+	PredictedPriorityConfidence float64 `json:"predictedPriorityConfidence,omitempty"`
+	// PredictedPriorityBasis 依据解释（人类可读）。
+	PredictedPriorityBasis string `json:"predictedPriorityBasis,omitempty"`
+
+	// ── AI-06 证据融合候选 ──
+	// EvidenceCoverage 各证据源是否可用（topology/log/metric/change）。
+	// 如实标注：incident-svc 自带字段只能组装 metric 源，缺源为 false。
+	EvidenceCoverage map[string]bool `json:"evidenceCoverage,omitempty"`
+	// FusedRootCauses 融合后的候选根因（Top-K）。
+	FusedRootCauses []IncidentFusedCandidate `json:"fusedRootCauses,omitempty"`
 }
 
 // TimelineEvent represents a single event in an incident timeline.

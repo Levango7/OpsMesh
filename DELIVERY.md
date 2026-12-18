@@ -1,6 +1,6 @@
 # OpsMesh 网段运维中枢 — 交付说明
 
-> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-09-03（前端 P0–P3 功能差距补齐 + 测试覆盖 + API 契约校验 + 代码质量优化）·  仓库：https://github.com/Levango7/OpsMesh
+> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-09-03（前端 P0–P3 功能差距补齐 + 测试覆盖 + API 契约校验 + 代码质量优化）·  数字实测校正 2026-12-17（Go 文件数与 Go 版本）·  仓库：https://github.com/Levango7/OpsMesh
 
 ## 1. 产品定位
 
@@ -8,15 +8,15 @@
 
 **管控通道（已冻结决策：自研 gRPC，2026-07-27）**：MVP 管控通道 = **自研 gRPC（direct + proxy）**。原"蓝鲸 GSE 社区版底座 / GSE 级联纳管"**移出 MVP、降格为可选增强**（未来超大规模级联再独立立项）。跨网段规模化改为「每段一套控制面 + agent 集群 + 控制面联邦 / 任务跨段转发」。
 
-## 2. 代码规模（实测 2026-09-16 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
+## 2. 代码规模（实测 2026-12-17 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
 
-> 统计口径：`git ls-files` 实测。主模块 + operator 子模块 + `services/` 13 个微服务子模块（各自独立 go.mod，2026-08-29 起新增）。**2026-09-29 起 services/ 收敛为 12 个服务 + `tf-provider`（删除 5 个未被部署的模块，见 `docs/td60-decision-2026-09-26.md` §5.5），本节数值为该日之前的 2026-09-16 快照。**
+> 统计口径：`git ls-files` 实测。主模块 + operator 子模块 + `services/` 13 个微服务子模块（各自独立 go.mod，2026-08-29 起新增）。**2026-09-29 起 services/ 收敛为 12 个服务 + `tf-provider`（删除 5 个未被部署的模块，见 `docs/td60-decision-2026-09-26.md` §5.5）；2026-12-17 重新实测并刷新下表数值。**
 > 前端按 `web/enterprise/src/` 下 `.js` + `.vue` 统计（不含 `.json` i18n 资源）。
 
-| 指标 | 数值（实测 2026-09-16） |
+| 指标 | 数值（实测 2026-12-17） |
 |------|----------------------|
 | 仓库文件合计 | 2,612 |
-| Go 文件合计 | **1,626**（含 790 测试文件，6,986 测试函数） |
+| Go 文件合计 | **1,732**（含 853 测试文件，7,397 测试函数） |
 | Go 行数合计 | ~414,000（~414k，其中测试 ~106,100，占比约 45.3%） |
 | 前端文件（`.js` + `.vue`） | 346（Vue 129 + JS 217，`web/enterprise/src/`） |
 | 微服务子模块 | 13 个（`services/`，独立 go.mod，与主模块双轨并存，见 README「services/ 微服务目录」） |
@@ -34,7 +34,7 @@ operator 子模块额外引入 `sigs.k8s.io/controller-runtime`（K8s CRD 控制
 
 ## 3. 全量验证结果（go1.26.0）
 
-> Go 版本要求：主模块 `go.mod` 声明 `go 1.26.0`（toolchain `go1.26.6`）；operator 子模块声明 `go 1.26.0`（已对齐主模块，见 `docs/tech-debt.md` TD-29/TD-30 已解决）。构建需本机安装 Go ≥ 1.26.0。
+> Go 版本要求：主模块 `go.mod` 声明 `go 1.26.12`（2026-12-17 实测，无独立 toolchain 行）；operator 子模块声明 `go 1.26.0`，`services/` 子模块多为 `go 1.26.0`（部分带 `toolchain go1.26.6`），见 `docs/tech-debt.md` TD-29/TD-30 已解决。构建需本机安装 Go ≥ 1.26.12。
 
 | 命令 | 结果 |
 |------|------|
@@ -159,6 +159,29 @@ go build ./... && go vet ./... && go test ./...
 
 - 容器：`Dockerfile`（controlplane，多阶段）+ `Dockerfile.agent`（agent，多阶段），已含 gosec/Trivy 扫描门禁
 - 编排：**Helm Chart 已提供**（`deploy/helm/opsmesh/`，含 values / values-production overlay），可直接 `helm install`；**Argo CD GitOps 仓库已落地**（`deploy/gitops/`，含 ApplicationSet + projects + segments）。非 Helm 路径仍可用 Dockerfile + docker-compose（controlplane 用 `Dockerfile`，agent 用 `Dockerfile.agent`）
+
+### 6.1 多架构构建（标书准入 A1，2026-12-18）
+
+构建矩阵：**linux/amd64 + linux/arm64**（agent 部署到 ARM 网段设备；龙芯/飞腾仅做
+「可应答的范围声明」，不立项，见 `docs/p0-bid-access-estimate-2026-11-10.md` §2.1）。
+三处构建面同口径，互为单一事实源：
+
+| 构建面 | 覆盖 | 用法 |
+|---|---|---|
+| Makefile | 主二进制 + services/ 全部子模块，产物落 `dist/multiarch/linux-{amd64,arm64}/` | `make multiarch` |
+| Dockerfile\*（4 个） | 镜像（build 阶段 `BUILDPLATFORM` 原生交叉编译，`GOARCH=${TARGETARCH}`） | `docker buildx build --platform linux/amd64,linux/arm64 -t opsmesh/controlplane:<v> .` |
+| `.goreleaser.yml` | release 归档（tar.gz + checksums + SBOM），goarch 本就含 amd64+arm64 | git tag `v*` → release job |
+
+- 交叉编译均为纯 Go `CGO_ENABLED=0`，与 `.goreleaser.yml` env 一致；镜像 runtime 层
+  （debian:bookworm-slim / alpine）有官方 arm64 变体，无需 QEMU 编译。
+- 校验：`make verify-multiarch`（= `scripts/verify-multiarch.sh`）重新交叉编译全部产物，
+  用 `go version -m` 核对每个产物的 `GOOS=linux / GOARCH=<arch> / CGO_ENABLED=0`——
+  纯 go tool 判据，不依赖 `file` 命令，可离线审计；`--check-only` 只校验既有产物。
+- release.yml 的 buildx 链路（只读）：主镜像/agent 镜像本就以 `--platform
+  linux/amd64,linux/arm64` 发布并做 imagetools 双平台核验；Dockerfile 接 `TARGETARCH`
+  后该链路由 QEMU 模拟整条 Go 工具链变为原生交叉编译（更快更稳，产物不变）。
+- 离线安装（D1）与本节的衔接：airgap bundle 仍按「构建机架构」打包镜像层，
+  arm64 bundle 产出方式见 `docs/airgap-install-sop.md` §1.1。
 
 ## 7. CI 状态
 

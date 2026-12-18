@@ -137,6 +137,12 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/auth/change-password", g.handleChangePassword)
 	mux.HandleFunc("/api/v1/auth/me", g.handleMe)
 
+	// 2FA/TOTP（B1，opt-in）：注册/激活/关闭走登录态，verify 走一次性挑战 token。
+	mux.HandleFunc("/api/v1/auth/2fa/enroll", g.handleTOTPEnroll)
+	mux.HandleFunc("/api/v1/auth/2fa/activate", g.handleTOTPActivate)
+	mux.HandleFunc("/api/v1/auth/2fa/disable", g.handleTOTPDisable)
+	mux.HandleFunc("/api/v1/auth/2fa/verify", g.handleTOTPVerify)
+
 	// 用户/角色/权限管理（与 controlplane /users /roles /permissions 路径一致）。
 	// users 列表需要调用方租户（P0-6 同口径的租户隔离），故走带 caller 的包装。
 	mux.HandleFunc("/api/v1/users", g.managementHandlerWithCaller("user", g.handleUsers))
@@ -187,6 +193,13 @@ func (g *Gateway) managementHandlerWithCaller(resource string, next func(http.Re
 // TD-60 增强：
 //   - 设备指纹采集（X-Device-FP 头优先，否则 UA+IP+TLS 合成）
 //   - 未知设备触发二次验证（响应 needMFA=true，前端引导 MFA/邮箱确认）
+//
+// B1 2FA 增强：TOTPEnabled 用户口令通过后【不】签发会话——先发一次性挑战
+// （403 + 2faRequired + challengeToken，TTL ≤120s），凭码经 /2fa/verify 换会话。
+// 语义与首登 mustChangePassword 的"口令过但不发全量 token"同构：第二因子缺失
+// 就不落会话凭证。口令校验改为先经 svc.Authenticate 单次完成（不再经
+// LoginWithFP 二次 bcrypt），TOTP 未启用用户的后续签发走 LoginUserWithFP，
+// Cookie/Session/needMFA 语义逐字段不变。
 func (g *Gateway) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -211,12 +224,7 @@ func (g *Gateway) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "account temporarily locked")
 		return
 	}
-	// TD-60 设备指纹采集：X-Device-FP 头优先，否则 UA+IP+TLS 合成。
-	fp := collectDeviceFP(r)
-	resp, err := g.svc.LoginWithFP(r.Context(), &authv1.LoginRequest{
-		Username: body.Username,
-		Password: body.Password,
-	}, fp)
+	u, err := g.svc.Authenticate(r.Context(), body.Username, body.Password)
 	if err != nil {
 		// 口令已校验通过、仅账号状态阻断：此时才允许透露状态（与 controlplane
 		// auth_login.go:208-221 完全同序）。失败/成功计数都不动——controlplane
@@ -233,6 +241,34 @@ func (g *Gateway) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g.guard.recordSuccess(body.Username)
+
+	// B1 2FA：已启用 TOTP 的用户在此止步——发一次性挑战，不发会话凭证。
+	// 403（与"口令已过、被状态阻断"的语义一致）；挑战签发不复位也不累计
+	// 防爆破计数（recordSuccess 已执行；爆破面由挑战的单次有效 + verify 侧
+	// 限流把守，见 handleTOTPVerify）。
+	if u.TOTPEnabled {
+		challenge, err := g.issueTOTPChallenge(u)
+		if err != nil {
+			writeInternalError(w, r, "handleLogin:issueTOTPChallenge", err)
+			return
+		}
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":              "totp verification required",
+			"2faRequired":        true,
+			"challengeToken":     challenge,
+			"challengeExpiresIn": int(totpChallengeTTL.Seconds()),
+		})
+		return
+	}
+
+	// TD-60 设备指纹采集：X-Device-FP 头优先，否则 UA+IP+TLS 合成。
+	fp := collectDeviceFP(r)
+	resp, err := g.svc.LoginUserWithFP(r.Context(), u, fp)
+	if err != nil {
+		// 口令已验证通过才会走到这里；签发失败按服务端故障处理（不记失败计数）。
+		writeInternalError(w, r, "handleLogin:issueSession", err)
+		return
+	}
 
 	// TD-60 设备指纹校验：未知设备触发二次验证。
 	// 登录成功后检查设备是否已知；未知设备注册并标记 needMFA。
@@ -304,7 +340,13 @@ func (g *Gateway) handleLogout(w http.ResponseWriter, r *http.Request) {
 		RefreshToken: rt,
 	})
 	g.clearCookies(w)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "sessionRevocation": sessionRevocation})
+	// TD-60 A-5：补 "message":"logged out"，与 controlplane auth_login.go 登出响应
+	// 逐字对齐（前端不消费体；保留 status/sessionRevocation 诊断键，纯增量）。
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":            "ok",
+		"message":           "logged out",
+		"sessionRevocation": sessionRevocation,
+	})
 }
 
 // handleRefresh POST /api/v1/auth/refresh → 静默旋转（R2：只写 Cookie，无 token body）。
@@ -330,8 +372,12 @@ func (g *Gateway) handleRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	g.setCookie(w, accessTokenCookieName, resp.AccessToken, int(resp.ExpiresIn))
 	g.setCookie(w, refreshTokenCookieName, resp.RefreshToken, 7*24*3600)
-	// R2：body 只回 status（前端 postEmpty 只查状态码）。
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	// TD-60 A-5：补 "user"（经 toPublicUser 脱敏），与 controlplane refresh 响应体
+	// {"user": …} 对齐（前端 postEmpty 只查状态码，body 不被消费；纯增量无破坏）。
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status": "ok",
+		"user":   g.toPublicUser(resp.User),
+	})
 }
 
 // handleRegister POST /api/v1/auth/register {username,password,email} → 201 pending。

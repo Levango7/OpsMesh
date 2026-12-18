@@ -75,7 +75,12 @@ type Config struct {
 	HTTPPort        int    // 控制面 HTTP(B/S) 端口（约定 8080）
 	GRPCPort        int    // gRPC 端口（约定 9090，真实 gRPC 注册通道）
 	TaskSvcGRPCAddr string // task-svc gRPC 地址（TD-60 任务域切流，默认 localhost:9090）
-	MetricsPort     int    // metrics 端口（约定 9091）
+	// TaskSvcAgentRPC TD-60 agent 领取/上报切流开关（默认 false=零行为差异）：
+	// true 时控制面 agent gRPC 通道的 PullTasks/ReportResult 代理到 task-svc TaskService
+	//（目标 = TaskSvcGRPCAddr，须为外部 task-svc；指向本机内嵌形态时代理不生效并告警）。
+	// 开启后 task-svc 不可用 ⇒ agent 领取/上报显式报错，不回落本地 store 直写（切流语义）。
+	TaskSvcAgentRPC bool
+	MetricsPort     int // metrics 端口（约定 9091）
 	// 数据本地化：持久化后端选择。
 	Store     string // 持久化后端: memory（默认） | mysql | postgres
 	MySQLDSN  string // MySQL DSN（--store=mysql 时生效），如 user:pass@tcp(host:3306)/ops_device
@@ -632,6 +637,7 @@ func Load() *Config {
 	httpPort := flag.Int("http-port", 8080, "控制面 HTTP(B/S) 端口（约定 8080）")
 	grpcPort := flag.Int("grpc-port", 9090, "gRPC 端口（约定 9090）")
 	taskSvcGRPCAddr := flag.String("task-svc-grpc-addr", "localhost:9090", "task-svc gRPC 地址（TD-60 任务域切流）；空=使用存根实现")
+	taskSvcAgentRPC := flag.Bool("task-svc-agent-rpc", false, "TD-60 agent 领取/上报切流开关：true 时 agent gRPC PullTasks/ReportResult 代理到 task-svc（目标=--task-svc-grpc-addr，须为外部 task-svc）；默认 false=本地 store 行为不变；或 env OPSMESH_TASK_SVC_AGENT_RPC")
 	metricsPort := flag.Int("metrics-port", 9091, "metrics 端口（约定 9091）")
 	// 数据本地化：持久化后端选择（默认 memory，保证无外部依赖即可运行）。
 	store := flag.String("store", "memory", "持久化后端: memory（默认） | mysql | postgres（数据本地化）")
@@ -925,6 +931,7 @@ func Load() *Config {
 		HTTPPort:                 valInt("http-port", *httpPort, "OPSMESH_HTTP_PORT"),
 		GRPCPort:                 valInt("grpc-port", *grpcPort, "OPSMESH_GRPC_PORT"),
 		TaskSvcGRPCAddr:          val("task-svc-grpc-addr", *taskSvcGRPCAddr, "OPSMESH_TASK_SVC_GRPC_ADDR"),
+		TaskSvcAgentRPC:          valBool("task-svc-agent-rpc", *taskSvcAgentRPC, "OPSMESH_TASK_SVC_AGENT_RPC"),
 		MetricsPort:              valInt("metrics-port", *metricsPort, "OPSMESH_METRICS_PORT"),
 		Store:                    val("store", *store, "OPSMESH_STORE"),
 		MySQLDSN:                 val("mysql-dsn", *mysqlDSN, "OPSMESH_MYSQL_DSN"),

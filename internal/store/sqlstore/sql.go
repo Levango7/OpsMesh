@@ -400,7 +400,8 @@ func (s *SQLStore) databaseName(ctx context.Context, conn *sql.Conn) string {
 //     3.6 版本门禁：库内已应用版本高于本二进制已知最高版本 → 拒绝启动（fatal，不重试），
 //     防止旧二进制回滚到新 schema 后继续读写。
 //  4. 对每个未应用的迁移：逐条执行 SQL（幂等重放）→ 记录 schema_migrations。
-//  5. applyLegacyColumnFixups：兼容老库的增量补列/补索引（历史遗留，待后续转为正式迁移）。
+//  5. applyLegacyColumnFixups：兼容老库的增量补列/补索引（兜底；权威补丁已由
+//     迁移 045_legacy_column_fixups.sql 承接，见该函数注释）。
 //  6. seedRBAC：幂等预置默认权限/角色/用户；失败即返回错误（缺 admin 用户等于不可登录）。
 //
 // 幂等性（P0-5 核心）：MySQL 的 DDL 会隐式提交，「单文件事务回滚」对 DDL 不成立
@@ -505,7 +506,10 @@ func (s *SQLStore) runMigrations() error {
 		logx.Info(context.Background(), "store: 迁移已应用", "version", mf.version, "name", mf.name, "checksum", migrationChecksum(mf.content))
 	}
 
-	// 5. 兼容老库增量补列/补索引（历史遗留，待后续转为正式 002+ 迁移）。
+	// 5. 兼容老库增量补列/补索引（兜底）：这批旁路 DDL 的权威迁移是
+	//    045_legacy_column_fixups.sql（对老库同样执行），故此处理论上应全部 no-op；
+	//    保留一版作为非致命兜底，覆盖迁移框架建模不到的极端老库形态
+	//    （045 失败会拒绝启动，fixup 失败仅记日志）。全量验证一个升级周期后可移除。
 	s.applyLegacyColumnFixups(ctx)
 
 	// 6. 数据 seed：幂等预置默认权限/角色/用户（与 MemoryStore 一致，保 HA 多副本身份一致）。
@@ -867,7 +871,15 @@ func splitSQLStatements(content string) []string {
 //
 // 历史上 initSchema 通过 alterColumnIfMissing/createIndexIfMissing 为已存在但缺列/缺索引
 // 的老库补结构。迁移框架上线后，新库由 001_initial.sql 一次性建齐；老库仍需这些补丁
-// 才能升级到最新结构。此处保留全部补丁逻辑，待后续以 002+ 正式迁移形式纳入后可移除。
+// 才能升级到最新结构。
+//
+// 2026-12-18：本函数的全部补丁已由正式迁移 **045_legacy_column_fixups.sql** 承接
+// （迁移框架对老库同样执行 001→045，老表缺列由 045 的幂等 ALTER 补齐），因此本函数
+// 在两条正常路径（新装库 / 框架化老库升级）上都应整体 no-op。现保留一版作为非致命
+// 兜底：045 的 ALTER 失败会拒绝启动（P0-5 fail-fast 语义），而 fixup 失败仅记日志；
+// 极端老库形态（框架建模不到的 schema 漂移）靠它降级存活。待 045 在真实升级上验证
+// 一个周期后可整体移除本函数与 sql_legacy.go 的 initSchemaExtra。
+// 注意两处列定义不得再各自漂移：新增列一律先写迁移文件，此处只作镜像兜底。
 func (s *SQLStore) applyLegacyColumnFixups(ctx context.Context) {
 	// PG 方言无迁移框架前的老库（HasLegacyFixups=false），整体 no-op：
 	// PG 轨首库由 migrations/pg/001_initial.sql 一次建齐。

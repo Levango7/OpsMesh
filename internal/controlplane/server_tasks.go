@@ -335,6 +335,9 @@ func (s *Server) scheduleLoop(ctx context.Context) {
 				continue // 非 leader 不派生，避免多副本重复派生定时实例
 			}
 			n := s.store.FireDueSchedules(time.Now())
+			if s.metrics != nil {
+				s.metrics.AddScheduleDerived(n) // 定时派生停摆在监控面可见（审计指标缺口）
+			}
 			if n > 0 {
 				logx.Info(ctx, "定时任务派生", "fired", n)
 			}
@@ -441,6 +444,9 @@ func (s *Server) reclaimLoop(ctx context.Context) {
 				continue // 非 leader 不回收，避免多副本重复复位 running 任务
 			}
 			n := s.store.ReclaimStaleTasks(time.Duration(s.cfg.TaskLeaseSec) * time.Second)
+			if s.metrics != nil {
+				s.metrics.AddTaskReclaimed(n) // 任务卡死被回收在监控面可见（审计指标缺口）
+			}
 			if n > 0 {
 				logx.Info(ctx, "任务租约回收", "reclaimed", n)
 			}
@@ -914,6 +920,9 @@ func (s *Server) handleListDeadLetterTasks(w http.ResponseWriter, r *http.Reques
 			continue
 		}
 		out = append(out, domain.TaskFromProto(t))
+	}
+	if s.metrics != nil {
+		s.metrics.SetDeadLetterSize(len(out)) // 死信堆积快照（store 内部翻转，仅 DLQ 请求时采样）
 	}
 	page, pageSize := paginate.ParsePagination(r.URL.Query())
 	if page == 0 {

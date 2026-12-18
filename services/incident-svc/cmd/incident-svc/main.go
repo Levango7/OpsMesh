@@ -52,6 +52,12 @@ func main() {
 	eng := aggregate.NewEngine(cfg.AggregationWindow)
 	svc := service.NewService(storeImpl, eng)
 	h := handler.NewHandler(svc)
+	// AI-03/AI-04/AI-06 候选标注开关（OPSMESH_AIOPS_ENABLED，候选建议语义，
+	// 只影响查询面响应副本——incident 创建/分级/状态机行为不变）。
+	h.SetAIOpsEnabled(cfg.AIOpsEnabled)
+	if cfg.AIOpsEnabled {
+		lgr.Info(context.Background(), "AIOps incident candidate annotations enabled (OPSMESH_AIOPS_ENABLED)")
+	}
 
 	mux := buildMux(h, os.Getenv("INCIDENT_SVC_JWT_SECRET"))
 

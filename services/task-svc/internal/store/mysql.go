@@ -587,6 +587,49 @@ func (s *MySQLStore) UpdateTask(t *models.Task) bool {
 	return true
 }
 
+// RetryDeadLetterTask 重新入队死信任务（TD-60 T-3）：DeadLetter=false、status=pending、
+// retry_count=0、claimed_by/claimed_at 置 NULL。仅 DeadLetter=true 且 status=failed 且
+// tenant 匹配时生效，返回是否更新。与 controlplane sqlstore RetryDeadLetterTask 同语义
+// （claim_epoch 不复位——两侧行为一致）。
+func (s *MySQLStore) RetryDeadLetterTask(taskID, tenantID string) bool {
+	query := "UPDATE tasks SET status = ?, dead_letter = 0, retry_count = 0, claimed_by = NULL, claimed_at = NULL WHERE task_id = ? AND dead_letter = 1 AND status = ?"
+	args := []interface{}{models.TaskStatusPending, taskID, models.TaskStatusFailed}
+	if tenantID != "" {
+		query += " AND tenant_id = ?"
+		args = append(args, tenantID)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		logx.Warn(context.Background(), "[store] RetryDeadLetterTask 失败", "service", "task-svc", "taskID", taskID, "error", err.Error())
+		return false
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		logx.Warn(context.Background(), "[store] RetryDeadLetterTask RowsAffected 读取失败", "service", "task-svc", "taskID", taskID, "error", err.Error())
+	}
+	return n > 0
+}
+
+// DeleteTask 删除任务（死信清理等，TD-60 T-3）：仅 tenant 匹配时生效，返回是否删除。
+func (s *MySQLStore) DeleteTask(taskID, tenantID string) bool {
+	query := "DELETE FROM tasks WHERE task_id = ?"
+	args := []interface{}{taskID}
+	if tenantID != "" {
+		query += " AND tenant_id = ?"
+		args = append(args, tenantID)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		logx.Warn(context.Background(), "[store] DeleteTask 失败", "service", "task-svc", "taskID", taskID, "error", err.Error())
+		return false
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		logx.Warn(context.Background(), "[store] DeleteTask RowsAffected 读取失败", "service", "task-svc", "taskID", taskID, "error", err.Error())
+	}
+	return n > 0
+}
+
 // nullTime 把零值 time 序列化为 NULL（MySQL UPDATE 不接受 zero time；Status/Status 字段回写
 // 时若 ClaimedAt 是零值需传 NULL）。
 func nullTime(t time.Time) any {

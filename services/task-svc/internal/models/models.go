@@ -3,6 +3,8 @@ package models
 import "time"
 
 // TaskStatus represents the status of a task.
+// 词表与 controlplane server_tasks.go 的 statusMachine 白名单逐字一致
+// （TD-60 T-6：补齐 blocked / dead_letter，词表两侧对齐由 models_test.go 钉住）。
 const (
 	TaskStatusPending         = "pending"
 	TaskStatusClaimed         = "claimed"
@@ -10,8 +12,10 @@ const (
 	TaskStatusDone            = "done"
 	TaskStatusFailed          = "failed"
 	TaskStatusCancelled       = "cancelled"
+	TaskStatusBlocked         = "blocked"
 	TaskStatusPendingApproval = "pending_approval"
 	TaskStatusRejected        = "rejected"
+	TaskStatusDeadLetter      = "dead_letter"
 )
 
 // TaskType represents the type of a task.

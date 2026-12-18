@@ -27,6 +27,12 @@ func New() *schema.Provider {
 				DefaultFunc: schema.EnvDefaultFunc("OPSMESH_TOKEN", ""),
 				Description: "The authentication token for the OpsMesh API",
 			},
+			"tenant_id": {
+				Type:        schema.TypeString,
+				Optional:    true,
+				DefaultFunc: schema.EnvDefaultFunc("OPSMESH_TENANT_ID", ""),
+				Description: "The OpsMesh tenant ID sent as X-Tenant-ID (required when the API enforces tenant isolation without JWT tenant claims)",
+			},
 		},
 		ResourcesMap: map[string]*schema.Resource{
 			"opsmesh_device":     resourceDevice(),
@@ -45,11 +51,12 @@ func New() *schema.Provider {
 func configure(_ context.Context, d *schema.ResourceData) (interface{}, diag.Diagnostics) {
 	apiURL := d.Get("api_url").(string)
 	token := d.Get("token").(string)
+	tenantID := d.Get("tenant_id").(string)
 
 	if apiURL == "" {
 		return nil, diag.FromErr(fmt.Errorf("api_url is required"))
 	}
 
-	c := client.NewClient(apiURL, token)
+	c := client.NewClient(apiURL, token, tenantID)
 	return c, nil
 }

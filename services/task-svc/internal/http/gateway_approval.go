@@ -194,6 +194,10 @@ func (g *Gateway) approvalDeleteFlow(w http.ResponseWriter, r *http.Request, id 
 	}
 	_ = actx // actx 仅用于认证校验，删除操作不需要租户过滤（Engine 按 ID 删除）
 	if err := g.approvalEngine.DeleteFlow(id); err != nil {
+		if errors.Is(err, approval.ErrFlowInUse) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}

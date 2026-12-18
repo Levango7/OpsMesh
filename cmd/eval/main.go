@@ -5,11 +5,15 @@
 // 模式：
 //   - --selftest（默认）：用评估集的「期望答案」构造 mock 响应，验证评估管线本身
 //     能跑通、报告正确、样本完整。它是管线自检，不衡量模型能力；
-//   - 真实评估：通过环境变量 AI_EVAL_ENDPOINT 指向模型网关（扩展点，当前未接线，
-//     明确报错而非静默降级为 mock，避免"假绿"）。
+//   - 真实评估：--selftest=false 且配置 AI_EVAL_ENDPOINT（OpenAI 兼容模型网关
+//     base URL，POST {endpoint}/chat/completions）→ 走真实调用（安全出网经
+//     internal/egress，禁裸 http.Get；详见 provider.go）。可选：
+//     AI_EVAL_API_KEY（Bearer 鉴权）、AI_EVAL_MODEL / --model（请求兜底模型名）、
+//     AI_EVAL_ALLOW_PRIVATE=true（放行私网/环回网关，元数据段仍恒拒）。
+//     endpoint 未配置时明确报错退出（exit 2），绝不静默降级为 mock，避免"假绿"。
 //
 // 真实模型能力的量化由 internal/ai/eval 库 + testdata/eval-cases.json 评估集 +
-// 单测（完美模型 100% / 错配降分）承载；接入在线 provider 后本 CLI 即可跑真实分。
+// 单测（完美模型 100% / 错配降分）承载；本 CLI 接上真实网关即可跑真实分。
 package main
 
 import (
@@ -30,6 +34,7 @@ func main() {
 	threshold := flag.Float64("tool-f1", 1.0, "工具选择 F1 通过阈值")
 	pointTh := flag.Float64("point-cov", 1.0, "要点覆盖率通过阈值")
 	jsonOut := flag.Bool("json", false, "输出 JSON 报告")
+	model := flag.String("model", envOr("AI_EVAL_MODEL", ""), "真实评估的兜底模型名（也可用 AI_EVAL_MODEL）")
 	flag.Parse()
 
 	set, err := eval.LoadCases(*casesFile)
@@ -42,9 +47,18 @@ func main() {
 	if *selftest {
 		complete = selftestComplete(set)
 	} else {
-		fmt.Fprintln(os.Stderr, "eval: 真实 provider 尚未接线；请默认使用 --selftest。"+
-			"接入点见 internal/ai/gateway.LLMProvider（AI_EVAL_ENDPOINT TODO）")
-		os.Exit(2)
+		endpoint := strings.TrimSpace(os.Getenv("AI_EVAL_ENDPOINT"))
+		if endpoint == "" {
+			fmt.Fprintln(os.Stderr, "eval: 真实评估需要 AI_EVAL_ENDPOINT（OpenAI 兼容模型网关 base URL，"+
+				"如 https://llm.corp/v1）；未配置时请使用 --selftest。")
+			os.Exit(2)
+		}
+		allowPrivate := os.Getenv("AI_EVAL_ALLOW_PRIVATE") == "true"
+		complete, err = newEndpointComplete(endpoint, os.Getenv("AI_EVAL_API_KEY"), *model, allowPrivate)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 
 	ev, err := eval.New(complete, eval.Options{ToolF1Threshold: *threshold, PointCovThreshold: *pointTh})

@@ -50,8 +50,12 @@
 | 严重度 | 数量 | 已修 | 剩余 |
 |---|---:|---:|---:|
 | P0 | 5 | 2 | 3 |
-| P1 | 10 | 0 | 10 |
-| P2 | 8 | 0 | 8 |
+| P1 | 10 | 3 | 7 |
+| P2 | 8 | 7 | 1 |
+
+> 2026-12-17 更新：P1 已修 3 项均为 auth 域（A-1/A-2/A-3，见 §3.3 行注与 §6 P1 清单标注）。
+> 2026-12-17 更新：P2 八条已逐条处置——7 条修复/契约钉死（A-4/A-5/A-7/T-6/T-7/D-7/D-8），
+> 1 条待 owner（A-6 口令策略，见 §3.3 行注与 docs/projects/owner-decisions-2026-12-17.md）。
 
 ---
 
@@ -63,15 +67,30 @@
 |---|---|---|---|---|---|
 | T-1 | HTTP 代理权限分级 | 所有方法统一 `task:read`（只读可建/取消/审批；写权限反被 403） | —（代理层问题） | **P0（已修）** | `internal/controlplane/server_lifecycle.go:803-835` |
 | T-2 | batch / canary 路由归属 | `TASK_SVC_PROXY_ENABLED=true` 时仍无条件注册本地 `handleBatchExec`/`handleBatchStatus`/`handleCanary*`；共享 DB 时任务仍可被 task-svc agent 领取，但 batch/canary 元数据与计数只见本地，切流后「谁拥有批次视图」未定义 | task-svc 有自己的 batch/canary 实现与内存批次索引 | P1（切流前必须定义归属，否则双写/计数漂移） | `server_lifecycle.go:366,731-741`；`services/task-svc/internal/http/gateway_batch.go:286-289`、`gateway_canary.go:24-26` |
-| T-3 | DLQ retry / purge | 代理模式下 `POST /tasks/{id}/retry`、`DELETE /tasks/{id}/dead-letter` 显式 501（task-svc 无 purge/retry 接口）；前端 DLQ 页面依赖这两个动作 | 无对应接口 | P1 | `server_lifecycle.go:985,1000`；`web/enterprise/src/api/dead-letter.js:4-10` |
-| T-4 | batch 聚合 status 词表 | 全成功 = `completed`，混合 = `partial`，全失败 = `failed`，默认 `running` | 全成功 = `succeeded`，全未完成 = `pending`，其余 `running`，有失败 = `failed` | P1 | `internal/controlplane/server_batch.go:386-394`；`services/task-svc/internal/http/gateway_batch.go:248-259` |
-| T-5 | 任务列表分页 | `page/pageSize` 存在时返回 `{data,total,page,pageSize,hasMore}` | 只支持 `limit`，返回裸数组；代理 `handleTaskProxyRoot` 固定 `Limit=2000`、忽略 `page` | P1 | `internal/controlplane/server_tasks.go:311`；`services/task-svc/internal/http/gateway.go:185-188`；`server_lifecycle.go:1008-1026` |
-| T-6 | task 状态词表 | 白名单含 `blocked`、`dead_letter` | models 常量无 `blocked`/`dead_letter`（只有 `deadLetter` 布尔） | P2 | `server_tasks.go:179`；`services/task-svc/internal/models/models.go:6-15` |
-| T-7 | `POST /api/v1/tasks/batch`（多 agent 批量下发） | 有路由与 handler | 无该路由（只有 batch-exec / batch/{id}） | P2（前端已移除该入口，死代码） | `server_lifecycle.go:74-75`；`gateway_batch.go:286-289`；`web/enterprise/src/api/batch.js:8` |
-| T-8 | canary 流量分割 / 指标 | `/api/v1/tasks/canary/{id}/traffic-split`、`/metrics` 与 `/api/v1/canary/{id}/...`；前端走 `/canary/{id}/...` | 无这两个路径族 | P1 | `server_lifecycle.go:736-740`、`:472`；`web/enterprise/src/api/canary.js:23-29` |
+| T-3 | DLQ retry / purge | 代理模式下 `POST /tasks/{id}/retry`、`DELETE /tasks/{id}/dead-letter` 显式 501（task-svc 无 purge/retry 接口）；前端 DLQ 页面依赖这两个动作 | 无对应接口 | P1 | `server_lifecycle.go:985,1000`；`web/enterprise/src/api/dead-letter.js:4-10`。**2026-12-17 已修**：task-svc 补 DLQ 真实实现（`GET /tasks/dead-letter` 列表 + `POST {id}/retry` 复位死信 + `DELETE {id}/dead-letter` 删除任务行，service/store 层与 controlplane store 同语义），代理模式转发该实现并撤 501；`internal/gates/not_implemented_doc_gate_test.go` 与 `docs/api-reference.md` 501 清单双向同步摘除（代理转发守卫 `td60_task_proxy_dlq_test.go`、服务侧契约测试 `gateway_td60_task_test.go`） |
+| T-4 | batch 聚合 status 词表 | 全成功 = `completed`，混合 = `partial`，全失败 = `failed`，默认 `running` | 全成功 = `succeeded`，全未完成 = `pending`，其余 `running`，有失败 = `failed` | P1 | `internal/controlplane/server_batch.go:386-394`；`services/task-svc/internal/http/gateway_batch.go:248-259`。**2026-12-17 已修**：以 controlplane 词表（`completed/partial/failed/running`，前端 BatchView badge 基准）为准，task-svc `batchOverallStatus` 重写为同矩阵；controlplane 侧抽 `batchAggregateStatus` 供测试；两侧词表矩阵测试互为镜像（`td60_task_batch_status_test.go` / `gateway_td60_task_test.go`）。只改 HTTP 聚合推导值，`models.BatchStatus*` 持久化常量与存量数据不动 |
+| T-5 | 任务列表分页 | `page/pageSize` 存在时返回 `{data,total,page,pageSize,hasMore}` | 只支持 `limit`，返回裸数组；代理 `handleTaskProxyRoot` 固定 `Limit=2000`、忽略 `page` | P1 | `internal/controlplane/server_tasks.go:311`；`services/task-svc/internal/http/gateway.go:185-188`；`server_lifecycle.go:1008-1026`。**2026-12-17 已修**：task-svc `GET /tasks` 补 page/pageSize opt-in 信封（`pagination.go` 镜像 controlplane paginate 语义：非法参数 400、pageSize 上限 200、越界页空 `[]`、无 page 保持裸数组），代理根路由同步支持信封并保留裸数组/X-Truncated 向后兼容；分页测试含空页/超界边界（`td60_task_pagination_test.go` / `gateway_td60_task_test.go`） |
+| T-6 | task 状态词表 | 白名单含 `blocked`、`dead_letter` | models 常量无 `blocked`/`dead_letter`（只有 `deadLetter` 布尔） | P2（**2026-12-17 已修**：models.go 补 `TaskStatusBlocked`/`TaskStatusDeadLetter` 常量，词表与 controlplane statusMachine 白名单逐字对齐，`models_test.go` 镜像清单钉住两侧漂移） | `server_tasks.go:179`；`services/task-svc/internal/models/models.go:6-15` |
+| T-7 | `POST /api/v1/tasks/batch`（多 agent 批量下发） | 有路由与 handler | 无该路由（只有 batch-exec / batch/{id}） | P2（**2026-12-17 已修**：取「task-svc 补齐」而非删路由——该面仍被 api-reference/openapi/api_gen 与 smoke-task-cutover.sh 消费，删路由是 API 面收缩需 owner 另裁；task-svc `RegisterBatchRoutes` 补 POST `/api/v1/tasks/batch`，`{count,created,errors}` 契约与 controlplane 逐字一致，非 POST 405 同形；契约测试 `gateway_td60_task_test.go`） | `server_lifecycle.go:74-75`；`gateway_batch.go:286-289`；`web/enterprise/src/api/batch.js:8` |
+| T-8 | canary 流量分割 / 指标 | `/api/v1/tasks/canary/{id}/traffic-split`、`/metrics` 与 `/api/v1/canary/{id}/...`；前端走 `/canary/{id}/...` | 无这两个路径族 | P1 | `server_lifecycle.go:736-740`、`:472`；`web/enterprise/src/api/canary.js:23-29`。**2026-12-17 已修**：task-svc 补齐两个路径族（`gateway_canary.go`：`traffic-split` GET/POST 对齐 canary_enhance.go 语义含 0-100 校验与写穿；`metrics` GET 同形响应——task-svc 无设备指标数据源，baseline/canary 返回空对象并如实 `simulated:true` 标注，不伪造对比数据；`/api/v1/canary/` 前端别名族同批注册），T-2 路由归属拍板后切流即不再 404（契约测试 `gateway_td60_task_test.go`） |
 
 **已对齐**：core task 状态（pending/claimed/running/done/failed/cancelled/pending_approval/rejected）、
 错误信封 `{"error": ...}`、cancel/result/approve/reject 的 HTTP 语义、schedules pause/resume。
+
+**适配层字段映射注记（2026-12-18，TD-60 P8/R2）**：agent gRPC 适配层
+（`internal/controlplane/grpc/task_svc_adapter.go`；开关 `--task-svc-agent-rpc` /
+env `OPSMESH_TASK_SVC_AGENT_RPC`，默认 false=本地 store 行为不变）只代理 agent 领取/上报两个
+RPC，不触碰 T-1~T-8 的 HTTP 路由/分页/词表差异（那些仍按本表各自处置）。字段映射逐条对账：
+
+| 文档要求的字段/语义 | 映射方向 | 适配层状态 |
+|---|---|---|
+| `claim_epoch`（领取令牌，防双跑） | taskv1.Task→proto.Task；TaskResult→taskv1.TaskResult 双向 | **已映射**（复用内嵌 TaskService 同一 `protoFromTask`；report 原样透传；锚定 `task_svc_adapter_test.go`） |
+| 审批语义 `approval_required/approved_by/approved_at` | taskv1.Task→proto.Task | **已映射** |
+| 幂等键 `idempotency_key`、`status_machine`、`script_body` | taskv1.Task→proto.Task | **已映射** |
+| 优先级/重试/租约字段（priority, retry_count/max_retries/timeout/retry_delay, claimed_by/claimed_at, dead_letter, batch_id, parent_id, depends_on, schedule, last_fired_at） | taskv1.Task→proto.Task | **已映射** |
+| 结果字段（task_id/agent_id/exit_code/stdout/stderr/duration_ms/finished_at） | proto.TaskResult→taskv1.TaskResult | **已映射**（finished_at 零值补当前时间，与内嵌 TaskService 同口径） |
+| agent 身份（agent_id 透传、租户/签名校验） | 请求方向 | **已映射**（校验在代理前走原路径，不因切流放松） |
+| 失败语义 | — | **已实现**：task-svc 不可用显式透传 gRPC 错误，不回落本地 store（NotFound 归一为"无任务"，与本地 ClaimTask 同形） |
 
 ### 3.2 device 域
 
@@ -83,8 +102,8 @@
 | D-4 | `/api/v1/device-svc/provision/auto` 转发规则 | 双轨前缀缺该规则 ⇒ 404（前端曾因此退回本地路径） | `POST /api/v1/provision/auto` 已实现 | **P0（已修）** | `internal/controlplane/svcproxy/proxy.go:301-318`；`services/device-svc/internal/http/gateway.go:95` |
 | D-5 | `GET /devices` / `GET /agents` 分页 | `page/pageSize` opt-in 信封 `{data,total,...}` | 只按 `limit` 截断，无分页信封 | P1 | `server_devices.go:44-70,112-126`；`services/device-svc/internal/http/gateway.go:120-146,391-430` |
 | D-6 | `GET /api/v1/agents` 字段 | `agentID/hostname/segment/status/lastSeen/live` | `agentID/hostname/segment/status`（无 lastSeen/live） | P1 | `server_devices.go:90-103`；`services/device-svc/internal/http/gateway.go:423-428` |
-| D-7 | `DELETE /api/v1/devices/{id}` 响应体 | `{status:"retired", deviceID:id}` | `{status:"retired"}`（缺 deviceID） | P2 | `server_devices.go:285`；`services/device-svc/internal/http/gateway.go:223` |
-| D-8 | `GET /devices/{id}/metrics` 无数据语义 | 无设备/无数据分别按 404/空处理 | 未注入 metricsStore 也返回 200 + 空 metrics（降级语义不同） | P2 | `internal/controlplane/device_metrics.go:39`；`services/device-svc/internal/http/gateway.go:303-326` |
+| D-7 | `DELETE /api/v1/devices/{id}` 响应体 | `{status:"retired", deviceID:id}` | `{status:"retired"}`（缺 deviceID） | P2（**2026-12-17 已修**：device-svc 退役响应补 `deviceID`，与 controlplane 逐字一致；契约测试 `gateway_td60_device_p2_test.go`） | `server_devices.go:285`；`services/device-svc/internal/http/gateway.go:223` |
+| D-8 | `GET /devices/{id}/metrics` 无数据语义 | 无设备/无数据分别按 404/空处理 | 未注入 metricsStore 也返回 200 + 空 metrics（降级语义不同） | P2（**2026-12-17 已修**：取 404 语义——device-svc 未注入 store/最新值无数据/range 无样本均 404 + controlplane 逐字文案，撤 200+空 降级形态；契约测试重写为 `TestDeviceMetrics_NoDataAligned404`，smoke-device-cutover.sh 断言同步改 404） | `internal/controlplane/device_metrics.go:39`；`services/device-svc/internal/http/gateway.go:303-326` |
 
 **已对齐**：单设备 provision 的 `{status:"provisioning", deviceID, installToken, bootstrap}`、metrics 的
 `?range=` 参数族、退役的软删除语义、netsec 六端点（同一 `pkg/netsec` 脚本构建）。
@@ -93,13 +112,13 @@
 
 | ID | surface | controlplane | auth-svc | 严重度 | 证据（file:line） |
 |---|---|---|---|---|---|
-| A-1 | 管理端点经双轨前缀 | `/api/v1/auth-svc/*` 统一改写为 `/api/v1/auth/*`；`/api/v1/auth-svc/users` → `/api/v1/auth/users`，auth-svc 未注册该路径 ⇒ 404 | 管理端点在 `/api/v1/users`、`/roles`、`/permissions` | P1（M3 前必须决策：补规则或声明管理面保持本地） | `internal/controlplane/svcproxy/proxy.go:213-227`；`services/auth-svc/internal/http/gateway.go:138-142` |
-| A-2 | 非 active 账号登录 | 403，按 pending/disabled/rejected 分文案 | 统一 401 `invalid credentials` | P1 | `internal/controlplane/auth_login.go:211-220`；`services/auth-svc/internal/http/gateway.go:209-212` |
-| A-3 | `GET /api/v1/users` 分页 | `page/pageSize` 时回 `{users,total,page,pageSize,hasMore}` | 恒回 `{users:[...]}`，忽略 page/pageSize | P1（前端 UsersView 恒传 page） | `internal/controlplane/auth_users.go:61-79`；`services/auth-svc/internal/http/gateway.go:636`；`web/enterprise/src/views/UsersView.vue:215` |
-| A-4 | 登录成功体 | 体带 `token` + `user` | 体不带 token，只写 Cookie | P2（前端不消费 token，有意设计） | `auth_login.go:263`；`services/auth-svc/internal/http/gateway.go:234-239` |
-| A-5 | logout / refresh 成功体 | `{message:"logged out"}` / `{user}` | `{status:"ok",sessionRevocation}` / `{status:"ok"}` | P2（前端不消费体） | `auth_login.go:296` 与 refresh 分支；`services/auth-svc/internal/http/gateway.go:274,284` |
-| A-6 | 口令强度 | 最小 8 位，不要求特殊字符 | 最小 12 位 + 特殊字符（更严） | P2（收紧方向，需切流公告） | `internal/controlplane/credentials/password.go:24`；`services/auth-svc/internal/http/password.go` |
-| A-7 | `GET /api/v1/roles/{id}` | 无独立 GET 详情（靠列表） | 有 | P2（能力增强，非冲突） | `server_lifecycle.go:203`；`services/auth-svc/internal/http/gateway.go:141` |
+| A-1 | 管理端点经双轨前缀 | `/api/v1/auth-svc/*` 统一改写为 `/api/v1/auth/*`；`/api/v1/auth-svc/users` → `/api/v1/auth/users`，auth-svc 未注册该路径 ⇒ 404 | 管理端点在 `/api/v1/users`、`/roles`、`/permissions` | P1（**2026-12-17 已修**：补管理面转发规则——`/api/v1/auth-svc/users\|roles\|permissions` 专属规则改写到 auth-svc 的 `/api/v1/users\|roles\|permissions`，权限分级逐条对齐本地 auth_users/auth_roles/auth_perms，`Lookup` 改最长前缀匹配，双轨开关门控不变） | `internal/controlplane/svcproxy/proxy.go`（`Rules` 表新增三条 auth 管理面规则）；`internal/controlplane/td60_auth_management_proxy_test.go`；`services/auth-svc/internal/http/gateway.go:138-142` |
+| A-2 | 非 active 账号登录 | 403，按 pending/disabled/rejected 分文案 | 统一 401 `invalid credentials` | P1（**2026-12-17 已修**：auth-svc 口令校验通过后按状态回 403 + 与 controlplane 逐字一致文案（`accountStatusMessage`），口令错误仍统一 401 防枚举，状态检查顺序两侧一致；两侧各钉一致性测试） | `internal/controlplane/auth_login.go:211-220`、`auth_login_nonactive_test.go`；`services/auth-svc/internal/http/gateway.go` handleLogin、`gateway_td60_auth_test.go` |
+| A-3 | `GET /api/v1/users` 分页 | `page/pageSize` 时回 `{users,total,page,pageSize,hasMore}` | 恒回 `{users:[...]}`，忽略 page/pageSize | P1（**2026-12-17 已修**：auth-svc `listUsers` 补 `page/pageSize` opt-in 信封 `{users,total,page,pageSize,hasMore}`，复用 `internal/controlplane/paginate`（ParsePaginationOptIn/PaginateSlice），缺省保持 `{users:[…]}`，与 controlplane 同形；两侧边界/租户隔离测试齐备） | `internal/controlplane/auth_users.go:61-79`；`services/auth-svc/internal/http/gateway.go` listUsers、`gateway_td60_auth_test.go`；`web/enterprise/src/views/UsersView.vue:215` |
+| A-4 | 登录成功体 | 体带 `token` + `user` | 体不带 token，只写 Cookie | P2（**2026-12-17 已修（契约钉死）**：维持 Cookie-only 有意设计不改码；API reference 登录节补双轨差异标注（Bearer/脚本客户端影响）；`gateway_td60_auth_test.go` 钉死登录体无 `token` 键 + 会话仅经 Cookie 下发） | `auth_login.go:263`；`services/auth-svc/internal/http/gateway.go:234-239` |
+| A-5 | logout / refresh 成功体 | `{message:"logged out"}` / `{user}` | `{status:"ok",sessionRevocation}` / `{status:"ok"}` | P2（**2026-12-17 已修**：auth-svc logout 体补 `message:"logged out"`（保留 status/sessionRevocation 诊断键）、refresh 体补 `user`（toPublicUser 脱敏），与 controlplane 纯增量对齐；前端不消费体零破坏；`gateway_td60_auth_test.go` 钉两侧键） | `auth_login.go:296` 与 refresh 分支；`services/auth-svc/internal/http/gateway.go:274,284` |
+| A-6 | 口令强度 | 最小 8 位，不要求特殊字符 | 最小 12 位 + 特殊字符（更严） | P2（**2026-12-17 待 owner**：8 vs 12+特殊字符属产品语义拍板——影响存量用户改密/注册体验与切流公告文案，不硬实现；选项与推荐见 docs/projects/owner-decisions-2026-12-17.md） | `internal/controlplane/credentials/password.go:24`；`services/auth-svc/internal/http/password.go` |
+| A-7 | `GET /api/v1/roles/{id}` | 无独立 GET 详情（靠列表） | 有 | P2（**2026-12-17 已修**：controlplane `handleRoleRouting` 补 GET 分支 `handleGetRole`（鉴权与列表同口径=有效登录，404 文案与 PUT/DELETE 一致），双轨能力对齐；契约测试 `td60_p2_test.go`） | `server_lifecycle.go:203`；`services/auth-svc/internal/http/gateway.go:141` |
 
 **已对齐（本轮复核确认，旧报告的若干缺口已闭合）**：
 
@@ -171,23 +190,24 @@
 3. **task batch 聚合状态词表**：`completed/partial` vs `succeeded/pending` 二选一，写进契约测试。
 4. **task 列表分页**：task-svc 补 `page/pageSize` 信封，或在代理根路由透传并保持裸数组（需前端明确）。
 5. **task canary 流量分割/指标**：`/canary/{id}/traffic-split|metrics` 未在 task-svc 实现。
-6. **auth 管理端点双轨路径**：补 `/api/v1/auth-svc/users|roles|permissions` 的转发规则，或在
-   `docs/td60-cutover-decisions.md` 明确「管理面 M4 前保持本地」。
-7. **auth 非 active 登录码**：403 vs 401 统一（建议统一 401 + 不发账号状态文案，防枚举）。
-8. **auth 用户列表分页**：auth-svc 补 `{users,total,page,pageSize,hasMore}`，否则 UsersView 分页失效。
+6. **auth 管理端点双轨路径**：**已修（2026-12-17）**——补 `/api/v1/auth-svc/users|roles|permissions`
+   转发规则（取代 v1「管理面保持本地」裁决；双轨开关 `AUTH_SVC_PROXY_ENABLED` 门控不变）。
+7. **auth 非 active 登录码**：**已修（2026-12-17）**——统一为「口令通过后 403 + 分状态文案」
+   （未采纳 401 统一方案：pending 提示是注册审批流的必要反馈；防枚举由「口令优先」顺序保证）。
+8. **auth 用户列表分页**：**已修（2026-12-17）**——auth-svc 补 `{users,total,page,pageSize,hasMore}` opt-in 信封。
 9. **device 分页**：device-svc 补 `page/pageSize` opt-in 信封，保持与 controlplane 同形。
 10. **device agents 字段**：补 `lastSeen` / `live`（前端当前未消费，但演练报告已把 live 作为运维判据）。
 
-### P2（可随域切流一并处理）
+### P2（可随域切流一并处理；2026-12-17 八条已逐条处置）
 
-- task 状态词表补 `blocked` / `dead_letter`（`models.go`）。
-- task `POST /api/v1/tasks/batch` 死代码：要么删除 controlplane 路由，要么 task-svc 补齐（前端已不用）。
-- device `DELETE` 响应补 `deviceID`，与 controlplane 逐字一致。
-- device metrics 无数据：404 与 200+空 二选一，写进契约。
-- auth 登录体 token：保持 Cookie-only（有意），但需在 API 文档标注脚本/Bearer 客户端影响。
-- auth logout/refresh 响应体：`message` vs `status` 统一（前端不消费，低风险）。
-- 口令策略：8 vs 12 位 + 特殊字符，切流公告必须写明「改密/注册按更严一侧」。
-- auth-svc 独有的 `GET /roles/{id}`：保留为能力增强，不算冲突。
+- task 状态词表补 `blocked` / `dead_letter`（`models.go`）。**已修（2026-12-17）**：常量补齐 + `models_test.go` 词表镜像钉住。
+- task `POST /api/v1/tasks/batch` 死代码：要么删除 controlplane 路由，要么 task-svc 补齐（前端已不用）。**已修（2026-12-17）**：取 task-svc 补齐——该 API 面仍被 api-reference/openapi/api_gen 与 smoke-task-cutover.sh 消费，删路由属面收缩需另裁；`{count,created,errors}` 契约与 controlplane 逐字一致。
+- device `DELETE` 响应补 `deviceID`，与 controlplane 逐字一致。**已修（2026-12-17）**：`gateway_td60_device_p2_test.go` 钉住。
+- device metrics 无数据：404 与 200+空 二选一，写进契约。**已修（2026-12-17）**：定 404 + controlplane 原文案，撤 200+空 降级；`TestDeviceMetrics_NoDataAligned404` + smoke 脚本同步。
+- auth 登录体 token：保持 Cookie-only（有意），但需在 API 文档标注脚本/Bearer 客户端影响。**已修（2026-12-17）**：api-reference 登录节补双轨差异标注；`TestLogin_CookieOnlyBody` 钉死无 token 键。
+- auth logout/refresh 响应体：`message` vs `status` 统一（前端不消费，低风险）。**已修（2026-12-17）**：auth-svc 补 `message`/`user` 键（纯增量），`TestLogoutRefresh_BodiesAligned` 钉住。
+- 口令策略：8 vs 12 位 + 特殊字符，切流公告必须写明「改密/注册按更严一侧」。**待 owner（2026-12-17）**：产品语义拍板项，见 docs/projects/owner-decisions-2026-12-17.md。
+- auth-svc 独有的 `GET /roles/{id}`：保留为能力增强，不算冲突。**已修（2026-12-17）**：controlplane 补同路径 GET（A-7），差异归零。
 
 ---
 

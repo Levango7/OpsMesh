@@ -52,8 +52,8 @@ type DiscoveryStore interface {
 // 设计说明（M13 device-svc 薄客户端化 P0）：
 //   - device-svc 默认不持有 metrics 数据（agent 心跳上报到 controlplane 或 Prometheus）；
 //   - 注入此接口后 GET /api/v1/devices/{id}/metrics 可返回指标数据；
-//   - 未注入时 handler 返回空数组（不报错），与 controlplane 404 语义不同——
-//     device-svc 定位为薄客户端，无数据是正常状态而非错误。
+//   - 未注入或无数据时 handler 返回 404（TD-60 D-8：与 controlplane「无数据=404」
+//     语义逐字对齐，不再降级返回 200+空——假成功会掩盖 agent 未上报）。
 //
 // 返回 any（而非具体 struct）以避免引入对 controlplane proto 包的跨服务依赖；
 // 实现方可返回任意 JSON 友好类型（map[string]any 或具名 struct），handler 直接 JSON 序列化。

@@ -39,11 +39,13 @@ func TestUserTenantColumnInDDL(t *testing.T) {
 	if !strings.Contains(code, "INSERT INTO users (id, tenant_id,") {
 		t.Error("mysql.go 的 CreateUser INSERT 不含 tenant_id —— 写入时归属被丢弃")
 	}
-	// 三处 SELECT 都要读回来，否则登录签发 JWT 仍拿到空租户
+	// 三处 SELECT 都要读回来，否则登录签发 JWT 仍拿到空租户。
+	// B1 2FA：users 读侧列清单含 totp 三列（行号漂移敏感的 scan 门禁键见
+	// mysql_scan_test.go 的 scanSiteExemptions，列清单以本断言为单一事实源）。
 	for _, frag := range []string{
-		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users WHERE id = ?",
-		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users WHERE username = ?",
-		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password FROM users",
+		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users WHERE id = ?",
+		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users WHERE username = ?",
+		"SELECT id, tenant_id, username, email, password_hash, status, created_at, must_change_password, totp_secret, totp_pending_secret, totp_enabled FROM users",
 	} {
 		if !strings.Contains(code, frag) {
 			t.Errorf("mysql.go 缺少含 tenant_id 的查询：%s", frag)

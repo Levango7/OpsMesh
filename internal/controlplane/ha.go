@@ -132,7 +132,9 @@ func (s *Server) leaderLeaseLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.store.RenewLeadership(leaseTTL)
+			if !s.store.RenewLeadership(leaseTTL) && s.metrics != nil {
+				s.metrics.IncLeaderLeaseFailure() // 续租失败（被抢/过期），审计缺口：选主失败原先只在日志不可见
+			}
 		}
 	}
 }
@@ -179,6 +181,9 @@ func (s *Server) haCurrentInstance() haInstanceInfo {
 	// 2026-11-23 审计 §2.F：把选主结论推到 /metrics，使「门控判据与选主脱节」可见。
 	if s.metrics != nil {
 		s.metrics.SetLeaderStatus(isLeader, leaderKnown)
+		if !leaderKnown {
+			s.metrics.IncLeaderLeaseFailure() // electorClient RPC 失败：选主结论不可确认
+		}
 	}
 	role := "follower"
 	if isLeader {

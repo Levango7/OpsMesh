@@ -137,6 +137,10 @@ func (s *Server) evaluateAlertsOnce(ctx context.Context) {
 	if len(filtered) == 0 {
 		return
 	}
+	// AI-05 挖掘数据源采样：aiops Enabled 时把通过静默/抑制过滤的告警事件
+	// 记入候选抑制规则挖掘历史（append-only 只读采样）。不改变 filtered 的
+	// 内容与后续聚合/通知行为；未启用时 inhibitMining 为 nil，零开销返回。
+	s.recordAlertEventsForMining(ctx, filtered)
 	// 聚合
 	groups := s.alertAggregator.Aggregate(filtered)
 	// 推送每个聚合组

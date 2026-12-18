@@ -199,6 +199,29 @@ func genBatchID(prefix string) string {
 	return prefix + "-" + hex.EncodeToString(b[:])
 }
 
+// batchAggregateStatus 由计数推导批次级聚合状态（TD-60 T-4 对外词表，两侧逐字同语义）：
+//
+//	全部任务项进入终态且无失败 ⇒ completed；全部终态且全部失败 ⇒ failed；
+//	全部终态且混合 ⇒ partial；仍有未终态任务项（含 total=0）⇒ running。
+//
+// 词表基准是前端 BatchView.vue 的 status-badge（status-completed/failed/pending/running），
+// 与 controlplane 既有对外契约一致；task-svc 侧曾输出 succeeded/pending，已对齐本词表
+// （docs/td60-consistency-2026-11-17.md T-4；契约测试 td60_task_batch_status_test.go）。
+// 该值是 HTTP 聚合推导值、不落库，改词表不触碰持久化存量数据语义。
+func batchAggregateStatus(total, succeeded, failed int) string {
+	if total <= 0 || succeeded+failed < total {
+		return "running"
+	}
+	switch {
+	case failed == 0:
+		return "completed"
+	case succeeded == 0:
+		return "failed"
+	default:
+		return "partial"
+	}
+}
+
 // ============================================================================
 // 批量执行 API
 // ============================================================================
@@ -382,17 +405,9 @@ func (s *Server) handleBatchStatus(w http.ResponseWriter, r *http.Request, id st
 			failed++
 		}
 	}
-	aggStatus := "running"
-	if succeeded+failed == len(items) && len(items) > 0 {
-		switch {
-		case failed == 0:
-			aggStatus = "completed"
-		case succeeded == 0:
-			aggStatus = "failed"
-		default:
-			aggStatus = "partial"
-		}
-	}
+	// T-4/TD-60：聚合状态词表抽为 batchAggregateStatus（与 task-svc gateway_batch.go
+	// 的 batchOverallStatus 逐字同语义），供词表一致性测试钉住，不再内联在 handler 里。
+	aggStatus := batchAggregateStatus(len(items), succeeded, failed)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"batchID":   bt.BatchID,
 		"taskType":  bt.TaskType,

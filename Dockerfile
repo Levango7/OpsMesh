@@ -15,7 +15,10 @@
 # （P0-3：「企业版前端无任何可交付路径」）。发布镜像必须走本 Dockerfile，故在此构建。
 # 受限网络可换源：docker build --build-arg NPM_REGISTRY=https://registry.npmmirror.com .
 ARG NPM_REGISTRY=https://registry.npmjs.org
-FROM node:22-alpine AS web
+# A1 多架构：前端产物是纯 JS，与目标架构无关——固定在构建机原生平台（BUILDPLATFORM）
+# 构建，避免 buildx --platform linux/arm64 时用 QEMU 模拟整条 npm ci（极慢且易超时），
+# 与 Dockerfile.service 的 BUILDPLATFORM 决策同理由。
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 ARG NPM_REGISTRY
 WORKDIR /src/web/enterprise
 # 先只拷清单：依赖层可复用，改源码不触发重新 npm ci。
@@ -25,7 +28,14 @@ COPY web/enterprise/ ./
 # 构建失败即整个镜像构建失败（不静默降级为占位页）：交付物必须确定包含企业版前端。
 RUN npm run build && test -f dist/index.html
 
-FROM golang:1.26-bookworm AS build
+# A1 多架构（2026-12-18）：build 阶段固定在 BUILDPLATFORM 上原生交叉编译
+# （GOARCH=${TARGETARCH}，TARGETARCH 由 buildx 按 --platform 注入），而不是靠
+# QEMU 模拟整条 Go 工具链——与 Dockerfile.service 的既有决策同理由（快且稳）。
+# runtime 阶段仍按目标架构拉取（debian:bookworm-slim 有 arm64 变体，无需 QEMU 编译）。
+# 普通 docker build（不带 --platform）时 TARGETARCH 为空，空 GOARCH 由 go 工具
+# 按未设置处理（回落构建机架构），行为与改动前一致。
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS build
+ARG TARGETARCH
 # 国内网络环境 proxy.golang.org 不可达，走 goproxy.cn 公共代理（CI 同样可用）。
 ENV GOPROXY=https://goproxy.cn,direct
 # GOWORK=off：仓库根 go.work 声明 operator/ 与 services/* 模块，但 .dockerignore
@@ -62,7 +72,7 @@ COPY --from=web /src/web/enterprise/dist/ ./internal/controlplane/embed/enterpri
 ARG VERSION=dev
 ARG COMMIT=dev
 ARG BUILD_DATE=unknown
-RUN CGO_ENABLED=0 GOOS=linux go build -tags kafka -trimpath     -ldflags="-s -w -X github.com/Levango7/OpsMesh/internal/version.Version=${VERSION} -X github.com/Levango7/OpsMesh/internal/version.Commit=${COMMIT} -X github.com/Levango7/OpsMesh/internal/version.Date=${BUILD_DATE}"     -o /opsmesh ./cmd/opsmesh
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -tags kafka -trimpath     -ldflags="-s -w -X github.com/Levango7/OpsMesh/internal/version.Version=${VERSION} -X github.com/Levango7/OpsMesh/internal/version.Commit=${COMMIT} -X github.com/Levango7/OpsMesh/internal/version.Date=${BUILD_DATE}"     -o /opsmesh ./cmd/opsmesh
 
 # P2-2 供应链安全：distroless 镜像 digest 同样由 Renovate 自动钉死。
 # 手动钉死：crane digest gcr.io/distroless/static-debian12 → FROM gcr.io/distroless/static-debian12@sha256:<digest> AS runtime

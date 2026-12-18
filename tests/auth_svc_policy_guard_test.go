@@ -82,6 +82,10 @@ var authSvcFixtureSkipSubstr = []string{
 	"BEGIN CERTIFICATE", "PRIVATE KEY",
 	"tls:", "http://", "https://",
 	"CERTIFICATE-----",
+	// 2FA 挑战响应的 JSON 键名（"2faRequired":true）——首字符为数字的 camelCase
+	// 键会撞入口令字面量正则（长度>=8 且无特殊字符），但它不是任何策略对象
+	// （2026-12-17 2FA 批次引入；首跑误报 3 条即此因）。
+	"2faRequired",
 }
 
 // blacklistMarker 标记 auth-svc 源文件里的「弱口令黑名单」区段起点。

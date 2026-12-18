@@ -151,6 +151,38 @@ func TestDeleteFlow(t *testing.T) {
 	}
 }
 
+// TestDeleteFlow_FailClosedOnPendingRequests pins the fail-closed semantics:
+// ① with a pending request referencing the flow, DeleteFlow must be rejected
+// and the flow must remain; ② once the request reaches a terminal state the
+// delete succeeds.
+func TestDeleteFlow_FailClosedOnPendingRequests(t *testing.T) {
+	e, _ := newTestEngine()
+	f := newFlow("f1", "t1", TriggerShell, StepAnyOf, "alice")
+	if err := e.CreateFlow(f); err != nil {
+		t.Fatalf("CreateFlow: %v", err)
+	}
+	if err := e.Submit(newRequest("r1", "f1", "t1", TriggerShell, "ops")); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+
+	if err := e.DeleteFlow("f1"); err != ErrFlowInUse {
+		t.Errorf("DeleteFlow with pending request: %v want %v", err, ErrFlowInUse)
+	}
+	if _, err := e.GetFlow("f1"); err != nil {
+		t.Errorf("flow should remain after rejected delete, GetFlow: %v", err)
+	}
+	if err := e.Approve("r1", "alice", ""); err != nil {
+		t.Fatalf("in-flight request should still be approvable: %v", err)
+	}
+
+	if err := e.DeleteFlow("f1"); err != nil {
+		t.Fatalf("DeleteFlow after terminal request: %v", err)
+	}
+	if _, err := e.GetFlow("f1"); err != ErrFlowNotFound {
+		t.Errorf("after delete: %v want %v", err, ErrFlowNotFound)
+	}
+}
+
 func TestListFlows(t *testing.T) {
 	e, _ := newTestEngine()
 	_ = e.CreateFlow(newFlow("f2", "t1", TriggerShell, StepAnyOf, "alice"))

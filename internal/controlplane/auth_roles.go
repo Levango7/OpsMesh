@@ -107,6 +107,8 @@ func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleRoleRouting 分派 /api/v1/roles/{id} 子路径：
+//   - GET /api/v1/roles/{id}：角色详情（TD-60 A-7，与 auth-svc GET /roles/{id} 对齐；
+//     鉴权与列表同口径——仅需有效登录，便于前端角色选择/详情页）
 //   - PUT /api/v1/roles/{id}：更新角色（需 role:write 权限）
 //   - DELETE /api/v1/roles/{id}：删除角色（需 role:delete 权限）
 func (s *Server) handleRoleRouting(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +121,8 @@ func (s *Server) handleRoleRouting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
+	case http.MethodGet:
+		s.handleGetRole(w, r, id)
 	case http.MethodPut:
 		s.handleUpdateRole(w, r, id)
 	case http.MethodDelete:
@@ -126,6 +130,21 @@ func (s *Server) handleRoleRouting(w http.ResponseWriter, r *http.Request) {
 	default:
 		paginate.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 	}
+}
+
+// handleGetRole 处理 GET /api/v1/roles/{id}：返回单个角色详情（TD-60 A-7 能力补齐，
+// auth-svc 侧同路径 GET 已存在；404 文案与 handleUpdateRole 一致）。
+func (s *Server) handleGetRole(w http.ResponseWriter, r *http.Request, id string) {
+	if _, err := s.userFromToken(r); err != nil {
+		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		return
+	}
+	role := s.store.GetRole(id)
+	if role == nil {
+		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
+		return
+	}
+	paginate.WriteJSON(w, http.StatusOK, role)
 }
 
 // handleUpdateRole 处理 PUT /api/v1/roles/{id}：更新角色 description/permissions（需 role:write 权限）。

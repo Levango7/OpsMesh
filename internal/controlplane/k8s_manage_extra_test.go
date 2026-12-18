@@ -12,9 +12,12 @@ import (
 	"github.com/Levango7/OpsMesh/internal/store"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 // 本文件补全 k8s_manage.go 中 0% 覆盖的 K8s 资源管理 handler：
@@ -569,10 +572,65 @@ func TestK8sPodLogs_NoAuth(t *testing.T) {
 	}
 }
 
+// TestK8sScaleDeployment_Happy 验证扩缩容 happy path：GetScale→UpdateScale 后返回更新后的副本数。
+//
+// 注：fake clientset 的 GetScale/UpdateScale 默认 reaction 会把存储的 *Deployment 误转为
+// *autoscalingv1.Scale 触发 panic，故沿用 internal/k8s/client_extra_test.go 的既有
+// PrependReactor 模式拦截 scale 子资源，模拟 Scale 读取与更新行为。
 func TestK8sScaleDeployment_Happy(t *testing.T) {
-	// fake clientset 的 GetScale 在某些版本会 panic，跳过 Happy 路径
-	// 仅测试错误路径（NoAuth/BadJSON/NotFound）
-	t.Skip("fake clientset GetScale not stable")
+	s := newK8sManageAuthTestServer()
+	auth := loginAsAdmin(t, s)
+
+	cs := fake.NewSimpleClientset(&appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "scale-dep", Namespace: "default"},
+		Spec:       appsv1.DeploymentSpec{Replicas: int32Ptr(1)},
+	})
+	cs.PrependReactor("get", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "scale" {
+			return false, nil, nil
+		}
+		return true, &autoscalingv1.Scale{
+			ObjectMeta: metav1.ObjectMeta{Name: "scale-dep", Namespace: "default"},
+			Spec:       autoscalingv1.ScaleSpec{Replicas: 1},
+		}, nil
+	})
+	cs.PrependReactor("update", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "scale" {
+			return false, nil, nil
+		}
+		ua, ok := action.(clienttesting.UpdateAction)
+		if !ok {
+			return false, nil, nil
+		}
+		scale, ok := ua.GetObject().(*autoscalingv1.Scale)
+		if !ok {
+			return false, nil, nil
+		}
+		return true, scale.DeepCopy(), nil
+	})
+	client := &k8s.K8sClient{Name: "fake", Clientset: cs}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/k8s/clusters/c1/deployments/default/scale-dep/scale", strings.NewReader(`{"replicas": 3}`))
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("X-Tenant-ID", "default")
+	rec := httptest.NewRecorder()
+	s.handleScaleDeployment(rec, req, client, "default", "scale-dep")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Name     string `json:"name"`
+		Replicas int32  `json:"replicas"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Name != "scale-dep" {
+		t.Fatalf("name=%q, want scale-dep", resp.Name)
+	}
+	if resp.Replicas != 3 {
+		t.Fatalf("replicas=%d, want 3", resp.Replicas)
+	}
 }
 
 func TestK8sScaleDeployment_NoAuth(t *testing.T) {

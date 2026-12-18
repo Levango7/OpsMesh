@@ -92,6 +92,16 @@ type GrpcServerImpl struct {
 	// 非 nil 且 limit>0 时：Register 若会**新增**一台已纳管设备且已达上限，
 	// 则拒绝并返回 codes.ResourceExhausted（存量设备不受影响，见 license_quota.go）。
 	DeviceQuota *licensing.Quota
+
+	// TaskRPC TD-60 agent 切流适配层（rpcAgentService，排期 §2 适配层行 / 风险 R2 / 前置 P8）：
+	// 非 nil 时 PullTasks/ReportResult 的**领取与上报**代理到 task-svc TaskService
+	//（注册/心跳/取消轮询/日志等其余 agent 域仍走本地 store，D+C 增量语义）。
+	// 开关语义：--task-svc-agent-rpc（env OPSMESH_TASK_SVC_AGENT_RPC，默认 false）控制，
+	// false（默认）时本字段为 nil，两条路径与接线前逐字节一致。
+	// 失败语义：适配层开启后 task-svc 不可用 ⇒ 错误显式透传给 agent，
+	// **绝不回落本地 store 直写**（切流后本地不持有新任务，静默回落 = 领取空转，即 R2）。
+	// 生产装配见 server_netsec.go buildGRPC；实现见 task_svc_adapter.go。
+	TaskRPC TaskCutoverRPC
 }
 
 // sigWarnOnce 按 key 只告警一次（键总量封顶 sigWarnMaxKeys，超出后新键静默）。
@@ -608,6 +618,20 @@ func (g *GrpcServerImpl) PullTasks(ctx context.Context, req *grpcx.PullTasksReq)
 	if err := g.verifyAgentSignature(ctx, req.AgentID, req); err != nil {
 		return nil, err
 	}
+	// TD-60 agent 切流：适配层开启时领取代理到 task-svc（租户/签名校验复用上方原路径）。
+	// 错误显式透传，不回落本地 store（切流语义必须显式失败，见 TaskRPC 注释）。
+	// 队列深度指标不再取本地 store（切流后本地不再是队列权威），观测改由 task-svc 侧承接。
+	if g.TaskRPC != nil {
+		t, err := g.TaskRPC.ClaimTaskRemote(ctx, req.AgentID)
+		if err != nil {
+			return nil, err
+		}
+		if t == nil {
+			return &grpcx.PullTasksResp{}, nil
+		}
+		// 与本地路径同一防腐层出站变换，响应形状逐字节一致。
+		return &grpcx.PullTasksResp{Tasks: []proto.Task{*domain.TaskToProto(domain.TaskFromProto(t))}}, nil
+	}
 	t := g.svc().ClaimTask(req.AgentID)
 	if g.Metrics != nil {
 		g.Metrics.SetQueueDepth(g.svc().PendingDepth())
@@ -619,7 +643,8 @@ func (g *GrpcServerImpl) PullTasks(ctx context.Context, req *grpcx.PullTasksReq)
 	return &grpcx.PullTasksResp{Tasks: []proto.Task{*domain.TaskToProto(domain.TaskFromProto(t))}}, nil
 }
 
-// ReportResult 上报结果：转发到 store.SubmitResult，并更新观测指标 / 事件总线。
+// ReportResult 上报结果：落任务结果（默认本地 store；TD-60 切流开关开启时代理 task-svc），
+// 并更新观测指标 / 事件总线。
 func (g *GrpcServerImpl) ReportResult(ctx context.Context, res *proto.TaskResult) (*grpcx.Empty, error) {
 	if err := g.CheckAgentTenant(ctx, res.AgentID); err != nil {
 		return nil, err
@@ -627,14 +652,24 @@ func (g *GrpcServerImpl) ReportResult(ctx context.Context, res *proto.TaskResult
 	if err := g.verifyAgentSignature(ctx, res.AgentID, res); err != nil {
 		return nil, err
 	}
-	g.recordResult(ctx, res)
+	if err := g.recordResult(ctx, res); err != nil {
+		return nil, err
+	}
 	return &grpcx.Empty{}, nil
 }
 
 // recordResult 落任务结果及其日志、指标、事件副作用。调用方必须先完成租户与签名校验。
 // taskv1.TaskService 与旧 Registration.ReportResult 共用此实现，避免内嵌服务静默丢副作用。
-func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult) {
-	g.svc().SubmitResult(res)
+// TD-60 agent 切流：适配层开启时结果落点改为 task-svc ReportResult；不可用即显式报错
+// （不回落本地 store 直写），日志/指标/SSE 等本地副作用保持两分支一致（观测面不切流）。
+func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult) error {
+	if g.TaskRPC != nil {
+		if err := g.TaskRPC.SubmitResultRemote(ctx, res); err != nil {
+			return err
+		}
+	} else {
+		g.svc().SubmitResult(res)
+	}
 
 	// M6 日志检索：任务执行结果（stdout/stderr）自动落地为可检索日志。
 	// 租户取自 agent 归属（g.svc().Agent 返回 *proto.AgentInfo.TenantID），强制隔离不可伪造。
@@ -695,6 +730,7 @@ func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult
 			})
 		}
 	}
+	return nil
 }
 
 // CancelTask 取消任务（F3）：转发到 store.CancelTask（pending/running -> cancelled）。

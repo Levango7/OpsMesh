@@ -1,5 +1,9 @@
 # P1 Auth 100% Execution Checklist — 2026-11-30
 
+> **2026-12-17 状态注记**：auth 100% 切流执行**从未发生**，本清单所有条目保持未勾。
+> 前置条件未满足，至少包括：① 批次 A（单用户试切）后的 3 个工作日双轨观察窗未执行、无「continue」签署记录；② OTP 投递渠道未拍板、凭证文件交接流程未落实；③ 回滚演练（`cutover-unroute` 软/硬回退实测）与 7 天双轨基线冻结未完成。
+> 执行窗口与排期以 `docs/projects/TD-60-cutover-schedule.md` 为准，重新启动前须先过 §1 前置门禁。
+
 > Owner: auth owner · Date: 2026-11-30 (Monday) · Scope doc: `docs/projects/p1-auth-100-checklist.md`
 > Claim: `[CLAIM] 2026-11-29T21:00:00Z from=kilo ttl=8h scope=docs/projects/p1-auth-100-checklist.md`
 

@@ -26,7 +26,7 @@ func denyAuthorize(perm string) func(http.ResponseWriter, *http.Request, string)
 
 // handlerWithAuth 在既有 mem 上造一个「鉴权已通过、身份为 actx」的 handler。
 func handlerWithAuth(mem *MemoryManager, actx authctx.Context) *AgentHandler {
-	h := NewAgentHandler(nil, nil, mem)
+	h := NewAgentHandler(nil, nil, mem, nil)
 	h.Authorize = func(w http.ResponseWriter, r *http.Request, perm string) (authctx.Context, bool) {
 		return actx, true
 	}
@@ -49,7 +49,7 @@ func TestRoutePermissionMapping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mem := NewMemoryManager()
 			mem.AddShortTerm("t1", "s1", "q", "a")
-			h := NewAgentHandler(nil, nil, mem)
+			h := NewAgentHandler(nil, nil, mem, nil)
 			h.Authorize = denyAuthorize(tc.perm) // 权限点不符时回调内部即报错
 
 			req := httptest.NewRequest(tc.method, tc.target, nil)
@@ -79,7 +79,7 @@ func TestRoutePermissionMapping(t *testing.T) {
 func TestAuthorizeNilPassesThrough(t *testing.T) {
 	mem := NewMemoryManager()
 	mem.AddShortTerm("t1", "s1", "q", "a")
-	h := NewAgentHandler(nil, nil, mem) // Authorize 为 nil
+	h := NewAgentHandler(nil, nil, mem, nil) // Authorize 为 nil
 
 	w := httptest.NewRecorder()
 	h.HandleMemory(w, httptest.NewRequest(http.MethodGet, "/api/v1/ai/agent/memory?sessionId=s1", nil))

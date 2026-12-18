@@ -126,6 +126,33 @@ func (s *Service) LoginWithFP(ctx context.Context, req *authv1.LoginRequest, dev
 	return s.issueTokens(u, deviceFP, resolveTenantID(req.GetTenantId()))
 }
 
+// Authenticate 校验用户名与口令并返回 active 用户（HTTP 网关 2FA 挑战流专用导出）。
+//
+// 为什么需要它（B1 2FA）：TOTPEnabled 用户的登录必须拆成两步——口令通过后
+// **不能**立刻签发 at/rt，而要先发一次性挑战、等 /2fa/verify 验码。网关需要
+// "先拿到用户、检查 TOTPEnabled、再决定签发还是挑战"，因此把 authenticate
+// 与 issueTokens 的耦合点拆开。错误语义与 authenticate 完全一致：
+// ErrInvalidCredentials（查无此人/口令错）或 *AccountInactiveError（口令对但状态
+// 非 active，且**只在口令校验后**返回——防枚举顺序不变）。
+func (s *Service) Authenticate(_ context.Context, username, password string) (*store.User, error) {
+	return s.authenticate(username, password)
+}
+
+// LoginUserWithFP 为**已通过口令校验**的用户签发会话（2FA 验证通过后的终局签发口，
+// 与 LoginWithFP 的会话语义逐字段一致：mustChangePassword → 5min 改密专用 token；
+// 否则 at+rt，FP 绑定，租户取用户归属）。
+// 调用方契约：必须先经 Authenticate 或 2FA 挑战验证取得 *store.User，禁止对
+// 未验证身份调用（本方法自身不验口令——这正是它的存在意义：口令校验只发生一次）。
+func (s *Service) LoginUserWithFP(_ context.Context, u *store.User, deviceFP string) (*authv1.TokenResponse, error) {
+	if u == nil {
+		return nil, ErrInvalidCredentials
+	}
+	if u.MustChangePassword {
+		return s.issueChangePasswordTokens(u)
+	}
+	return s.issueTokens(u, deviceFP, resolveTenantID(u.TenantID))
+}
+
 // authenticate 校验用户名与口令，返回 active 用户。
 //
 // 返回 ErrInvalidCredentials（查无此人或口令错误）或 *AccountInactiveError

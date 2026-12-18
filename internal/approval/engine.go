@@ -84,6 +84,9 @@ var ErrRequestNotFound = errors.New("approval: request not found")
 // ErrRequestExists 审批请求 ID 已存在。
 var ErrRequestExists = errors.New("approval: request already exists")
 
+// ErrFlowInUse 仍有 pending 请求引用该审批流，删除被拒绝（fail-closed）。
+var ErrFlowInUse = errors.New("approval: flow has pending requests, delete rejected")
+
 // CreateFlow 创建审批流。
 //   - 校验 flow.Validate()。
 //   - ID 重复返回 ErrFlowExists。
@@ -133,12 +136,19 @@ func (e *Engine) UpdateFlow(flow *ApprovalFlow) error {
 }
 
 // DeleteFlow 删除审批流。不存在返回 ErrFlowNotFound。
-// 不阻止删除仍有进行中请求的流（请求持有快照）。
+// fail-closed：仍存在 Status=pending 的请求引用该流时返回 ErrFlowInUse，不落删除，
+// 避免留下永远无法推进的孤儿 pending 请求；请求转为终态后可正常删除。
 func (e *Engine) DeleteFlow(id string) error {
 	e.mu.Lock()
 	if _, exists := e.flows[id]; !exists {
 		e.mu.Unlock()
 		return ErrFlowNotFound
+	}
+	for _, r := range e.requests {
+		if r.FlowID == id && r.Status == StatusPending {
+			e.mu.Unlock()
+			return ErrFlowInUse
+		}
 	}
 	delete(e.flows, id)
 	e.mu.Unlock()

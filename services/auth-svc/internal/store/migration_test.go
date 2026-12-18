@@ -8,12 +8,13 @@ import (
 // TestSplitStatements_AuthSchema 验证嵌入的 schema.sql 能被完整拆成可执行语句。
 // 建表此前从未执行过（NewMySQLStore 直接进 seedDefaults 做 INSERT），故这里既校验
 // 数量也校验表名与顺序，防止将来改动 schema.sql 后迁移静默漏建表。
+// B1 2FA：新增 totp_challenges（一次性登录挑战，只存哈希）。
 func TestSplitStatements_AuthSchema(t *testing.T) {
 	stmts := splitStatements(authSchema)
-	if len(stmts) != 7 {
-		t.Fatalf("语句数 = %d, want 7（users/roles/permissions/user_roles/role_permissions/refresh_tokens/jti_blacklist）", len(stmts))
+	if len(stmts) != 8 {
+		t.Fatalf("语句数 = %d, want 8（users/roles/permissions/user_roles/role_permissions/refresh_tokens/jti_blacklist/totp_challenges）", len(stmts))
 	}
-	want := []string{"users", "roles", "permissions", "user_roles", "role_permissions", "refresh_tokens", "jti_blacklist"}
+	want := []string{"users", "roles", "permissions", "user_roles", "role_permissions", "refresh_tokens", "jti_blacklist", "totp_challenges"}
 	for i, table := range want {
 		if !strings.HasPrefix(stmts[i], "CREATE TABLE IF NOT EXISTS "+table+" (") {
 			t.Errorf("语句[%d] 应以建 %s 表开头，实际: %.60s", i, table, stmts[i])

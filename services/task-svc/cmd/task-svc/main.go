@@ -348,7 +348,13 @@ func main() {
 		reclaimFn,
 		fireFn,
 		func(ctx context.Context, ttl time.Duration) bool {
-			return elector.Renew(ctx, ttl)
+			ok := elector.Renew(ctx, ttl)
+			if !ok {
+				// 续租失败（租约被抢/过期）：与 reclaim/fire 同走 business metrics，
+				// 告警建议 rate() > 0 持续即多副本竞争或 lease 后端异常。
+				metrics.AddBusinessMetric("task_leader_renew_failures", 1, nil)
+			}
+			return ok
 		},
 	)
 	sched.Start()

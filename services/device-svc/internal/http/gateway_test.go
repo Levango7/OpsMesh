@@ -51,20 +51,21 @@ func TestDevices_ListAndCreate(t *testing.T) {
 	mux := newTestGateway(t)
 
 	// 列表：种子设备可见（响应格式对齐 controlplane：按 segment(Group) 分组的 map）。
+	// TD-60 D-1：列表项为契约 DTO models.DeviceInfo（键集与 proto.DeviceInfo 一致）。
 	rec := doReq(t, mux, http.MethodGet, "/api/v1/devices", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list devices: got %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	var snap map[string][]*models.Device
+	var snap map[string][]*models.DeviceInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 		t.Fatalf("list devices 响应解析失败: %v", err)
 	}
 	// 种子设备 Group="" → 归入 "" 桶。
-	var gotDevs []*models.Device
+	var gotDevs []*models.DeviceInfo
 	for _, ds := range snap {
 		gotDevs = append(gotDevs, ds...)
 	}
-	if len(gotDevs) != 1 || gotDevs[0].ID != "dev-1" {
+	if len(gotDevs) != 1 || gotDevs[0].DeviceID != "dev-1" {
 		t.Fatalf("期望 1 台种子设备 dev-1，实际 %+v", gotDevs)
 	}
 
@@ -131,9 +132,9 @@ func TestDevices_DetailHeartbeatStatus(t *testing.T) {
 		t.Fatalf("get after soft-delete: got %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	var dd struct {
-		Device  *models.Device `json:"device"`
-		Tasks   []any          `json:"tasks"`
-		Results []any          `json:"results"`
+		Device  *models.DeviceInfo `json:"device"`
+		Tasks   []any              `json:"tasks"`
+		Results []any              `json:"results"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &dd); err != nil {
 		t.Fatalf("get after delete 响应解析失败: %v", err)
@@ -146,13 +147,13 @@ func TestDevices_DetailHeartbeatStatus(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("list after delete: got %d", rec.Code)
 	}
-	var snap map[string][]*models.Device
+	var snap map[string][]*models.DeviceInfo
 	if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
 		t.Fatalf("list after delete 解析失败: %v", err)
 	}
 	for _, ds := range snap {
 		for _, d := range ds {
-			if d != nil && d.ID == "dev-1" {
+			if d != nil && d.DeviceID == "dev-1" {
 				t.Fatalf("软删除后 dev-1 不应出现在列表中")
 			}
 		}
@@ -476,47 +477,51 @@ func TestDeviceProvision_ManualTrigger(t *testing.T) {
 	}
 }
 
-// TestDeviceMetrics_NoStoreDegraded 验证未注入 MetricsStore 时降级返回空数组不报错。
-func TestDeviceMetrics_NoStoreDegraded(t *testing.T) {
+// TestDeviceMetrics_NoDataAligned404 验证 TD-60 D-8：无数据语义与 controlplane
+// device_metrics.go 逐字对齐（404 + 同文案），不再返回 200+空 的降级形态。
+func TestDeviceMetrics_NoDataAligned404(t *testing.T) {
 	mux := newTestGateway(t)
 
-	// 设备不存在：404。
+	// 设备不存在：404（两侧一致）。
 	rec := doReq(t, mux, http.MethodGet, "/api/v1/devices/no-such/metrics", "")
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("metrics missing device: got %d, want 404", rec.Code)
 	}
 
-	// 无 range：降级返回空 metrics。
+	// 未注入 MetricsStore：无数据 → 404 + controlplane 原文案。
 	rec = doReq(t, mux, http.MethodGet, "/api/v1/devices/dev-1/metrics?tenantID=default", "")
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusNotFound {
 		t.Fatalf("metrics no store: got %d, body=%s", rec.Code, rec.Body.String())
 	}
-	var latest struct {
-		DeviceID string `json:"deviceID"`
-		Metrics  any    `json:"metrics"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &latest); err != nil {
-		t.Fatalf("metrics 响应解析失败: %v", err)
-	}
-	if latest.DeviceID != "dev-1" || latest.Metrics != nil {
-		t.Fatalf("降级应返回 deviceID + nil metrics，got %+v", latest)
+	if got := rec.Body.String(); got != `{"error":"no metrics yet (agent may not have reported)"}`+"\n" {
+		t.Fatalf("无数据 404 文案与 controlplane 不符: %s", got)
 	}
 
-	// 带 range：降级返回空 samples 数组。
+	// range 模式无样本：同样 404（未注入 store 时视为无数据）。
 	rec = doReq(t, mux, http.MethodGet, "/api/v1/devices/dev-1/metrics?tenantID=default&range=2h", "")
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusNotFound {
 		t.Fatalf("metrics range no store: got %d, body=%s", rec.Code, rec.Body.String())
 	}
-	var series struct {
-		DeviceID string `json:"deviceID"`
-		Range    string `json:"range"`
-		Samples  []any  `json:"samples"`
+
+	// 注入 store 但无数据：最新值模式 404 + 同文案。
+	ms := store.NewMemoryStore()
+	ms.RegisterDevice(&models.Device{ID: "dev-1", TenantID: "default", IP: "10.0.0.1", Status: "online"})
+	g := NewGateway(ms, ms, ms, ms, ms, "https://opsmesh.example.com:8443")
+	g.SetMetricsStore(&fakeMetricsStore{})
+	mux2 := http.NewServeMux()
+	g.RegisterRoutes(mux2, func(h http.Handler) http.Handler { return h })
+	rec = doReq(t, mux2, http.MethodGet, "/api/v1/devices/dev-1/metrics?tenantID=default", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("with store no data: got %d, body=%s", rec.Code, rec.Body.String())
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &series); err != nil {
-		t.Fatalf("metrics series 响应解析失败: %v", err)
+
+	// 注入 store、history 为空：range 模式 404 + history 原文案。
+	rec = doReq(t, mux2, http.MethodGet, "/api/v1/devices/dev-1/metrics?tenantID=default&range=2h", "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("with store empty history: got %d, body=%s", rec.Code, rec.Body.String())
 	}
-	if series.DeviceID != "dev-1" || series.Range != "2h" || len(series.Samples) != 0 {
-		t.Fatalf("降级应返回空 samples，got %+v", series)
+	if got := rec.Body.String(); got != `{"error":"no metrics history in range 2h (agent may not have reported or history expired)"}`+"\n" {
+		t.Fatalf("history 404 文案与 controlplane 不符: %s", got)
 	}
 }
 
@@ -633,15 +638,15 @@ func TestDeviceDetail_AggregatedResponse(t *testing.T) {
 		t.Fatalf("get device: got %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var dd struct {
-		Device  *models.Device `json:"device"`
-		Tasks   []any          `json:"tasks"`
-		Results []any          `json:"results"`
+		Device  *models.DeviceInfo `json:"device"`
+		Tasks   []any              `json:"tasks"`
+		Results []any              `json:"results"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &dd); err != nil {
 		t.Fatalf("聚合响应解析失败: %v", err)
 	}
-	if dd.Device == nil || dd.Device.ID != "dev-1" {
-		t.Fatalf("device 字段应非空且 ID=dev-1，got %+v", dd.Device)
+	if dd.Device == nil || dd.Device.DeviceID != "dev-1" {
+		t.Fatalf("device 字段应非空且 DeviceID=dev-1，got %+v", dd.Device)
 	}
 	if dd.Tasks == nil || len(dd.Tasks) != 0 {
 		t.Fatalf("降级 tasks 应为空数组，got %+v", dd.Tasks)
@@ -689,15 +694,15 @@ func TestDeviceDetail_Aggregated_NoAgentID(t *testing.T) {
 		t.Fatalf("get device: got %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var dd struct {
-		Device  *models.Device `json:"device"`
-		Tasks   []any          `json:"tasks"`
-		Results []any          `json:"results"`
+		Device  *models.DeviceInfo `json:"device"`
+		Tasks   []any              `json:"tasks"`
+		Results []any              `json:"results"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &dd); err != nil {
 		t.Fatalf("聚合响应解析失败: %v", err)
 	}
-	if dd.Device == nil || dd.Device.ID != "dev-1" {
-		t.Fatalf("device 字段应非空且 ID=dev-1，got %+v", dd.Device)
+	if dd.Device == nil || dd.Device.DeviceID != "dev-1" {
+		t.Fatalf("device 字段应非空且 DeviceID=dev-1，got %+v", dd.Device)
 	}
 	// 无 AgentID：tasks/results 应为空数组（fetchTasksAndResults 在 agentID 为空时返回空）。
 	if len(dd.Tasks) != 0 || len(dd.Results) != 0 {

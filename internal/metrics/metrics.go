@@ -125,6 +125,13 @@ type M struct {
 	// 「每个循环本轮到底跑了没有」在 /metrics 上可见（见 leader_metrics.go）。
 	leaderStatus     int64             // -1=未知；0=follower；1=leader
 	leaderGatedLoops map[string]uint64 // "loop|result" -> count
+
+	// 生命周期事件指标（2026-11-23 审计「指标名清单缺口」，见 lifecycle_metrics.go）：
+	// 续租失败、租约回收、定时派生累计数与死信任务数快照。
+	leaderLeaseFailures uint64
+	taskReclaimed       uint64
+	scheduleDerived     uint64
+	deadLetterSize      int64
 }
 
 // 验签指标的固定标签取值。渲染时按这些取值全量输出（计数为 0 也输出），
@@ -387,6 +394,7 @@ func (m *M) Render() string {
 	b = m.appendHTTPMetrics(b)
 	b = m.appendAuditChainMetrics(b)
 	b = m.appendLeaderMetrics(b)
+	b = m.appendLifecycleMetrics(b)
 	b = m.appendAgentSignatureMetrics(b)
 	b = m.appendPluginMetrics(b)
 	b = m.appendABACShadowMetrics(b)

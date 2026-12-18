@@ -25,12 +25,12 @@ func newTestServer(t *testing.T, status int, respBody string, handler func(w htt
 		}
 	}))
 	t.Cleanup(srv.Close)
-	return NewClient(srv.URL, "tok-123"), srv
+	return NewClient(srv.URL, "tok-123", ""), srv
 }
 
 func TestNewClient(t *testing.T) {
-	c := NewClient("http://api.example.com", "secret")
-	if c.baseURL != "http://api.example.com" || c.token != "secret" {
+	c := NewClient("http://api.example.com", "secret", "t1")
+	if c.baseURL != "http://api.example.com" || c.token != "secret" || c.tenantID != "t1" {
 		t.Errorf("构造结果不对：%+v", c)
 	}
 	if c.httpClient == nil || c.httpClient.Timeout != 30*time.Second {
@@ -84,12 +84,40 @@ func TestDoRequest_NoTokenMeansNoAuthHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c := NewClient(srv.URL, "")
+	c := NewClient(srv.URL, "", "")
 	if err := c.DeleteDevice("d1"); err != nil {
 		t.Fatalf("DeleteDevice: %v", err)
 	}
 	if gotAuth != "" {
 		t.Errorf("空 token 不应带 Authorization 头，得到 %q", gotAuth)
+	}
+}
+
+// TestDoRequest_TenantHeader 钉住租户身份约定：tenantID 非空才发 X-Tenant-ID
+// （pkg/tenant 中间件的网关注入模式）；留空不发——租户改由 JWT 声明携带，
+// 服务端对头与 JWT 矛盾一律 403，客户端绝不空发该头制造歧义。
+func TestDoRequest_TenantHeader(t *testing.T) {
+	var gotTenant string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotTenant = r.Header.Get("X-Tenant-ID")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+
+	c := NewClient(srv.URL, "tok-123", "t-ops")
+	if err := c.GetDevice("d1"); err != nil {
+		t.Fatalf("GetDevice: %v", err)
+	}
+	if gotTenant != "t-ops" {
+		t.Errorf("X-Tenant-ID = %q，期望 t-ops", gotTenant)
+	}
+
+	c = NewClient(srv.URL, "tok-123", "")
+	if err := c.GetDevice("d1"); err != nil {
+		t.Fatalf("GetDevice: %v", err)
+	}
+	if gotTenant != "" {
+		t.Errorf("空 tenantID 不应带 X-Tenant-ID 头，得到 %q", gotTenant)
 	}
 }
 
@@ -110,7 +138,7 @@ func TestDoRequest_ErrorStatus(t *testing.T) {
 }
 
 func TestDoRequest_MarshalError(t *testing.T) {
-	c := NewClient("http://127.0.0.1:1", "")
+	c := NewClient("http://127.0.0.1:1", "", "")
 	err := c.doRequest(http.MethodPost, "/x", make(chan int), nil)
 	if err == nil || !strings.Contains(err.Error(), "marshal") {
 		t.Fatalf("不可序列化的请求体应报 marshal 错误，得到 %v", err)
@@ -118,7 +146,7 @@ func TestDoRequest_MarshalError(t *testing.T) {
 }
 
 func TestDoRequest_TransportError(t *testing.T) {
-	c := NewClient("http://127.0.0.1:1", "")
+	c := NewClient("http://127.0.0.1:1", "", "")
 	if err := c.doRequest(http.MethodGet, "/x", nil, nil); err == nil {
 		t.Fatal("连接失败应返回错误")
 	}

@@ -187,6 +187,10 @@ func (s *Server) approvalDeleteFlow(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	if err := s.approvalEngine.DeleteFlow(id); err != nil {
+		if errors.Is(err, approval.ErrFlowInUse) {
+			paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}

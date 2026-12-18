@@ -10,7 +10,13 @@
 # 多阶段构建：build 阶段拉取依赖并编译静态二进制，runtime 阶段用精简镜像。
 # syntax=docker/dockerfile:1.6
 # P2-2 供应链安全：base image digest 由 Renovate 自动钉死（见 .github/renovate.json）。
-FROM golang:1.26-bookworm AS build
+# A1 多架构（2026-12-18）：同 Dockerfile——build 阶段固定在 BUILDPLATFORM 上原生
+# 交叉编译（GOARCH=${TARGETARCH}，TARGETARCH 由 buildx 按 --platform 注入），不靠
+# QEMU 模拟整条 Go 工具链；与 Dockerfile.service 的既有决策同理由。runtime 阶段
+# （debian:bookworm-slim）仍按目标架构拉取。普通 docker build 时 TARGETARCH 为空，
+# 空 GOARCH 由 go 工具按未设置处理（回落构建机架构），行为与改动前一致。
+FROM --platform=$BUILDPLATFORM golang:1.26-bookworm AS build
+ARG TARGETARCH
 # 国内网络环境 proxy.golang.org 不可达，走 goproxy.cn 公共代理（CI 同样可用）。
 ENV GOPROXY=https://goproxy.cn,direct
 # GOWORK=off：同 Dockerfile——go.work 引用被 dockerignore 排除的 operator/services
@@ -40,7 +46,7 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=dev
 ARG BUILD_DATE=unknown
-RUN CGO_ENABLED=0 GOOS=linux go build -tags kafka -trimpath     -ldflags="-s -w -X github.com/Levango7/OpsMesh/internal/version.Version=${VERSION} -X github.com/Levango7/OpsMesh/internal/version.Commit=${COMMIT} -X github.com/Levango7/OpsMesh/internal/version.Date=${BUILD_DATE}"     -o /opsmesh ./cmd/opsmesh
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} go build -tags kafka -trimpath     -ldflags="-s -w -X github.com/Levango7/OpsMesh/internal/version.Version=${VERSION} -X github.com/Levango7/OpsMesh/internal/version.Commit=${COMMIT} -X github.com/Levango7/OpsMesh/internal/version.Date=${BUILD_DATE}"     -o /opsmesh ./cmd/opsmesh
 
 # P2-2 供应链安全：base image digest 由 Renovate 自动钉死（见 .github/renovate.json）。
 # 手动钉死：crane digest debian:bookworm-slim → FROM debian:bookworm-slim@sha256:<digest> AS runtime

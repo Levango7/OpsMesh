@@ -17,6 +17,11 @@ import (
 //	已将四张表的 CREATE TABLE 语句迁入 migrations/003_legacy_tables.sql，由版本化
 //	迁移框架统一管理。本函数仅保留 (2) 增量补列/补索引逻辑，兼容已存在但缺列/缺索引
 //	的老库升级到最新结构。
+//
+//	2026-12-18：本函数的补列/补索引已由正式迁移 045_legacy_column_fixups.sql 承接
+//	（含 tasks.approval_required 的规范定义 TINYINT NOT NULL DEFAULT 0，与 028/030
+//	一致），本函数降级为非致命兜底，正常路径上应整体 no-op；定义不得再各自漂移，
+//	新增列一律先写迁移文件。待 045 验证一个升级周期后可整体移除。
 func (s *SQLStore) initSchemaExtra(ctx context.Context) {
 	// 任务审批：tasks 表增加审批字段列（向后兼容，老库无列时补列）。
 	// 定义必须与 028 一致（TINYINT NOT NULL DEFAULT 0）：这里曾是 `BOOLEAN DEFAULT 0`，

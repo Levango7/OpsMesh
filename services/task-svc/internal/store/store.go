@@ -28,6 +28,13 @@ type TaskStore interface {
 	// 会让调用方把无操作误计为失败（main.go 的 fire/reclaim 失败计数与
 	// task_scheduled_fire_failures 指标直接吃这个布尔）。
 	UpdateTask(t *models.Task) bool
+	// RetryDeadLetterTask 重新入队死信任务（TD-60 T-3）：DeadLetter=false、status=pending、
+	// retry_count=0、清除 ClaimedBy/ClaimedAt。仅 DeadLetter=true 且 status=failed 且
+	// tenant 匹配时生效，返回是否更新。与 controlplane store 契约（model/contract.go）同形。
+	RetryDeadLetterTask(taskID, tenantID string) bool
+	// DeleteTask 删除任务（死信清理等，TD-60 T-3）：仅 tenant 匹配时生效，返回是否删除。
+	// 与 controlplane store.DeleteTask 同语义（不校验 DeadLetter 位——由 HTTP 层决定暴露口径）。
+	DeleteTask(taskID, tenantID string) bool
 }
 
 // ScheduleStore is the interface for schedule persistence.
@@ -285,6 +292,47 @@ func (m *MemoryStore) UpdateTask(t *models.Task) bool {
 	}
 	_ = existing
 	m.tasks[t.TaskID] = t
+	return true
+}
+
+// RetryDeadLetterTask 重新入队死信任务（TD-60 T-3）：DeadLetter=false、status=pending、
+// retry_count=0、清除 ClaimedBy/ClaimedAt。仅 DeadLetter=true 且 status=failed 且
+// tenant 匹配时生效，返回是否更新（与 controlplane memory store 同语义、锁内完成）。
+func (m *MemoryStore) RetryDeadLetterTask(taskID, tenantID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	if !t.DeadLetter || t.Status != models.TaskStatusFailed {
+		return false
+	}
+	t.DeadLetter = false
+	t.Status = models.TaskStatusPending
+	t.RetryCount = 0
+	t.ClaimedBy = ""
+	t.ClaimedAt = time.Time{}
+	return true
+}
+
+// DeleteTask 删除任务（死信清理等，TD-60 T-3）：仅 tenant 匹配时生效，返回是否删除。
+// 结果/日志记录不级联删除——与 controlplane store.DeleteTask 同口径（任务行消失即
+// DLQ 不可见；历史结果是否保留由调用方语义决定，本删除路径不扩大影响面）。
+func (m *MemoryStore) DeleteTask(taskID, tenantID string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	delete(m.tasks, taskID)
 	return true
 }
 

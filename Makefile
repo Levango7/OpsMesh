@@ -69,6 +69,50 @@ services-test:
 	done
 	@echo "✓ services test complete (18 modules)"
 
+# A1 多架构构建（标书准入 A1，docs/p0-bid-access-estimate-2026-11-10.md §2.1）：
+# linux/amd64 + linux/arm64 交叉编译，与 .goreleaser.yml goarch 矩阵及
+# release.yml 的 buildx --platform linux/amd64,linux/arm64 同口径。
+# 产物落 dist/multiarch/linux-<arch>/，供 ARM64 网段设备分发与离线打包使用。
+GOARCHES = amd64 arm64
+MULTIARCH_OUT = dist/multiarch
+
+# 主二进制（双模式：controlplane / agent，--mode 切换）多架构交叉编译。
+# 纯 Go：CGO_ENABLED=0（同 .goreleaser.yml env）。不带 -tags kafka——
+# 与 make backend / .goreleaser.yml 口径一致；发布镜像（Dockerfile*）才带 kafka tag。
+.PHONY: build-multiarch
+build-multiarch:
+	@set -e; for arch in $(GOARCHES); do \
+		echo "== build linux/$$arch (opsmesh) =="; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GOBUILD) -trimpath \
+			-o $(MULTIARCH_OUT)/linux-$$arch/opsmesh $(MAIN) || exit 1; \
+	done
+
+# services/ 独立子模块多架构交叉编译（有 cmd/<svc> 入口的才编，tf-provider 跳过）。
+# 二进制名 = 服务目录名，同 Dockerfile.service 的 ./cmd/<SERVICE> 口径。
+.PHONY: services-build-multiarch
+services-build-multiarch:
+	@set -e; for arch in $(GOARCHES); do \
+		for d in services/*/; do \
+			svc=$$(basename "$$d"); \
+			[ -d "$$d/cmd/$$svc" ] || continue; \
+			echo "== build linux/$$arch ($$svc) =="; \
+			(cd "$$d" && CGO_ENABLED=0 GOOS=linux GOARCH=$$arch \
+				go build -trimpath -o "../../$(MULTIARCH_OUT)/linux-$$arch/$$svc" ./cmd/$$svc) || exit 1; \
+		done; \
+	done
+	@echo "✓ multiarch services build complete"
+
+# 多架构全量构建：主二进制 + 全部 services
+.PHONY: multiarch
+multiarch: build-multiarch services-build-multiarch
+	@echo "✓ multiarch build complete: $(MULTIARCH_OUT)/linux-{amd64,arm64}/"
+
+# 多架构产物校验：重新交叉编译并用 go version -m 核对 GOOS/GOARCH/CGO_ENABLED
+# （不依赖 file 命令，纯 go tool；用法与判据见 scripts/verify-multiarch.sh 头注释）
+.PHONY: verify-multiarch
+verify-multiarch:
+	@bash scripts/verify-multiarch.sh
+
 # TD-60 三域（task/device/auth）双轨一致性静态门禁：
 # 对比 internal/controlplane 与 services/*-svc 的路由/信封/状态词表；
 # 现有已知差异在 scripts/td60-consistency-baseline.json，新增 P0 时返回非 0。
@@ -130,6 +174,8 @@ help:
 	@echo "  make vet        - 运行 vet"
 	@echo "  make services-build - 构建 services/ 全部 18 个子模块"
 	@echo "  make services-test  - 测试 services/ 全部 18 个子模块"
+	@echo "  make multiarch  - A1 多架构构建：linux/amd64+arm64（主二进制+services，落 dist/multiarch/）"
+	@echo "  make verify-multiarch - 交叉编译并用 go version -m 校验多架构产物"
 	@echo "  make td60-consistency - TD-60 三域双轨一致性静态门禁（新增 P0 时失败）"
 	@echo "  make ci         - vet + test + build"
 	@echo "  make run        - 构建并启动控制面"

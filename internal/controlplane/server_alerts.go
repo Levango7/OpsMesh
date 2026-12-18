@@ -182,6 +182,11 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	if alerts == nil {
 		alerts = []*proto.Alert{}
 	}
+	// AI-02 候选降噪标注（接线边界：纯查询面标注）：aiops Enabled 时对返回
+	// 副本附加 aiops.ClusterAlerts 密度聚类 + SimilarDeduplicator 近似去重的
+	// 候选建议（aiCluster 字段，只增不改）；未启用时原样返回，响应逐字节不变。
+	// 不改变哪些告警被触发/抑制/推送——标注仅服务前端展示与人工降噪决策。
+	alerts = s.annotateAlertNoiseCandidates(r.Context(), alerts)
 	// 修复 3：分页（向后兼容：不传 page 返回全量）。
 	page, pageSize := paginate.ParsePagination(r.URL.Query())
 	if page == 0 {

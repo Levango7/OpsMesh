@@ -26,6 +26,10 @@ type AgentHandler struct {
 	orchestrator *Orchestrator
 	gateway      *gateway.Gateway
 	memory       *MemoryManager
+	// tools 工具注册表：/tools 清单与 implemented 标记必须来自它，而不是临时
+	// 新建——接线状态由装配方注入的 ToolDeps 决定，临时注册表会把已接线的
+	// 工具误报成未接线（或反之）。
+	tools *ToolRegistry
 	// Authorize 鉴权回调（由 controlplane 注入 subsystemAuthorize）：校验身份并核对
 	// 权限点，返回**已验签**的上下文。nil 时不启用鉴权（独立使用与单测的向后兼容路径）。
 	//
@@ -56,11 +60,16 @@ func identity(actx authctx.Context, bodyTenant, bodyUser string) (string, string
 }
 
 // NewAgentHandler 装配 Agent handler；identity 从请求头/已验签上下文取，不信自报字段。
-func NewAgentHandler(orch *Orchestrator, gw *gateway.Gateway, mem *MemoryManager) *AgentHandler {
+// tools 为 nil 时回退 DefaultToolRegistry（全部未接线），保持独立使用与单测兼容。
+func NewAgentHandler(orch *Orchestrator, gw *gateway.Gateway, mem *MemoryManager, tools *ToolRegistry) *AgentHandler {
+	if tools == nil {
+		tools = DefaultToolRegistry()
+	}
 	return &AgentHandler{
 		orchestrator: orch,
 		gateway:      gw,
 		memory:       mem,
+		tools:        tools,
 	}
 }
 
@@ -306,7 +315,7 @@ func (h *AgentHandler) HandleTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tools := DefaultToolRegistry().List()
+	tools := h.tools.List()
 	toolList := make([]map[string]interface{}, 0, len(tools))
 	for _, t := range tools {
 		implemented := IsToolWired(t)

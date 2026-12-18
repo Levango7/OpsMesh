@@ -381,6 +381,60 @@ func (s *Service) GetTaskStatus(ctx context.Context, req *taskv1.GetTaskStatusRe
 	}, nil
 }
 
+// ============================================================================
+// 死信队列（DLQ）—— TD-60 T-3：与 controlplane store 同语义的真实实现。
+// CancelTask 只是取消任务、不等于清除死信（CLAIMS/ADR 既有边界）；本组方法才是
+// retry（复位重入队）与 purge（删除任务行）的权威实现，供 HTTP 网关暴露。
+// ============================================================================
+
+// RetryDeadLetterTask 重新入队死信任务：DeadLetter=false、status=pending、retry_count=0、
+// 清除领取者。仅 DeadLetter=true 且 status=failed 且 tenant 匹配时生效；否则 ErrTaskNotFound
+// （与 controlplane HTTP 层 404 文案同语义——不泄露他租户死信是否存在）。
+func (s *Service) RetryDeadLetterTask(ctx context.Context, taskID, tenantID string) (*taskv1.Task, error) {
+	if taskID == "" {
+		return nil, ErrTaskInvalid
+	}
+	if !s.taskStore.RetryDeadLetterTask(taskID, tenantID) {
+		return nil, ErrTaskNotFound
+	}
+	mt := s.taskStore.GetTask(taskID)
+	s.emitAudit(ctx, tenantID, "", "retry_dead_letter", taskID, "dead letter requeued", events.LevelInfo, map[string]string{
+		"taskID": taskID,
+		"status": models.TaskStatusPending,
+	})
+	return taskToProto(mt), nil
+}
+
+// PurgeDeadLetterTask 移除（删除）死信任务行。tenant 校验同 RetryDeadLetterTask。
+func (s *Service) PurgeDeadLetterTask(ctx context.Context, taskID, tenantID string) error {
+	if taskID == "" {
+		return ErrTaskInvalid
+	}
+	if !s.taskStore.DeleteTask(taskID, tenantID) {
+		return ErrTaskNotFound
+	}
+	s.emitAudit(ctx, tenantID, "", "purge_dead_letter", taskID, "dead letter purged", events.LevelWarn, nil)
+	return nil
+}
+
+// ListDeadLetterTasks 列出死信任务（DeadLetter=true 且 status=failed，租户隔离）。
+// 经 status='failed' 过滤 + DeadLetter 位筛选实现，无需 store 新增列表方法
+// （limit<=0 表示不截断，与 ListTasks 既有契约一致）。
+func (s *Service) ListDeadLetterTasks(ctx context.Context, tenantID string, limit int) ([]*taskv1.Task, error) {
+	tasks, err := s.taskStore.ListTasks(tenantID, models.TaskStatusFailed, "", limit)
+	if err != nil {
+		return nil, fmt.Errorf("list dead letter tasks: %w", err)
+	}
+	out := make([]*taskv1.Task, 0, len(tasks))
+	for _, t := range tasks {
+		if !t.DeadLetter {
+			continue
+		}
+		out = append(out, taskToProto(t))
+	}
+	return out, nil
+}
+
 // CreateSchedule creates a new schedule.
 func (s *Service) CreateSchedule(ctx context.Context, req *taskv1.CreateScheduleRequest) (*taskv1.Schedule, error) {
 	if req.Schedule == nil {
@@ -942,4 +996,25 @@ func (s *Service) AdvanceCanary(ctx context.Context, canaryID, tenantID, userID 
 		}
 	}
 	return nil, ErrCanaryNoPendingPhase
+}
+
+// SetCanaryTrafficSplit 设置灰度流量分割百分比（TD-60 T-8：与 controlplane
+// handleCanaryTrafficSplit 同语义——写入 Percentage 并把 Strategy 归一为 percentage）。
+// percentage 范围（0-100）由 HTTP 层校验后传入；租户校验同 GetCanaryStatus。
+func (s *Service) SetCanaryTrafficSplit(ctx context.Context, canaryID, tenantID string, percentage int) (*models.CanaryRelease, error) {
+	if s.canaryStore == nil {
+		return nil, ErrCanaryStoreNotAvailable
+	}
+	canary := s.canaryStore.GetCanary(canaryID)
+	if canary == nil {
+		return nil, ErrCanaryNotFound
+	}
+	if tenantID != "" && canary.TenantID != tenantID {
+		return nil, ErrCanaryNotFound
+	}
+	canary.Percentage = percentage
+	canary.Strategy = "percentage"
+	s.canaryStore.UpdateCanary(canary)
+	s.emitAudit(ctx, tenantID, "", "canary_traffic_split", canaryID, fmt.Sprintf("percentage=%d", percentage), events.LevelInfo, nil)
+	return canary, nil
 }

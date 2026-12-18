@@ -15,6 +15,21 @@ type Entry struct {
 	Level     string    `json:"level"`  // info / warn / error
 	Source    string    `json:"source"` // agent / task / system
 	Message   string    `json:"message"`
+	// AITemplate 是 AI-10 候选日志模板标注（Drain3 模板归一，查询面只增字段）。
+	// 仅由 GET 查询路径在响应副本上填充；Append 写入路径强制清空（忽略客户端
+	// 自报值），store 落库对象不含该字段内容——存储行为与接线前一致。
+	// omitempty：未启用/未标注时响应逐字节与既有行为一致。
+	AITemplate *LogAITemplate `json:"aiTemplate,omitempty"`
+}
+
+// LogAITemplate 是 AI-10 候选日志模板标注。
+type LogAITemplate struct {
+	// TemplateID 模板 ID（模板文本 FNV-1a 64 位哈希，16 字符小写十六进制）。
+	TemplateID string `json:"templateID"`
+	// Template 模板文本，可变位置为 <*>（如 "User <*> login from <*>"）。
+	Template string `json:"template"`
+	// Count 截至该条解析时归入同模板簇的累计条数（查询窗口内的在线计数）。
+	Count int `json:"count"`
 }
 
 // Query 是日志检索条件。

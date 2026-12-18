@@ -42,13 +42,17 @@ const judgedSitesFloor = 0
 
 // scanSiteExemptions 登记「参数≥3 但不参与判定」的站点及理由。
 // 键是 "文件名:行号"。没有条目可留空——空表本身也是合法状态。
+// B1 2FA：users 新增 totp_secret/totp_pending_secret/totp_enabled 三列，全部
+// NOT NULL DEFAULT（”/0），存量库由 migration.go ensureColumn 幂等补齐——
+// 判定基线不变（users/roles/permissions/refresh_tokens/totp_challenges 均无
+// 「可空且无 DEFAULT」列）；Scan 目标 &u.TOTPSecret 等随行号漂移同步更新键。
 var scanSiteExemptions = map[string]string{
-	"mysql.go:281": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT）",
-	"mysql.go:317": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT）",
-	"mysql.go:493": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
-	"mysql.go:527": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
-	"mysql.go:645": "permissions 表无可空且无 DEFAULT 的列（description/perm_group 带 DEFAULT ''）",
-	"mysql.go:673": "refresh_tokens 表无可空且无 DEFAULT 的列（tenant_id/device_fp 带 DEFAULT ''）",
+	"mysql.go:293": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT；含 B1 TOTP 三列）",
+	"mysql.go:332": "users 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT；含 B1 TOTP 三列）",
+	"mysql.go:614": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
+	"mysql.go:648": "roles 表无可空且无 DEFAULT 的列（description 带 DEFAULT ''）",
+	"mysql.go:766": "permissions 表无可空且无 DEFAULT 的列（description/perm_group 带 DEFAULT ''）",
+	"mysql.go:794": "refresh_tokens 表无可空且无 DEFAULT 的列（tenant_id/device_fp 带 DEFAULT ''）",
 }
 
 // riskyNullableColumns 解析建表来源，得到 table → {可空且无 DEFAULT 的列}。

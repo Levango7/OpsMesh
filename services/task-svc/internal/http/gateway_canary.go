@@ -1,7 +1,10 @@
 // gateway_canary.go 实现 task-svc 灰度发布 HTTP API（对齐 controlplane server_batch.go L269-653）：
-//   - POST /api/v1/tasks/canary          灰度发布创建
-//   - GET  /api/v1/tasks/canary/{id}     灰度发布状态查询
+//   - POST /api/v1/tasks/canary               灰度发布创建
+//   - GET  /api/v1/tasks/canary/{id}          灰度发布状态查询
 //   - POST /api/v1/tasks/canary/{id}/advance  推进到下一阶段
+//   - POST/GET /api/v1/tasks/canary/{id}/traffic-split  流量分割（TD-60 T-8，对齐 canary_enhance.go）
+//   - GET  /api/v1/tasks/canary/{id}/metrics            灰度指标（TD-60 T-8，对齐 canary_enhance.go）
+//   - /api/v1/canary/{id}/...                 前端别名族（同上两个动作，TD-60 T-8）
 //
 // 设计原则：
 //   - 纯增量：新增 HTTP handler，不改 gateway.go（路由注册由 team leader 统一完成）
@@ -16,6 +19,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/service"
@@ -23,9 +27,14 @@ import (
 
 // RegisterCanaryRoutes 注册灰度发布路由到给定 mux。
 // 路由注册由 team leader 统一完成，此函数供 main 调用。
+//
+// TD-60 T-8（2026-12-17）：补齐 controlplane 已有的两个 canary 路径族——
+//   - /api/v1/tasks/canary/{id}/traffic-split、/{id}/metrics（任务域前缀）；
+//   - /api/v1/canary/{id}/...（前端 src/api/canary.js 走该前缀的别名族）。
 func (g *Gateway) RegisterCanaryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/tasks/canary", g.handleCanaryCreate)
 	mux.HandleFunc("/api/v1/tasks/canary/", g.handleCanaryRouting)
+	mux.HandleFunc("/api/v1/canary/", g.handleCanaryEnhanceRouting)
 }
 
 // ============================================================================
@@ -93,10 +102,12 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleCanaryRouting 路由分派 /api/v1/tasks/canary/{id}[/advance]。
+// handleCanaryRouting 路由分派 /api/v1/tasks/canary/{id}[/advance|/traffic-split|/metrics]。
 //
-// GET  /api/v1/tasks/canary/{id}         → handleCanaryStatus
-// POST /api/v1/tasks/canary/{id}/advance → handleCanaryAdvance
+// GET  /api/v1/tasks/canary/{id}              → handleCanaryStatus
+// POST /api/v1/tasks/canary/{id}/advance      → handleCanaryAdvance
+// POST /api/v1/tasks/canary/{id}/traffic-split → handleCanaryTrafficSplit（TD-60 T-8）
+// GET  /api/v1/tasks/canary/{id}/metrics       → handleCanaryMetrics（TD-60 T-8）
 func (g *Gateway) handleCanaryRouting(w http.ResponseWriter, r *http.Request) {
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/canary/")
 	if idAndRest == "" {
@@ -112,9 +123,127 @@ func (g *Gateway) handleCanaryRouting(w http.ResponseWriter, r *http.Request) {
 	switch parts[1] {
 	case "advance":
 		g.handleCanaryAdvance(w, r, id)
+	case "traffic-split":
+		g.handleCanaryTrafficSplit(w, r, id)
+	case "metrics":
+		g.handleCanaryMetrics(w, r, id)
 	default:
 		writeError(w, http.StatusNotFound, "not found")
 	}
+}
+
+// handleCanaryEnhanceRouting 路由分派 /api/v1/canary/{id}/{action}
+// （前端 src/api/canary.js 的 getTrafficSplit/setTrafficSplit/getCanaryMetrics 走该前缀；
+// 对齐 controlplane handleCanaryEnhance 的双前缀兼容语义）。
+func (g *Gateway) handleCanaryEnhanceRouting(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/canary/")
+	if rest == "" {
+		writeError(w, http.StatusBadRequest, "canary id required")
+		return
+	}
+	parts := strings.SplitN(rest, "/", 2)
+	id := parts[0]
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "canary id required")
+		return
+	}
+	if len(parts) == 1 {
+		writeError(w, http.StatusNotFound, "sub-action required (traffic-split or metrics)")
+		return
+	}
+	switch parts[1] {
+	case "traffic-split":
+		g.handleCanaryTrafficSplit(w, r, id)
+	case "metrics":
+		g.handleCanaryMetrics(w, r, id)
+	default:
+		writeError(w, http.StatusNotFound, "unknown sub-path: "+parts[1])
+	}
+}
+
+// ============================================================================
+// 灰度增强（TD-60 T-8）：traffic-split / metrics —— 对齐 controlplane canary_enhance.go
+// ============================================================================
+
+// handleCanaryTrafficSplit 处理 POST /api/v1/[tasks/]canary/{id}/traffic-split：
+// 设置流量分割百分比（请求体 {"percentage":30}，0-100）；GET 返回当前比例
+// （对齐 controlplane 审计整改批次24：前端 getTrafficSplit 用 GET，缺 GET 恒 405）。
+func (g *Gateway) handleCanaryTrafficSplit(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost && r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	// GET：返回当前比例（与 controlplane 同形：{canaryID, percentage}）。
+	if r.Method == http.MethodGet {
+		canary, err := g.svc.GetCanaryStatus(r.Context(), id, actx.TenantID)
+		if err != nil {
+			writeCanaryError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]interface{}{
+			"canaryID":   id,
+			"percentage": canary.Percentage,
+		})
+		return
+	}
+	var body struct {
+		Percentage int `json:"percentage"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if body.Percentage < 0 || body.Percentage > 100 {
+		writeError(w, http.StatusBadRequest, "percentage must be between 0 and 100")
+		return
+	}
+	if _, err := g.svc.SetCanaryTrafficSplit(r.Context(), id, actx.TenantID, body.Percentage); err != nil {
+		writeCanaryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"canaryID":   id,
+		"percentage": body.Percentage,
+		"updatedAt":  time.Now(),
+	})
+}
+
+// handleCanaryMetrics 处理 GET /api/v1/[tasks/]canary/{id}/metrics：灰度指标对比。
+//
+// 响应形状与 controlplane canary_enhance.go 同形（{canaryID,baseline,canary,
+// percentage,comparedAt,simulated,note}）。数据源差异如实标注：task-svc 无设备网络
+// 指标存储（QueryNetworkMetrics 在 controlplane store），baseline/canary 返回空对象并
+// 以 simulated:true + note 说明——与 controlplane「同一份租户级指标 + simulated 标记」
+// 同一诚实原则：灰度决策不建立在无差异的伪对比上，也绝不 404 断供前端。
+func (g *Gateway) handleCanaryMetrics(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	canary, err := g.svc.GetCanaryStatus(r.Context(), id, actx.TenantID)
+	if err != nil {
+		writeCanaryError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"canaryID":   id,
+		"baseline":   map[string]interface{}{},
+		"canary":     map[string]interface{}{},
+		"percentage": canary.Percentage,
+		"comparedAt": time.Now(),
+		"simulated":  true,
+		"note":       "task-svc 无设备指标数据源：baseline/canary 分组对比需接 controlplane 指标，暂返回空并以 simulated 标记",
+	})
 }
 
 // handleCanaryStatus 处理 GET /api/v1/tasks/canary/{id}：灰度发布状态。

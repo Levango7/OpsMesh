@@ -92,7 +92,9 @@ D0 为启动日；D1–D7 为 7 天 soak；D8 为评审闸门；D9–D13 为生�
 以下两项当前产品未导出，若不补齐则对应门禁无法计算：
 
 1. **Agent 回传 dropped/failed/accepted**：`ABACDecisionReporter.Stats()` 只在进程内，未暴露到日志或 `/metrics`。D0 前需增加**只读观测**（每 5 分钟一条结构化日志，字段 `accepted/failed/dropped/buffered`，或等价的 Prometheus 计数器）；不改回传语义。
+   > 2026-12-17 实现方式：`internal/agent/abac_decision_reporter.go` Start 循环新增 5 分钟周期结构化日志「ABAC 决策回传统计（只读观测）」（字段 `accepted/failed/dropped/buffered` + `lastFlushAt/lastError`，`abacDecisionStatsLogInterval`，约 :343）；另经 expvar 暴露快照 `agent_abac_decision_stats{accepted,dropped,failed,buffered}`（`NewABACDecisionReporter` :176 注册，`sync.Once` 同款 grpcclient `agent_grpc_conn_failures` 模式；agent 无 Prometheus registry，expvar `/debug/vars` 是既有暴露机制）。不改回传语义。
 2. **Bundle fetch 状态码**：当前无专用指标。用控制面访问日志按路径聚合即可；若网关日志不含状态码，需在反向代理层开启访问日志。
+   > 2026-12-17 实现方式：agent 侧 `internal/agent/abac_bundle_client.go` `fetch()` 各出口累计固定键计数（`request_error/network_error/status_200/304/401/403/503/other/rejected/updated`，`FetchStats()` :433；`rejected` 即「200 但内容未采纳」= §3.1 签名/解码/超限门禁），Start 循环每 5 分钟输出「ABAC 策略包拉取统计（只读观测）」结构化日志（约 :309）并经 expvar 暴露 `agent_abac_bundle_fetch_total`（:204）；控制面侧无需新增——`opsmesh_http_requests_total{path="/api/v1/agent/abac-bundle",status=…}` 已按状态码聚合该路径（`internal/controlplane/server_middleware.go` httpMetricsMiddleware + normalizePath，`server_lifecycle.go:523` 全路由包裹）。
 
 未完成上述任一前置项时：D0–D8 仍可执行（shadow），但 **D9 不得启动**；日报中对应格填 `N/A（观测缺口）` 并在 D8 评审记录为阻塞项。
 

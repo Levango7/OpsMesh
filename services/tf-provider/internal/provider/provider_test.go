@@ -33,6 +33,13 @@ func TestProvider_Schema(t *testing.T) {
 	if !p.Schema["token"].Sensitive {
 		t.Fatal("token should be sensitive")
 	}
+
+	if p.Schema["tenant_id"] == nil {
+		t.Fatal("tenant_id schema is missing")
+	}
+	if !p.Schema["tenant_id"].Optional {
+		t.Fatal("tenant_id should be optional")
+	}
 }
 
 func TestProvider_Resources(t *testing.T) {

@@ -377,6 +377,27 @@ const (
 	AlertStatusSilenced     = "silenced"     // 已静默（在静默截止前不再打扰）
 )
 
+// AlertAICluster AI-02 候选降噪标注（查询面只增不改字段）。
+//
+// 由控制面在 GET /api/v1/alerts 返回前、--aiops-enabled=true 时计算：
+// aiops.ClusterAlerts（DBSCAN 密度聚类）+ alertengine.SimilarDeduplicator
+// （相似度窗口去重）的产出，作为**候选建议**附在告警列表响应上。
+// 仅标注，不参与告警触发/抑制/通知的任何判定；AI 关闭时字段恒缺省
+// （omitempty，序列化逐字节不变）。
+type AlertAICluster struct {
+	// ClusterID 候选簇代表告警的 AlertID（自身为代表时等于自身 AlertID）。
+	ClusterID string `json:"clusterID"`
+	// IsRepresentative 本告警是否为该候选簇的代表（最早触发/严重度最高）。
+	IsRepresentative bool `json:"isRepresentative"`
+	// RelatedAlertIDs 同簇其余候选关联告警（不含自身）。
+	RelatedAlertIDs []string `json:"relatedAlertIDs,omitempty"`
+	// SimilarityScore 簇内平均两两相似度（[0,1]）。
+	SimilarityScore float64 `json:"similarityScore"`
+	// SimilarDuplicate SimilarDeduplicator 判为窗口内近似重复（先到者优先放行）。
+	// 仅候选标注，不影响通知去重（notify 侧指纹去重照旧独立工作）。
+	SimilarDuplicate bool `json:"similarDuplicate"`
+}
+
 // Alert 内核产出的告警事件（M7 监控告警，业务闭环最小数据源）。
 // 设备最近任务 failed 时由 store 产出，经总线可接告警系统。
 type Alert struct {
@@ -394,6 +415,9 @@ type Alert struct {
 	SilencedUntil  time.Time `json:"silencedUntil"`  // 静默截止时间
 	Comment        string    `json:"comment"`        // 处理备注
 	UpdatedAt      time.Time `json:"updatedAt"`      // 最近一次状态变更时间
+	// AICluster AI-02 候选降噪标注（见 AlertAICluster）。只增不改：仅在
+	// 查询面响应副本上填充，不落 store、不参与触发/通知判定；关闭时缺省。
+	AICluster *AlertAICluster `json:"aiCluster,omitempty"`
 }
 
 // CmdbAttr 一条扁平化的 CMDB 属性（agent→控制面增量上报）。

@@ -9,8 +9,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -82,7 +84,11 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/v1/devices/", s.handleDeviceRouting)            // 子路径：{id} DELETE 退役、{id}/provision
 	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)                     // GET 活跃告警（M7）
 	mux.HandleFunc("/api/v1/alerts/", s.handleAlertRouting)              // 子路径：{id}/ack、{id}/silence
-	mux.HandleFunc("/api/v1/events/stream", s.handleEventsStream)        // SSE 实时推送（替代 5s 轮询）
+	// AI-05 候选抑制规则（候选语义，不自动生效）：GET 列举 / POST 生成候选。
+	// 精确路径 + 子路径分开注册：Go 1.22 ServeMux 更具体者胜，不冲突。
+	mux.HandleFunc("/api/v1/alert-inhibit-candidates", s.handleInhibitCandidates)
+	mux.HandleFunc("/api/v1/alert-inhibit-candidates/generate", s.handleInhibitCandidateGenerate)
+	mux.HandleFunc("/api/v1/events/stream", s.handleEventsStream) // SSE 实时推送（替代 5s 轮询）
 	// TD-60 #4 方案 A：task-svc 归属侧权威后的服务间回灌入口。
 	// 不在 /api/v1/* 之下（不走用户 JWT/默认拒绝），鉴权由端点自身用服务令牌完成。
 	s.registerInternalIngest(mux)
@@ -206,6 +212,12 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/v1/auth/logout", s.handleAuthLogout)                  // 登出清 HttpOnly Cookie
 	mux.HandleFunc("/api/v1/auth/refresh", s.handleAuthRefresh)                // 双 Cookie：rt 静默换新 at+rt（旋转）
 	mux.HandleFunc("/api/v1/auth/change-password", s.handleAuthChangePassword) // 安全债：预置弱口令强制改密
+	// 2FA/TOTP（B1，opt-in）：实现权在 auth-svc；控制面只做转发（verify 走签发侧
+	// 挑战、管理面按名册转发）+ 2xx 审计。未配置对侧时如实 501（见 auth_totp.go）。
+	mux.HandleFunc("/api/v1/auth/2fa/verify", s.handleAuth2FAVerify)
+	mux.HandleFunc("/api/v1/auth/2fa/enroll", s.handleAuth2FAEnroll)
+	mux.HandleFunc("/api/v1/auth/2fa/activate", s.handleAuth2FAActivate)
+	mux.HandleFunc("/api/v1/auth/2fa/disable", s.handleAuth2FADisable)
 	mux.HandleFunc("/api/v1/users", s.handleUsers)
 	mux.HandleFunc("/api/v1/users/", s.handleUserRouting)
 	mux.HandleFunc("/api/v1/roles", s.handleRoles)
@@ -314,6 +326,9 @@ func (s *Server) Start() error {
 	s.registerAutomationRoutes(mux)
 	s.registerSchedulerExtRoutes(mux)
 	s.registerCapacityRoutes(mux)
+	// AI 候选建议只读查询面（AI-07/AI-11/AI-12）：aiops Enabled 才注册，
+	// 未启用时路由不存在（404），与既有行为零交集（见 ai_capacity_candidates.go）。
+	s.registerAICandidateRoutes(mux)
 	s.registerServiceMeshRoutes(mux)
 	s.registerHARoutes(mux)
 	s.registerObservabilityRoutes(mux)
@@ -701,6 +716,97 @@ func (s *Server) Start() error {
 	}
 }
 
+// taskSvcHTTPClient 代理模式 DLQ 转发用的 HTTP 客户端（task-svc REST 网关）。
+// 独立实例（不复用 http.DefaultClient）：超时收敛、避免全局状态被测试/其他域污染。
+var taskSvcHTTPClient = &http.Client{Timeout: 15 * time.Second}
+
+// taskSvcHTTPBase 解析 task-svc REST 网关地址：与 /api/v1/task-svc/* 聚合代理
+// （svcproxy.TaskExtras 的 task 域规则）同一后端——env TASK_SVC_URL 覆盖优先，
+// 缺省 http://127.0.0.1:8081。解析失败（非法地址）返回 nil，由调用方回 503。
+func taskSvcHTTPBase() *url.URL {
+	for i := range svcproxy.TaskExtras {
+		if svcproxy.TaskExtras[i].Domain == "task" {
+			return svcproxy.TaskExtras[i].UpstreamBase()
+		}
+	}
+	return nil
+}
+
+// forwardTaskSvcAction 把代理模式下的 DLQ 动作转发到 task-svc REST 网关
+// （TD-60 T-3：retry / dead-letter purge 已在 task-svc 真实接线，代理层转发该实现，
+// 不再显式 501——假成功与假失败都消除）。
+//
+// 身份注入与聚合代理（handleServiceProxy）同口径：鉴权已在 handleTaskProxy 前置完成，
+// 这里把已校验的租户上下文重注入 X-Tenant-ID 头（task-svc extractAuth 消费）。
+// 查询串原样透传（DLQ 列表的 page/pageSize/status 过滤）。
+//
+// 响应透传：task-svc 网关自身已做错误脱敏（writeServiceError 只回固定文案），
+// 状态码与 JSON 体逐字转发，不二次包装。task-svc 不可达/传输失败 ⇒ writeTaskSvcError
+// （502 通用文案），绝不假成功。
+func (s *Server) forwardTaskSvcAction(w http.ResponseWriter, r *http.Request, tenantID, method, upstreamPath string) {
+	base := taskSvcHTTPBase()
+	if base == nil {
+		paginate.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
+			"error": "task service url not configured (TASK_SVC_URL empty)",
+		})
+		return
+	}
+	target := base.String() + upstreamPath
+	req, err := http.NewRequestWithContext(r.Context(), method, target, nil)
+	if err != nil {
+		paginate.JSONError(w, http.StatusBadRequest, "invalid task service request")
+		return
+	}
+	if tenantID != "" {
+		req.Header.Set("X-Tenant-ID", tenantID)
+	}
+	resp, err := taskSvcHTTPClient.Do(req)
+	if err != nil {
+		writeTaskSvcError(w, err)
+		return
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		writeTaskSvcError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(body)
+}
+
+// parseTaskProxyPage 解析 handleTaskProxyRoot 的 page/pageSize（TD-60 T-5 任务列表分页）。
+//
+// 与本地 handleListTasks 同语义（server_tasks.go B1 行为）：
+//   - page/pageSize 存在但非整数 ⇒ invalid=true（调用方回 400 invalid page/pageSize）；
+//   - 仅 pageSize 存在（page 缺省）⇒ 不分页（active=false，裸数组——B1 保留行为）；
+//   - page 存在 ⇒ active=true：page<1 收敛为 1，pageSize 默认 20、>200 收敛 200，
+//     溢出防护走 paginate.ParsePagination 的 clampPage。
+func parseTaskProxyPage(q url.Values) (page, pageSize int, active, invalid bool) {
+	pageStr, sizeStr := q.Get("page"), q.Get("pageSize")
+	for _, v := range []string{pageStr, sizeStr} {
+		if v != "" {
+			if _, err := strconv.Atoi(v); err != nil {
+				return 0, 0, true, true
+			}
+		}
+	}
+	if pageStr == "" {
+		return 0, 0, false, false
+	}
+	page, pageSize = paginate.ParsePagination(q)
+	return page, pageSize, true, false
+}
+
+// rawQuerySuffix 把查询串拼到上游路径（空查询串返回空串，不追加 "?"）。
+func rawQuerySuffix(rawQuery string) string {
+	if rawQuery == "" {
+		return ""
+	}
+	return "?" + rawQuery
+}
+
 // registerTaskRoutes 注册任务域路由。
 //
 // 抽出独立方法的理由：Start() 内联注册无法在测试里复用（会真的起监听），
@@ -733,12 +839,12 @@ func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
 		taskSvcProxied = false
 	}
 	if taskSvcProxied {
-		mux.HandleFunc("/api/v1/tasks", s.handleTaskProxy)                           // TD-60 根路由代理：GET 列表 / POST 下发
-		mux.HandleFunc("/api/v1/tasks/", s.handleTaskProxy)                          // 子路径：{id}/cancel、{id}/result、{id}/approve、{id}/reject、{id}/retry、{id}/dead-letter
-		mux.HandleFunc("GET /api/v1/tasks/{id}", s.handleTaskProxy)                  // GET 任务详情（{id} 详情 + 详情外的子树兜底）
-		mux.HandleFunc("GET /api/v1/tasks/dead-letter", s.handleListDeadLetterTasks) // Wave 4-D DLQ 列表（字面量优先）
-		mux.HandleFunc("POST /api/v1/tasks/{id}/retry", s.handleTaskProxy)           // Wave 4-D DLQ 重试
-		mux.HandleFunc("DELETE /api/v1/tasks/{id}/dead-letter", s.handleTaskProxy)   // Wave 4-D DLQ 清除
+		mux.HandleFunc("/api/v1/tasks", s.handleTaskProxy)                         // TD-60 根路由代理：GET 列表 / POST 下发
+		mux.HandleFunc("/api/v1/tasks/", s.handleTaskProxy)                        // 子路径：{id}/cancel、{id}/result、{id}/approve、{id}/reject、{id}/retry、{id}/dead-letter
+		mux.HandleFunc("GET /api/v1/tasks/{id}", s.handleTaskProxy)                // GET 任务详情（{id} 详情 + 详情外的子树兜底）
+		mux.HandleFunc("GET /api/v1/tasks/dead-letter", s.handleTaskProxy)         // Wave 4-D DLQ 列表（T-3/TD-60：切流后转发 task-svc，不再读本地 store）
+		mux.HandleFunc("POST /api/v1/tasks/{id}/retry", s.handleTaskProxy)         // Wave 4-D DLQ 重试（T-3/TD-60：转发 task-svc 真实实现）
+		mux.HandleFunc("DELETE /api/v1/tasks/{id}/dead-letter", s.handleTaskProxy) // Wave 4-D DLQ 清除（T-3/TD-60：转发 task-svc 真实实现）
 		return
 	}
 	mux.HandleFunc("/api/v1/tasks", s.handleListTasks)
@@ -890,6 +996,14 @@ func (s *Server) handleTaskProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// T-3/TD-60：DLQ 列表切流后归属 task-svc（同 retry/purge 一批）。
+	// 代理模式下若仍读本地 store，DLQ 页面会显示切流前的陈旧死信（本地任务已停写）。
+	// 查询串（page/pageSize/tenantID）原样透传——task-svc 侧同形分页信封见其 gateway.go。
+	if r.URL.Path == "/api/v1/tasks/dead-letter" && r.Method == http.MethodGet {
+		s.forwardTaskSvcAction(w, r, tenantID, http.MethodGet, "/api/v1/tasks/dead-letter"+rawQuerySuffix(r.URL.RawQuery))
+		return
+	}
+
 	// 检查 taskServiceClient 是否可用
 	if s.taskServiceClient == nil {
 		paginate.WriteJSON(w, http.StatusServiceUnavailable, map[string]string{
@@ -1019,14 +1133,12 @@ func (s *Server) handleTaskProxy(w http.ResponseWriter, r *http.Request) {
 			s.writeTaskResponse(w, resp)
 			return
 		case "retry":
-			// 审计整改批次1：原实现只 CancelTask 后返回 200 "task cancelled for retry"，
-			// 但并没有重新创建任务 ⇒ 假成功。真正的重试需以原任务参数重建（且要处理
-			// claim_epoch/审批等语义），未接线前显式 501。
-			paginate.WriteJSON(w, http.StatusNotImplemented, map[string]interface{}{
-				"code":   "ERR_NOT_IMPLEMENTED",
-				"error":  "任务重试尚未接线：需要按原任务参数重建（当前仅支持死信队列的 retry 语义）",
-				"taskID": id,
-			})
+			// T-3/TD-60（2026-12-17）：task-svc 已补 DLQ retry 真实实现
+			//（POST /api/v1/tasks/{id}/retry → service 层按本地同语义复位死信：
+			// DeadLetter=false、status=pending、retry_count=0、清除领取者），
+			// 代理模式转发该实现，撤掉原显式 501（假失败）。
+			// 注：本地路径（总闸关闭）仍是 store.RetryDeadLetterTask，两侧语义一致。
+			s.forwardTaskSvcAction(w, r, tenantID, http.MethodPost, "/api/v1/tasks/"+id+"/retry")
 			return
 		default:
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
@@ -1035,13 +1147,12 @@ func (s *Server) handleTaskProxy(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodDelete:
 		if subPath == "dead-letter" {
-			// 审计整改批次24：代理路径不再假成功——task-svc 无 purge 接口，
-			// CancelTask 只是取消任务，不等于清除死信。显式 501 让调用方走本地路径。
-			paginate.WriteJSON(w, http.StatusNotImplemented, map[string]interface{}{
-				"code":   "ERR_NOT_IMPLEMENTED",
-				"error":  "代理模式下死信清除需走本地 controlplane（task-svc 无 purge 接口）",
-				"taskID": id,
-			})
+			// T-3/TD-60（2026-12-17）：task-svc 已补 DLQ purge 真实实现
+			//（DELETE /api/v1/tasks/{id}/dead-letter → service 层按本地同语义删除任务行，
+			// 租户校验同 store.DeleteTask），代理模式转发该实现，撤掉原显式 501。
+			// CancelTask≠清除死信的语义边界不变：这里转发的是 task-svc 的 purge，
+			// 不是 CancelTask。
+			s.forwardTaskSvcAction(w, r, tenantID, http.MethodDelete, "/api/v1/tasks/"+id+"/dead-letter")
 			return
 		}
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
@@ -1054,6 +1165,8 @@ func (s *Server) handleTaskProxy(w http.ResponseWriter, r *http.Request) {
 // handleTaskProxyRoot 代理 /api/v1/tasks 根路由到 task-svc（TD-60 根路由切流）。
 //   - GET  ⇒ task-svc ListTasks：返回 JSON 数组（与本地 GET /api/v1/tasks 契约一致，
 //     status 透传 raw——域状态机 done 不映射 completed，调用方轮询 expect 'done'）。
+//     T-5/TD-60：page/pageSize 存在时改回 {data,total,page,pageSize,hasMore} 分页信封
+//     （与本地 handleListTasks 同形），page 缺省保持裸数组。
 //   - POST ⇒ task-svc CreateTask：下发任务（与本地 POST /api/v1/tasks 契约一致：agentID+command 必填，201）。
 //
 // 存根/未装配 ⇒ 503（writeTaskSvcError / nil 防御），绝不假成功。
@@ -1067,6 +1180,13 @@ func (s *Server) handleTaskProxyRoot(w http.ResponseWriter, r *http.Request, ctx
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
+		// T-5/TD-60：page/pageSize 存在时返回 {data,total,page,pageSize,hasMore} 分页信封，
+		// 与本地 handleListTasks 同形；page 缺省保持裸数组（向后兼容）。参数非整数 ⇒ 400。
+		page, pageSize, pageActive, pageInvalid := parseTaskProxyPage(q)
+		if pageInvalid {
+			paginate.JSONError(w, http.StatusBadRequest, "invalid page/pageSize")
+			return
+		}
 		resp, err := s.taskServiceClient.ListTasks(ctx, &taskv1.ListTasksRequest{
 			TenantId: tenantID,
 			Status:   q.Get("status"),
@@ -1084,6 +1204,16 @@ func (s *Server) handleTaskProxyRoot(w http.ResponseWriter, r *http.Request, ctx
 				continue
 			}
 			out = append(out, taskToAPIMap(t, false))
+		}
+		if pageActive {
+			// task-svc ListTasks 无 offset（proto 仅 limit）：上游取前 2000 条后在代理侧
+			// 按 page/pageSize 切片——与本地 handleListTasks「全量取回再切」同口径，
+			// 越界页返回空切片、hasMore=false（PaginateSlice 契约）。
+			data, hasMore := paginate.PaginateSlice(out, page, pageSize)
+			paginate.WriteJSON(w, http.StatusOK, paginate.PaginateResult{
+				Data: data, Total: len(out), Page: page, PageSize: pageSize, HasMore: hasMore,
+			})
+			return
 		}
 		if len(out) >= 2000 {
 			w.Header().Set("X-Truncated", "true")

@@ -1,6 +1,7 @@
 // gateway_batch.go 实现 task-svc 的批量运维 HTTP API（对齐 controlplane M5 batch-exec）：
-//   - POST /api/v1/tasks/batch-exec   批量执行（多设备 + 同一任务）
-//   - GET  /api/v1/tasks/batch/{id}   批量任务状态查询
+//   - POST /api/v1/tasks/batch       批量下发（多 agent 同一任务模板，T-7 补齐）
+//   - POST /api/v1/tasks/batch-exec  批量执行（多设备 + 同一任务）
+//   - GET  /api/v1/tasks/batch/{id}  批量任务状态查询
 //
 // 与 controlplane server_batch.go handleBatchExec/handleBatchStatus 的对齐关系：
 //   - 请求/响应 JSON 契约一致（camelCase 字段名）
@@ -244,19 +245,109 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 }
 
 // batchOverallStatus 由计数推导批次级状态（供 UI 的 status 位）。
-// 全部完成 ⇒ succeeded/failed；有在进行中 ⇒ running；全未完成 ⇒ pending。
+//
+// TD-60 T-4（2026-12-17）词表统一：与 controlplane server_batch.go 的
+// batchAggregateStatus 逐字同语义——
+//
+//	全部任务项进入终态且无失败 ⇒ completed；全部终态且全部失败 ⇒ failed；
+//	全部终态且混合 ⇒ partial；仍有未终态任务项（含 total=0）⇒ running。
+//
+// 旧词表（全成功=succeeded、全未完成=pending）废弃：前端 BatchView.vue 的
+// status-badge 只认 completed/failed/pending/running（succeeded 无样式位），
+// 且 controlplane 对外契约即 completed/partial/failed/running。该值是 HTTP 聚合
+// 推导值、不落库——models.BatchStatus* 持久化常量不动，存量数据语义不变。
 func batchOverallStatus(total, succeeded, failed int) string {
-	done := succeeded + failed
-	if done == 0 {
-		return "pending"
+	if total <= 0 || succeeded+failed < total {
+		return "running"
 	}
-	if done >= total {
-		if failed > 0 {
-			return "failed"
+	switch {
+	case failed == 0:
+		return "completed"
+	case succeeded == 0:
+		return "failed"
+	default:
+		return "partial"
+	}
+}
+
+// handleBatchCreateTasks 处理 POST /api/v1/tasks/batch：向多台 agent 批量下发同一任务模板
+// （TD-60 T-7：补齐与 controlplane server_tasks.go handleBatchCreateTasks 的双轨差异）。
+// 请求体：{ "targets":["a1","a2"], "type","command","content","path","schedule","approvalRequired" }
+// 响应：201 { "count": n, "created": [taskID...], "errors": [{"target","error"}...] }，
+// 键名与 controlplane 逐字一致（docs/api-reference.md 任务族既有文档面不变）。
+//
+// 与 controlplane 的差异（同 handleBatchExec 的网关层约束）：
+//   - task-svc 不管理 agent，省略 lookupAgent 检查，直接为每个 target 创建任务；
+//     逐台失败经 errors 数组如实返回（不中断整批）；
+//   - service 层 CreateTask 已内置 ValidateCommand（等价 controlplane 循环外校验）；
+//   - 无审计/事件总线/SSE（与 batch-exec 同口径）。
+//
+// 非 POST 方法 → 405（controlplane 的 GET 分支同形：handler 内 405）。
+func (g *Gateway) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	var body struct {
+		Targets          []string `json:"targets"`
+		Type             string   `json:"type"`
+		Command          string   `json:"command"`
+		Content          string   `json:"content"`
+		Path             string   `json:"path"`
+		Schedule         string   `json:"schedule"`
+		ApprovalRequired bool     `json:"approvalRequired"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if len(body.Targets) == 0 {
+		writeError(w, http.StatusBadRequest, "targets is required (non-empty)")
+		return
+	}
+	if body.Command == "" {
+		writeError(w, http.StatusBadRequest, "command is required")
+		return
+	}
+	if body.Type == "" {
+		body.Type = "shell"
+	}
+	tenant := actx.TenantID
+	created := make([]string, 0, len(body.Targets))
+	type fail struct {
+		Target string `json:"target"`
+		Error  string `json:"error"`
+	}
+	fails := make([]fail, 0)
+	for _, tid := range body.Targets {
+		task := &taskv1.Task{
+			AgentId:          tid,
+			TenantId:         tenant,
+			Type:             body.Type,
+			Command:          body.Command,
+			Content:          body.Content,
+			Path:             body.Path,
+			Schedule:         body.Schedule,
+			ApprovalRequired: body.ApprovalRequired,
 		}
-		return "succeeded"
+		resp, createErr := g.svc.CreateTask(r.Context(), &taskv1.CreateTaskRequest{Task: task})
+		if createErr != nil {
+			// 与 controlplane 同口径：没落库的目标进 errors，不进 created。
+			fails = append(fails, fail{Target: tid, Error: "create task failed: " + createErr.Error()})
+			continue
+		}
+		created = append(created, resp.TaskId)
 	}
-	return "running"
+	writeJSON(w, http.StatusCreated, map[string]interface{}{
+		"count":   len(created),
+		"created": created,
+		"errors":  fails,
+	})
 }
 
 // handleBatchRouting 路由分派 /api/v1/tasks/batch/{id}。
@@ -284,6 +375,7 @@ func (g *Gateway) handleBatchRouting(w http.ResponseWriter, r *http.Request) {
 //
 // 由 main 在 RegisterRoutes 之外单独调用（或由 team leader 统一编排）。
 func (g *Gateway) RegisterBatchRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/tasks/batch", g.handleBatchCreateTasks)
 	mux.HandleFunc("/api/v1/tasks/batch-exec", g.handleBatchExec)
 	mux.HandleFunc("/api/v1/tasks/batch/", g.handleBatchRouting)
 }

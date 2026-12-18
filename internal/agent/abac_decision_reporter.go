@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"expvar"
 	"fmt"
 	"io"
 	"net/http"
@@ -52,7 +53,15 @@ const (
 	// 决策模式取值（与 contract mode 字段一致）。
 	abacDecisionModeDevice        = "device"
 	abacDecisionModeDeviceOffline = "device-offline"
+
+	// abacDecisionStatsLogInterval 只读观测统计日志的输出周期
+	// （M4 soak §3.2 前置 1：每 5 分钟一条 accepted/failed/dropped/buffered）。
+	abacDecisionStatsLogInterval = 5 * time.Minute
 )
+
+// abacDecisionExpvarOnce 保护 expvar 全局注册表只注册一次（多次
+// NewABACDecisionReporter 不 panic；模式同 grpcclient.go 的 expvarOnce）。
+var abacDecisionExpvarOnce sync.Once
 
 // ABACDecisionRecord 是一条待回传的本地 ABAC 决策审计记录。
 type ABACDecisionRecord struct {
@@ -116,6 +125,8 @@ type ABACDecisionReporter struct {
 	http     *http.Client
 	now      func() time.Time
 	interval time.Duration
+	// statsLogInterval 只读观测统计日志的周期（Start 循环使用；0 时取默认 5 分钟）。
+	statsLogInterval time.Duration
 	// retryBackoffs 5xx/网络失败的重试等待序列（长度即最大重试次数）。
 	retryBackoffs []time.Duration
 
@@ -147,16 +158,31 @@ func NewABACDecisionReporter(cfg *config.Config, agentID, secret, controlURL str
 		logger = logxABACBundleLogger{}
 	}
 	r := &ABACDecisionReporter{
-		enabled:       cfg != nil && cfg.ABACBundleEnabled,
-		agentID:       strings.TrimSpace(agentID),
-		secret:        secret,
-		baseURL:       normalizeABACBundleBaseURL(controlURL),
-		log:           logger,
-		http:          &http.Client{},
-		now:           time.Now,
-		interval:      abacDecisionFlushInterval,
-		retryBackoffs: []time.Duration{time.Second, 2 * time.Second},
+		enabled:          cfg != nil && cfg.ABACBundleEnabled,
+		agentID:          strings.TrimSpace(agentID),
+		secret:           secret,
+		baseURL:          normalizeABACBundleBaseURL(controlURL),
+		log:              logger,
+		http:             &http.Client{},
+		now:              time.Now,
+		interval:         abacDecisionFlushInterval,
+		statsLogInterval: abacDecisionStatsLogInterval,
+		retryBackoffs:    []time.Duration{time.Second, 2 * time.Second},
 	}
+	// M4 soak §3.2 前置 1：Stats 快照经 expvar（/debug/vars）暴露，只读观测。
+	// Once 模式与 grpcclient 一致：expvar 包级注册表同名重复注册会 panic，
+	// 测试多实例时闭包捕获首个实例（生产进程单实例，无影响）。
+	abacDecisionExpvarOnce.Do(func() {
+		expvar.Publish("agent_abac_decision_stats", expvar.Func(func() any {
+			s := r.Stats()
+			return map[string]int64{
+				"accepted": s.Accepted,
+				"dropped":  s.Dropped,
+				"failed":   s.Failed,
+				"buffered": int64(s.Buffered),
+			}
+		}))
+	})
 	return r
 }
 
@@ -293,6 +319,12 @@ func (r *ABACDecisionReporter) Start(ctx context.Context) {
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
+	statsInterval := r.statsLogInterval
+	if statsInterval <= 0 {
+		statsInterval = abacDecisionStatsLogInterval
+	}
+	statsTicker := time.NewTicker(statsInterval)
+	defer statsTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -303,8 +335,29 @@ func (r *ABACDecisionReporter) Start(ctx context.Context) {
 			}
 			// Flush 内部已按状态码记录告警/重试；这里不再重复刷日志。
 			_ = r.Flush(ctx)
+		case <-statsTicker.C:
+			// M4 soak §3.2 前置 1：Stats() 原先只在进程内，这里每 5 分钟输出一条
+			// 结构化日志把它导出成只读观测面（字段与 Stats 快照一致；空转/空闲也输出，
+			// 便于日报区分「无决策量」与「观测缺口」）。不触碰回传语义。
+			s := r.Stats()
+			r.log.Info(ctx, "ABAC 决策回传统计（只读观测）",
+				"agentID", r.agentID,
+				"accepted", s.Accepted,
+				"failed", s.Failed,
+				"dropped", s.Dropped,
+				"buffered", s.Buffered,
+				"lastFlushAt", formatABACFlushTime(s.LastFlushAt),
+				"lastError", s.LastError)
 		}
 	}
+}
+
+// formatABACFlushTime 把最近一次实际回传时间格式化为 RFC3339（零值输出空串，便于看板识别「从未回传」）。
+func formatABACFlushTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
 }
 
 // Flush 将当前缓冲区快照（最多 500 条）签名回传。

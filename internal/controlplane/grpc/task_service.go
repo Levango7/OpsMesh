@@ -175,7 +175,11 @@ func (s *TaskServiceImpl) ReportResult(ctx context.Context, req *taskv1.ReportRe
 		if err := s.Agent.verifyAgentSignature(ctx, r.AgentId, req); err != nil {
 			return nil, err
 		}
-		s.Agent.recordResult(ctx, protoFromResult(r))
+		// recordResult 现携带错误返回（TD-60 agent 切流：TaskRPC 开启时结果代理到
+		// task-svc，失败须透传；未开启时恒为 nil，内嵌路径行为不变）。
+		if err := s.Agent.recordResult(ctx, protoFromResult(r)); err != nil {
+			return nil, err
+		}
 	} else {
 		s.Store.SubmitResult(protoFromResult(r))
 	}

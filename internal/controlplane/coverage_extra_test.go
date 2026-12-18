@@ -33,10 +33,14 @@ import (
 	grpcserver "github.com/Levango7/OpsMesh/internal/controlplane/grpc"
 
 	appsv1 "k8s.io/api/apps/v1"
+	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	intstr "k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -586,11 +590,65 @@ func TestHandleRollbackDeployment_TargetRSNotFound(t *testing.T) {
 	}
 }
 
-// TestHandleScaleDeployment_Happy 验证扩缩容 happy path。
-// fake clientset 的 GetScale 会 panic（尝试把 Deployment 转为 Scale），
-// 与现有 TestK8sScaleDeployment_Happy 一致跳过；错误路径已由 NoAuth/BadJSON 覆盖。
+// TestHandleScaleDeployment_Happy 验证扩缩容 happy path：GetScale→UpdateScale 后返回更新后的副本数。
+//
+// 注：fake clientset 的 GetScale/UpdateScale 默认 reaction 会把存储的 *Deployment 误转为
+// *autoscalingv1.Scale 触发 panic，故沿用 internal/k8s/client_extra_test.go 的既有
+// PrependReactor 模式拦截 scale 子资源，模拟 Scale 读取与更新行为（错误路径已由 NoAuth/BadJSON 覆盖）。
 func TestHandleScaleDeployment_Happy(t *testing.T) {
-	t.Skip("fake clientset GetScale panics on Deployment->Scale conversion")
+	s := newK8sManageAuthTestServer()
+	auth := loginAsAdmin(t, s)
+
+	cs := fake.NewSimpleClientset(&appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "scale-dep", Namespace: "default"},
+		Spec:       appsv1.DeploymentSpec{Replicas: int32Ptr(1)},
+	})
+	cs.PrependReactor("get", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "scale" {
+			return false, nil, nil
+		}
+		return true, &autoscalingv1.Scale{
+			ObjectMeta: metav1.ObjectMeta{Name: "scale-dep", Namespace: "default"},
+			Spec:       autoscalingv1.ScaleSpec{Replicas: 1},
+		}, nil
+	})
+	cs.PrependReactor("update", "deployments", func(action clienttesting.Action) (bool, runtime.Object, error) {
+		if action.GetSubresource() != "scale" {
+			return false, nil, nil
+		}
+		ua, ok := action.(clienttesting.UpdateAction)
+		if !ok {
+			return false, nil, nil
+		}
+		scale, ok := ua.GetObject().(*autoscalingv1.Scale)
+		if !ok {
+			return false, nil, nil
+		}
+		return true, scale.DeepCopy(), nil
+	})
+	client := &k8s.K8sClient{Name: "fake", Clientset: cs}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/k8s/clusters/c1/deployments/default/scale-dep/scale", strings.NewReader(`{"replicas": 3}`))
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("X-Tenant-ID", "default")
+	rec := httptest.NewRecorder()
+	s.handleScaleDeployment(rec, req, client, "default", "scale-dep")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status=%d, want 200, body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		Name     string `json:"name"`
+		Replicas int32  `json:"replicas"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if resp.Name != "scale-dep" {
+		t.Fatalf("name=%q, want scale-dep", resp.Name)
+	}
+	if resp.Replicas != 3 {
+		t.Fatalf("replicas=%d, want 3", resp.Replicas)
+	}
 }
 
 // TestHandleListNodes_WithData 验证带数据的节点列表。

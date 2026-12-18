@@ -22,6 +22,9 @@ const msgAppendUnsupported = "log backend does not accept writes: " +
 // Handler 是 M6 日志检索的 HTTP 处理器。
 type Handler struct {
 	ls LogStore
+	// aiopsEnabled 是 AI-10 候选模板标注开关（OPSMESH_AIOPS_ENABLED，由
+	// controlplane 构造时经 SetAIOpsEnabled 注入；缺省 false，见 ai_candidates.go）。
+	aiopsEnabled bool
 	// Authorize 鉴权回调（由 controlplane 注入）：校验租户上下文 + 所需权限。
 	// perm 为当前请求所需权限（如 "log:read"）；未认证/无权限时须已写入响应并返回 ok=false。
 	// nil 时不启用鉴权（向后兼容独立使用/测试场景）。
@@ -122,6 +125,9 @@ func (h *Handler) handleLogs(w http.ResponseWriter, r *http.Request) {
 			writeInternalError(w, "Query", err)
 			return
 		}
+		// AI-10 候选模板标注（查询面只增；未启用时原样返回，响应逐字节不变）。
+		// 不改变检索命中与返回条数——仅服务前端聚合展示。
+		entries = h.annotateLogAICandidates(entries)
 		if entries == nil {
 			entries = []Entry{}
 		}
@@ -135,6 +141,9 @@ func (h *Handler) handleLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		// 强制租户隔离：忽略客户端自报的 tenant_id，以网关注入为准（等保三级）。
 		e.TenantID = actx.TenantID
+		// AI-10 候选标注属查询面产物：忽略客户端自报的 aiTemplate，
+		// 落库对象不含候选字段内容（存储行为与接线前一致）。
+		e.AITemplate = nil
 		if e.Timestamp.IsZero() {
 			e.Timestamp = time.Now()
 		}

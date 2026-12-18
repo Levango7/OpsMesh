@@ -41,7 +41,8 @@ type Gateway struct {
 	// 由 main 通过 SetAgentBinDir 注入；测试可省略走默认回退。
 	agentBinDir string
 	// metricsStore 是可选注入的设备监控指标存储（P0 端点补齐）。
-	// 未注入时 GET /api/v1/devices/{id}/metrics 返回空数组不报错（降级安全）。
+	// 未注入时 GET /api/v1/devices/{id}/metrics 按「无数据」返回 404（TD-60 D-8，
+	// 与 controlplane 404 语义对齐，不再降级返回 200+空）。
 	metricsStore store.MetricsStore
 	// taskResultFetcher 是可选注入的任务/结果获取接口（P0 端点补齐）。
 	// 未注入时 GET /api/v1/devices/{id} 聚合响应的 tasks/results 为空数组（降级安全）。
@@ -63,7 +64,7 @@ func (g *Gateway) SetAgentBinDir(dir string) {
 }
 
 // SetMetricsStore 注入设备监控指标存储（可选；main 启动时调用，测试可省略）。
-// 未注入时 GET /api/v1/devices/{id}/metrics 返回空数组不报错（降级安全）。
+// 未注入时 GET /api/v1/devices/{id}/metrics 按「无数据」返回 404（TD-60 D-8 对齐）。
 func (g *Gateway) SetMetricsStore(ms store.MetricsStore) {
 	g.metricsStore = ms
 }
@@ -121,12 +122,18 @@ func (g *Gateway) handleDevices(w http.ResponseWriter, r *http.Request) {
 		// （两者都表示设备分组/网段归属，device-svc 用 Group 命名，controlplane 用 segment 命名）。
 		// 此处用 Group 作分桶键对齐 controlplane 的 map[segment][]Device 响应格式。
 		// Group 为空的设备归入 "" 桶，与 controlplane snap 的空 segment 行为一致。
-		snap := make(map[string][]*models.Device, len(devs))
+		// TD-60 D-1：列表项从内部 models.Device 直接序列化改为对外契约 DTO
+		// models.DeviceInfo（字段名与 internal/proto.DeviceInfo 逐字一致，
+		// deviceID/segment/state/taskState/managed/lastResult/...），
+		// 消除切流后前端按 DeviceInfo 消费键读列表直接空白的 P0
+		// （docs/td60-consistency-2026-11-17.md §6.1；字段映射与遗留差异
+		// 见 models.DeviceInfoFromModel 注释）。
+		snap := make(map[string][]*models.DeviceInfo, len(devs))
 		for _, d := range devs {
 			if d == nil { // ListDevices 返回 []*Device（指针切片），防御 nil 元素
 				continue
 			}
-			snap[d.Group] = append(snap[d.Group], d)
+			snap[d.Group] = append(snap[d.Group], models.DeviceInfoFromModel(d))
 		}
 		writeJSON(w, http.StatusOK, snap)
 	case http.MethodPost:
@@ -182,6 +189,13 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		id := strings.TrimSuffix(rest, "/metrics")
 		g.handleDeviceMetrics(w, r, id)
 		return
+	case strings.HasSuffix(rest, "/system") && r.Method == http.MethodGet:
+		// TD-60 D-3：补齐 GET /api/v1/devices/{id}/system（系统清单：用户/组/防火墙）。
+		// 本路由在 RegisterRoutes 内已包 auth（业务面），探针路由（/health /ready）
+		// 不受影响（它们注册在 mux 外层，不走本分派）。
+		id := strings.TrimSuffix(rest, "/system")
+		g.handleDeviceSystemInfo(w, r, id)
+		return
 	}
 	if rest == "" || strings.Contains(rest, "/") {
 		writeError(w, http.StatusNotFound, "not found")
@@ -191,6 +205,10 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		// 聚合响应：{device, tasks, results}（与 controlplane handleDeviceDetail 对齐）。
 		// tasks/results 通过可选注入的 TaskResultFetcher 获取；未注入时降级为空数组。
+		// TD-60 D-2：device 对象从内部 models.Device 直接序列化改为对外契约 DTO
+		// models.DeviceInfo（与 controlplane domain.Device 字段名逐字一致：
+		// deviceID/state/taskState/segment/managed/...），消除详情页设备元信息
+		// 空白的 P0（docs/td60-consistency-2026-11-17.md §6.2）。
 		d := g.devices.Device(rest)
 		if d == nil {
 			writeError(w, http.StatusNotFound, "device not found")
@@ -198,7 +216,7 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		}
 		tasks, results := g.fetchTasksAndResults(d.AgentID, d.TenantID)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"device":  d,
+			"device":  models.DeviceInfoFromModel(d),
 			"tasks":   tasks,
 			"results": results,
 		})
@@ -220,7 +238,8 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "device not found")
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"status": "retired"})
+		// TD-60 D-7：补 deviceID，与 controlplane server_devices.go 退役响应逐字一致。
+		writeJSON(w, http.StatusOK, map[string]string{"status": "retired", "deviceID": rest})
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -281,9 +300,10 @@ func (g *Gateway) handleDeviceProvision(w http.ResponseWriter, r *http.Request, 
 //   - 不带 range 参数：返回最新值；
 //   - ?range=2h：返回历史时序数据（支持 15m/1h/2h/6h/24h）。
 //
-// 降级安全（与 controlplane 404 语义不同）：
-//   - MetricsStore 未注入 → 返回空数组（device-svc 薄客户端，无数据是正常状态）；
-//   - MetricsStore 注入但无数据 → 返回空数组（agent 未上报过指标）。
+// 无数据语义（TD-60 D-8，与 controlplane device_metrics.go 逐字对齐，写进契约）：
+//   - MetricsStore 未注入 / 最新值无数据 → 404 "no metrics yet (agent may not have reported)"；
+//   - range 模式无样本 → 404 "no metrics history in range <r> (agent may not have reported or history expired)"；
+//   - 非法 range → 400。不再返回 200+空 的降级形态（假成功会掩盖 agent 未上报）。
 //
 // 租户隔离：先校验设备存在 + 租户归属，避免泄露他租户设备指标。
 func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id string) {
@@ -299,20 +319,9 @@ func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id
 	}
 	rangeStr := strings.TrimSpace(r.URL.Query().Get("range"))
 
-	// 未注入 MetricsStore：降级返回空数组（不报错）。
+	// 未注入 MetricsStore：按「无数据」处理（404，与 controlplane 同语义）。
 	if g.metricsStore == nil {
-		if rangeStr == "" {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"deviceID": id,
-				"metrics":  nil,
-			})
-		} else {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"deviceID": id,
-				"range":    rangeStr,
-				"samples":  []any{},
-			})
-		}
+		writeError(w, http.StatusNotFound, "no metrics yet (agent may not have reported)")
 		return
 	}
 
@@ -320,11 +329,7 @@ func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id
 		// 最新值模式。
 		latest := g.metricsStore.DeviceMetrics(id)
 		if latest == nil {
-			// 无数据：返回空 metrics 字段（降级，不报 404）。
-			writeJSON(w, http.StatusOK, map[string]any{
-				"deviceID": id,
-				"metrics":  nil,
-			})
+			writeError(w, http.StatusNotFound, "no metrics yet (agent may not have reported)")
 			return
 		}
 		writeJSON(w, http.StatusOK, latest)
@@ -338,14 +343,74 @@ func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	samples := g.metricsStore.DeviceMetricsHistory(id, since)
-	if samples == nil {
-		samples = []any{} // 空数组而非 null，便于前端统一处理
+	if len(samples) == 0 {
+		writeError(w, http.StatusNotFound, "no metrics history in range "+rangeStr+" (agent may not have reported or history expired)")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"deviceID": id,
 		"range":    rangeStr,
 		"samples":  samples,
 	})
+}
+
+// handleDeviceSystemInfo 处理 GET /api/v1/devices/{id}/system：返回结构化系统清单（TD-60 D-3）。
+//
+// 语义与 controlplane system_ops.go handleDeviceSystemInfo 对齐：
+//   - 数据来源：agent 采集的 DeviceMetrics.System（用户/组/防火墙，5 分钟节流刷新）；
+//     device-svc 侧经可选注入的 store.MetricsStore 读取（payload 为 any，
+//     按 JSON 的 "system" 键解出 models.SystemInventory——镜像 proto.SystemInventory）。
+//   - 设备不存在 → 404；租户不匹配 → 403（tenantID 查询参数同 metrics 口径）。
+//   - MetricsStore 未注入或无 system 清单 → 404，错误文案与 controlplane 逐字一致
+//     （"no system inventory yet (agent may not have reported; first collection within 5min)"）。
+//     注：controlplane 无数据同样是 404，此处无 D-8 那样的 200/404 语义分歧；
+//     device-svc 薄客户端未注入 MetricsStore 时恒 404，与 controlplane
+//     "agent 未上报过" 形态一致，前端系统清单页提示文案可直接复用。
+//
+// 契约：200 响应键集合 == models.SystemInventory（users/groups/firewall/
+// services/firewallBackend/collectedAt），由 gateway_td60_device_test.go 钉住。
+func (g *Gateway) handleDeviceSystemInfo(w http.ResponseWriter, r *http.Request, id string) {
+	dev := g.devices.Device(id)
+	if dev == nil {
+		writeError(w, http.StatusNotFound, "device not found")
+		return
+	}
+	tenantID := r.URL.Query().Get("tenantID")
+	if dev.TenantID != "" && (tenantID == "" || dev.TenantID != tenantID) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return
+	}
+	if g.metricsStore == nil {
+		writeError(w, http.StatusNotFound, "no system inventory yet (agent may not have reported; first collection within 5min)")
+		return
+	}
+	inv := systemInventoryFromMetrics(g.metricsStore.DeviceMetrics(id))
+	if inv == nil {
+		writeError(w, http.StatusNotFound, "no system inventory yet (agent may not have reported; first collection within 5min)")
+		return
+	}
+	writeJSON(w, http.StatusOK, inv)
+}
+
+// systemInventoryFromMetrics 从 MetricsStore 返回的任意 metrics payload 中解出
+// 系统清单（DeviceMetrics.System，JSON 键 "system"）。payload 可能是 map[string]any
+// 或具名 struct（store.MetricsStore 接口约定为 any），统一经 JSON 往返解耦；
+// 无 system 键或解析失败返回 nil（调用方映射 404）。
+func systemInventoryFromMetrics(metrics any) *models.SystemInventory {
+	if metrics == nil {
+		return nil
+	}
+	raw, err := json.Marshal(metrics)
+	if err != nil {
+		return nil
+	}
+	var wrap struct {
+		System *models.SystemInventory `json:"system"`
+	}
+	if err := json.Unmarshal(raw, &wrap); err != nil {
+		return nil
+	}
+	return wrap.System
 }
 
 // fetchTasksAndResults 获取设备的任务与执行结果（聚合响应用）。

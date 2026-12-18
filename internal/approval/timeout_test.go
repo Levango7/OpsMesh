@@ -156,7 +156,17 @@ func TestCheckTimeoutFlowDeleted(t *testing.T) {
 	f.Steps[0].Timeout = 1 * time.Minute
 	_ = e.CreateFlow(f)
 	_ = e.Submit(newRequest("r1", "f1", "t1", TriggerShell, "ops"))
-	_ = e.DeleteFlow("f1")
+
+	// fail-closed：仍有 pending 请求引用流时 DeleteFlow 被拒绝。
+	if err := e.DeleteFlow("f1"); err != ErrFlowInUse {
+		t.Errorf("DeleteFlow with pending request: %v want %v", err, ErrFlowInUse)
+	}
+
+	// fail-closed 后 API 无法构造"pending 请求 + 流已删"场景，
+	// 直接移除流模拟该异常态，验证 CheckTimeout 对缺失流的防御不变。
+	e.mu.Lock()
+	delete(e.flows, "f1")
+	e.mu.Unlock()
 	if _, err := e.CheckTimeout("r1"); err != ErrFlowNotFound {
 		t.Errorf("CheckTimeout with deleted flow: %v want %v", err, ErrFlowNotFound)
 	}

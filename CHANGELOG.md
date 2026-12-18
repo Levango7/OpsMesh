@@ -1,7 +1,5 @@
 # Changelog
 
-- **task-svc 调度单权威（TD-60 #4 方案 A 收口）**：`TASK_SVC_OWNS_NEW_TASKS=true` 时控制面不再启动本地 `scheduleLoop`/`reclaimLoop`，定时派生与租约回收只由 task-svc 的 scheduler 执行，杜绝双引擎重复派生；新增 `internal/gates` 归属门禁（两条 loop 必须位于归属开关块内）与开关判定单测。默认行为不变。
-- **task-svc 事件权威接线（TD-60 #4 方案 A，第一步）**：新增服务间回灌端点 `POST /internal/v1/{events,audit}/ingest`（服务令牌、租户交叉校验、事件类型白名单；未配置密钥时 503）；task-svc 设置 `TASK_SVC_CONTROLPLANE_URL` 后由 `events.HTTPIngest` 回灌任务事件，`/api/v1/events` 能收到 task-svc 产生的任务状态，审计写入控制面同一条审计链；未设置时行为不变。
 本文件记录 OpsMesh 所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 
 > 当前最新已发布版本：`v0.18.0`（**tag 与产物于 2026-11-07 生成，发布提交 `f4e08f2`，Release 2026-11-07 08:58:06Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」）；切 tag 前置：该发布的 main 推送 CI run `42350616936` 全绿后才切 tag——让 tag 构建成为 `:f4e08f2` 的最后写者，`:f4e08f2` 与 `:0.18.0` 因此同 digest；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.18.0` 与 `:f4e08f2e76c5a93e325f1c35edf443080c713ceb` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析、Release 正文含「能力降级清单」**）。上一版 `v0.17.1`（**tag 与产物于 2026-11-03 生成，发布提交 `7315622`，Release 04:34:05Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」），tag 的 ci run 13/13 绿；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.17.1` 与 `:7315622` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析**。上一版 v0.17.0（**tag 与产物于 2026-11-02 生成，发布提交 `ddec516`，Release 02:17:09Z 上线、assets=5**；其 release run `41376901208` 红在「发布前回核」门禁自身把 `--pre-release` 当版本号的缺陷（`6a5364a` 修），产物 14/14 存在；**但 `opsmesh-binary`/`opsmesh-agent` 的 `:ddec516` 被同日 main 推送构建二次覆盖 ⇒ ⑤「同 digest」不成立，按 owner 裁定该 tag 不改写**，根治规则见下方 [0.17.1] 节）。上一版 v0.16.0（**tag 与产物于 2026-10-26 生成，发布提交 `267a104`，Release 00:00:44Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链「发布物回核」等 tag 的 ci run 收敛后自验通过、全 job 绿——TD-95 机制在 v0.15.0 首验后于本版复用成功**。上一版 v0.15.0（**tag 与产物于 2026-10-13 生成，发布提交 `5eba13f`，Release 17:22:00Z 上线、assets=5（双架构 tar.gz + SBOM + checksums）**；**发布链「发布物回核」首跑即绿——29m14s，期间按新逻辑等 tag 的 ci run 收敛到终态，无任何人工重跑**，这正是 TD-95 的交付判据。上一版 v0.14.0（**tag 与产物于 2026-10-13 生成，发布提交 `f4968bb`，产物回核 `PASS=8 FAIL=0`（含 14/14 镜像 `:0.14.0` 与发布提交同 manifest digest）**；其回核 job 的红是门禁自身缺陷、产物完好，见下方 [0.14.0] 与 release-notes 的更正说明）。上一版 v0.13.0（**tag 与产物于 2026-10-07 生成，并已通过发布物回核**：`deploy/scripts/verify-release-artifacts.sh 0.13.0` ⇒ `PASS=8 FAIL=0 UNVERIFIED=0`，含"14 个镜像的 `:0.13.0` 与发布提交 `c4d69b6…` 指向同一 manifest digest"这一项）。上一版 `v0.12.0`（2026-10-04 首次真实发布；此前 2026-10-03 曾把清单/Chart 钉到 0.12.0 却从未打 tag、GHCR 上也没有 0.12.0 镜像，按生产默认值安装的客户直接 ErrImagePull，见该节开头）。再上一版 `v0.11.0`（2026-10-01，可观测性语义收口 + 镜像级 SBOM 证据链 + 三域转正 + 许可合规工程化）、`v0.10.0`（2026-09-29，TD-60 阶段 2 收口）。第九轮（UI 覆盖面+六域接线）、第十轮（部署配置+pkg 测试+3 真 bug）、追加固化（BOM 剥离+CVE 修复）+ 前端 P0-P3 功能补齐均归入 v0.9.0 发布。
@@ -25,6 +23,11 @@
 - `Service.SetEscalationStarter` 注入；`main` 接线：PagerDuty 启用时把每个升级级别经 `TriggerEvent` 外发（级别 `channels` 为空或含 `pagerduty` 才外发，其余通道未实现则仅推进状态），未启用则只推进状态。
 - 不改告警触发判定（`Evaluate` 的 firing 逻辑不变）；升级失败按 best-effort 只记指标 `alert_escalations_started` + 日志，绝不影响评估。
 - 验证：新增 escalation 4 例（单策略启动/幂等/无策略不启动/多策略歧义）与 service 1 例（触发即调用、未触发不调用）；`go test ./services/alert-svc/...` 全 12 包通过。
+
+## [Unreleased] — 2026-12-17（TD-60 #4 方案 A：task-svc 调度单权威 + 事件权威接线）
+
+- **task-svc 调度单权威（TD-60 #4 方案 A 收口）**：`TASK_SVC_OWNS_NEW_TASKS=true` 时控制面不再启动本地 `scheduleLoop`/`reclaimLoop`，定时派生与租约回收只由 task-svc 的 scheduler 执行，杜绝双引擎重复派生；新增 `internal/gates` 归属门禁（两条 loop 必须位于归属开关块内）与开关判定单测。默认行为不变。
+- **task-svc 事件权威接线（TD-60 #4 方案 A，第一步）**：新增服务间回灌端点 `POST /internal/v1/{events,audit}/ingest`（服务令牌、租户交叉校验、事件类型白名单；未配置密钥时 503）；task-svc 设置 `TASK_SVC_CONTROLPLANE_URL` 后由 `events.HTTPIngest` 回灌任务事件，`/api/v1/events` 能收到 task-svc 产生的任务状态，审计写入控制面同一条审计链；未设置时行为不变。
 
 ## [Unreleased] — 2026-12-15（AI 变更故障矩阵：LEVEE down 演练）
 

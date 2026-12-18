@@ -12,7 +12,8 @@
 - 镜像清单的单一事实源 = compose 文件本身的 `image:` 行（prod + prod-proxy overlay），
   `${OPSMESH_VERSION}`（含 `:?…` 报错变体）由 `--version` 代入后去重。未来加服务不漏图；
   清单与 compose 漂移会在构建时立即暴露（守卫图 `opsmesh/controlplane` 必须出现）。
-- 只含**构建机架构**的镜像层（龙芯/飞腾属 A1 多架构项，不在本次范围）。
+- 只含**构建机架构**的镜像层（arm64 镜像的构建面已由 A1 落地，见 §1.1；
+  龙芯/飞腾仍属「可应答的范围声明」，不立项，见 p0-bid-access-estimate §2.1）。
 
 ## 1. 构建机（联网）
 
@@ -40,6 +41,32 @@ deploy/docker-tree.tar.gz      # deploy/docker 全树（含 compose prod + overl
 deploy/scripts/verify-runtime.sh
 manifest.tsv / CHECKSUMS.sha256 / README.txt
 ```
+
+### 1.1 多架构镜像（A1 联动，2026-12-18）
+
+A1 构建面已落地（详见 `DELIVERY.md` §6「多架构构建」）：`Dockerfile` /
+`Dockerfile.agent` / `Dockerfile.task-svc` 已接 `TARGETARCH`（build 阶段
+`BUILDPLATFORM` 原生交叉编译），`Dockerfile.service` 本就支持，`.goreleaser.yml`
+goarch 矩阵本就含 amd64+arm64。构建面与本 bundle 的关系：
+
+```bash
+# 产出双架构镜像清单（发布镜像走同一条 buildx 链，release.yml 只读不改）：
+docker buildx build --platform linux/amd64,linux/arm64 -t opsmesh/controlplane:<v> .
+docker buildx build --platform linux/amd64,linux/arm64 -t opsmesh/agent:<v> -f Dockerfile.agent .
+docker buildx build --platform linux/amd64,linux/arm64 -t opsmesh/task-svc:<v> -f Dockerfile.task-svc .
+docker buildx build --platform linux/amd64,linux/arm64 -t levango7/<svc>:<v> -f Dockerfile.service --build-arg SERVICE=<svc> .
+
+# 交叉编译产物（非镜像）+ 校验，供裸机/systemd 形态分发：
+make multiarch && make verify-multiarch   # 产物落 dist/multiarch/linux-{amd64,arm64}/
+```
+
+- 本 bundle（`build-airgap-bundle.sh`）**仍只打包构建机架构的镜像层**：`docker save`
+  只存本地镜像库中该 tag 已加载的单架构层。要产出 arm64 bundle，需先在构建机把
+  arm64 镜像 `--platform linux/arm64` 构建并载入本地镜像库（或用 arm64 构建机），
+  再走同一 bundle 脚本；包内 README/manifest 不区分架构，**搬运前须在包名上自行
+  标注架构**（建议 `opsmesh-airgap-<version>-<arch>.tar.gz`）。
+- 离线机侧无感知：`install-airgap.sh` 按 manifest `image` 行 `docker load`，装载的
+  tar 里是什么架构就起什么架构；架构错配会在容器启动时暴露，不会静默假成功。
 
 ## 2. 搬运
 
@@ -90,7 +117,8 @@ helm install opsmesh helm/opsmesh-<v>.tgz -f helm/values-production.yaml --wait
 
 ## 6. 未覆盖（如实记账）
 
-- 龙芯/飞腾架构（A1 项）；本 bundle 只含构建机架构的镜像层。
+- 龙芯/飞腾架构（A1 范围声明，不立项）；本 bundle 只含构建机架构的镜像层。
+  arm64 镜像构建面已由 A1 落地（§1.1），arm64 bundle 的产出方式见该节。
 - 断网机上的 mysql 首次初始化耗时与磁盘水位不在安装脚本判据内，由 `deploy.sh` 自带
   预检（`MIN_DISK_GB=10`，deploy.sh:44）与 `verify-runtime.sh` 黑盒断言兜底。
 - **断网机实跑验收为用户侧步骤**：本 SOP §3 的命令即用户侧执行面；本地验证到

@@ -14,6 +14,8 @@
 | 5 | README.md:235 + product-design.md:114 K8s 行 | ✅→⚠️ + 标 501 | `internal/k8slifecycle/handler.go:490/553/570` writeNotImplemented→501（:465-466） |
 | 6 | product-design.md:142 计数注 | 34/1/1 → 实测重数 | README 功能矩阵节 14 主行 = 13✅/1⚠️/0❌，3 子行 = 2✅/1🟡 |
 
+> **2026-12-17 更正**：k8s `upgrade` / `rollback` / `cert-rotate` 三条链路已为真实实现（升级含审批预检、回滚、证书轮换），见 `internal/k8slifecycle/handler.go`（`HandleUpgrade`/`HandleRollback`/`HandleCertRotation` 及各 precheck/run/verify 链）；上表第 5 行「writeNotImplemented→501」表述已过期。
+
 ## 2 P0 五项工程分解（估算沿用 §4 单人周口径）
 
 ### 2.1 A1 多架构镜像 + agent 分发（1 周）

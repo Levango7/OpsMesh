@@ -93,7 +93,7 @@
 
 | 层 | 选型 | 版本 / 说明 |
 |---|---|---|
-| 后端语言 | Go | 1.26（`go.mod` 声明 `go 1.26.0`，toolchain `go1.26.6`） |
+| 后端语言 | Go | 1.26（主模块 `go.mod` 声明 `go 1.26.12`，2026-12-17 实测） |
 | HTTP / gRPC | `net/http` + `google.golang.org/grpc` | 自研 JSON codec + 手写 ServiceDesc，可选 protobuf 双轨 |
 | 持久化 | MySQL 8 + Redis 7 | `go-sql-driver/mysql` + `redis/go-redis/v9`；MemoryStore 零依赖兜底 |
 | 消息 / 事件 | `segmentio/kafka-go` | `//go:build kafka` 编译标签，默认构建不引入 |

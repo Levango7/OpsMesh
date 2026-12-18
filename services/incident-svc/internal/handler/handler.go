@@ -15,6 +15,9 @@ import (
 // Handler provides HTTP handlers for the incident service.
 type Handler struct {
 	svc *service.Service
+	// aiopsEnabled AI 候选标注总开关（AI-03/AI-04/AI-06，见
+	// aiops_candidates.go）：缺省 false，行为与未接线时逐字节一致。
+	aiopsEnabled bool
 }
 
 // NewHandler creates a new Handler.
@@ -246,6 +249,8 @@ func (h *Handler) listIncidents(w http.ResponseWriter, r *http.Request) {
 	if incidents == nil {
 		incidents = []*models.Incident{}
 	}
+	// AI-03/AI-04/AI-06 候选标注：只写响应副本，未启用时原样返回。
+	incidents = h.annotateIncidentAICandidates(r.Context(), incidents)
 	writeJSON(w, http.StatusOK, incidents)
 }
 
@@ -258,6 +263,10 @@ func (h *Handler) getIncident(w http.ResponseWriter, r *http.Request, id string)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
+	}
+	// AI-03/AI-04/AI-06 候选标注：只写响应副本，未启用时原指针原样返回。
+	if out := h.annotateIncidentAICandidates(r.Context(), []*models.Incident{inc}); len(out) == 1 {
+		inc = out[0]
 	}
 	writeJSON(w, http.StatusOK, inc)
 }

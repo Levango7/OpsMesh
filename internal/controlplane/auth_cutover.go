@@ -125,6 +125,13 @@ func (s *Server) tokenUsername(r *http.Request) string {
 }
 
 // cutoverForwardLogin 登录口的切流裁决（用户名在请求体里，认证前即可读）。
+//
+// B1 2FA 透传语义：auth-svc 对 TOTPEnabled 用户返回 **403 + {2faRequired:true,
+// challengeToken}**（口令已过、第二因子待验，不发会话凭证）。本转发是字节级
+// 透传——状态码与响应体原样到达客户端，前端据 2faRequired 引导输码、凭挑战
+// token 打 /api/v1/auth/2fa/verify（由 auth_totp.go handleAuth2FAVerify 转回
+// 签发侧换会话）。observeForwardedLogin 对 403 不记失败也不复位（401=凭证错才
+// 记）——挑战签发不是登录失败，与本地"口令过但状态阻断不计数"的语义一致。
 func (s *Server) cutoverForwardLogin(w http.ResponseWriter, r *http.Request, username string, rawBody []byte) bool {
 	rt := s.cutoverRouter
 	if rt == nil || !rt.RouteLogin(username) {

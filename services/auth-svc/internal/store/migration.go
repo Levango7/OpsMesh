@@ -39,6 +39,21 @@ func (s *MySQLStore) migrate() error {
 		`ALTER TABLE users ADD COLUMN tenant_id VARCHAR(64) NOT NULL DEFAULT '' COMMENT '行级租户归属（D4 / issue #27 裁决②）'`); err != nil {
 		return err
 	}
+	// 2FA/TOTP（B1）补列：三列与 schema.sql 的 users 定义一致（NOT NULL DEFAULT），
+	// 存量库逐列幂等补齐——漏补任一列，users 的宽 SELECT（含 TOTP 三列）在旧库上
+	// 直接 Unknown column 报错，登录全断。
+	if err := ensureColumn(ctx, s.db, "users", "totp_secret",
+		`ALTER TABLE users ADD COLUMN totp_secret VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'TOTP 生效密钥（base32）；B1 2FA'`); err != nil {
+		return err
+	}
+	if err := ensureColumn(ctx, s.db, "users", "totp_pending_secret",
+		`ALTER TABLE users ADD COLUMN totp_pending_secret VARCHAR(64) NOT NULL DEFAULT '' COMMENT 'TOTP enroll 暂存密钥；activate 验码后转正'`); err != nil {
+		return err
+	}
+	if err := ensureColumn(ctx, s.db, "users", "totp_enabled",
+		`ALTER TABLE users ADD COLUMN totp_enabled TINYINT(1) NOT NULL DEFAULT 0 COMMENT '登录二因子开关（opt-in）'`); err != nil {
+		return err
+	}
 	return nil
 }
 

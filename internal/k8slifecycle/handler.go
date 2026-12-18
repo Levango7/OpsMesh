@@ -187,8 +187,10 @@ type CertRotationSpec struct {
 	CAKeyPath  string   `json:"caKeyPath"`  // CA 私钥路径
 }
 
-// TODO: 证书轮换执行链路仍 pending（多 CP 证书分发等细节待完善），见 HandleCertRotation/runCertRotation；
-// 入口 handler 与异步执行链已落地，真实现细节见 docs/design/k8s-lifecycle-execution-charter.md（C 项立项）。
+// 多 CP 证书分发已实现：rotateAllCerts/restartComponentsAfterCertRotation/verifyCertRotation
+// 遍历全部 CP 节点执行 续签→重启→校验（本地续签失败回退首个 CP 节点的 SCP 分发），逐节点聚合错误。
+// 见 HandleCertRotation/runCertRotation；遗留细节：certificate-key（upload-certs/join phase）路径已不再使用。
+// 执行链设计见 docs/design/k8s-lifecycle-execution-charter.md（C 项立项）。
 
 // ============================================================================
 // 节点扩缩容
@@ -2014,61 +2016,34 @@ func (h *K8sLifecycleHandler) precheckCertRotation(ctx context.Context, jobID st
 	return nil
 }
 
-// rotateAllCerts 续签所有证书（支持多 CP 集群）
+// rotateAllCerts 续签所有证书（遍历全部 CP 节点，逐节点续签，单节点失败不中断其余节点）
 func (h *K8sLifecycleHandler) rotateAllCerts(ctx context.Context, jobID string, spec CertRotationSpec, cluster *ClusterInfo) error {
-	h.updateJobPhase(ctx, jobID, "cert_rotation", 30, "cert_rotation: renewing all certificates via kubeadm")
+	h.updateJobPhase(ctx, jobID, "cert_rotation", 30, "cert_rotation: renewing all certificates via kubeadm on all CP nodes")
 
-	// 1. 在第一个 CP 节点续签所有证书
-	cmd := "kubeadm certs renew all"
-	if _, stderr, code, err := h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd); err != nil || code != 0 {
-		return fmt.Errorf("kubeadm certs renew all failed: %v, stderr: %s", err, stderr)
-	}
+	// kubeadm HA 集群各 CP 节点共享 CA，需在每个 CP 节点本地续签证书
+	var errs []string
+	for i, cp := range cluster.CPNodes {
+		h.updateJobPhase(ctx, jobID, "cert_rotation", 30+int(float64(i)/float64(len(cluster.CPNodes))*30), fmt.Sprintf("cert_rotation: renewing all certificates on CP node %d/%d: %s", i+1, len(cluster.CPNodes), cp.Host))
 
-	// 2. 多 CP 集群：上传证书并分发到其他 CP 节点
-	if len(cluster.CPNodes) > 1 {
-		h.updateJobPhase(ctx, jobID, "cert_rotation", 40, "cert_rotation: uploading certificates for multi-CP distribution")
-
-		// 在第一个 CP 上传证书并获取 certificate-key
-		cmd := "kubeadm init phase upload-certs --upload-certs --certificate-key=$(kubeadm init phase upload-certs --dry-run -o json | jq -r '.certificateKey')"
-		out, _, code, err := h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd)
-		if err != nil || code != 0 {
-			// 备选：直接使用 upload-certs 并解析输出
-			cmd = "kubeadm init phase upload-certs --upload-certs"
-			var stderr string
-			out, stderr, code, err = h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd)
-			if err != nil || code != 0 {
-				return fmt.Errorf("kubeadm init phase upload-certs failed: %v, stderr: %s", err, stderr)
-			}
-		}
-
-		// 解析输出中的 certificate-key
-		certKey := extractCertificateKey(out)
-		if certKey == "" {
-			return fmt.Errorf("failed to extract certificate-key from upload-certs output")
-		}
-
-		h.updateJobPhase(ctx, jobID, "cert_rotation", 50, "cert_rotation: distributing certificates to remaining CP nodes")
-
-		// 3. 其他 CP 节点下载证书并加入集群
-		for _, cp := range cluster.CPNodes {
-			if cp.Host == cluster.CPNodes[0].Host {
+		cmd := "kubeadm certs renew all"
+		if _, stderr, code, err := h.execSSH(context.Background(), cp.Host, cmd); err != nil || code != 0 {
+			// 本地续签失败时回退：从第一个 CP 节点分发已续签证书（复用既有 SCP 分发，仅对非首个节点）
+			if cp.Host != cluster.CPNodes[0].Host && h.distributeCertsViaSCP(cluster.CPNodes[0].Host, cp.Host) == nil {
+				logx.Warn(context.Background(), "本地续签失败，已改用首个 CP 节点分发证书", "host", cp.Host)
 				continue
 			}
-
-			h.updateJobPhase(ctx, jobID, "cert_rotation", 50+int(float64(10)/float64(len(cluster.CPNodes))*10), fmt.Sprintf("distributing certs to CP node %s", cp.Host))
-
-			// 在其他 CP 节点上执行 join --certificate-key
-			// 注意：实际需要从 cluster 获取正确的 join 命令参数
-			// 简化：使用 kubeadm join phase control-plane-prepare certs
-			cmd := fmt.Sprintf("kubeadm join phase control-plane-prepare certs --certificate-key %s --config /etc/kubernetes/kubeadm-config.yaml", certKey)
-			if _, _, code, err := h.execSSH(context.Background(), cp.Host, cmd); err != nil || code != 0 {
-				// 备选：直接复制 /etc/kubernetes/pki 目录
-				return h.distributeCertsViaSCP(cluster.CPNodes[0].Host, cp.Host)
-			}
+			logx.Error(context.Background(), "CP 节点证书续签失败", fmt.Errorf("kubeadm certs renew all failed (code %d): %v, stderr: %s", code, err, stderr), "host", cp.Host)
+			errs = append(errs, fmt.Sprintf("%s: kubeadm certs renew all failed (code %d): %v, stderr: %s", cp.Host, code, err, stderr))
+			continue
 		}
+		logx.Info(ctx, "CP 节点证书续签完成", "host", cp.Host, "node", fmt.Sprintf("%d/%d", i+1, len(cluster.CPNodes)))
 	}
 
-	h.updateJobPhase(ctx, jobID, "cert_rotation", 60, "cert_rotation: all certificates renewed and distributed")
+	h.updateJobPhase(ctx, jobID, "cert_rotation", 60, "cert_rotation: all certificates renewed on all CP nodes")
+
+	if len(errs) > 0 {
+		return fmt.Errorf("部分 CP 节点证书续签失败: %s", strings.Join(errs, "; "))
+	}
 	return nil
 }
 
@@ -2083,52 +2058,76 @@ func (h *K8sLifecycleHandler) rotateSpecifiedCerts(ctx context.Context, jobID st
 		}
 	}
 
-	h.updateJobPhase(context.Background(), "", "cert_rotation", 60, "cert_rotation: specified certificates renewed")
+	h.updateJobPhase(ctx, jobID, "cert_rotation", 60, "cert_rotation: specified certificates renewed")
 	return nil
 }
 
-// restartComponentsAfterCertRotation 证书轮换后重启组件
+// restartComponentsAfterCertRotation 证书轮换后重启组件（遍历全部 CP 节点，逐节点重启并聚合错误）
 func (h *K8sLifecycleHandler) restartComponentsAfterCertRotation(ctx context.Context, jobID string, cluster *ClusterInfo) error {
 	components := []string{"kube-apiserver", "kube-controller-manager", "kube-scheduler", "etcd"}
 
-	for _, comp := range components {
-		cmd := fmt.Sprintf("systemctl restart %s", comp)
-		if _, stderr, code, err := h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd); err != nil || code != 0 {
-			return fmt.Errorf("restart %s failed: %v, stderr: %s", comp, err, stderr)
+	var errs []string
+	for i, cp := range cluster.CPNodes {
+		h.updateJobPhase(ctx, jobID, "component_restart", 80+int(float64(i)/float64(len(cluster.CPNodes))*5), fmt.Sprintf("component_restart: restarting k8s components on CP node %d/%d: %s", i+1, len(cluster.CPNodes), cp.Host))
+
+		for _, comp := range components {
+			cmd := fmt.Sprintf("systemctl restart %s", comp)
+			if _, stderr, code, err := h.execSSH(context.Background(), cp.Host, cmd); err != nil || code != 0 {
+				logx.Error(context.Background(), "CP 节点组件重启失败", fmt.Errorf("restart %s failed (code %d): %v, stderr: %s", comp, code, err, stderr), "host", cp.Host, "component", comp)
+				errs = append(errs, fmt.Sprintf("%s: restart %s failed (code %d): %v, stderr: %s", cp.Host, comp, code, err, stderr))
+				continue
+			}
 		}
+		logx.Info(ctx, "CP 节点组件重启完成", "host", cp.Host, "node", fmt.Sprintf("%d/%d", i+1, len(cluster.CPNodes)))
 	}
 
 	// 等待组件就绪
 	time.Sleep(10 * time.Second)
 
-	// 验证组件健康
+	// 验证组件健康（从第一个 CP 节点检查全集群）
 	cmd := "kubectl get pods -n kube-system --no-headers | awk '$3 != \"Running\" {print $1\"/\"$2\" \"$3}'"
 	out, _, code, err := h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd)
 	if err != nil || code != 0 {
-		return fmt.Errorf("get pods failed: %v", err)
-	}
-	if strings.TrimSpace(out) != "" {
-		return fmt.Errorf("unhealthy pods after restart:\n%s", out)
+		errs = append(errs, fmt.Sprintf("%s: get pods failed (code %d): %v", cluster.CPNodes[0].Host, code, err))
+	} else if strings.TrimSpace(out) != "" {
+		errs = append(errs, fmt.Sprintf("unhealthy pods after restart:\n%s", out))
 	}
 
+	if len(errs) > 0 {
+		return fmt.Errorf("部分 CP 节点组件重启或健康校验失败: %s", strings.Join(errs, "; "))
+	}
 	return nil
 }
 
-// verifyCertRotation 验证证书轮换结果
+// verifyCertRotation 验证证书轮换结果（遍历全部 CP 节点，逐节点校验并聚合错误）
 func (h *K8sLifecycleHandler) verifyCertRotation(ctx context.Context, jobID string, spec CertRotationSpec, cluster *ClusterInfo) error {
-	// 检查证书有效期
-	cmd := "kubeadm certs check-expiration"
-	out, _, code, err := h.execSSH(context.Background(), cluster.CPNodes[0].Host, cmd)
-	if err != nil || code != 0 {
-		return fmt.Errorf("kubeadm certs check-expiration failed: %v", err)
+	var errs []string
+	for i, cp := range cluster.CPNodes {
+		h.updateJobPhase(ctx, jobID, "verifying", 95+int(float64(i)/float64(len(cluster.CPNodes))*4), fmt.Sprintf("verifying: checking certificate validity on CP node %d/%d: %s", i+1, len(cluster.CPNodes), cp.Host))
+
+		// 检查证书有效期
+		cmd := "kubeadm certs check-expiration"
+		out, _, code, err := h.execSSH(context.Background(), cp.Host, cmd)
+		if err != nil || code != 0 {
+			logx.Error(context.Background(), "CP 节点证书有效期校验失败", fmt.Errorf("kubeadm certs check-expiration failed (code %d): %v", code, err), "host", cp.Host)
+			errs = append(errs, fmt.Sprintf("%s: kubeadm certs check-expiration failed (code %d): %v", cp.Host, code, err))
+			continue
+		}
+
+		// 简单检查：输出中不应有 "EXPIRED" 或过期日期
+		if strings.Contains(out, "EXPIRED") {
+			logx.Error(context.Background(), "CP 节点存在过期证书", fmt.Errorf("some certificates are expired on %s", cp.Host), "host", cp.Host)
+			errs = append(errs, fmt.Sprintf("%s: some certificates are expired", cp.Host))
+			continue
+		}
+		logx.Info(context.Background(), "CP 节点证书轮换验证通过", "host", cp.Host)
 	}
 
-	// 简单检查：输出中不应有 "EXPIRED" 或过期日期
-	if strings.Contains(out, "EXPIRED") {
-		return fmt.Errorf("some certificates are expired: %s", out)
+	if len(errs) > 0 {
+		return fmt.Errorf("部分 CP 节点证书校验失败: %s", strings.Join(errs, "; "))
 	}
 
-	logx.Info(context.Background(), "证书轮换验证通过", "output", out)
+	logx.Info(context.Background(), "证书轮换验证通过（全部 CP 节点）")
 	return nil
 }
 

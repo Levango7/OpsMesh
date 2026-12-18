@@ -317,3 +317,79 @@ func TestLogin_NonActiveWrongPasswordStays401(t *testing.T) {
 		t.Fatalf("正确口令 + disabled 应 403，实际 %d body=%s", correct.Code, correct.Body.String())
 	}
 }
+
+// TestLogin_CookieOnlyBody（A-4）：auth-svc 登录体**有意**不含 token（Cookie-only 设计，
+// 前端不消费 token；Bearer/脚本客户端需改走 Cookie 或经 controlplane 入口）。
+// 本测试钉死该契约：体不含 "token" 键、会话只经 HttpOnly Cookie 下发。
+func TestLogin_CookieOnlyBody(t *testing.T) {
+	_, mux, svc := newTestGateway()
+	createTD60User(t, svc, "cookie-only", "SomePass123!x", "", nil)
+
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/auth/login",
+		`{"username":"cookie-only","password":"SomePass123!x"}`, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+		t.Fatalf("响应不是 JSON: %v", err)
+	}
+	if _, ok := raw["token"]; ok {
+		t.Fatalf("auth-svc 登录体不得含 token 键（A-4 Cookie-only 契约）: %s", rec.Body.String())
+	}
+	for _, key := range []string{"user", "mustChangePassword", "changePasswordToken", "needMFA", "deviceFP"} {
+		if _, ok := raw[key]; !ok {
+			t.Errorf("登录体缺契约键 %q: %s", key, rec.Body.String())
+		}
+	}
+	if findCookie(t, rec, "opsmesh_at") == nil || findCookie(t, rec, "opsmesh_rt") == nil {
+		t.Error("登录成功必须经 opsmesh_at/opsmesh_rt Cookie 下发会话")
+	}
+}
+
+// TestLogoutRefresh_BodiesAligned（A-5）：logout 体含 controlplane 的
+// {"message":"logged out"}（保留 status/sessionRevocation 诊断键）；
+// refresh 体含 {"user": …}（toPublicUser 脱敏，含 username、不含口令散列）。
+func TestLogoutRefresh_BodiesAligned(t *testing.T) {
+	_, mux, svc := newTestGateway()
+	createTD60User(t, svc, "body-align", "SomePass123!x", "", nil)
+	cookies := loginTD60(t, mux, "body-align", "SomePass123!x")
+
+	// 先 refresh（rt 一次性语义，logout 会吊销 rt）：200 + user 键（脱敏用户对象）。
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/auth/refresh", "", cookies)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("refresh = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var refreshBody struct {
+		Status string         `json:"status"`
+		User   map[string]any `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &refreshBody); err != nil {
+		t.Fatalf("refresh body decode: %v; body=%s", err, rec.Body.String())
+	}
+	if refreshBody.Status != "ok" {
+		t.Errorf("refresh.status = %q, want ok", refreshBody.Status)
+	}
+	if refreshBody.User == nil || refreshBody.User["username"] != "body-align" {
+		t.Errorf("refresh.user 与 controlplane 响应形状不符: %v", refreshBody.User)
+	}
+	if _, leak := refreshBody.User["passwordHash"]; leak {
+		t.Error("refresh.user 不得泄露口令散列（toPublicUser 脱敏失效）")
+	}
+
+	// logout：200 + message="logged out" + status/sessionRevocation。
+	rec = doReq(t, mux, http.MethodPost, "/api/v1/auth/logout", "", cookies)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logout = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var logoutBody map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &logoutBody); err != nil {
+		t.Fatalf("logout body decode: %v", err)
+	}
+	if logoutBody["message"] != "logged out" {
+		t.Errorf("logout.message = %q, want %q（A-5 与 controlplane 对齐）", logoutBody["message"], "logged out")
+	}
+	if logoutBody["status"] != "ok" || logoutBody["sessionRevocation"] == "" {
+		t.Errorf("logout 诊断键丢失: %v", logoutBody)
+	}
+}

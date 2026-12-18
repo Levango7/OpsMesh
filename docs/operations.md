@@ -1197,7 +1197,8 @@ Kubernetes 路径不重复造轮子：生产集群一般已有 kube-prometheus-s
   reflection；HTTP 面只挂了 escalation/oncall 四条路由——`escalation/policies` 与
   `oncall/schedules` 接受 **GET 与 POST**（POST 201 创建），`escalation/active` 与
   `oncall/current` 只接受 GET（2026-10-30 按 `escalation_http.go` 的方法矩阵更正，此前本行
-  写成「四个 GET」）。这两条 POST **没有认证**：alert-svc 的 HTTP 链只有 CORS/限流/安全头/
+  写成「四个 GET」）。同租户存在多条排班时，`oncall/current` 的取值是确定的：按排班 ID
+  升序遍历，取首个命中活动条目的排班（`GetOnCallForTenant`）。这两条 POST **没有认证**：alert-svc 的 HTTP 链只有 CORS/限流/安全头/
   压缩/trace，认证在控制面是逐 handler 自己实现的，本包没有 ⇒ 能连到该端口即可匿名创建
   策略/排班；出厂 compose 只把它发布到 `127.0.0.1`，跨机暴露前必须自己在反代侧加认证。
   因此 `PAGERDUTY_ENABLED=true` 唯一的触发方式是调用 alert-svc 的 gRPC
@@ -2251,6 +2252,37 @@ SELECT COUNT(*) FROM audit_log WHERE entry_hash IS NULL OR entry_hash='';
 - 复测验证修复有效
 - 更新安全文档
 - 归档测试报告
+
+### 9.5 双因素认证（2FA/TOTP，opt-in）
+
+> 落地：2026-12（B1 P0，等保 B1 准入项）。实现权在 **auth-svc**（`services/auth-svc/internal/http/gateway_totp.go` + `pkg/totp`，RFC 6238，stdlib-only）；控制面只做透传/代理与审计（`internal/controlplane/auth_totp.go`）。
+
+**适用面（重要）**：TOTP 只作用于 **auth-svc 轨**的用户（`AUTH_SVC_HTTP_ENABLED=true` 的用户中心，含切流名册用户）。控制面**本地轨**用户不提供 TOTP（本地 `store.User` 无 totp 字段，登录路径零改动）——双轨语义如实，勿对本地用户宣传已支持 2FA。
+
+#### 9.5.1 启用方式（用户自助）
+
+1. 登录后（持有会话）调用 `POST /api/v1/auth/2fa/enroll` → 返回一次性 `otpauthUri`（扫码）与 `secret`（手动录入）。密钥落入 pending 位，**此时未启用**。
+2. 认证器出码后 `POST /api/v1/auth/2fa/activate {code}` → 验码通过才置 `totp_enabled=1`。
+3. 此后登录：口令正确时不再直接发会话，而是 `403 + {2faRequired:true, challengeToken}`（挑战 TTL 120s、单次有效），凭认证器当前码 `POST /api/v1/auth/2fa/verify {challengeToken, code}` 换会话（响应形状与登录成功一致：双 HttpOnly Cookie + user 体）。
+
+#### 9.5.2 端点清单（auth-svc 实现；控制面同名路径为转发代理）
+
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| POST | `/api/v1/auth/2fa/enroll` | 登录态（self） | 生成密钥落 pending，返回一次性 otpauth URI；已启用时 409 |
+| POST | `/api/v1/auth/2fa/activate` | 登录态（self） | 提交一个有效码才激活 |
+| POST | `/api/v1/auth/2fa/disable` | 登录态（self：password+code）或 `user:write`（管理员，body `{userID}`） | 自拆需双因子完整；管理员为救援通道，动作写审计 |
+| POST | `/api/v1/auth/2fa/verify` | 一次性挑战 token | 挑战 + TOTP 码换会话；错码计入账号锁定计数 |
+
+控制面侧行为：名册用户的 login 响应（含 403 挑战）字节级透传；`/api/v1/auth/2fa/verify` 恒转发签发侧；enroll/activate/disable 按名册转发并在 2xx 后补 `user_2fa_enroll/activate/disable` 审计事件。未配置 `AUTH_SVC_URL` + `AUTH_SVC_PROXY_ENABLED=true` 时这些端点如实返回 501（不伪造结果）。
+
+#### 9.5.3 安全注意
+
+- 密钥（base32, 160-bit CSPRNG）只在 enroll 响应出现一次，此后任何接口不回传；`store.User` 上带 `json:"-"`，响应白名单永不透出。
+- 挑战 token 存储侧只存 SHA-256 哈希；**单次有效**（消费即删）且先消费后验码——错一次即作废，在线爆破面被压到"每次密码验证一发"，verify 错码还会计入 loginGuard 账号失败计数（触锁同登录失败）。
+- 算法参数：SHA1 / 30s 步长 / 6 位 / ±1 步窗口（RFC 6238 §5.1 默认，与主流认证器出厂一致）；比较走 `crypto/subtle` 恒定时间路径。
+- 认证器丢失：管理员凭 `user:write` 调 `/2fa/disable {userID}` 解锁（审计留痕）；该通道是设计内的救援出口，请配合用户身份核验流程使用。
+- 前端：登录页已接 2FA 输码分支（`web/enterprise/src/views/LoginView.vue` + `web/enterprise/src/stores/auth.js`）；设置页的 enroll/activate/disable UI 为待接项（API 已在 `web/enterprise/src/api/auth.js` 备好）。
 
 ---
 

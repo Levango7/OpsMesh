@@ -59,6 +59,14 @@ func TestRewriteProxyPath(t *testing.T) {
 		{"/api/v1/portal", "/api/v1/portal/approvals/ap-1/approve", "/api/v1/approvals/ap-1/approve"},
 		{"/api/v1/auth-svc", "/api/v1/auth-svc/login", "/api/v1/auth/login"},
 		{"/api/v1/auth-svc", "/api/v1/auth-svc/me", "/api/v1/auth/me"},
+		// TD-60 A-1（2026-12-17 修法）：管理面前缀改写到 auth-svc 网关的真实
+		// 管理路径（/api/v1/users|roles|permissions，不在 /api/v1/auth/ 之下）。
+		{"/api/v1/auth-svc/users", "/api/v1/auth-svc/users", "/api/v1/users"},
+		{"/api/v1/auth-svc/users", "/api/v1/auth-svc/users/u-1", "/api/v1/users/u-1"},
+		{"/api/v1/auth-svc/users", "/api/v1/auth-svc/users/u-1/approve", "/api/v1/users/u-1/approve"},
+		{"/api/v1/auth-svc/roles", "/api/v1/auth-svc/roles", "/api/v1/roles"},
+		{"/api/v1/auth-svc/roles", "/api/v1/auth-svc/roles/r-1", "/api/v1/roles/r-1"},
+		{"/api/v1/auth-svc/permissions", "/api/v1/auth-svc/permissions", "/api/v1/permissions"},
 	}
 	for i := range svcproxy.Rules {
 		r := &svcproxy.Rules[i]
@@ -592,6 +600,19 @@ func TestProxyPermResolution(t *testing.T) {
 		{http.MethodPost, "/api/v1/autoscaler/scale", "autoscaler:write"},
 		{http.MethodGet, "/api/v1/portal/requests", "portal:read"},
 		{http.MethodPost, "/api/v1/portal/approvals/ap-1/approve", "portal:write"},
+		// auth 管理面（TD-60 A-1，2026-12-17 修法）：逐条对齐本地 auth_users.go /
+		// auth_roles.go / auth_perms.go 的 requirePermission 取值。
+		{http.MethodGet, "/api/v1/auth-svc/users", "user:read"},
+		{http.MethodPost, "/api/v1/auth-svc/users", "user:write"},
+		{http.MethodPut, "/api/v1/auth-svc/users/u-1", "user:write"},
+		{http.MethodDelete, "/api/v1/auth-svc/users/u-1", "user:delete"},
+		{http.MethodPost, "/api/v1/auth-svc/users/u-1/approve", "user:approve"},
+		{http.MethodPost, "/api/v1/auth-svc/users/u-1/reject", "user:approve"},
+		{http.MethodGet, "/api/v1/auth-svc/roles", svcproxy.PermAuthenticated},
+		{http.MethodPost, "/api/v1/auth-svc/roles", "role:write"},
+		{http.MethodPut, "/api/v1/auth-svc/roles/r-1", "role:write"},
+		{http.MethodDelete, "/api/v1/auth-svc/roles/r-1", "role:delete"},
+		{http.MethodGet, "/api/v1/auth-svc/permissions", svcproxy.PermAuthenticated},
 	}
 	for _, c := range cases {
 		r := svcproxy.Lookup(c.path)

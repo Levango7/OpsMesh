@@ -242,6 +242,12 @@ type Server struct {
 	// nil=未启用异常检测（向后兼容，--anomaly-detection=false 时），评估流程跳过异常检测。
 	anomalyEngine *alertengine.AnomalyEngine
 
+	// AI-05 候选抑制规则挖掘状态（见 alert_inhibit_candidates.go）：
+	// 告警事件环形历史 + 候选 registry（Status 恒 candidate，不进 alertInhibitor）。
+	// 由 NewServer 在 cfg.AIOpsEnabled=true 时构造；nil=未启用（向后兼容），
+	// evaluateAlertsOnce 跳过采样、候选 API 返回 enabled=false。
+	inhibitMining *inhibitMining
+
 	// M3 集成：Helm 应用商店（仓库管理 + Release 管理 + 预置目录）。
 	// helmRepo 管理 Chart 仓库集合（add/remove/list/search），helmRelease 管理 Release 生命周期
 	// （install/upgrade/rollback/uninstall/list/history）；两者通过 helm CLI 调用 helm 命令行。
@@ -480,19 +486,37 @@ func newBudgetedAIGatewayHandler(opts aiGatewayOptions, st ...store.Store) *aiga
 	return h
 }
 
-func newBudgetedAgentHandler(opts aiGatewayOptions) *agent.AgentHandler {
-	// agent 包有两处 Gateway（orchestrator + handler 直连），都挂共享预算与同一套 Provider。
-	o := agent.NewOrchestrator(budgetedGateway(opts), agent.DefaultToolRegistry(), agent.NewMemoryManager())
-	return agent.NewAgentHandler(o, budgetedGateway(opts), agent.NewMemoryManager())
-}
-
-func newBudgetedKnowledgeHandler(opts aiGatewayOptions, st ...store.Store) *knowledge.KnowledgeHandler {
-	var ks knowledge.KnowledgeStore = knowledge.NewInMemoryKnowledgeStore()
+// newKnowledgeStore 按持久化后端选择知识库存储。agent 工具（search_knowledge）
+// 与 knowledge handler 必须共用同一实例：内存后端不共享就是两份互不可见的文档库，
+// SQL 后端则天然同库。
+func newKnowledgeStore(st ...store.Store) knowledge.KnowledgeStore {
 	if len(st) > 0 {
 		if ss, ok := st[0].(*sqlstore.SQLStore); ok {
-			ks = knowledge.NewSQLKnowledgeStore(ss)
+			return knowledge.NewSQLKnowledgeStore(ss)
 		}
 	}
+	return knowledge.NewInMemoryKnowledgeStore()
+}
+
+func newBudgetedAgentHandler(ks knowledge.KnowledgeStore, opts aiGatewayOptions, st ...store.Store) *agent.AgentHandler {
+	// agent 包有两处 Gateway（orchestrator + handler 直连），都挂共享预算与同一套 Provider。
+	// 只读工具接线（query_device/query_metrics/search_knowledge）挂在依赖判空之后：
+	// 有 store 与知识库才接，缺任一则保持 notWired（501 + /tools 置灰）。
+	// 副作用工具（execute_command/create_ticket/web_search）刻意不在此接直连——
+	// 命令执行须走 aiops 提案 → 原生任务审批，任务/工单创建须走 task-svc 权限路径。
+	deps := &agent.ToolDeps{}
+	if len(st) > 0 && st[0] != nil {
+		deps.Devices = st[0]
+	}
+	if ks != nil {
+		deps.Knowledge = knowledge.NewHybridRetriever(ks, budgetedGateway(opts), 10)
+	}
+	tools := agent.NewBuiltinToolRegistry(deps)
+	o := agent.NewOrchestrator(budgetedGateway(opts), tools, agent.NewMemoryManager())
+	return agent.NewAgentHandler(o, budgetedGateway(opts), agent.NewMemoryManager(), tools)
+}
+
+func newBudgetedKnowledgeHandler(ks knowledge.KnowledgeStore, opts aiGatewayOptions) *knowledge.KnowledgeHandler {
 	return knowledge.NewKnowledgeHandler(ks, budgetedGateway(opts))
 }
 
@@ -579,6 +603,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("LEVEE 提案投递客户端配置无效: %w", err)
 	}
+	// 知识库存储单例：knowledge handler 与 AI Agent 的 search_knowledge 工具
+	// 必须共用同一实例（内存后端不共享即两份互不可见的文档库）。
+	ks := newKnowledgeStore(st)
 	s := &Server{
 		cfg:             cfg,
 		store:           st,
@@ -623,8 +650,8 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		costHandler:      newSharedCostHandler(st),
 		governanceStore:  governance.NewMemoryStore(),
 		aiGatewayHandler: newBudgetedAIGatewayHandler(aiGWOpts, st),
-		agentHandler:     newBudgetedAgentHandler(aiGWOpts),
-		knowledgeHandler: newBudgetedKnowledgeHandler(aiGWOpts, st),
+		agentHandler:     newBudgetedAgentHandler(ks, aiGWOpts, st),
+		knowledgeHandler: newBudgetedKnowledgeHandler(ks, aiGWOpts),
 		k8sLifecycleHandler: func() *k8slifecycle.K8sLifecycleHandler {
 			if sqlStore, ok := st.(*sqlstore.SQLStore); ok {
 				return k8slifecycle.NewK8sLifecycleHandler(sqlStore)
@@ -680,6 +707,9 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	}
 	// 批次47：启动时从 store 全量恢复 ABAC 策略镜像（重启不丢；store 为空则保持内存态语义）。
 	s.initABACPoliciesFromStore()
+	// AI-10 日志模板候选标注开关：与 aiops 引擎同一总开关（--aiops-enabled /
+	// OPSMESH_AIOPS_ENABLED）。未开启时日志查询响应逐字节与既有行为一致。
+	s.logHandler.SetAIOpsEnabled(cfg.AIOpsEnabled)
 	// 商业授权设备容量闸：按已解析的授权凭据（License.Devices）与配置构造。
 	// 必须在 s.lic 定稿之后构造（限额来自凭据载荷）。
 	s.deviceQuota = newDeviceQuota(cfg, s.lic, st)
@@ -1129,6 +1159,12 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	// 异常时产生 AnomalyAlert 并转换为 AlertEvent 进入现有告警链。
 	// nil=未启用异常检测（向后兼容，--anomaly-detection=false 时），评估流程跳过异常检测。
 	// 默认预置两条规则：cpu_usage 与 mem_usage 的 baseline 检测（运维可后续通过 API 增删）。
+	// 注意：此段之前已按 cfg.AIOpsEnabled 构造 s.aiopsEngine（见上方 AIOps 引擎构造），
+	// AI-05 挖掘状态依赖其 Enabled 开关，故放在其后初始化。
+	if cfg.AIOpsEnabled {
+		s.inhibitMining = newInhibitMining()
+		logx.Info(context.Background(), "AI-05 候选抑制规则挖掘已启用（仅产出候选，不自动生效）")
+	}
 	if cfg.AnomalyDetection {
 		s.anomalyEngine = alertengine.NewAnomalyEngine()
 		// 预置默认异常检测规则：cpu_usage 与 mem_usage 的 baseline 检测。

@@ -129,7 +129,11 @@
     "invalid_credentials": "用户名或密码错误",
     "need_username": "请输入用户名",
     "need_password": "请输入密码",
-    "session_expired": "登录状态已失效，请重新登录"
+    "session_expired": "登录状态已失效，请重新登录",
+    "totp_code": "两步验证码",
+    "totp_placeholder": "认证器上的 6 位验证码",
+    "totp_required": "请输入 6 位验证码",
+    "totp_invalid": "验证码无效或已过期，请重新登录"
   },
   "register": {
     "title": "注册",

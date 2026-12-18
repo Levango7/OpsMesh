@@ -26,6 +26,13 @@ const DefaultTenantID = "default"
 // handleUserDetail(GET) 与 handleUpdateUser 直接把本结构体交给 writeJSON，
 // 导致任何持有 user:read 的调用方（含被伪造 token 提升的 attacker）都能批量
 // 拉取 cost-12 bcrypt 哈希离线爆破。对齐 controlplane internal/store/models.go:24 的做法。
+//
+// 2FA（B1/TOTP）：TOTPSecret/TOTPPendingSecret 与 PasswordHash 同性质——
+// 泄露即可离线算出未来任意时刻的验证码，故同样 `json:"-"`（对外响应统一走
+// 网关 toPublicStoreUser 显式白名单，双重屏蔽）。TOTPPendingSecret 是 enroll→
+// activate 两步绑定流程的暂存位：activate 验码成功前 secret 不进入生效位，
+// 勾销"扫了码但没验码"的半启用状态。secret 本体在响应中永不回传（唯一例外：
+// enroll 响应返回一次性 otpauth URI 供扫码绑定，属绑定必需）。
 type User struct {
 	ID                 string
 	Username           string
@@ -36,6 +43,21 @@ type User struct {
 	TenantID           string
 	CreatedAt          time.Time
 	MustChangePassword bool
+	TOTPSecret         string `json:"-"` // 生效中的 TOTP 密钥（base32）；TOTPEnabled=true 时非空
+	TOTPPendingSecret  string `json:"-"` // enroll 暂存密钥；activate 成功后清空
+	TOTPEnabled        bool   // 登录二因子开关（opt-in；登录流据此发起挑战）
+}
+
+// TOTPChallenge 是登录二因子的一次性挑战令牌的服务端记录。
+//
+// 安全语义：token 明文只在登录响应里出现一次；存储侧只存 SHA-256 哈希
+// （与 refresh_tokens 同口径，key 不落明文）。TTL ≤120s 且**单次有效**——
+// 消费即删（ConsumeTOTPChallenge 原子读删），重复提交/过期/篡改一律失配。
+type TOTPChallenge struct {
+	TokenHash string
+	UserID    string
+	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 // Role represents a role in the store.
@@ -67,26 +89,28 @@ type RefreshToken struct {
 
 // MemoryStore is an in-memory implementation of the auth store.
 type MemoryStore struct {
-	mu            sync.RWMutex
-	users         map[string]*User
-	usersByName   map[string]string
-	roles         map[string]*Role
-	rolesByName   map[string]string
-	permissions   map[string]*Permission
-	refreshTokens map[string]*RefreshToken
-	blacklist     map[string]time.Time
+	mu             sync.RWMutex
+	users          map[string]*User
+	usersByName    map[string]string
+	roles          map[string]*Role
+	rolesByName    map[string]string
+	permissions    map[string]*Permission
+	refreshTokens  map[string]*RefreshToken
+	totpChallenges map[string]*TOTPChallenge
+	blacklist      map[string]time.Time
 }
 
 // NewMemoryStore creates a new MemoryStore with default permissions and admin user.
 func NewMemoryStore() *MemoryStore {
 	s := &MemoryStore{
-		users:         make(map[string]*User),
-		usersByName:   make(map[string]string),
-		roles:         make(map[string]*Role),
-		rolesByName:   make(map[string]string),
-		permissions:   make(map[string]*Permission),
-		refreshTokens: make(map[string]*RefreshToken),
-		blacklist:     make(map[string]time.Time),
+		users:          make(map[string]*User),
+		usersByName:    make(map[string]string),
+		roles:          make(map[string]*Role),
+		rolesByName:    make(map[string]string),
+		permissions:    make(map[string]*Permission),
+		refreshTokens:  make(map[string]*RefreshToken),
+		totpChallenges: make(map[string]*TOTPChallenge),
+		blacklist:      make(map[string]time.Time),
 	}
 	s.seedPermissions()
 	s.seedAdminRole()
@@ -339,6 +363,85 @@ func (s *MemoryStore) SetMustChangePassword(userID string, mustChange bool) erro
 	}
 	u.MustChangePassword = mustChange
 	return nil
+}
+
+// --- TOTP / 2FA operations（B1）---
+
+// SetTOTPEnrollment 登记 enroll 阶段的暂存密钥（不启用；activate 验码后才生效）。
+// 幂等：重复 enroll 直接覆盖旧暂存密钥（旧二维码作废，新码生效）。
+func (s *MemoryStore) SetTOTPEnrollment(userID, pendingSecret string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return fmt.Errorf("user not found")
+	}
+	u.TOTPPendingSecret = pendingSecret
+	return nil
+}
+
+// ActivateTOTP 激活 2FA：暂存密钥转入生效位并置 enabled。前置条件是已 enroll
+// （无暂存密钥时报错——防"未验码即启用"的半启用状态）。
+func (s *MemoryStore) ActivateTOTP(userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return fmt.Errorf("user not found")
+	}
+	if u.TOTPPendingSecret == "" {
+		return fmt.Errorf("no pending totp enrollment")
+	}
+	u.TOTPSecret = u.TOTPPendingSecret
+	u.TOTPPendingSecret = ""
+	u.TOTPEnabled = true
+	return nil
+}
+
+// DisableTOTP 关闭 2FA：清空生效密钥/暂存密钥/开关三件套（自服务或管理员路径）。
+// 幂等：未启用时也成功返回（disable 是清理语义，不制造 409 噪音）。
+func (s *MemoryStore) DisableTOTP(userID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u, ok := s.users[userID]
+	if !ok {
+		return fmt.Errorf("user not found")
+	}
+	u.TOTPSecret = ""
+	u.TOTPPendingSecret = ""
+	u.TOTPEnabled = false
+	return nil
+}
+
+// SaveTOTPChallenge 保存一次性登录挑战（含过期时间；存储侧只存哈希）。
+func (s *MemoryStore) SaveTOTPChallenge(ch *TOTPChallenge) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// 顺手清理过期项（防 map 无界增长；挑战量=登录量，线性扫可接受）。
+	now := time.Now()
+	for h, c := range s.totpChallenges {
+		if now.After(c.ExpiresAt) {
+			delete(s.totpChallenges, h)
+		}
+	}
+	s.totpChallenges[ch.TokenHash] = ch
+}
+
+// ConsumeTOTPChallenge 原子读删一次性挑战（单次有效语义：读出即删）。
+// 已过期视同不存在（false）。返回 false 的情况：不存在/已消费/已过期。
+func (s *MemoryStore) ConsumeTOTPChallenge(tokenHash string) (*TOTPChallenge, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ch, ok := s.totpChallenges[tokenHash]
+	if !ok {
+		return nil, false
+	}
+	delete(s.totpChallenges, tokenHash)
+	if time.Now().After(ch.ExpiresAt) {
+		return nil, false
+	}
+	cp := *ch
+	return &cp, true
 }
 
 // --- Role operations ---

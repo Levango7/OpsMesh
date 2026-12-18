@@ -36,6 +36,7 @@
 ### 2.3 勘测后新发现的残余缺口（本次只读复核，M1/M2 必须收口）
 
 1. **两条回载路径不一致，熔断器可能静默失效**：`gateway_persistence.go:71-76` 的 data-plane 懒加载只填 `rule` + `limiter`，**不填 `breaker`**；而 `gateway.go:152-159` 的 list 路径填了 `breaker`。重启后若 `/gw/` 请求先于 `GET /api/v1/gateway/routes` 到达，entry 的 breaker 恒为 nil（`loaded=true` 后不再重建），而 `gateway.go:615`、`gateway.go:680-688` 都以 `entry.breaker != nil` 为前提 ⇒ **该租户的熔断在进程生命周期内静默失效**。现有 `gateway_persistence_test.go` 只覆盖 list 路径，未覆盖 data-plane 首请求顺序（本次 `rg breaker gateway_persistence_test.go` = 0 命中）。**待复核：M1 必须用两条加载顺序的用例活体钉死。**
+   **2026-12-17 复核：与代码不符，已关闭**——全部条目构造已收敛到单一工厂 `newGatewayRouteEntry`（`internal/controlplane/gateway.go:90-96`，恒接 breaker+limiter）；data-plane 懒加载（`handleGatewayProxy` → `loadTenantRoutesLocked`，`gateway_persistence.go:72-81`）与 list 路径（`gateway.go:177-183`）走同一工厂经 `buildGatewayRouteEntries`（`gateway_persistence.go:127-142`，未变条目沿用原 breaker 实例）；`gateway_test.go:135` 的白盒直插也走工厂。守卫用例 `TestGatewayReloadWiresCircuitBreaker`（`gateway_refresh_test.go:38`）直接落 store 模拟重启后 `/gw/` 首请求顺序，断言 breaker 非 nil 且 5×5xx 后第 6 次 503、后端零再打。
 2. **多副本缓存不失效**：`gatewayState.loaded` 一旦为 true 不再重新加载（`gateway.go:90-95`、`gateway.go:547-555`）；A 副本新建的路由在 B 副本上不可见，直到 B 重启。立项文档只用 Prometheus 解决了统计跨副本（`td66-gateway-upgrade-scope-2026-10-11.md:54`），未解决配置跨副本。
 3. **超时只约束响应头**：`ResponseHeaderTimeout`（`gateway.go:651`）不限制已建立响应体的持续时间；慢速流式后端仍可长期占用连接，与 P4 验收“不占连接”存在语义差。
 4. **延迟指标是 gauge 不是 histogram**：`gateway_metrics.go:11` 明确“gauge（最近一次）”，与立项文档 P3 的“直方图”（`td66-gateway-upgrade-scope-2026-10-11.md:42`）不一致，无法计算 P95/P99。
@@ -150,7 +151,7 @@
 
 | # | 能力 | 分层 | 现状/处置 |
 |---|---|---|---|
-| 1 | 熔断/离群摘除 | **T1 必做** | 已落地（P2），回载断层待修（M1） |
+| 1 | 熔断/离群摘除 | **T1 必做** | 已落地（P2）；回载断层已于 2026-12-17 复核确认修复（单一工厂 + `TestGatewayReloadWiresCircuitBreaker` 守卫），关闭 |
 | 2 | 后端健康检查 | **T3 不做（主动）** | 被动摘除由熔断覆盖；主动探测明确不做 |
 | 3 | 重试策略 | **T2 值得做** | 条件项 M4，需幂等/预算设计 |
 | 4 | 超时治理 | **T1 必做** | 已落地 header 超时；总时长待补（M2） |
