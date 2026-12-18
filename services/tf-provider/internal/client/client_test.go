@@ -105,7 +105,7 @@ func TestDoRequest_TenantHeader(t *testing.T) {
 	defer srv.Close()
 
 	c := NewClient(srv.URL, "tok-123", "t-ops")
-	if err := c.GetDevice("d1"); err != nil {
+	if _, err := c.GetDevice("d1"); err != nil {
 		t.Fatalf("GetDevice: %v", err)
 	}
 	if gotTenant != "t-ops" {
@@ -113,7 +113,7 @@ func TestDoRequest_TenantHeader(t *testing.T) {
 	}
 
 	c = NewClient(srv.URL, "tok-123", "")
-	if err := c.GetDevice("d1"); err != nil {
+	if _, err := c.GetDevice("d1"); err != nil {
 		t.Fatalf("GetDevice: %v", err)
 	}
 	if gotTenant != "" {
