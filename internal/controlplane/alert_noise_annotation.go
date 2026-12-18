@@ -86,9 +86,16 @@ func (s *Server) annotateAlertNoiseCandidates(ctx context.Context, alerts []*pro
 	for _, g := range groups {
 		repID := g.Representative.ID
 		related := make([]string, 0, len(g.Related))
+		// 簇内全成员 = 代表 + Related。RelatedAlertIDs 的语义是「簇内其他成员」，
+		// 代表与成员对称：代表拿到 [Related...]，成员拿到 [代表, Related 除自身]。
+		// （先前只回填代表视角的 Related，成员侧恒为空——
+		// TestAnnotateAlertNoiseEnabledClusters 的 a2 关联断言踩中。）
+		members := make([]string, 0, 1+len(g.Related))
+		members = append(members, g.Representative.ID)
 		for _, r := range g.Related {
 			related = append(related, r.ID)
 		}
+		members = append(members, related...)
 		for i := range out {
 			a := out[i]
 			if a == nil || a.AlertID != repID && !containsAlertID(related, a.AlertID) {
@@ -97,7 +104,7 @@ func (s *Server) annotateAlertNoiseCandidates(ctx context.Context, alerts []*pro
 			a.AICluster = &proto.AlertAICluster{
 				ClusterID:        repID,
 				IsRepresentative: a.AlertID == repID,
-				RelatedAlertIDs:  relatedExcludeSelf(related, a.AlertID),
+				RelatedAlertIDs:  relatedExcludeSelf(members, a.AlertID),
 				SimilarityScore:  g.SimilarityScore,
 			}
 		}

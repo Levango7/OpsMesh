@@ -38,10 +38,14 @@ func (f *fakeTaskSvcGateway) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/retry"):
-			id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+			// /api/v1/tasks/{id}/retry —— taskID 在倒数第二段（末段是动作名）。
+			segs := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			id := segs[len(segs)-2]
 			_, _ = w.Write([]byte(`{"status":"retry","taskID":"` + id + `"}`))
 		case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/dead-letter"):
-			id := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
+			// /api/v1/tasks/{id}/dead-letter —— 同上，taskID 在倒数第二段。
+			segs := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+			id := segs[len(segs)-2]
 			_, _ = w.Write([]byte(`{"status":"purged","taskID":"` + id + `"}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/tasks/dead-letter":
 			_, _ = w.Write([]byte(`{"data":[],"total":0,"page":1,"pageSize":20,"hasMore":false}`))

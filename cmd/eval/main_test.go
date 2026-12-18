@@ -61,10 +61,13 @@ func openAIReply(content string, tools ...string) string {
 			{
 				"index": 0,
 				"message": map[string]any{
-					"role":       "assistant",
-					"content":    content,
-					"tool_calls": tcs,
+					"role":    "assistant",
+					"content": content,
 				},
+				// 本仓 gateway 的 wire 契约：tool_calls 在 choice 层
+				// （gateway.Choice.ToolCalls，providers.go 同款），非标准 OpenAI 的
+				// message 层——Message 结构体无该字段，放错位置会被静默丢弃。
+				"tool_calls":    tcs,
 				"finish_reason": "stop",
 			},
 		},

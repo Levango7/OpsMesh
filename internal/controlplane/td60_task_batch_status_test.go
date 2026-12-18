@@ -67,13 +67,17 @@ func TestBatchStatus_ResponseUsesControlplaneVocabulary(t *testing.T) {
 	}
 
 	// 推进任务到 done（本地 store 状态机：pending → claimed → done）。
-	if s.store.ClaimTask("dev-rf-0") == nil {
-		t.Fatalf("ClaimTask 失败")
+	// SubmitResult 必须携带领取时的 ClaimEpoch（防双跑所有权令牌），否则被
+	// 状态机以「越权上报」拒绝（日志可见 reportEpoch=0 vs taskEpoch=1）。
+	tk, err := s.store.ClaimTask("dev-rf-0")
+	if err != nil || tk == nil {
+		t.Fatalf("ClaimTask 失败: %v", err)
 	}
 	s.store.SubmitResult(&proto.TaskResult{
-		TaskID:   created.Tasks[0].TaskID,
-		AgentID:  "dev-rf-0",
-		ExitCode: 0,
+		TaskID:     created.Tasks[0].TaskID,
+		AgentID:    "dev-rf-0",
+		ExitCode:   0,
+		ClaimEpoch: tk.ClaimEpoch,
 	})
 
 	rec = rfDo(t, mux, http.MethodGet, "/api/v1/tasks/batch/"+created.BatchID, "")
