@@ -3,8 +3,10 @@
 # 退出码：0 干净 / 1 有未决项（issue/conflict/blocked）/ 2 结构错误。无三方依赖。
 #
 # 行为不变量（改判据前先想明白）：
-# - 同 scope 存活 CLAIM 只许一个；DISPATCH 含 scope 时视为一次性 CLAIM（有效期到 ddl）。
-# - 闭环事件 = RELEASE/DONE/TAKEOVER/LANDED，均须带 scope=；与 CLAIM 的 scope 逐字一致或集合同一才销号（候选唯一才销）。
+# - 同 scope 存活 CLAIM 只许一个（逐字或规范化元素集合相同）；DISPATCH 含 scope 时视为一次性 CLAIM（有效期到 ddl）。
+# - 闭环事件 = RELEASE/DONE/TAKEOVER/LANDED，均须带 scope=；与 CLAIM 的 scope 逐字一致、
+#   或闭包**全覆盖**认领元素（元素相等或闭包为认领的祖先目录——DONE 用目录粒度关文件粒度
+#   CLAIM 即此路径）才销号（候选唯一才销；部分覆盖/闭包更窄/元素空缺均不销）。
 # - CLAIM 过期无闭环 ⇒ issue；DISPATCH 过 ddl 无 STATUS/DONE ⇒ issue。
 # - BLOCKED 未销号 ⇒ issue（lead 用 [NOTE] 或新 [DISPATCH] 裁定后由执行线 [STATUS] 销）。
 # - 旧档案 docs/INBOX-ZCODE.md / docs/INBOX-LEVANGO.md 照常解析（历史行重放闭环）。
@@ -78,13 +80,40 @@ def kv(blob):
     return out
 
 
+def scope_elems(s):
+    """scope= 串 → 规范化元素列表（保序去重、去尾斜杠）。
+    目录粒度写法（services/x/ 或 services/x）与文件粒度（services/x/y.go）因此可比。"""
+    seen, out = set(), []
+    for x in s.split(","):
+        e = x.strip().rstrip("/")
+        if e and e not in seen:
+            seen.add(e)
+            out.append(e)
+    return out
+
+
+def _covers(c, k):
+    """闭环节点 c 是否覆盖认领节点 k：相等，或 c 是 k 的祖先目录。
+    按路径段判（k.startswith(c + "/")），不做裸前缀——避免 services/a 命中 services/ab。"""
+    if c == k:
+        return True
+    return k.startswith(c + "/")
+
+
+def scope_covers(closure_scope, claim_scope):
+    """闭环保全：认领 scope 的每个元素都必须被闭包 scope 的某元素覆盖
+    （相等或闭包为认领的祖先目录）。方向不可反（闭包比认领窄不销）、
+    空缺不销（DONE 漏登 CLAIM 里的元素，如 docs/CLAIMS.md，关不上）。"""
+    cset = scope_elems(closure_scope)
+    kset = scope_elems(claim_scope)
+    if not cset or not kset:
+        return False
+    return all(any(_covers(c, k) for c in cset) for k in kset)
+
+
 def ttl_hours(blob):
     m = re.search(r"ttl=(\d+)h", blob)
     return int(m.group(1)) if m else 0
-
-
-def scope_set(s):
-    return frozenset(x.strip() for x in s.split(",") if x.strip())
 
 
 NOW = datetime.datetime.now(datetime.timezone.utc).timestamp()
@@ -137,8 +166,14 @@ for _, kind, ts, blob in events:
                 "ddl": ddl,
                 "by": who,
             }
-            if scope in claims and claims[scope]["state"] == "open":
-                conflicts.add(scope)
+            # 同 scope 重复认领：逐字相等或规范化元素集合相同（尾斜杠差异不算两个 scope）。
+            dup = None
+            for s2, c2 in claims.items():
+                if c2["state"] == "open" and (s2 == scope or scope_elems(s2) == scope_elems(scope)):
+                    dup = s2
+                    break
+            if dup is not None:
+                conflicts.add(dup)
             claims[scope] = record
 
         if kind in ("RELEASE", "DONE", "TAKEOVER", "LANDED") and scope:
@@ -146,9 +181,12 @@ for _, kind, ts, blob in events:
             if scope in claims:
                 target = scope
             else:
-                # 逐字配不上再按集合同一兜底（顺序/空格差异）；候选唯一才销，部分重叠不销。
+                # 逐字配不上再按覆盖面兜底：闭包须**全覆盖**认领元素（元素相等或闭包为
+                # 认领的祖先目录——DONE 用目录粒度关文件粒度 CLAIM 即此路径）；
+                # 候选唯一才销。部分覆盖不销、闭包比认领窄不销、空缺不销
+                # （DONE 漏登 CLAIM 里的元素如 docs/CLAIMS.md 关不上）。
                 cands = [s for s, c in claims.items()
-                         if c["state"] == "open" and scope_set(s) == scope_set(scope)]
+                         if c["state"] == "open" and scope_covers(scope, s)]
                 if len(cands) == 1:
                     target = cands[0]
             if target is not None:
