@@ -1,6 +1,6 @@
 # OpsMesh 网段运维中枢 — 交付说明
 
-> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-09-03（前端 P0–P3 功能差距补齐 + 测试覆盖 + API 契约校验 + 代码质量优化）·  数字实测校正 2026-12-17（Go 文件数与 Go 版本）·  仓库：https://github.com/Levango7/OpsMesh
+> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-12-19（P1 收敛后复测：代码规模/CI 状态按 `git ls-files` 刷新；SSE 事件数对齐 11 种）·  仓库：https://github.com/Levango7/OpsMesh
 
 ## 1. 产品定位
 
@@ -8,20 +8,21 @@
 
 **管控通道（已冻结决策：自研 gRPC，2026-07-27）**：MVP 管控通道 = **自研 gRPC（direct + proxy）**。原"蓝鲸 GSE 社区版底座 / GSE 级联纳管"**移出 MVP、降格为可选增强**（未来超大规模级联再独立立项）。跨网段规模化改为「每段一套控制面 + agent 集群 + 控制面联邦 / 任务跨段转发」。
 
-## 2. 代码规模（实测 2026-12-17 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
+## 2. 代码规模（实测 2026-12-19 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
 
-> 统计口径：`git ls-files` 实测。主模块 + operator 子模块 + `services/` 13 个微服务子模块（各自独立 go.mod，2026-08-29 起新增）。**2026-09-29 起 services/ 收敛为 12 个服务 + `tf-provider`（删除 5 个未被部署的模块，见 `docs/td60-decision-2026-09-26.md` §5.5）；2026-12-17 重新实测并刷新下表数值。**
+> 统计口径：`git ls-files` 枚举已跟踪文件 + Python 逐文件统计行数（`\n` 计数）；主模块 + operator 子模块 + `services/` 13 个模块（12 服务 + `tf-provider`，各自独立 go.mod）。
 > 前端按 `web/enterprise/src/` 下 `.js` + `.vue` 统计（不含 `.json` i18n 资源）。
+> 2026-12-19：P1 收敛删除 `api_gen.go`（45,214 行）等 18 个生成/死文件后复测，下表为删除后的数值。
 
-| 指标 | 数值（实测 2026-12-17） |
+| 指标 | 数值（实测 2026-12-19） |
 |------|----------------------|
-| 仓库文件合计 | 2,612 |
-| Go 文件合计 | **1,732**（含 853 测试文件，7,397 测试函数） |
-| Go 行数合计 | ~414,000（~414k，其中测试 ~106,100，占比约 45.3%） |
-| 前端文件（`.js` + `.vue`） | 346（Vue 129 + JS 217，`web/enterprise/src/`） |
+| 仓库文件合计 | 2,811 |
+| Go 文件合计 | **1,771**（含 883 测试文件，7,528 个 `func Test`） |
+| Go 行数合计 | ~483,000（其中测试 ~217,600，生产 ~265,400；测试占比约 45.0%） |
+| 前端文件（`.js` + `.vue`） | 339（Vue 120 + JS 219，`web/enterprise/src/`） |
 | 微服务子模块 | 13 个（`services/`，独立 go.mod，与主模块双轨并存，见 README「services/ 微服务目录」） |
 
-> 较 2026-08-24 版本（346 Go 文件 / ~51,700 行）大幅增长：新增 `services/` 微服务化拆分（约 8 万行）、GPU 资源管理、AIOps 引擎、ChatOps、成本分摊、Terraform provider 等能力；规模统计随 25 提交增量演进刷新。
+> 分组实测（2026-12-19）：主模块 1,371 个 Go 文件 / 376,533 行（生产 199,928）；`services/` 388 个文件 / 103,602 行（生产 63,324）；`operator/` 12 个文件 / 2,847 行（生产 2,158）。
 
 直接依赖清单（主模块 `go.mod` 非 indirect）：
 - 数据/消息：`go-sql-driver/mysql`、`redis/go-redis/v9`、`segmentio/kafka-go`
@@ -62,7 +63,7 @@ operator 子模块额外引入 `sigs.k8s.io/controller-runtime`（K8s CRD 控制
 | 10 | **用户中心** | `internal/controlplane/auth*.go` | 注册/登录/RBAC / JWT 双 Token / 防爆破 / 注册审批 / 首登改密 |
 | 11 | **审计日志** | `internal/controlplane/server_audits.go` | 100% 留痕 / 检索 / 等保三级 ≥6 月 / bootstrap 审计 |
 | 12 | **联邦** | `internal/controlplane/federation.go`、`internal/deploy/federation.go` | 跨网段转发 / 设备视图聚合 / mTLS / HMAC 签名 / 多集群联邦发布 |
-| 13 | **SSE 实时推送** | `internal/controlplane/sse.go`、`docs/sse-protocol.md` | 9 事件 / 心跳保活 / 契约守护测试 / 替代 5s 轮询 |
+| 13 | **SSE 实时推送** | `internal/controlplane/sse.go`、`docs/sse-protocol.md` | 11 事件 / 心跳保活 / 契约守护测试 / 替代 5s 轮询 |
 | 14 | **工作流** | `internal/orchestration/`、`internal/dag/` | DAG 引擎 / 子工作流 / 条件分支 / 节点级超时重试 / 执行历史回放 / 画布 |
 
 ### 4.2 运维场景化能力（增量，对应功能域）
@@ -185,20 +186,19 @@ go build ./... && go vet ./... && go test ./...
 
 ## 7. CI 状态
 
-`.github/workflows/ci.yml` 已加固配置：
+`.github/workflows/ci.yml` 在 GitHub Actions runner 上真实执行（PR / push 触发），共 14 个 job：`build-test`、`contract-tests`、`services`、`integration`、`security`、`proto`、`release-dryrun`、`image`、`image-agent`、`release`、`frontend`、`e2e-real`、`e2e-sec`、`race`。要点：
 - `integration` job：mysql:8 + redis:7 service container，注入 `OPSMESH_TEST_MYSQL_DSN` / `OPSMESH_TEST_REDIS_ADDR` 跑 `go test -race`（启用竞态检测，SQL 集成测试真正执行）
-- `lint` job：`golangci-lint`（启用 revive/govet/staticcheck/errcheck 等），失败即阻断
+- `build-test` job：golangci-lint（启用 revive/govet/staticcheck/errcheck 等）、全量 `go test`、覆盖率门禁（整体 ≥45%，实测基线约 48%）、覆盖率上传 Codecov
 - `security` job：`gosec`（钉版本，避免上游 breaking）+ `Trivy`（`--exit-code 1`，发现漏洞即失败）
+- `frontend` job：`npm run lint`（`eslint src`，不再 `--fix`）→ `npm run build` → `vitest run` → 组装企业版产物 → 真实产物态测试
 - `image` job：构建镜像并把 chart `global.image.tag` 钉死为本 commit sha（含占位符守卫）
-- 覆盖率：`go test -cover` 产出 coverage profile，上传为 CI artifact（阈值门禁规划中）
-
-⚠️ **当前状态：CI 集成测试 + 安全扫描 + lint + race 检测需 GitHub Actions runner 真跑，沙箱无法验证，标记为「阻塞·待外部」**。CI yaml 已静态核查合理，待下次 push 触发 GitHub Actions 生效。
+- 发布：`.github/workflows/release.yml` 由 tag 触发，`release_notes_check` 为 `build-and-push` / `github-release` 的前置 job
 
 ## 8. 仓库
 
 - 远端：`github.com/Levango7/OpsMesh`，分支 `main`
 - 根提交链：以 `git rev-list --count HEAD` 实测为准（初始 README → 内核实现 → 六大运维模块 → CI/容器加固 → 文档同步，持续演进中）
-- 提交内容：34 包源码（主模块 31 + operator 3）+ ~1,626 Go 文件（含 790 测试，实测口径见 §2）+ ~346 前端文件（`web/enterprise/src/`）+ Dockerfile/Dockerfile.agent + 11 个微服务 Dockerfile（`services/<svc>/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 23 个设计文档 + `.github/workflows/ci.yml` + `.gitignore`
+- 提交内容：~1,714 Go 文件（含 847 测试，实测口径见 §2）+ ~347 前端文件（`web/enterprise/src/`）+ 7 个 Dockerfile（`Dockerfile`、`Dockerfile.agent`、`Dockerfile.service`、`Dockerfile.task-svc`、`deploy/docker/Dockerfile.controlplane`、`deploy/docker/Dockerfile.micro`、`operator/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 设计文档 + `.github/workflows/ci.yml` + `.gitignore`
 
 ---
 ## 9. 生产安全加固
@@ -221,7 +221,7 @@ go build ./... && go vet ./... && go test ./...
   go build ./... && go vet ./... && go test -timeout 300s ./...
   ```
   其中 `internal/controlplane/federation_test.go` 已同步更新为新四参数签名 `NewFederationManager(peers, store, secret, tlsConfig)`。
-- ⚠️ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`lint`（golangci-lint）仍需 GitHub Actions runner 真跑，标记「阻塞·待外部」。
+- ✅ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`golangci-lint` 等 14 个 job 均在 GitHub Actions runner 真实执行（PR / push 触发）。
 
 ---
 

@@ -61,6 +61,8 @@ permissions:
 jobs:
   publish-image:
     runs-on: ubuntu-latest
+    # 实测 5 次 run 最大 9.2 分钟（image）/ 7.4 分钟（image-agent），给 ~3x 预算。
+    timeout-minutes: 30
     # GHCR 推送需 packages:write；keyless cosign 走 Fulcio OIDC 需 id-token:write。
     permissions:
       contents: read

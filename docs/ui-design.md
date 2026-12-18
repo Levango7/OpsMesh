@@ -2,7 +2,7 @@
 
 > 适用范围：OpsMesh 控制台前端（个人版引导页 + 企业版 Vue 3 应用）
 > 设计基调：收敛低调、靛蓝主色、信息密度优先、零第三方 UI 框架依赖
-> 维护者：前端组 · 版本 v0.4.0+ · 最后更新 2026-08-17
+> 维护者：前端组 · 版本 v0.4.0+ · 最后更新 2026-12-16
 
 ---
 
@@ -29,7 +29,7 @@ OpsMesh 自 v0.4.0 起将完整 UI 套件收敛至企业版前端，个人版仅
 | 路径 | `internal/controlplane/web/` | `web/enterprise/` |
 | 访问入口 | `/` | `/enterprise/` |
 | 技术栈 | 原生 ES Module + 单页 HTML | Vue 3.5 + Vite 5 + Pinia 2 + Vue Router 4 |
-| 样式范围 | `assets/app.css`（19 行最小样式） | `src/assets/tokens.css`（182 行设计 token） + 各组件 scoped 样式 |
+| 样式范围 | `assets/app.css`（19 行最小样式） | `src/styles/design-tokens.css`（令牌真值）+ `src/assets/tokens.css`（legacy 别名层）+ 各组件 scoped 样式 |
 | 功能职责 | 引导跳转至 `/enterprise/`，3 秒自动重定向 | 全部业务功能：设备/任务/告警/CMDB/作业编排/部署/日志/用户/角色/权限/密钥 |
 | 主题机制 | `assets/theme.js` 仅保留 stub（满足契约测试） | `src/stores/theme.js` Pinia store + `data-theme` 属性切换 |
 | 设计 token | 内联 CSS 变量（`--bg`/`--accent` 等 7 个） | 完整 token 体系（背景/表面/主色/四色搭配/状态色/圆角/阴影/间距/字号/字体） |
@@ -52,14 +52,17 @@ opsmesh/
     └── src/
         ├── App.vue                     # 顶栏 + 侧栏 + 内容 + 底栏布局
         ├── main.js                     # 应用入口（Pinia + Router + i18n + 主题初始化）
-        ├── assets/tokens.css           # 设计 token（light + dark）
-        ├── components/                 # 自研组件库（10 个 .vue + 对应 .test.js）
+        ├── assets/tokens.css           # legacy 别名层（var() 引用，不持颜色真值）
+        ├── styles/design-tokens.css    # 设计令牌真值（颜色/间距/圆角/阴影/字体）
+        ├── components/                 # 自研组件（16 个顶层 .vue + ui/ 9 个基础组件）
         ├── composables/                # 组合式工具（useFormatTime）
         ├── i18n/                       # zh.json / en.json / index.js
         ├── router/                     # 路由表 + 守卫
         ├── stores/                     # Pinia stores（13 个领域 store）
-        └── views/                      # 页面视图（17 个 View.vue）
+        └── views/                      # 页面视图（93 个 View.vue）
 ```
+
+> 2026-12-16：`components/ui/` 删除 9 个零引用组件（Breadcrumb / Form / Header / Layout / Notification / Popover / Sidebar / TabPanel / Tooltip，合计 3,944 行），保留 9 个在用的基础组件（Button / Drawer / FormItem / Input / Modal / Select / Table / TabItem / Tabs）。
 
 ---
 
@@ -67,23 +70,25 @@ opsmesh/
 
 ### 2.1 色彩体系
 
+> **单源约定（2026-12-16 收敛）**：颜色真值唯一来源是 `src/styles/design-tokens.css`（`--color-*` / `--surface-*` / `--text-*` 等）；`src/assets/tokens.css` 只保留 legacy 短名别名（`--accent` / `--bg` / `--border-2` …，值一律是 `var()` 引用，不写颜色字面量），不再有独立 `[data-theme="dark"]` 覆盖块。下方表格列的是**解析后的生效值**（light / dark），由 `src/styles/design-tokens.test.js` 门禁守护。修改颜色请改 `design-tokens.css`，勿在 `tokens.css` 加回字面量。
+
 #### 2.1.1 主色与功能色
 
 主色采用靛蓝（Indigo），用于操作按钮、链接、激活态、品牌标识。搭配四色用于不同业务模块的视觉区分，避免单一色调疲劳。
 
-表：主色与功能色定义（light 主题）
+表：主色与功能色定义（解析后的生效值，light / dark）
 
-| Token | 色值 | 用途 |
-|---|---|---|
-| `--accent` | `#5b5ef0` | 主操作色（primary 按钮、激活态） |
-| `--accent-2` | `#6366f1` | 主色悬停态 |
-| `--accent-soft` | `#e7eaf3` | 主色浅底（激活行背景、徽章底） |
-| `--indigo` | `#6366f1` | 靛蓝（作业编排模块） |
-| `--teal` | `#0d9488` | 青色（中间件部署、成功强调） |
-| `--amber` | `#d97706` | 琥珀（告警 warning、OS 优化） |
-| `--rose` | `#e11d48` | 玫红（失败、critical 告警） |
-| `--sky` | `#0284c7` | 天蓝（K8s 管理、信息提示） |
-| `--green` | `#059669` | 绿色（纳管成功、健康状态） |
+| Token | light | dark | 用途 |
+|---|---|---|---|
+| `--accent` | `#4f46e5` | `#4f46e5` | 主操作色（primary 按钮、激活态），= `--color-primary-600` |
+| `--accent-2` | `#4338ca` | `#818cf8` | 主色悬停态，= `--color-primary-hover` |
+| `--accent-soft` | `#eef2ff` | `#1e1b4b` | 主色浅底（激活行背景、徽章底），= `--color-primary-lighter` |
+| `--indigo` | `#6366f1` | `#6366f1` | 靛蓝（作业编排模块），= `--color-primary-500` |
+| `--teal` | `#0d9488` | `#0d9488` | 青色（中间件部署、成功强调），= `--color-teal-600` |
+| `--amber` | `#d97706` | `#d97706` | 琥珀（告警 warning、OS 优化），= `--color-amber-600` |
+| `--rose` | `#dc2626` | `#dc2626` | 玫红（失败、critical 告警），= `--color-red-600` |
+| `--sky` | `#0284c7` | `#0ea5e9` | 天蓝（K8s 管理、信息提示），= `--color-info-hover` |
+| `--green` | `#0d9488` | `#14b8a6` | 绿色（纳管成功、健康状态），= `--color-success` |
 
 每个功能色均配对 `*-soft` 浅底版本，用于徽章背景、卡片图标底色等低饱和场景，保证文字与背景对比度 ≥ 4.5:1。
 
@@ -91,17 +96,17 @@ opsmesh/
 
 采用三层表面体系，通过明度梯度建立层次感：
 
-表：背景与表面 token（light / dark）
+表：背景与表面 token（解析后的生效值，light / dark）
 
 | Token | light | dark | 用途 |
 |---|---|---|---|
-| `--bg` | `#e8ecf7` | `#0f1424` | 页面底色 |
-| `--bg-soft` | `#eef1f9` | `#161c30` | 悬停底色、表头底 |
-| `--surface` | `#f7f8fd` | `#1a2138` | 卡片、侧栏、抽屉表面 |
-| `--surface-2` | `#ffffff` | `#232b45` | 输入框、弹窗内表面对比层 |
-| `--surface-3` | `#eef1f9` | `#1e2640` | 表头、徽章底、tab 编号底 |
-| `--border` | `#e1e6f2` | `#2a3454` | 主边框 |
-| `--border-2` | `#cfd6ea` | `#364266` | 输入框边框（稍深以聚焦） |
+| `--bg` | `#e4e9f2` | `#07080c` | 页面底色，= `--surface-canvas` |
+| `--bg-soft` | `color-mix(in srgb, var(--color-primary) 10%, transparent)` | 同（跟随主色） | 悬停底色、表头底 |
+| `--surface` | `#ffffff` | `#131620` | 卡片、侧栏、抽屉表面，= `--surface-l1` |
+| `--surface-2` | `#f7f9fc` | `#1a1e2a` | 输入框、弹窗内表面对比层，= `--surface-l2` |
+| `--surface-3` | `#eef1f7` | `#222734` | 表头、徽章底、tab 编号底，= `--surface-l3` |
+| `--border` | `#d3dbe8` | `#2b3243` | 主边框，= `--border-primary` |
+| `--border-2` | `#bcc7da` | `#39415a` | 输入框边框（稍深以聚焦），= `--border-secondary` |
 
 dark 主题采用深蓝灰（非纯黑），保留靛蓝主色但降低亮度，状态色提高亮度保证可读性。
 
@@ -111,30 +116,32 @@ dark 主题采用深蓝灰（非纯黑），保留靛蓝主色但降低亮度，
 
 | Token | light | dark | 用途 |
 |---|---|---|---|
-| `--text` | `#1f2540` | `#e6ebf5` | 主文字（标题、正文） |
-| `--text-2` | `#525a78` | `#a8b1cc` | 次要文字（描述、表头） |
-| `--text-3` | `#6b7390` | `#7a8499` | 辅助文字（hint、底栏） |
+| `--text` | `#111827` | `#f8fafc` | 主文字（标题、正文），= `--text-primary` |
+| `--text-2` | `#4b5563` | `#cbd5e1` | 次要文字（描述、表头），= `--text-secondary` |
+| `--text-3` | `#6b7280` | `#94a3b8` | 辅助文字（hint、底栏），= `--text-tertiary` |
 
 #### 2.1.4 状态色
 
 状态色与功能色复用，但提供语义化别名与配套底色，用于 StatusBadge、ProgressRing、消息提示：
 
-表：状态色 token
+表：状态色 token（解析后的生效值）
 
 | Token | light | dark | 语义 |
 |---|---|---|---|
-| `--ok` / `--ok-bg` | `#059669` / `#d6f3e8` | `#34d399` / `#064e3b` | 成功 / 已纳管 / done |
-| `--fail` / `--fail-bg` | `#e11d48` / `#ffe4ec` | `#fb7185` / `#4c1d2f` | 失败 / error / critical |
-| `--warn` / `--warn-bg` | `#d97706` / `#fef3e2` | `#fbbf24` / `#78350f` | 警告 / running / warning |
-| `--info` / `--info-bg` | `#6366f1` / `#e7eaf3` | `#818cf8` / `#2a2f55` | 信息 / pending / created |
+| `--ok` / `--ok-bg` | `#0d9488` / `color-mix(in srgb, var(--color-success) 15%, transparent)` | `#14b8a6` / 同（跟随 `--color-success`） | 成功 / 已纳管 / done |
+| `--fail` / `--fail-bg` | `#dc2626` / `color-mix(in srgb, var(--color-error) 15%, transparent)` | `#ef4444` / 同 | 失败 / error / critical |
+| `--warn` / `--warn-bg` | `#d97706` / `color-mix(in srgb, var(--color-warning) 15%, transparent)` | `#f59e0b` / 同 | 警告 / running / warning |
+| `--info` / `--info-bg` | `#0ea5e9` / `color-mix(in srgb, var(--color-info) 15%, transparent)` | `#38bdf8` / 同 | 信息 / pending / created |
 
 ### 2.2 字体
 
 #### 2.2.1 字体栈
 
 ```css
+/* legacy 别名（tokens.css 专属刻度） */
 --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Microsoft YaHei", sans-serif;
---font-mono: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+/* 等宽：来自 design-tokens.css 的 --font-family-mono（--font-mono 为其别名） */
+--font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Monaco', 'Consolas', 'Liberation Mono', monospace;
 ```
 
 优先使用系统原生字体，避免 webfont 加载开销；中文环境自动 fallback 到 PingFang SC（macOS）与 Microsoft YaHei（Windows）。等宽字体用于代码、ID、数值。
@@ -171,31 +178,34 @@ dark 主题采用深蓝灰（非纯黑），保留靛蓝主色但降低亮度，
 
 ### 2.4 圆角
 
-表：圆角 token
+表：圆角 token（解析后的生效值）
 
 | Token | 值 | 用途 |
 |---|---|---|
-| `--radius` | 14px | 卡片、弹窗、抽屉外层 |
-| `--radius-sm` | 9px | 按钮、输入框、表格、tab |
-| `999px` | — | 徽章、chip（胶囊形） |
+| `--radius` | 6px（= `--radius-md`） | 卡片、弹窗、抽屉外层 |
+| `--radius-sm` | 4px（= `--radius-sm`） | 按钮、输入框、表格、tab |
+| `--radius-full` | 9999px | 徽章、chip（胶囊形） |
+
+> 完整圆角刻度在 `styles/design-tokens.css`：`--radius-xs 2px` / `sm 4px` / `md 6px` / `lg 8px` / `xl 12px` / `2xl 16px` / `full 9999px`。`assets/tokens.css` 旧的 `--radius: 14px; --radius-sm: 9px` 自 import 顺序起就被新轨覆盖、从未生效，2026-12-16 已删除。
 
 ### 2.5 阴影
 
 采用双层阴影（近距 + 远距）模拟柔和浮起感，dark 主题下减弱：
 
 ```css
-/* light */
---shadow: 0 1px 2px rgba(31,37,64,.05), 0 6px 20px rgba(31,37,64,.07);
-/* dark */
---shadow: 0 1px 2px rgba(0,0,0,.3), 0 6px 20px rgba(0,0,0,.4);
+/* light（design-tokens.css :root） */
+--shadow: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+/* dark（design-tokens.css [data-theme="dark"]） */
+--shadow: 0 1px 3px 0 rgb(0 0 0 / 0.2), 0 1px 2px -1px rgb(0 0 0 / 0.2);
 ```
 
 特殊场景阴影：
 
 - 弹窗：`0 12px 40px rgba(31,37,64,0.22)`（更强浮起）
-- 抽屉：`--drawer-shadow: -8px 0 30px rgba(31,37,64,.14)`（左侧方向阴影）
+- 抽屉：`--drawer-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.4)`（由 design-tokens.css 统一给出，light/dark 同值）
 - 品牌图标：`0 4px 14px rgba(99,102,241,.4)`（主色光晕）
-- primary 按钮：`0 2px 8px rgba(91,94,240,.32)`（主色光晕）
+- primary 按钮：`--shadow-brand: 0 2px 8px rgba(91, 94, 240, 0.32)`（light）/ `0 2px 8px rgba(124, 129, 245, 0.35)`（dark）
+- teal 按钮：`--shadow-brand-teal: 0 2px 8px rgba(13, 148, 136, 0.30)`（light）/ `0 2px 8px rgba(45, 212, 191, 0.30)`（dark）
 
 ### 2.6 动画
 
@@ -218,9 +228,16 @@ dark 主题采用深蓝灰（非纯黑），保留靛蓝主色但降低亮度，
 
 ## 第3章 组件库
 
-企业版组件库位于 `web/enterprise/src/components/`，全部自研，每个组件配套 `.test.js` 单元测试（Vitest + @vue/test-utils）。共 10 个组件：
+企业版组件库位于 `web/enterprise/src/components/`，全部自研。当前分两层（2026-12-16 实测）：
 
-表：组件库清单
+- **基础组件** `components/ui/`（9 个，统一经 `components/ui/index.js` barrel 导出）：
+  `Button`、`Input`、`Select`、`Modal`、`Drawer`、`Table`、`FormItem`、`Tabs`、`TabItem`。
+  视图通过 `import { Button, Input, ... } from '@/components/ui'` 消费（当前消费者：`K8sResourcesView.vue`、`SystemOpsView.vue` 等）。
+- **业务/展示组件** `components/`（16 个）：`CapabilityNotice`、`ConfirmModal`、`DataTable`、`DetailDrawer`、`Icon`、`K8sSubNav`、`MetricsCard`、`OptimizedImage`、`PageShell`、`Pagination`、`PasswordStrength`、`ProgressRing`、`PromptModal`、`RelationGraph`、`StatusBadge`、`ToastHost`。
+
+> 2026-12-16：删除了 9 个零引用组件（`Breadcrumb` / `Form` / `Header` / `Layout` / `Notification` / `Popover` / `Sidebar` / `TabPanel` / `Tooltip`，合计 3,944 行）—— 全仓无任何 import、barrel 导出亦无消费者。下方 §3.1–§3.11 为业务/展示组件说明：
+
+表：业务/展示组件清单
 
 | 组件 | 文件 | 职责 | 关键 props |
 |---|---|---|---|
@@ -720,17 +737,19 @@ i18n 采用自研轻量模块（`src/i18n/index.js`），不依赖 vue-i18n，�
 
 ### 10.1 设计 token 文件
 
-- `web/enterprise/src/assets/tokens.css`：完整 light + dark token 定义（182 行），为设计系统的唯一真源。
+- `web/enterprise/src/styles/design-tokens.css`：设计令牌真值（`--color-*` / `--surface-*` / `--text-*` / 圆角 / 阴影 / 间距 / 字体，含 light + dark），为颜色真值的唯一来源。
+- `web/enterprise/src/assets/tokens.css`：legacy 别名层（`--accent` / `--bg` / `--border-2` … 一律 `var()` 引用，不持颜色字面量；无独立 dark 覆盖块）。
+- `web/enterprise/src/styles/design-tokens.test.js`：门禁测试（legacy 不持颜色真值 / 无独立 dark 覆盖 / 无自引用变量 / 被引用变量都有定义）。
 - `internal/controlplane/web/assets/app.css`：个人版最小样式（19 行），与 token 同源但内联简化。
 
 ### 10.2 组件库清单
 
-10 个自研组件 + 配套单元测试，位于 `web/enterprise/src/components/`。所有组件：
+组件位于 `web/enterprise/src/components/`：顶层 16 个业务/展示组件 + `ui/` 9 个基础组件（见第 3 章清单）。所有组件：
 
 - 使用 Vue 3 `<script setup>` 语法。
 - 样式 `<style scoped>` 隔离，通过 `:deep()` 穿透插槽内容。
 - 通过 `defineProps` + `defineEmits` 声明接口，无运行时 props 校验开销（生产模式剔除）。
-- 配套 `.test.js` 使用 Vitest + @vue/test-utils，覆盖核心交互与边界条件。
+- 配套 `.test.js` 使用 Vitest + @vue/test-utils，覆盖核心交互与边界条件（如 `Drawer.a11y.test.js`、`InteractionGeometry.test.js`）。
 
 ### 10.3 i18n 资源
 
@@ -746,8 +765,8 @@ i18n 采用自研轻量模块（`src/i18n/index.js`），不依赖 vue-i18n，�
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 设计 token 完整性 | ✅ | light + dark 双主题，覆盖背景/表面/文字/主色/功能色/状态色/圆角/阴影/间距/字号/字体 |
-| 组件库覆盖度 | ✅ | 10 个组件覆盖按钮/卡片/表格/表单/对话框/抽屉/导航/图标/图表/徽章/分页/关系图谱 |
+| 设计 token 完整性 | ✅ | light + dark 双主题；颜色真值单源在 `styles/design-tokens.css`，`tokens.css` 仅别名层（`design-tokens.test.js` 门禁） |
+| 组件库覆盖度 | ✅ | 16 个业务/展示组件 + 9 个 `ui/` 基础组件，覆盖按钮/卡片/表格/表单/对话框/抽屉/页签/图标/图表/徽章/分页/关系图谱 |
 | 主题切换 | ✅ | light/dark 运行时切换 + localStorage 持久化 + 首屏防闪烁 |
 | i18n | ✅ | zh/en 双语 + 回退机制 + 持久化 + 全局 $t 注入 |
 | 无障碍 | ✅ | ARIA hidden + ESC 关闭 + 焦点管理 + 对比度 AA |
@@ -763,7 +782,7 @@ i18n 采用自研轻量模块（`src/i18n/index.js`），不依赖 vue-i18n，�
 
 ---
 
-> 本文档基于 `web/enterprise/src/` 与 `internal/controlplane/web/` 源码编写，所有 token 值、组件 props、样式参数均来自实际代码。如需调整设计系统，请先修改 `tokens.css` 并同步更新本文档。
+> 本文档基于 `web/enterprise/src/` 与 `internal/controlplane/web/` 源码编写，所有 token 值、组件 props、样式参数均来自实际代码。如需调整设计系统，请先修改 `styles/design-tokens.css`（颜色真值唯一来源）并同步更新本文档；`assets/tokens.css` 只允许写 `var()` 别名。
 ---
 
 ## 页面骨架统一规则（2026-10-27 布局专项，强制）

@@ -969,7 +969,7 @@ awk -v t="$total" -v th=45 'BEGIN { if (t+0 < th) { printf "ERROR: %.2f%% < %d%%
 | [security-issues.md](./security-issues.md) | 已知漏洞与处置 |
 | [tech-debt.md](./tech-debt.md) | TD-28 CI 增量覆盖率门禁、TD-10 真实后端 E2E |
 | [deployment-guide.md](./deployment-guide.md) | docker-compose 部署、Helm chart |
-| [sse-protocol.md](./sse-protocol.md) | SSE 9 事件契约（由 sse_contract_test.go 守护） |
+| [sse-protocol.md](./sse-protocol.md) | SSE 11 事件契约（由 sse_contract_test.go 守护） |
 | [product-roadmap.md](./product-roadmap.md) | 4.5 安全场景 E2E |
 | [.github/workflows/ci.yml](../.github/workflows/ci.yml) | CI 流水线定义 |
 | [codecov.yml](../codecov.yml) | Codecov 增量门禁 |

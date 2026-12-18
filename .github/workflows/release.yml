@@ -42,6 +42,7 @@ jobs:
   release_notes_check:
     name: 发布说明预检（破坏性 / 能力降级清单）
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       body: ${{ steps.notes.outputs.body }}
     permissions:
@@ -81,6 +82,8 @@ jobs:
     # 发布说明预检未过 ⇒ 构建腿不启动（镜像零推送、无半发布态）。
     needs: [release_notes_check]
     runs-on: ubuntu-latest
+    # 12 服务矩阵构建 + 推送 + cosign 签名，给足预算防单腿跑飞。
+    timeout-minutes: 90
     # keyless cosign 需要 id-token:write（Fulcio OIDC）；推送镜像需要 packages:write。
     # 不给 contents:write——本 job 不写仓库内容，权限按最小集给。
     permissions:
@@ -353,6 +356,7 @@ jobs:
   promote:
     runs-on: ubuntu-latest
     needs: [build-and-push]
+    timeout-minutes: 30
     # 只写包，不写仓库内容；id-token 不需要（证据已挂在 digest 上，提权不产生新签名）。
     permissions:
       contents: read
@@ -451,6 +455,7 @@ jobs:
 
   changelog:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       release_body: ${{ steps.tag_version.outputs.changelog }}
     steps:
@@ -478,6 +483,7 @@ jobs:
     name: 发布前回核（14 镜像 tag / .sig+.att / chart 引用 / 提权未重建）
     runs-on: ubuntu-latest
     needs: [promote]
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -499,6 +505,7 @@ jobs:
 
   github-release:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # 依赖从 build-and-push 换成 promote：对外 Release 必须在"版本 tag 真的提上去"之后才有意义。
     # promote 已经把 build-and-push 整批串在前面，这里不再重复列它——
     # 重复列反而会诱使人以为"build 绿了就会发 Release"，而中间还隔着提权这道闸。
@@ -529,6 +536,7 @@ jobs:
     name: 发布物回核（产物必须真实存在）
     runs-on: ubuntu-latest
     needs: [github-release]
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:

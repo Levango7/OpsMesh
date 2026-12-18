@@ -1,137 +1,68 @@
 package controlplane
 
 import (
-	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/go-chi/chi/v5"
 )
 
-// testServerWrapper wraps *Server and embeds Unimplemented to implement ServerInterface for testing.
-type testServerWrapper struct {
-	Unimplemented
-	*Server
-}
-
-func (w *testServerWrapper) HandleHealthz(rw http.ResponseWriter, r *http.Request) {
-	w.handleHealthz(rw, r)
-}
-func (w *testServerWrapper) HandleReadyz(rw http.ResponseWriter, r *http.Request) {
-	w.handleReadyz(rw, r)
-}
-func (w *testServerWrapper) HandleVersion(rw http.ResponseWriter, r *http.Request) {
-	w.handleVersion(rw, r)
-}
-func (w *testServerWrapper) HandleInstallSh(rw http.ResponseWriter, r *http.Request) {
-	w.handleInstallSh(rw, r)
-}
-func (w *testServerWrapper) HandleServeAgent(rw http.ResponseWriter, r *http.Request) {
-	w.handleServeAgent(rw, r)
-}
-func (w *testServerWrapper) HandleDevices(rw http.ResponseWriter, r *http.Request, params HandleDevicesParams) {
-	w.handleDevices(rw, r)
-}
-func (w *testServerWrapper) HandleAgents(rw http.ResponseWriter, r *http.Request, params HandleAgentsParams) {
-	w.handleAgents(rw, r)
-}
-func (w *testServerWrapper) HandleAlerts(rw http.ResponseWriter, r *http.Request, params HandleAlertsParams) {
-	w.handleAlerts(rw, r)
-}
-func (w *testServerWrapper) HandleUsers(rw http.ResponseWriter, r *http.Request, params HandleUsersParams) {
-	w.handleUsers(rw, r)
-}
-func (w *testServerWrapper) HandleRoles(rw http.ResponseWriter, r *http.Request, params HandleRolesParams) {
-	w.handleRoles(rw, r)
-}
-func (w *testServerWrapper) HandleTenants(rw http.ResponseWriter, r *http.Request, params HandleTenantsParams) {
-	w.handleTenants(rw, r)
-}
-
+// TestContractAPI_AllEndpointsNot404Or500 对控制面公开端点做冒烟契约：
+// 把真实 handler 挂到标准 ServeMux 上逐一请求，断言既不 404（路由未接线）也不 500（内部错误）。
+//
+// 2026-12-16：原先经 oapi-codegen 生成的 HandlerFromMux/NewClient 探测（api_gen.go，45k 行，
+// 生产零调用方），改为直接挂真实 handler —— 测的是生产路由本身，而非生成包装器。
 func TestContractAPI_AllEndpointsNot404Or500(t *testing.T) {
 	s := newTestServer()
-	wrapper := &testServerWrapper{Server: s}
-	r := chi.NewRouter()
-	handler := HandlerFromMux(wrapper, r)
-	ts := httptest.NewServer(handler)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", s.handleHealthz)
+	mux.HandleFunc("/readyz", s.handleReadyz)
+	mux.HandleFunc("/version", s.handleVersion)
+	mux.HandleFunc("/install.sh", s.handleInstallSh)
+	mux.HandleFunc("/bin/opsmesh-agent", s.handleServeAgent)
+	mux.HandleFunc("/api/v1/devices", s.handleDevices)
+	mux.HandleFunc("/api/v1/agents", s.handleAgents)
+	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)
+	mux.HandleFunc("/api/v1/users", s.handleUsers)
+	mux.HandleFunc("/api/v1/roles", s.handleRoles)
+	mux.HandleFunc("/api/v1/tenants", s.handleTenants)
+	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
-	// Workaround: RequestEditors is nil by default in NewClient, causing panic in applyEditors.
-	// Pass a no-op RequestEditorFn to initialize the slice.
-	client, err := NewClient(ts.URL, WithRequestEditorFn(func(ctx context.Context, req *http.Request) error {
-		return nil
-	}))
-	if err != nil {
-		t.Fatalf("Failed to create client: %v", err)
+	paths := []string{
+		"/healthz",
+		"/readyz",
+		"/version",
+		"/install.sh",
+		"/bin/opsmesh-agent",
+		"/api/v1/devices",
+		"/api/v1/agents",
+		"/api/v1/alerts",
+		"/api/v1/users",
+		"/api/v1/roles",
+		"/api/v1/tenants",
 	}
-
-	// Empty editors slice to avoid nil panic in applyEditors
-	var noEditors []RequestEditorFn
-
-	// Test health endpoints
-	resp, err := client.HandleHealthz(context.Background(), noEditors...)
-	if err != nil {
-		t.Logf("HandleHealthz error (expected): %v", err)
-	} else {
-		resp.Body.Close()
-	}
-
-	resp, err = client.HandleReadyz(context.Background(), noEditors...)
-	if err != nil {
-		t.Logf("HandleReadyz error (expected): %v", err)
-	} else {
-		resp.Body.Close()
-	}
-
-	resp, err = client.HandleVersion(context.Background(), noEditors...)
-	if err != nil {
-		t.Logf("HandleVersion error (expected): %v", err)
-	} else {
-		resp.Body.Close()
-	}
-
-	// Test provision endpoints
-	resp, err = client.HandleInstallSh(context.Background(), noEditors...)
-	if err != nil {
-		t.Logf("HandleInstallSh error (expected): %v", err)
-	} else {
-		resp.Body.Close()
-	}
-
-	resp, err = client.HandleServeAgent(context.Background(), noEditors...)
-	if err != nil {
-		t.Logf("HandleServeAgent error (expected): %v", err)
-	} else {
-		resp.Body.Close()
-	}
-
-	// Test a few protected endpoints (expect 401)
-	endpoints := []struct {
-		name string
-		fn   func() (*http.Response, error)
-	}{
-		{"HandleDevices", func() (*http.Response, error) { return client.HandleDevices(context.Background(), nil, noEditors...) }},
-		{"HandleAgents", func() (*http.Response, error) { return client.HandleAgents(context.Background(), nil, noEditors...) }},
-		{"HandleAlerts", func() (*http.Response, error) { return client.HandleAlerts(context.Background(), nil, noEditors...) }},
-		{"HandleUsers", func() (*http.Response, error) { return client.HandleUsers(context.Background(), nil, noEditors...) }},
-		{"HandleRoles", func() (*http.Response, error) { return client.HandleRoles(context.Background(), nil, noEditors...) }},
-		{"HandleTenants", func() (*http.Response, error) { return client.HandleTenants(context.Background(), nil, noEditors...) }},
-	}
-
-	for _, ep := range endpoints {
-		resp, err := ep.fn()
+	client := ts.Client()
+	for _, path := range paths {
+		req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		if err != nil {
-			t.Logf("%s error (expected): %v", ep.name, err)
-		} else {
-			t.Logf("%s status: %d", ep.name, resp.StatusCode)
-			resp.Body.Close()
-			if resp.StatusCode == http.StatusNotFound {
-				t.Errorf("%s returned 404", ep.name)
-			}
-			if resp.StatusCode == http.StatusInternalServerError {
-				t.Errorf("%s returned 500", ep.name)
-			}
+			t.Fatalf("new request %s: %v", path, err)
+		}
+		// demo 模式 + TrustGatewayHeaders：网关头注入租户，让受保护端点走完整 handler 而非 400/401 短路。
+		req.Header.Set("X-Tenant-ID", "t1")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Errorf("GET %s: %v", path, err)
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		resp.Body.Close()
+		t.Logf("GET %s -> %d", path, resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound {
+			t.Errorf("GET %s returned 404", path)
+		}
+		if resp.StatusCode == http.StatusInternalServerError {
+			t.Errorf("GET %s returned 500: %s", path, body)
 		}
 	}
 }

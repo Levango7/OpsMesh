@@ -233,7 +233,7 @@
 
 ## 功能矩阵
 
-> 成熟度图例：✅ 功能完整（CI 验证中） ｜ 详见 `DELIVERY.md` §7 CI 状态。CI 集成测试/安全扫描/lint/race 检测需 GitHub Actions runner 真跑，当前标记「阻塞·待外部」。
+> 成熟度图例：✅ 功能完整 ｜ 详见 `DELIVERY.md` §7 CI 状态。CI 集成测试/安全扫描/lint/race 检测均在 GitHub Actions runner 真实执行（PR / push 触发）。
 >
 > 14 个功能域对齐 `docs/feature-design.md` 的 F1–F18 功能模块编号与 `docs/product-roadmap.md` 的 M1–M4 里程碑编号，覆盖 OpsMesh 全部已落地能力。
 
