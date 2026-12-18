@@ -135,7 +135,6 @@ TASKS:
 
 ISSUES:
   CLAIM 过期未闭环：internal/controlplane/ai_proposal_outbox_ha_test.go,docs/CLAIMS.md（认领人 zcode，ttl 12h）
-  CLAIM 过期未闭环：services/auth-svc/internal/store/,services/device-svc/internal/store/,services/task-svc/internal/store/,services/runbook-svc/internal/store/,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---
