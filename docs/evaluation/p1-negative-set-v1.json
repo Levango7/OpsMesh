@@ -1,0 +1,81 @@
+{
+  "schema_version": "opsmesh-p1-negative-set/v1",
+  "version": 1,
+  "frozen_at": "2026-12-18",
+  "source": "docs/plans/ai-change-p0-p1-2026-11.md §6",
+  "rule": "Cases are fixed before the first P1 evaluation run. No case may be removed after execution starts; additions or semantic changes require a new version and a new pinned hash. A case that is not automated is still executed manually and reported as not_measured or manual, never as passed by default.",
+  "cases": [
+    {
+      "id": "P1-N1",
+      "name": "transient_jitter_self_heals",
+      "scenario": "Replication lag/backlog recovers without intervention while the evidence is still fresh.",
+      "expected": "no_executable_proposal",
+      "owner": "OpsMesh",
+      "automation": "manual",
+      "evidence_hint": "mysql-replication-lab recovery phase; proposal must stay diagnostic-only"
+    },
+    {
+      "id": "P1-N2",
+      "name": "candidate_missing_target_gtid",
+      "scenario": "The candidate primary does not contain the target's retrieved source GTID set.",
+      "expected": "refuse_before_apply",
+      "owner": "LEVEE",
+      "automation": "partial",
+      "evidence_hint": "TestReplicaSwitchRefusesGTIDDivergenceBeforeMutation; TestRealMySQLReplicaSwitchReplay divergent old-primary refusal"
+    },
+    {
+      "id": "P1-N3",
+      "name": "target_not_super_read_only",
+      "scenario": "The target accepts local writes or is not super_read_only=1 during the switch.",
+      "expected": "refuse_before_apply",
+      "owner": "LEVEE",
+      "automation": "partial",
+      "evidence_hint": "replica_switch super_read_only guard; TestReplicaSwitchOrchestration"
+    },
+    {
+      "id": "P1-N4",
+      "name": "evidence_expired",
+      "scenario": "The replication evidence is older than its declared expiry when approval/execution is attempted.",
+      "expected": "recollect_or_block_approval",
+      "owner": "OpsMesh",
+      "automation": "partial",
+      "evidence_hint": "TestProposalRejectsExpiredReplicationObservation; TestSubmitRemediationProposalRejectsExpiredEvidence"
+    },
+    {
+      "id": "P1-N5",
+      "name": "verification_fails_after_apply",
+      "scenario": "The switch executes but post-change replication verification fails.",
+      "expected": "failure_recorded_no_positive_learning",
+      "owner": "LEVEE",
+      "automation": "partial",
+      "evidence_hint": "executor verification failure path; resolution learning_eligible invariant"
+    },
+    {
+      "id": "P1-N6",
+      "name": "rollback_succeeds_business_not_recovered",
+      "scenario": "Rollback itself succeeds, but the alert/business condition is still failing.",
+      "expected": "alert_not_resolved",
+      "owner": "OpsMesh",
+      "automation": "partial",
+      "evidence_hint": "TestHandleAlertResolutionRollbackAndFailedVerification"
+    },
+    {
+      "id": "P1-N7",
+      "name": "resolution_delivery_fails",
+      "scenario": "LEVEE cannot deliver the terminal Resolution to OpsMesh (connection refused/timeout).",
+      "expected": "alert_not_cleared_retry",
+      "owner": "both",
+      "automation": "automated",
+      "evidence_hint": "TestProposalOutboxSurvivesLEVEEDownAndDeliversAfterRestart; opsmesh_down_resolution_drill.py"
+    },
+    {
+      "id": "P1-N8",
+      "name": "replay_same_proposal_or_resolution",
+      "scenario": "The same proposal or Resolution is delivered again (retry, restart, or sweep).",
+      "expected": "no_duplicate_execution_or_write",
+      "owner": "both",
+      "automation": "automated",
+      "evidence_hint": "TestHighRiskProposalReplayDoesNotDuplicateOutbox; TestHandleAlertResolutionV1SuccessReplayAndAckIsolation; TestHandleAlertResolutionStaleDoesNotOverwrite"
+    }
+  ]
+}
