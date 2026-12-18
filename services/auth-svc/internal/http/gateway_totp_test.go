@@ -27,16 +27,16 @@ func enrollTOTP(t *testing.T, mux *http.ServeMux, headers map[string]string) (st
 		t.Fatalf("enroll: got %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var resp struct {
-		OtpauthUri string `json:"otpauthUri"`
+		OtpauthURI string `json:"otpauthUri"`
 		Secret     string `json:"secret"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("enroll 响应解析失败: %v", err)
 	}
-	if resp.Secret == "" || !strings.HasPrefix(resp.OtpauthUri, "otpauth://totp/") {
+	if resp.Secret == "" || !strings.HasPrefix(resp.OtpauthURI, "otpauth://totp/") {
 		t.Fatalf("enroll 响应缺 secret/otpauthUri: %s", rec.Body.String())
 	}
-	return resp.Secret, resp.OtpauthUri
+	return resp.Secret, resp.OtpauthURI
 }
 
 // activateTOTP 用 secret 的当前码完成 activate。

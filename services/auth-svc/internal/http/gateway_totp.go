@@ -277,12 +277,14 @@ func (g *Gateway) handleTOTPVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	if g.sessions != nil && g.sessions.Enabled() && resp.AccessToken != "" {
 		sid := sessionIDFromToken(resp.AccessToken)
-		_ = g.sessions.Create(&cache.Session{
+		if err := g.sessions.Create(&cache.Session{
 			SessionID: sid,
 			UserID:    resp.User.Id,
 			TenantID:  tenantOrDefault(resp.User.TenantId),
 			DeviceFP:  fp,
-		})
+		}); err != nil {
+			logx.Error(r.Context(), "[gateway] totp session create 失败", err, "service", "auth-svc")
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"user":                g.toPublicUser(resp.User),

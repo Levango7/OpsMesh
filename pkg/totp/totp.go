@@ -20,7 +20,7 @@ package totp
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // #nosec G505 -- RFC 6238 默认 TOTP 算法即 HMAC-SHA1，非弱化选择
+	"crypto/sha1" // #nosec G505 -- RFC 6238 默认 TOTP 算法即 HMAC-SHA1，非弱化选择
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"
