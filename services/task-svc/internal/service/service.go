@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	"github.com/Levango7/OpsMesh/pkg/circuit"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
@@ -187,11 +188,19 @@ func (s *Service) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (
 	if req.AgentId == "" {
 		return nil, ErrTaskInvalid
 	}
+	claimTask := func() *models.Task { return s.taskStore.ClaimTask(req.AgentId) }
+	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims != nil && claims.TenantID != "" {
+		if scoped, ok := s.taskStore.(interface {
+			ClaimTaskForTenant(string, string) *models.Task
+		}); ok {
+			claimTask = func() *models.Task { return scoped.ClaimTaskForTenant(req.AgentId, claims.TenantID) }
+		}
+	}
 	var mt *models.Task
 	var execErr error
 	if s.breaker != nil {
 		err := s.breaker.Execute(func() error {
-			mt = s.taskStore.ClaimTask(req.AgentId)
+			mt = claimTask()
 			if mt == nil {
 				execErr = ErrTaskNotFound
 				// 空队列是正常控制流（不是后端故障），**不计入熔断器**：
@@ -210,7 +219,7 @@ func (s *Service) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (
 			return nil, err
 		}
 	} else {
-		mt = s.taskStore.ClaimTask(req.AgentId)
+		mt = claimTask()
 		if mt == nil {
 			return nil, ErrTaskNotFound
 		}

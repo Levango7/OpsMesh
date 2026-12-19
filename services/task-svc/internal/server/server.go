@@ -65,17 +65,6 @@ func (s *Server) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (*
 		if !ok || claims == nil || strings.TrimSpace(claims.TenantID) == "" {
 			return nil, status.Error(codes.Unauthenticated, "service identity required")
 		}
-		// Store.ClaimTask selects by AgentID only. Prove this tenant actually has
-		// a pending task for that agent before allowing any claim side effect.
-		pending, lerr := s.svc.ListTasks(ctx, &taskv1.ListTasksRequest{
-			TenantId: claims.TenantID, AgentId: req.GetAgentId(), Status: "pending", Limit: 1,
-		})
-		if lerr != nil {
-			return nil, status.Error(codes.Internal, lerr.Error())
-		}
-		if len(pending.GetTasks()) == 0 {
-			return nil, status.Error(codes.NotFound, "task not found")
-		}
 	}
 	task, err := s.svc.ClaimTask(ctx, req)
 	if err != nil {

@@ -1062,3 +1062,39 @@ var (
 	_ BatchStore    = (*MySQLStore)(nil)
 	_ CanaryStore   = (*MySQLStore)(nil)
 )
+
+// ClaimTaskForTenant selects and claims one pending task for this agent inside
+// the given tenant in a single transaction. Empty tenant never claims.
+func (s *MySQLStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
+	if tenantID == "" {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil
+	}
+	defer tx.Rollback()
+	row := tx.QueryRow(
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE status = 'pending' AND agent_id = ? AND tenant_id = ? ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
+		agentID, tenantID,
+	)
+	t := s.scanTask(row)
+	if t == nil {
+		return nil
+	}
+	now := time.Now()
+	if _, err := tx.Exec(
+		"UPDATE tasks SET status = ?, claimed_by = ?, claimed_at = ?, claim_epoch = claim_epoch + 1 WHERE task_id = ? AND tenant_id = ?",
+		models.TaskStatusClaimed, agentID, now, t.TaskID, tenantID,
+	); err != nil {
+		return nil
+	}
+	if err := tx.Commit(); err != nil {
+		return nil
+	}
+	t.Status = models.TaskStatusClaimed
+	t.ClaimedBy = agentID
+	t.ClaimedAt = now
+	t.ClaimEpoch++
+	return t
+}
