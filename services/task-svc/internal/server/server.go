@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/leader"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/service"
@@ -20,8 +22,9 @@ type Server struct {
 	taskv1.UnimplementedResultServiceServer
 	taskv1.UnimplementedBatchServiceServer
 	taskv1.UnimplementedLeaderElectorServiceServer
-	svc     *service.Service
-	elector leader.LeaderElector
+	svc             *service.Service
+	elector         leader.LeaderElector
+	skipTenantScope bool // legacy direct-handler unit tests only; main never sets it
 }
 
 // NewServer creates a new gRPC server.
@@ -43,12 +46,9 @@ func (s *Server) CreateTask(ctx context.Context, req *taskv1.CreateTaskRequest) 
 }
 
 func (s *Server) GetTask(ctx context.Context, req *taskv1.GetTaskRequest) (*taskv1.Task, error) {
-	task, err := s.svc.GetTask(ctx, req)
+	task, _, err := s.ownedTask(ctx, req.GetTaskId())
 	if err != nil {
-		if err == service.ErrTaskNotFound {
-			return nil, status.Error(codes.NotFound, err.Error())
-		}
-		return nil, status.Error(codes.Internal, err.Error())
+		return nil, err
 	}
 	return task, nil
 }
@@ -58,6 +58,25 @@ func (s *Server) ListTasks(ctx context.Context, req *taskv1.ListTasksRequest) (*
 }
 
 func (s *Server) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (*taskv1.Task, error) {
+	var claims *auth.ServiceClaims
+	if !s.skipTenantScope {
+		var ok bool
+		claims, ok = auth.ClaimsFromContext(ctx)
+		if !ok || claims == nil || strings.TrimSpace(claims.TenantID) == "" {
+			return nil, status.Error(codes.Unauthenticated, "service identity required")
+		}
+		// Store.ClaimTask selects by AgentID only. Prove this tenant actually has
+		// a pending task for that agent before allowing any claim side effect.
+		pending, lerr := s.svc.ListTasks(ctx, &taskv1.ListTasksRequest{
+			TenantId: claims.TenantID, AgentId: req.GetAgentId(), Status: "pending", Limit: 1,
+		})
+		if lerr != nil {
+			return nil, status.Error(codes.Internal, lerr.Error())
+		}
+		if len(pending.GetTasks()) == 0 {
+			return nil, status.Error(codes.NotFound, "task not found")
+		}
+	}
 	task, err := s.svc.ClaimTask(ctx, req)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
@@ -68,10 +87,22 @@ func (s *Server) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (*
 		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
+	if claims != nil && task.GetTenantId() != claims.TenantID {
+		return nil, status.Error(codes.PermissionDenied, "claimed task is outside service tenant")
+	}
 	return task, nil
 }
 
 func (s *Server) ReportResult(ctx context.Context, req *taskv1.ReportResultRequest) (*taskv1.TaskResult, error) {
+	if r := req.GetResult(); r != nil {
+		task, _, terr := s.ownedTask(ctx, r.GetTaskId())
+		if terr != nil {
+			return nil, terr
+		}
+		if !s.skipTenantScope && r.GetAgentId() != "" && r.GetAgentId() != task.GetAgentId() {
+			return nil, status.Error(codes.PermissionDenied, "agent does not own task")
+		}
+	}
 	result, err := s.svc.ReportResult(ctx, req)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
@@ -86,7 +117,13 @@ func (s *Server) ReportResult(ctx context.Context, req *taskv1.ReportResultReque
 }
 
 func (s *Server) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest) (*emptypb.Empty, error) {
-	if err := s.svc.CancelTask(ctx, req); err != nil {
+	_, tenant, terr := s.ownedTask(ctx, req.GetTaskId())
+	if terr != nil {
+		return nil, terr
+	}
+	reqCopy := *req
+	reqCopy.TenantId = tenant
+	if err := s.svc.CancelTask(ctx, &reqCopy); err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
@@ -99,7 +136,13 @@ func (s *Server) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest) 
 }
 
 func (s *Server) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskRequest) (*taskv1.Task, error) {
-	task, err := s.svc.ApproveTask(ctx, req)
+	_, tenant, terr := s.ownedTask(ctx, req.GetTaskId())
+	if terr != nil {
+		return nil, terr
+	}
+	reqCopy := *req
+	reqCopy.TenantId = tenant
+	task, err := s.svc.ApproveTask(ctx, &reqCopy)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -113,7 +156,13 @@ func (s *Server) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskRequest
 }
 
 func (s *Server) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest) (*taskv1.Task, error) {
-	task, err := s.svc.RejectTask(ctx, req)
+	_, tenant, terr := s.ownedTask(ctx, req.GetTaskId())
+	if terr != nil {
+		return nil, terr
+	}
+	reqCopy := *req
+	reqCopy.TenantId = tenant
+	task, err := s.svc.RejectTask(ctx, &reqCopy)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -127,6 +176,9 @@ func (s *Server) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest) 
 }
 
 func (s *Server) GetTaskStatus(ctx context.Context, req *taskv1.GetTaskStatusRequest) (*taskv1.TaskStatusResponse, error) {
+	if _, _, terr := s.ownedTask(ctx, req.GetTaskId()); terr != nil {
+		return nil, terr
+	}
 	resp, err := s.svc.GetTaskStatus(ctx, req)
 	if err != nil {
 		if err == service.ErrTaskNotFound {
@@ -192,6 +244,9 @@ func (s *Server) ListSchedules(ctx context.Context, req *taskv1.ListSchedulesReq
 // ResultService methods
 
 func (s *Server) GetTaskResult(ctx context.Context, req *taskv1.GetTaskResultRequest) (*taskv1.TaskResult, error) {
+	if _, _, terr := s.ownedTask(ctx, req.GetTaskId()); terr != nil {
+		return nil, terr
+	}
 	result, err := s.svc.GetTaskResult(ctx, req)
 	if err != nil {
 		if err == service.ErrResultNotFound {
@@ -207,6 +262,9 @@ func (s *Server) ListTaskResults(ctx context.Context, req *taskv1.ListTaskResult
 }
 
 func (s *Server) GetTaskLogs(ctx context.Context, req *taskv1.GetTaskLogsRequest) (*taskv1.TaskLogsResponse, error) {
+	if _, _, terr := s.ownedTask(ctx, req.GetTaskId()); terr != nil {
+		return nil, terr
+	}
 	return s.svc.GetTaskLogs(ctx, req)
 }
 
