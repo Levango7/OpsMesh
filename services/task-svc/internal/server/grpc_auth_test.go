@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/pkg/auth"
+	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/golang-jwt/jwt/v5"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -86,6 +87,24 @@ func TestGRPCAuthRequiresPerMethodPermission(t *testing.T) {
 	}
 	if code := status.Code(invokeWithToken(t, testGRPCSecret, "/opsmesh.task.v1.TaskService/UnknownRPC", approver)); code != codes.PermissionDenied {
 		t.Fatalf("unknown RPC must be denied: %v", code)
+	}
+}
+
+func TestGRPCAuthRejectsCrossTenantRequestScope(t *testing.T) {
+	approver := svcToken(t, "controlplane", "tenant-a", "task:approve")
+	interceptor := authorizationInterceptor(testGRPCSecret)
+	call := func(tenant string) codes.Code {
+		ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-service-token", approver))
+		_, err := interceptor(ctx, &taskv1.ApproveTaskRequest{TaskId: "t-1", TenantId: tenant},
+			&grpc.UnaryServerInfo{FullMethod: "/opsmesh.task.v1.TaskService/ApproveTask"},
+			func(context.Context, interface{}) (interface{}, error) { return "ok", nil })
+		return status.Code(err)
+	}
+	if code := call("tenant-b"); code != codes.PermissionDenied {
+		t.Fatalf("cross-tenant approval passed: %v", code)
+	}
+	if code := call("tenant-a"); code != codes.OK {
+		t.Fatalf("same-tenant approval denied: %v", code)
 	}
 }
 
