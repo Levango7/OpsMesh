@@ -152,6 +152,7 @@ func (m *MemoryStore) ClaimTask(agentID string) *models.Task {
 			t.ClaimedBy = agentID
 			t.ClaimedAt = time.Now()
 			t.ClaimEpoch++
+			t.Version++
 			cp := *t
 			return &cp
 		}
@@ -174,6 +175,7 @@ func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task 
 			t.ClaimedBy = agentID
 			t.ClaimedAt = time.Now()
 			t.ClaimEpoch++
+			t.Version++
 			cp := *t
 			return &cp
 		}
@@ -195,6 +197,7 @@ func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
 	t.ClaimedAt = time.Time{}
 	t.ClaimedBy = ""
 	t.ClaimEpoch++
+	t.Version++
 	return true
 }
 
@@ -211,6 +214,7 @@ func (m *MemoryStore) MarkFired(taskID string, at time.Time) bool {
 		return false
 	}
 	t.LastFiredAt = at
+	t.Version++
 	return true
 }
 
@@ -229,6 +233,7 @@ func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 	m.results[result.TaskID] = result
 	if result.ExitCode == 0 {
 		t.Status = models.TaskStatusDone
+		t.Version++
 	} else if prev != nil && prev.ClaimEpoch == result.ClaimEpoch && prev.ExitCode != 0 {
 		// 该 claim 的失败已记录过 ⇒ 这是重复上报（at-least-once 重试上报），
 		// 不重复计重试、不改状态，防止「一次真失败 + 一次重复上报」被误判多次重试而提前死信。
@@ -242,6 +247,7 @@ func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 			t.ClaimedBy = ""
 			t.ClaimedAt = time.Time{}
 		}
+		t.Version++
 	}
 	return nil
 }
@@ -261,6 +267,7 @@ func (m *MemoryStore) CancelTask(taskID, tenantID string) bool {
 		return false
 	}
 	t.Status = models.TaskStatusCancelled
+	t.Version++
 	return true
 }
 
@@ -281,6 +288,7 @@ func (m *MemoryStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 	t.Status = models.TaskStatusPending
 	t.ApprovedBy = approvedBy
 	t.ApprovedAt = time.Now()
+	t.Version++
 	return true
 }
 
@@ -301,6 +309,7 @@ func (m *MemoryStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 	t.Status = models.TaskStatusRejected
 	t.ApprovedBy = rejectedBy
 	t.ApprovedAt = time.Now()
+	t.Version++
 	return true
 }
 
