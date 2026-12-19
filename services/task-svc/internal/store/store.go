@@ -193,6 +193,39 @@ func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task 
 	return nil
 }
 
+// ReclaimTask requeues a stale running task only if the caller's snapshot
+// still matches the task's status and claim epoch. It bumps the epoch so a
+// report from the old execution cannot be accepted after requeue.
+func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch {
+		return false
+	}
+	t.Status = models.TaskStatusPending
+	t.ClaimedAt = time.Time{}
+	t.ClaimedBy = ""
+	t.ClaimEpoch++
+	return true
+}
+
+// MarkFired records a scheduled fire only once per minute window, without
+// rewriting any other column (no stale full-row overwrite).
+func (m *MemoryStore) MarkFired(taskID string, at time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok {
+		return false
+	}
+	if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(at.Truncate(time.Minute)) {
+		return false
+	}
+	t.LastFiredAt = at
+	return true
+}
+
 // ReportResult reports a task result.
 func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 	m.mu.Lock()
