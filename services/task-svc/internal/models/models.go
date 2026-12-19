@@ -42,6 +42,7 @@ type Task struct {
 	ClaimedBy        string
 	ClaimedAt        time.Time
 	ClaimEpoch       int64
+	Version          int64 // optimistic CAS version; incremented on every state transition
 	CreatedAt        time.Time
 	RetryCount       int
 	MaxRetries       int
