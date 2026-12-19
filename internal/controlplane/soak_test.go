@@ -44,7 +44,11 @@ const soakGoroutineSlack = 40
 func soakDuration() time.Duration {
 	raw := strings.TrimSpace(os.Getenv("OPSMESH_SOAK_DURATION"))
 	if raw == "" {
-		return soakDefaultDuration
+		// 未显式开启：返回 0，两个长跑用例随之 t.Skip，不进常规 build-test/cp_race。
+		// 原因：build-test 与 cp_race 都会跑 `go test ./...`，而 soak 在 -race 下要几分钟，
+		// 会挤占整个 controlplane 包的 -timeout 预算（曾把 TestNewServerClientsNonNil 的
+		// localhost:1 拨号推到 15m 超时）。长跑回归只在 soak.yml（PR 冒烟/夜间）显式设置该变量时跑。
+		return 0
 	}
 	if d, err := time.ParseDuration(raw); err == nil {
 		if d > soakMaxDuration {
@@ -76,6 +80,10 @@ func dumpAllGoroutines() string {
 // 用 newTestServer（MemoryStore，pingStore 对内存存储恒可用）隔离出「进程/HTTP 路径」层：
 // 不依赖外部 MySQL，专注捕捉 goroutine/锁/调度层面的停摆（#97 最一致的成因）。
 func TestControlPlane_SurvivalHealthz(t *testing.T) {
+	window := soakDuration()
+	if window <= 0 {
+		t.Skip("soak regression runs only when OPSMESH_SOAK_DURATION is set (see .github/workflows/soak.yml)")
+	}
 	s := newTestServer()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.handleHealthz)
@@ -83,7 +91,6 @@ func TestControlPlane_SurvivalHealthz(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 
-	window := soakDuration()
 	deadline := time.Now().Add(window)
 	var (
 		iter   int64
@@ -127,6 +134,9 @@ func TestControlPlane_SurvivalHealthz(t *testing.T) {
 // #97「goroutine 泄漏/死锁」形态的首要嫌疑。断开时 handler 依赖 r.Context().Done() → defer
 // unsubscribe + heartbeat.Stop() 收尾；本用例守住该收尾路径：连接 churn 后 goroutine 必须回落。
 func TestControlPlane_SSESoak_NoGoroutineLeak(t *testing.T) {
+	if soakDuration() <= 0 {
+		t.Skip("soak regression runs only when OPSMESH_SOAK_DURATION is set (see .github/workflows/soak.yml)")
+	}
 	s := newTestServer()
 	// newTestServer 不初始化事件总线字段（默认零值）：eventSubs 是 nil map，
 	// subscribeEvents 向 nil map 赋值会 panic。生产构造器会初始化它，这里白盒补齐。
