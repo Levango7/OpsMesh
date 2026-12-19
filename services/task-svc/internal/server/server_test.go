@@ -16,7 +16,9 @@ import (
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
 	mem := store.NewMemoryStore()
-	return NewServer(service.NewService(mem, mem, mem, mem), leader.NewStub())
+	srv := NewServer(service.NewService(mem, mem, mem, mem), leader.NewStub())
+	srv.skipTenantScope = true // legacy handler tests predate gRPC auth; main never sets this
+	return srv
 }
 
 func requireCode(t *testing.T, err error, want codes.Code, what string) {
