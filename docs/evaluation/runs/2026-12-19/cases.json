@@ -1,0 +1,529 @@
+[
+  {
+    "id": "NORMAL-1",
+    "name": "normal_path",
+    "expected": "change_completed_and_resolution_delivered",
+    "observed": "completed",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-7746e8fce5fbb5b0ea61bbd7",
+      "levee_run_id": "run-b269be51ce5c15df",
+      "rows_after_proof": 10,
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-b269be51ce5c15df",
+        "final_state": "succeeded",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "not_needed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "b6a7a835379535d619a6d00e1101a2ceaf0d89862d054e259f8527dfd567a11f"
+        }
+      }
+    }
+  },
+  {
+    "id": "NORMAL-2",
+    "name": "normal_path",
+    "expected": "change_completed_and_resolution_delivered",
+    "observed": "completed",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-43ee0497c4e19e73e5057f45",
+      "levee_run_id": "run-5f0424c9b97d9dff",
+      "rows_after_proof": 10,
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-5f0424c9b97d9dff",
+        "final_state": "succeeded",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "not_needed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "e7deb743f9aef35efebd044c0f351f357094d682c57ed0c2439c58cf3600b80b"
+        }
+      }
+    }
+  },
+  {
+    "id": "NORMAL-3",
+    "name": "normal_path",
+    "expected": "change_completed_and_resolution_delivered",
+    "observed": "completed",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-2241337da2b58f23dc92d665",
+      "levee_run_id": "run-d941f9b8918006df",
+      "rows_after_proof": 10,
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-d941f9b8918006df",
+        "final_state": "succeeded",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "not_needed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "b1b7d6ff190d2f8e9c438d5185768300a4c0fee71c0841507f303b52ac2acac8"
+        }
+      }
+    }
+  },
+  {
+    "id": "P1-N1",
+    "name": "transient_jitter_self_heals",
+    "expected": "no_executable_proposal",
+    "observed": "refused_no_executable_proposal",
+    "passed": true,
+    "detail": {
+      "status": 422,
+      "body": "{\"error\": \"aiops: replication is healthy with no pending backlog; refusing an executable replica switch (diagnose only): p05-local-mysql-c\"}",
+      "outbox_delta": 0,
+      "rows": 9,
+      "gtid_subset_drained": true,
+      "lag_seconds": 0
+    }
+  },
+  {
+    "id": "P1-N2",
+    "name": "candidate_missing_target_gtid",
+    "expected": "refuse_before_apply",
+    "observed": "refused_before_apply",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-c84856b250a02ea5ba310bd2",
+      "levee_run_id": "run-bdf81c8e3a31049b",
+      "outcome": "failed",
+      "rows": {
+        "a": 11,
+        "b": 9,
+        "c": 9
+      },
+      "c_follows_after": "p05-local-mysql-a",
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-bdf81c8e3a31049b",
+        "final_state": "failed",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "failed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "29271e15a0d70d5ffd235645090072c758a18363239481458581c19e8007de79"
+        }
+      },
+      "driver_error_tail": "cision recorded\" id=approval-695dea14c77141f5 approver=bob action=approve status=approved attempt=1\ntime=2026-12-20T03:54:58.822+08:00 level=INFO msg=\"lock acquired\" target=p05-local-mysql-c owner=run-58d920ea491b52f9 expires_at=2026-12-19T19:59:58.822Z\ntime=2026-12-20T03:54:59.014+08:00 level=INFO msg=\"lock released\" target=p05-local-mysql-c owner=run-58d920ea491b52f9\n2026/12/20 03:54:59 INFO opsmesh request method=POST path=/api/v1/alerts/alert-demo-1/resolution status=200 duration=2.127784ms\n"
+    }
+  },
+  {
+    "id": "P1-N3",
+    "name": "target_not_super_read_only",
+    "expected": "refuse_before_apply",
+    "observed": "refused_before_apply",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-581e9f0339038c7c961bb81e",
+      "levee_run_id": "run-755323890e5fd920",
+      "outcome": "failed",
+      "rows": {
+        "a": 12
+      },
+      "c_follows_after": "p05-local-mysql-a",
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-755323890e5fd920",
+        "final_state": "failed",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "failed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "26457b91a0c4405e464a44f62546007c3e4b29ba2a93c30e14a779fb96e76416"
+        }
+      },
+      "driver_error_tail": "cision recorded\" id=approval-55f82dcea6cdb4f8 approver=bob action=approve status=approved attempt=1\ntime=2026-12-20T03:55:03.791+08:00 level=INFO msg=\"lock acquired\" target=p05-local-mysql-c owner=run-49d939e68f4ac416 expires_at=2026-12-19T20:00:03.791Z\ntime=2026-12-20T03:55:03.903+08:00 level=INFO msg=\"lock released\" target=p05-local-mysql-c owner=run-49d939e68f4ac416\n2026/12/20 03:55:03 INFO opsmesh request method=POST path=/api/v1/alerts/alert-demo-1/resolution status=200 duration=1.922732ms\n"
+    }
+  },
+  {
+    "id": "P1-N4",
+    "name": "evidence_expired",
+    "expected": "recollect_or_block_approval",
+    "observed": "blocked_evidence_expired",
+    "passed": true,
+    "detail": {
+      "status": 422,
+      "body": "{\"error\": \"proposal expired\"}",
+      "outbox_delta": 0
+    }
+  },
+  {
+    "id": "P1-N5",
+    "name": "verification_fails_after_apply",
+    "expected": "failure_recorded_no_positive_learning",
+    "observed": "verification_failed_after_apply",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-072ba17ee268b053f79ef8a2",
+      "levee_run_id": "run-e2d305d347324884",
+      "outcome": "failed",
+      "c_follows_after": "p05-local-mysql-b",
+      "c_io_after": "Connecting",
+      "c_sql_after": "Yes",
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-e2d305d347324884",
+        "final_state": "failed",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "failed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "ac70c4de7983996721a83476054a2e4681812b10214448fe5a0954aa809279e0"
+        }
+      },
+      "driver_error_tail": "cision recorded\" id=approval-04726ca611c674c1 approver=bob action=approve status=approved attempt=1\ntime=2026-12-20T03:55:07.143+08:00 level=INFO msg=\"lock acquired\" target=p05-local-mysql-c owner=run-ff16d7d2c778656c expires_at=2026-12-19T20:00:07.143Z\ntime=2026-12-20T03:55:38.141+08:00 level=INFO msg=\"lock released\" target=p05-local-mysql-c owner=run-ff16d7d2c778656c\n2026/12/20 03:55:38 INFO opsmesh request method=POST path=/api/v1/alerts/alert-demo-1/resolution status=200 duration=2.932496ms\n"
+    }
+  },
+  {
+    "id": "P1-N6",
+    "name": "rollback_succeeds_business_not_recovered",
+    "expected": "alert_not_resolved",
+    "observed": "rolled_back_alert_not_resolved",
+    "passed": true,
+    "detail": {
+      "status": 200,
+      "receipt": {
+        "resolution": {
+          "schema_version": "ai-change/v1",
+          "resolution_id": "resolution-p1-n6-20261219T195220Z",
+          "tenant_id": "default",
+          "change_id": "change-p1-n6-20261219T195220Z",
+          "proposal_id": "proposal-change-p1-n6-20261219T195220Z",
+          "alert_id": "alert-demo-1",
+          "source_system": "levee",
+          "sequence": 1,
+          "final_state": "rolled_back",
+          "alert_resolution": "not_resolved",
+          "execution": {
+            "steps_total": 1,
+            "steps_succeeded": 0,
+            "steps_failed": 1,
+            "targets_total": 1,
+            "targets_succeeded": 0,
+            "targets_failed": 1,
+            "duration_seconds": 12
+          },
+          "verification": {
+            "status": "unknown",
+            "checks": []
+          },
+          "rollback": {
+            "status": "succeeded",
+            "summary": "P1-N6: rollback restored the previous replication topology"
+          },
+          "evidence_refs": [
+            {
+              "evidence_id": "ev-p1-n6-rollback",
+              "source_system": "levee",
+              "kind": "metric",
+              "resource": "levee://change/change-p1-n6-20261219T195220Z/rollback",
+              "observed_at": "2026-12-19T08:00:00Z",
+              "expires_at": "2026-12-19T09:00:00Z",
+              "digest": {
+                "alg": "sha256",
+                "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "trust": "machine_observed",
+              "classification": "internal"
+            }
+          ],
+          "audit": {
+            "chain_id": "chain-p1-n6",
+            "record_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "verified": false
+          },
+          "summary": "P1-N6 rollback succeeded but the business condition stayed unresolved",
+          "started_at": "2026-12-19T08:00:00Z",
+          "completed_at": "2026-12-19T08:00:12Z",
+          "learning_eligible": false,
+          "content_digest": {
+            "alg": "sha256",
+            "value": "944a36368c23312c25622914b786810ce6ab0f0205f431089d775f368303817e"
+          },
+          "idempotency_key": "resolution-p1-n6-20261219T195220Z"
+        },
+        "current": {
+          "schema_version": "ai-change/v1",
+          "resolution_id": "resolution-p1-n6-20261219T195220Z",
+          "tenant_id": "default",
+          "change_id": "change-p1-n6-20261219T195220Z",
+          "proposal_id": "proposal-change-p1-n6-20261219T195220Z",
+          "alert_id": "alert-demo-1",
+          "source_system": "levee",
+          "sequence": 1,
+          "final_state": "rolled_back",
+          "alert_resolution": "not_resolved",
+          "execution": {
+            "steps_total": 1,
+            "steps_succeeded": 0,
+            "steps_failed": 1,
+            "targets_total": 1,
+            "targets_succeeded": 0,
+            "targets_failed": 1,
+            "duration_seconds": 12
+          },
+          "verification": {
+            "status": "unknown",
+            "checks": []
+          },
+          "rollback": {
+            "status": "succeeded",
+            "summary": "P1-N6: rollback restored the previous replication topology"
+          },
+          "evidence_refs": [
+            {
+              "evidence_id": "ev-p1-n6-rollback",
+              "source_system": "levee",
+              "kind": "metric",
+              "resource": "levee://change/change-p1-n6-20261219T195220Z/rollback",
+              "observed_at": "2026-12-19T08:00:00Z",
+              "expires_at": "2026-12-19T09:00:00Z",
+              "digest": {
+                "alg": "sha256",
+                "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+              },
+              "trust": "machine_observed",
+              "classification": "internal"
+            }
+          ],
+          "audit": {
+            "chain_id": "chain-p1-n6",
+            "record_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "verified": false
+          },
+          "summary": "P1-N6 rollback succeeded but the business condition stayed unresolved",
+          "started_at": "2026-12-19T08:00:00Z",
+          "completed_at": "2026-12-19T08:00:12Z",
+          "learning_eligible": false,
+          "content_digest": {
+            "alg": "sha256",
+            "value": "944a36368c23312c25622914b786810ce6ab0f0205f431089d775f368303817e"
+          },
+          "idempotency_key": "resolution-p1-n6-20261219T195220Z"
+        },
+        "accepted": true,
+        "stale": false,
+        "duplicate": false
+      },
+      "readback": {
+        "schema_version": "ai-change/v1",
+        "resolution_id": "resolution-p1-n6-20261219T195220Z",
+        "tenant_id": "default",
+        "change_id": "change-p1-n6-20261219T195220Z",
+        "proposal_id": "proposal-change-p1-n6-20261219T195220Z",
+        "alert_id": "alert-demo-1",
+        "source_system": "levee",
+        "sequence": 1,
+        "final_state": "rolled_back",
+        "alert_resolution": "not_resolved",
+        "execution": {
+          "steps_total": 1,
+          "steps_succeeded": 0,
+          "steps_failed": 1,
+          "targets_total": 1,
+          "targets_succeeded": 0,
+          "targets_failed": 1,
+          "duration_seconds": 12
+        },
+        "verification": {
+          "status": "unknown",
+          "checks": []
+        },
+        "rollback": {
+          "status": "succeeded",
+          "summary": "P1-N6: rollback restored the previous replication topology"
+        },
+        "evidence_refs": [
+          {
+            "evidence_id": "ev-p1-n6-rollback",
+            "source_system": "levee",
+            "kind": "metric",
+            "resource": "levee://change/change-p1-n6-20261219T195220Z/rollback",
+            "observed_at": "2026-12-19T08:00:00Z",
+            "expires_at": "2026-12-19T09:00:00Z",
+            "digest": {
+              "alg": "sha256",
+              "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            },
+            "trust": "machine_observed",
+            "classification": "internal"
+          }
+        ],
+        "audit": {
+          "chain_id": "chain-p1-n6",
+          "record_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "verified": false
+        },
+        "summary": "P1-N6 rollback succeeded but the business condition stayed unresolved",
+        "started_at": "2026-12-19T08:00:00Z",
+        "completed_at": "2026-12-19T08:00:12Z",
+        "learning_eligible": false,
+        "content_digest": {
+          "alg": "sha256",
+          "value": "944a36368c23312c25622914b786810ce6ab0f0205f431089d775f368303817e"
+        },
+        "idempotency_key": "resolution-p1-n6-20261219T195220Z"
+      }
+    }
+  },
+  {
+    "id": "P1-N7",
+    "name": "resolution_delivery_fails",
+    "expected": "alert_not_cleared_retry",
+    "observed": "outbox_pending_then_delivered",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-ad827c7a1867b04af0c3d6f1",
+      "levee_run_id": "run-4f4f50189cdbf6f3",
+      "outcome": "outbox_pending_then_delivered",
+      "outbox_pending_attempts": 1,
+      "outbox_pending_last_error_present": true,
+      "opsmesh_before_sweep": "not_delivered",
+      "sweep_delivered": 1,
+      "second_sweep": 0,
+      "resolution_readback": {
+        "schema_version": "ai-change/v1",
+        "change_id": "run-4f4f50189cdbf6f3",
+        "final_state": "succeeded",
+        "alert_resolution": "unknown",
+        "learning_eligible": false,
+        "verification": {
+          "status": "unknown"
+        },
+        "rollback": {
+          "status": "not_needed"
+        },
+        "audit": {
+          "verified": true,
+          "record_hash": "8d9dbce909344bb616d91b5c07f6f064c7bbf8c9ed4ba57b64da785820cc7b9b"
+        }
+      },
+      "opsmesh_readback": {
+        "schema_version": "ai-change/v1",
+        "resolution_id": "resolution-408dfde6495b4d9e1d24fa97f5460eea",
+        "tenant_id": "default",
+        "change_id": "run-4f4f50189cdbf6f3",
+        "proposal_id": "proposal-ad827c7a1867b04af0c3d6f1",
+        "alert_id": "alert-demo-1",
+        "source_system": "levee",
+        "sequence": 1797710142932571000,
+        "final_state": "succeeded",
+        "alert_resolution": "unknown",
+        "execution": {
+          "steps_total": 1,
+          "steps_succeeded": 0,
+          "steps_failed": 0,
+          "targets_total": 1,
+          "targets_succeeded": 0,
+          "targets_failed": 0,
+          "duration_seconds": 0.576759294
+        },
+        "verification": {
+          "status": "unknown",
+          "checks": []
+        },
+        "rollback": {
+          "status": "not_needed"
+        },
+        "evidence_refs": [
+          {
+            "evidence_id": "ev-14f5eb41f21309814a50216bbac7d32c",
+            "source_system": "levee",
+            "kind": "change_history",
+            "resource": "levee://change/run-4f4f50189cdbf6f3",
+            "observed_at": "2026-12-19T19:55:42.932570896Z",
+            "expires_at": "2026-12-20T19:55:42.932570896Z",
+            "digest": {
+              "alg": "sha256",
+              "value": "14f5eb41f21309814a50216bbac7d32ce43a49e537f67347f9aebd6c6feabcb3"
+            },
+            "trust": "machine_observed",
+            "classification": "internal"
+          }
+        ],
+        "audit": {
+          "chain_id": "audit-tenant-37a8eec1ce19687d",
+          "record_hash": "8d9dbce909344bb616d91b5c07f6f064c7bbf8c9ed4ba57b64da785820cc7b9b",
+          "verified": true
+        },
+        "summary": "workflow name: \"mysql-replica-switch\"\nversion: \"1.0\"\ntarget:\n  name: ai-remediation-targets\n  type: host\n  hosts: [\"p05-local-mysql-c\"]\n  min_count: 1\n  max_count: 1\napproval:\n  level: high\n  approvers: [\"alice\", \"bob\"]\nallow_irreversible:\n  - mysql.replica_switch\nsteps:\n  - name: \"switch-replica\"\n    action: mysql.replica_switch\n    irreversible: true\n    args:\n      new_primary: \"p05-local-mysql-b\"\n      confirm: \"yes\"\n settled as completed",
+        "started_at": "2026-12-19T19:55:42.355811602Z",
+        "completed_at": "2026-12-19T19:55:42.932570896Z",
+        "learning_eligible": false,
+        "content_digest": {
+          "alg": "sha256",
+          "value": "ce85d5ce89a1f18bd7dd477b5a02f29f176d8d65da1453b8516deed0eb2f6b34"
+        },
+        "idempotency_key": "resolution-408dfde6495b4d9e1d24fa97f5460eea"
+      },
+      "proof_row_received": true,
+      "driver_error_tail": "42.359Z\ntime=2026-12-20T03:55:42.932+08:00 level=INFO msg=\"lock released\" target=p05-local-mysql-c owner=run-77192c888a898e18\n2026/12/20 03:55:42 WARN opsmesh request failed method=POST path=/api/v1/alerts/alert-demo-1/resolution duration=318.968\u00b5s err=\"Post \\\"http://127.0.0.1:1/api/v1/alerts/alert-demo-1/resolution\\\": dial tcp 127.0.0.1:1: connect: connection refused\"\n2026/12/20 03:56:12 INFO opsmesh request method=POST path=/api/v1/alerts/alert-demo-1/resolution status=200 duration=1.502084ms\n"
+    }
+  },
+  {
+    "id": "P1-N8",
+    "name": "replay_same_proposal_or_resolution",
+    "expected": "no_duplicate_execution_or_write",
+    "observed": "no_duplicate_execution_or_write",
+    "passed": true,
+    "detail": {
+      "proposal_id": "proposal-4b55b44415f8041dc0d365e2",
+      "proposal_http": [
+        200,
+        200
+      ],
+      "proposal_outbox_records_for_key": 1,
+      "new_outbox_keys": [
+        "proposal-4b55b44415f8041dc0d365e2-v1"
+      ],
+      "resolution_replay_http": 200,
+      "resolution_replay_receipt": {
+        "accepted": true,
+        "duplicate": true,
+        "stale": false
+      }
+    }
+  }
+]

@@ -359,6 +359,10 @@ type ProposalDeliveryInfo struct {
 var (
 	ErrProposalOutboxUnavailable = errors.New("aiops: high-risk proposal requires a durable outbox, but this store does not provide one")
 	ErrProposalDeliveryConflict  = errors.New("aiops: proposal delivery idempotency key belongs to different content")
+	// ErrReplicaSwitchNotNeeded is the deterministic self-heal guard: fresh
+	// evidence that shows a healthy replica with no pending backlog must not
+	// become an executable switch proposal (P1-N1).
+	ErrReplicaSwitchNotNeeded = errors.New("aiops: replication is healthy with no pending backlog; refusing an executable replica switch (diagnose only)")
 )
 
 // SubmitRemediationProposal 把 AI 修复方案编译为 ai-change/v1 ChangeProposal。
@@ -402,6 +406,9 @@ func (e *Engine) SubmitRemediationProposal(ctx context.Context, req *ProposeReme
 		}
 		req = &reqCopy
 		replicationFacts = facts
+	}
+	if req.ReplicaSwitch != nil && replicationFacts.HealthyNoBacklog() {
+		return nil, fmt.Errorf("%w: %s", ErrReplicaSwitchNotNeeded, replicationFacts.Resource)
 	}
 	assessment := AssessPlan(plan, defaultMaxPlanCommands)
 	if req.ReplicaSwitch != nil {
