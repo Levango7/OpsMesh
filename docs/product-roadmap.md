@@ -460,7 +460,7 @@ Vue3 企业版为唯一主线，按以下阶段渐进增强；原生 JS 个人�
 
 ## 8. 里程碑规划
 
-> **编号体系说明**：本章 **M1–M4** 为里程碑编号（Milestone），表示规划阶段。这与 `docs/feature-design.md` 的 **F1–F18** 功能模块编号以及 `README.md` / `docs/module-design.md` 中的 **M1–M7** 功能演进项编号相互独立，不冲突、不复用。
+> **编号体系说明**：本章 **M1–M5** 为里程碑编号（Milestone），表示规划阶段。这与 `docs/feature-design.md` 的 **F1–F18** 功能模块编号以及 `README.md` / `docs/module-design.md` 中的 **M1–M7** 功能演进项编号相互独立，不冲突、不复用。
 >
 > **2026-09-03 更新**：本轮新增 **M0（前端功能差距补齐）** 已完成，详见 8.2 节。
 
@@ -473,6 +473,7 @@ Vue3 企业版为唯一主线，按以下阶段渐进增强；原生 JS 个人�
 | M2 | 1 个月 | 测试与工程化基线 | 测试覆盖率 ≥ 70%、Helm Chart、前端 Phase 1 组件化与设计系统、Store 接口拆分 | ✅ 已完成（2026-10-26 回写：codecov patch≥70% 门禁在岗、Helm chart 17 模板全量、设计 tokens + 基础组件基线在册、TD-01/TD-61 Store 分包收口；覆盖率仍由门禁棘轮守住） |
 | M3 | 2–3 个月 | 前端主线增强与协议标准化 | 前端 Vue 3 主线增强（SSE/类型/测试基线）、protobuf 引入、JWT 验签 | 🟡 部分完成（2026-10-26 实测：Vue3 主线 + SSE 实时推送 + buf 单一来源契约（TD-63）+ trace 查询后端已落地；JWT 网关公钥验签与前端测试基线增强仍开放） |
 | M4 | 远期 | 规模化与生态 | K8s operator、控制面联邦、多租户 schema 隔离、ELK/Loki 集成 | 规划中（controlplane 联邦 + 多集群查询已于 v0.16 前夜部分预研，见 CHANGELOG 联邦治理块） |
+| M5 | 2026-12-19 | 工程收敛（P0/P1 收尾） | P0 止血 + P1 收敛（PR #293：依赖/生成物清理、token 单源化、文档纠偏）+ P1 快清（PR #313：log-svc 500 脱敏、删 legacy Dockerfile、PWA manifest、AI 文档收编）+ CI 降频（race PR `-count=1`）、`deploy-scripts` 快检、发布单一所有者、CHANGELOG/账本切片 | 🟡 进行中（2026-12-19：P0 止血与 P1 收敛/快清已合入 main；CI/文档收尾见 CHANGELOG `[Unreleased]` 2026-12-19 块） |
 
 ### 8.2 M0 详细目标（前端功能差距补齐，2026-09-03 已完成）
 

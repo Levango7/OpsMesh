@@ -503,6 +503,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash deploy/scripts/verify-artifacts-ci.sh --pre-release
 
+  # github-release：**Release 对象与正文的唯一创建者**（2026-12-19 单一所有者）。
+  # ci.yml 的 release job（goreleaser）先轮询等待本 job 建出的 Release，再以 keep-existing
+  # 只追加二进制资产、不改正文；本 job 不在时那边等满 25 分钟判红而不是自建 Release。
+  # 所以正文的校验（release_notes_check 的三条硬断言）与时机（promote + verify-preflight
+  # 之后）都只在这里，别把创建 Release 挪回 goreleaser。
   github-release:
     runs-on: ubuntu-latest
     timeout-minutes: 15

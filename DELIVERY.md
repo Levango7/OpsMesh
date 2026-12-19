@@ -45,7 +45,7 @@ operator 子模块额外引入 `sigs.k8s.io/controller-runtime`（K8s CRD 控制
 
 ## 4. 功能矩阵（均已落地，14 个功能域）
 
-> 14 个功能域对齐 `README.md` 功能矩阵、`docs/feature-design.md` F1–F18 功能模块编号、`docs/product-roadmap.md` M1–M4 里程碑编号。
+> 14 个功能域对齐 `README.md` 功能矩阵、`docs/feature-design.md` F1–F18 功能模块编号、`docs/product-roadmap.md` M1–M5 里程碑编号。
 
 ### 4.1 14 个功能域交付清单
 
@@ -186,13 +186,15 @@ go build ./... && go vet ./... && go test ./...
 
 ## 7. CI 状态
 
-`.github/workflows/ci.yml` 在 GitHub Actions runner 上真实执行（PR / push 触发），共 14 个 job：`build-test`、`contract-tests`、`services`、`integration`、`security`、`proto`、`release-dryrun`、`image`、`image-agent`、`release`、`frontend`、`e2e-real`、`e2e-sec`、`race`。要点：
+`.github/workflows/ci.yml` 在 GitHub Actions runner 上真实执行（PR / push 触发），共 16 个 job：`coord-gate`、`deploy-scripts`、`build-test`、`contract-tests`、`services`、`integration`、`security`、`proto`、`release-dryrun`、`image`、`image-agent`、`release`、`frontend`、`e2e-real`、`e2e-sec`、`race`。要点：
+- `coord-gate` / `deploy-scripts`：无 needs 的快检 job（约 1 分钟）——前者跑 `scripts/coord-gate.py`（领地日志门禁，issues=0 才绿），后者跑 `changelog-fold-gate.py` + 自测与 `upgrade-rehearsal.sh` 契约（LF / `bash -n` / 样本数 13红5绿18 / `judge_*` 4 处接线 / 无 `BASE_DSN` 时 `--selftest` exit 2）；判据本体仍在 `security` 的 `validate-deploy-assets.sh` §16/§25，这两 job 只是把纯静态判据左移到 PR 首分钟
 - `integration` job：mysql:8 + redis:7 service container，注入 `OPSMESH_TEST_MYSQL_DSN` / `OPSMESH_TEST_REDIS_ADDR` 跑 `go test -race`（启用竞态检测，SQL 集成测试真正执行）
 - `build-test` job：golangci-lint（启用 revive/govet/staticcheck/errcheck 等）、全量 `go test`、覆盖率门禁（整体 ≥45%，实测基线约 48%）、覆盖率上传 Codecov
-- `security` job：`gosec`（钉版本，避免上游 breaking）+ `Trivy`（`--exit-code 1`，发现漏洞即失败）
+- `security` job：`gosec`（钉版本，避免上游 breaking）+ `Trivy`（`--exit-code 1`，发现漏洞即失败）+ `validate-deploy-assets.sh`（20+ 节部署资产/版本/账目门禁）
 - `frontend` job：`npm run lint`（`eslint src`，不再 `--fix`）→ `npm run build` → `vitest run` → 组装企业版产物 → 真实产物态测试
 - `image` job：构建镜像并把 chart `global.image.tag` 钉死为本 commit sha（含占位符守卫）
-- 发布：`.github/workflows/release.yml` 由 tag 触发，`release_notes_check` 为 `build-and-push` / `github-release` 的前置 job
+- `race` job：PR 上 `-count=1`、main 推送与 `v*` tag 保留 `-count=3`（2026-12-19 降频：`-count=3` 实测 43.7–59.3 分钟长期是 PR 关键路径；tag 上本 job 是 `release` 的 needs，发布语义不变）
+- 发布：`.github/workflows/release.yml` 由 tag 触发，`release_notes_check` 为 `build-and-push` / `github-release` 的前置 job；**`github-release` 是 Release 对象与正文的唯一创建者**（`docs/release-notes.md` 本版小节，排在 `promote` + `verify-preflight` 之后），`ci.yml` 的 `release` job 先等该 Release 存在再跑 goreleaser 只补二进制产物（`.goreleaser.yml` `release.mode: keep-existing`）
 
 ## 8. 仓库
 
@@ -221,7 +223,7 @@ go build ./... && go vet ./... && go test ./...
   go build ./... && go vet ./... && go test -timeout 300s ./...
   ```
   其中 `internal/controlplane/federation_test.go` 已同步更新为新四参数签名 `NewFederationManager(peers, store, secret, tlsConfig)`。
-- ✅ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`golangci-lint` 等 14 个 job 均在 GitHub Actions runner 真实执行（PR / push 触发）。
+- ✅ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`golangci-lint` 等 16 个 job 均在 GitHub Actions runner 真实执行（PR / push 触发）。
 
 ---
 
