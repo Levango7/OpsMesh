@@ -2,10 +2,12 @@ package controlplane
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
 
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 )
 
@@ -27,7 +29,7 @@ func NewGRPCLeaderElectorClient(ctx context.Context, target string) (*GRPCLeader
 	defer cancel()
 
 	// WithBlock 已废弃 ⇒ 改用 dialGRPCBlocking（NewClient + Connect + 等到 READY，语义等价）。
-	conn, err := dialGRPCBlocking(ctx, target)
+	conn, err := dialGRPCBlocking(ctx, target, grpc.WithChainUnaryInterceptor(auth.UnaryClientInterceptor(os.Getenv("TASK_SVC_GRPC_TOKEN"))))
 	if err != nil {
 		return nil, err
 	}

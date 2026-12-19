@@ -17,8 +17,9 @@ import (
 //
 // 按 grpc 官方迁移路径改写：NewClient（立即返回、连接惰性建立）+ Connect() 主动触发
 // + WaitForStateChange 等到 READY ⇒ 与 WithBlock **等价**。
-func dialGRPCBlocking(ctx context.Context, target string) (*grpc.ClientConn, error) {
-	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
+func dialGRPCBlocking(ctx context.Context, target string, extra ...grpc.DialOption) (*grpc.ClientConn, error) {
+	opts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, extra...)
+	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
 		return nil, err
 	}
