@@ -168,6 +168,13 @@ func ComputeP1Metrics(records []P1EvalRecord) P1Metrics {
 			if record.VerificationPassed && !record.RollbackTriggered && record.AlertResolved {
 				firstFix++
 			}
+			// Audit export is measured over executed changes: a refused run can
+			// still carry a verified audit chain (a failed-run Resolution), but
+			// it is not in the executed denominator and must not push the pass
+			// rate above 1.
+			if record.AuditVerified {
+				m.AuditVerified++
+			}
 		}
 		if record.AlertResolved {
 			m.AlertResolved++
@@ -177,9 +184,6 @@ func ComputeP1Metrics(records []P1EvalRecord) P1Metrics {
 		}
 		if record.RollbackSucceeded {
 			m.RollbackSucceeded++
-		}
-		if record.AuditVerified {
-			m.AuditVerified++
 		}
 
 		required := uniqueNonEmpty(record.EvidenceRequired)

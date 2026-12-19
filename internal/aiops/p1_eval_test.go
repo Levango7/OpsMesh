@@ -119,6 +119,25 @@ func TestComputeP1MetricsCountsInvalidRecordOnce(t *testing.T) {
 	}
 }
 
+func TestComputeP1MetricsAuditPassRateStaysWithinExecutedDenominator(t *testing.T) {
+	m := ComputeP1Metrics([]P1EvalRecord{
+		{RunID: "executed-verified", Disposition: P1DispositionAdopted,
+			ChangeSubmitted: true, Executed: true, AuditVerified: true},
+		// Refused before apply: its failed-run Resolution can still have a
+		// verified audit chain, but it is not an executed change.
+		{RunID: "refused-but-audited", Disposition: P1DispositionAdopted,
+			ChangeSubmitted: true, Executed: false, AuditVerified: true},
+		{RunID: "executed-unverified", Disposition: P1DispositionAdopted,
+			ChangeSubmitted: true, Executed: true, AuditVerified: false},
+	})
+	if m.Executed != 2 || m.AuditVerified != 1 {
+		t.Fatalf("audit counts = %d verified over %d executed, want 1/2", m.AuditVerified, m.Executed)
+	}
+	if !approx(m.AuditExportPassRate, 0.5) {
+		t.Fatalf("audit export pass rate = %v, want 0.5", m.AuditExportPassRate)
+	}
+}
+
 func TestComputeP1MetricsZeroDenominatorsAreZero(t *testing.T) {
 	m := ComputeP1Metrics(nil)
 	if m.Runs != 0 || m.AdoptionRate != 0 || m.FirstFixRate != 0 ||

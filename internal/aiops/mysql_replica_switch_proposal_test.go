@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,6 +164,75 @@ func TestReplicaSwitchProposalIDsIncludeTopology(t *testing.T) {
 	assert.NotEqual(t, base.Proposal.ProposalID, otherTarget.Proposal.ProposalID,
 		"a different target must not share one proposal ID")
 	assert.NotEqual(t, base.ProposalDigest, otherTarget.ProposalDigest)
+}
+
+func replicaSwitchRequest(t *testing.T, target, primary, rawStatus string) (*Engine, *store.MemoryStore, ProposeRemediationRequest) {
+	t.Helper()
+	eng, st := newTestEngine(t)
+	req := testProposalRequest(testPlan())
+	obs := replicationObservation()
+	obs.Resource = target
+	obs.RawStatus = rawStatus
+	req.MySQLReplication = obs
+	req.ReplicaSwitch = &ReplicaSwitchProposalSpec{TargetHost: target, NewPrimary: primary}
+	return eng, st, req
+}
+
+func healthyReplicationStatus() string {
+	raw := strings.Replace(replicationStatusV84, "Replica_SQL_Running: No", "Replica_SQL_Running: Yes", 1)
+	raw = strings.Replace(raw, "Seconds_Behind_Source: 42", "Seconds_Behind_Source: 0", 1)
+	return strings.Replace(raw, "Executed_Gtid_Set: 3e11fa47-71ca-11e1-9e33-c80aa9429562:1-10",
+		"Executed_Gtid_Set: 3e11fa47-71ca-11e1-9e33-c80aa9429562:1-12", 1)
+}
+
+// P1-N1: evidence captured after the relay backlog already self-healed must not
+// produce an executable replica-switch proposal. The producer boundary refuses
+// it deterministically instead of relying on the model to stay quiet.
+func TestReplicaSwitchRefusesSelfHealedEvidence(t *testing.T) {
+	eng, st, req := replicaSwitchRequest(t, "p05-test-mysql-c", "p05-test-mysql-b", healthyReplicationStatus())
+	res, err := eng.SubmitRemediationProposal(context.Background(), &req)
+	require.ErrorIs(t, err, ErrReplicaSwitchNotNeeded)
+	assert.Nil(t, res)
+	rows, lerr := st.ListAIChangeOutbox(context.Background(), "t1", 10)
+	require.NoError(t, lerr)
+	assert.Empty(t, rows, "a self-healed observation must not enqueue an executable proposal")
+
+	h := NewHandler(eng)
+	raw, merr := json.Marshal(req)
+	require.NoError(t, merr)
+	rec := httptest.NewRecorder()
+	h.handlePropose(rec, httptest.NewRequest(http.MethodPost, "/api/v1/aiops/propose", bytes.NewReader(raw)))
+	assert.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "no pending backlog")
+}
+
+func TestHealthyNoBacklogRequiresEverySignal(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*MySQLReplicationFacts)
+		want   bool
+	}{
+		{"healthy and drained", func(*MySQLReplicationFacts) {}, true},
+		{"null lag is unknown", func(f *MySQLReplicationFacts) { f.LagSeconds = nil }, false},
+		{"non-zero lag", func(f *MySQLReplicationFacts) { lag := int64(1); f.LagSeconds = &lag }, false},
+		{"sql thread stopped", func(f *MySQLReplicationFacts) { f.SQLRunning = "No" }, false},
+		{"io thread stopped", func(f *MySQLReplicationFacts) { f.IORunning = "No" }, false},
+		{"pending backlog", func(f *MySQLReplicationFacts) { f.ExecutedGTIDSet = "uuid:1-10" }, false},
+		{"empty retrieved set", func(f *MySQLReplicationFacts) { f.RetrievedGTIDSet = "" }, false},
+	}
+	base, _, err := NewMySQLReplicationEvidence(&MySQLReplicationObservation{
+		RawStatus: healthyReplicationStatus(), Resource: "c", ObservedAt: time.Now().UTC(),
+	})
+	require.NoError(t, err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			facts := *base
+			tc.mutate(&facts)
+			assert.Equal(t, tc.want, facts.HealthyNoBacklog())
+		})
+	}
+	var nilFacts *MySQLReplicationFacts
+	assert.False(t, nilFacts.HealthyNoBacklog())
 }
 
 func mustProposalJSON(t *testing.T, proposal *proto.ChangeProposal) []byte {
