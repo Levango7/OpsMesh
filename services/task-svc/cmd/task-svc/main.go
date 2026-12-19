@@ -282,23 +282,11 @@ func main() {
 				if t.Status != "running" || t.ClaimedAt.IsZero() || !t.ClaimedAt.Before(cutoff) {
 					continue
 				}
-				if cas, ok := ts.(interface{ ReclaimTask(string, int64) bool }); ok {
-					if cas.ReclaimTask(t.TaskID, t.ClaimEpoch) {
-						reclaimed++
-					} else {
-						reclaimFailed++
-						logx.Warn(ctx, "[reclaim] CAS failed (state/epoch changed since snapshot)", "service", "task-svc", "taskID", t.TaskID)
-					}
-					continue
-				}
-				t.Status = "pending"
-				t.ClaimedAt = time.Time{}
-				t.ClaimedBy = ""
-				if ts.UpdateTask(t) {
+				if ts.ReclaimTask(t.TaskID, t.ClaimEpoch) {
 					reclaimed++
 				} else {
 					reclaimFailed++
-					logx.Warn(ctx, "[reclaim] UpdateTask failed", "service", "task-svc", "taskID", t.TaskID)
+					logx.Warn(ctx, "[reclaim] CAS failed (state/epoch changed since snapshot)", "service", "task-svc", "taskID", t.TaskID)
 				}
 			}
 			// 计数在这里出，不在调度器里出：reclaimed/reclaimFailed 是这一轮的事实来源，
@@ -323,21 +311,11 @@ func main() {
 				if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(minuteStart) {
 					continue
 				}
-				if cas, ok := ts.(interface{ MarkFired(string, time.Time) bool }); ok {
-					if cas.MarkFired(t.TaskID, now) {
-						fired++
-					} else {
-						fireFailed++
-						logx.Warn(ctx, "[fire] CAS failed (already fired in this window)", "service", "task-svc", "taskID", t.TaskID)
-					}
-					continue
-				}
-				t.LastFiredAt = now
-				if ts.UpdateTask(t) {
+				if ts.MarkFired(t.TaskID, now) {
 					fired++
 				} else {
 					fireFailed++
-					logx.Warn(ctx, "[fire] UpdateTask failed", "service", "task-svc", "taskID", t.TaskID)
+					logx.Warn(ctx, "[fire] CAS failed (already fired in this window)", "service", "task-svc", "taskID", t.TaskID)
 				}
 			}
 			// 同 reclaimFn：本轮事实就地成序列，失败单独一列（见上）。
