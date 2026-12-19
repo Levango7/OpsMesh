@@ -18,6 +18,18 @@ global:
   # 存储类，空表示使用集群默认 StorageClass
   storageClass: ""
 
+## @section task-svc gRPC service authentication
+# 按 docs/task-grpc-auth.md 在受信任机器上用 cmd/opsmesh-task-token 生成密钥与两类 token，
+# 放进你自己管理的 Secret（不要提交到 git）。Secret 需包含三个键：
+#   TASK_SVC_GRPC_AUTH_SECRET / TASK_SVC_GRPC_TOKEN_CONTROLPLANE / TASK_SVC_GRPC_TOKEN_AGENT
+# 设置 existingSecret 为 Secret 名称后，task-svc、控制面、Agent 会自动注入对应环境变量。
+# 留空则不注入；此时启用独立 task-svc 会因未配置认证而拒绝所有数据 RPC。
+taskGrpcAuth:
+  existingSecret: ""
+  secretKey: TASK_SVC_GRPC_AUTH_SECRET
+  controlplaneTokenKey: TASK_SVC_GRPC_TOKEN_CONTROLPLANE
+  agentTokenKey: TASK_SVC_GRPC_TOKEN_AGENT
+
 ## @section Controlplane
 controlplane:
   image:
