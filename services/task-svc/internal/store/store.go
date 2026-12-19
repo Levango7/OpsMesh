@@ -171,6 +171,28 @@ func (m *MemoryStore) ClaimTask(agentID string) *models.Task {
 	return nil
 }
 
+// ClaimTaskForTenant is ClaimTask scoped inside one tenant. The filter is part
+// of the same locked selection, so a same-named agent in another tenant can
+// never be claimed by this call.
+func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
+	if tenantID == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tasks {
+		if t.Status == models.TaskStatusPending && t.AgentID == agentID && t.TenantID == tenantID {
+			t.Status = models.TaskStatusClaimed
+			t.ClaimedBy = agentID
+			t.ClaimedAt = time.Now()
+			t.ClaimEpoch++
+			cp := *t
+			return &cp
+		}
+	}
+	return nil
+}
+
 // ReportResult reports a task result.
 func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 	m.mu.Lock()
