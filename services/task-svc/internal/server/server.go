@@ -74,6 +74,9 @@ func (s *Server) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (*
 		if err == service.ErrTaskNotFound {
 			return nil, status.Error(codes.NotFound, err.Error())
 		}
+		if err == service.ErrTaskConflict {
+			return nil, status.Error(codes.Aborted, err.Error())
+		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	if claims != nil && task.GetTenantId() != claims.TenantID {
@@ -118,6 +121,9 @@ func (s *Server) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest) 
 		}
 		if err == service.ErrTaskNotFound {
 			return nil, status.Error(codes.NotFound, err.Error())
+		}
+		if err == service.ErrTaskConflict {
+			return nil, status.Error(codes.Aborted, err.Error())
 		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
