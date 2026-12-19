@@ -459,6 +459,39 @@ func (s *MySQLStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 	return n > 0
 }
 
+// ApproveTaskVersion approves only if the caller's expected version still
+// matches the row (optimistic CAS). False means conflict, not necessarily 404.
+func (s *MySQLStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64) bool {
+	query := "UPDATE tasks SET status = ?, approved_by = ?, approved_at = ?, version = version + 1 WHERE task_id = ? AND status = ? AND version = ?"
+	args := []interface{}{models.TaskStatusPending, approvedBy, time.Now(), taskID, models.TaskStatusPendingApproval, expectedVersion}
+	if tenantID != "" {
+		query += " AND tenant_id = ?"
+		args = append(args, tenantID)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
+// RejectTaskVersion rejects only if the caller's expected version matches.
+func (s *MySQLStore) RejectTaskVersion(taskID, tenantID, rejectedBy string, expectedVersion int64) bool {
+	query := "UPDATE tasks SET status = ?, approved_by = ?, approved_at = ?, version = version + 1 WHERE task_id = ? AND status = ? AND version = ?"
+	args := []interface{}{models.TaskStatusRejected, rejectedBy, time.Now(), taskID, models.TaskStatusPendingApproval, expectedVersion}
+	if tenantID != "" {
+		query += " AND tenant_id = ?"
+		args = append(args, tenantID)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
 // GetTaskStatus returns a task by ID (alias for GetTask).
 func (s *MySQLStore) GetTaskStatus(taskID string) *models.Task {
 	return s.GetTask(taskID)

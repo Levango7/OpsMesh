@@ -26,6 +26,7 @@ import (
 var (
 	ErrTaskNotFound       = errors.New("task not found")
 	ErrTaskInvalid        = errors.New("task invalid")
+	ErrTaskConflict       = errors.New("task changed concurrently; reload and retry")
 	ErrClaimEpochMismatch = errors.New("claim epoch mismatch")
 	ErrScheduleNotFound   = errors.New("schedule not found")
 	ErrBatchNotFound      = errors.New("batch not found")
@@ -355,11 +356,20 @@ func (s *Service) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskReques
 	if req.TaskId == "" {
 		return nil, ErrTaskInvalid
 	}
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return nil, ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface{ ApproveTaskVersion(string, string, string, int64) bool }); ok {
+		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, mt.Version) {
+			return nil, ErrTaskConflict
+		}
+		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
+	}
 	if !s.taskStore.ApproveTask(req.TaskId, req.TenantId, req.ApprovedBy) {
 		return nil, ErrTaskNotFound
 	}
-	mt := s.taskStore.GetTask(req.TaskId)
-	return taskToProto(mt), nil
+	return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
 }
 
 // RejectTask rejects a pending_approval task.
@@ -367,11 +377,20 @@ func (s *Service) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest)
 	if req.TaskId == "" {
 		return nil, ErrTaskInvalid
 	}
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return nil, ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface{ RejectTaskVersion(string, string, string, int64) bool }); ok {
+		if !v.RejectTaskVersion(req.TaskId, req.TenantId, req.RejectedBy, mt.Version) {
+			return nil, ErrTaskConflict
+		}
+		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
+	}
 	if !s.taskStore.RejectTask(req.TaskId, req.TenantId, req.RejectedBy) {
 		return nil, ErrTaskNotFound
 	}
-	mt := s.taskStore.GetTask(req.TaskId)
-	return taskToProto(mt), nil
+	return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
 }
 
 // GetTaskStatus gets the status of a task.

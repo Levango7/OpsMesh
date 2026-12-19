@@ -292,6 +292,24 @@ func (m *MemoryStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 	return true
 }
 
+// ApproveTaskVersion is ApproveTask with an optimistic version check.
+func (m *MemoryStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion || t.Status != models.TaskStatusPendingApproval {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	t.Status = models.TaskStatusPending
+	t.ApprovedBy = approvedBy
+	t.ApprovedAt = time.Now()
+	t.Version++
+	return true
+}
+
 // RejectTask rejects a pending_approval task.
 func (m *MemoryStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 	m.mu.Lock()
@@ -304,6 +322,24 @@ func (m *MemoryStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 		return false
 	}
 	if t.Status != models.TaskStatusPendingApproval {
+		return false
+	}
+	t.Status = models.TaskStatusRejected
+	t.ApprovedBy = rejectedBy
+	t.ApprovedAt = time.Now()
+	t.Version++
+	return true
+}
+
+// RejectTaskVersion is RejectTask with an optimistic version check.
+func (m *MemoryStore) RejectTaskVersion(taskID, tenantID, rejectedBy string, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion || t.Status != models.TaskStatusPendingApproval {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
 		return false
 	}
 	t.Status = models.TaskStatusRejected
