@@ -120,10 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  cmd/eval/,docs/CLAIMS.md                       <- kilo  (ttl=4h by kilo)
-  go.mod,go.sum,services/alert-svc/go.mod,services/alert-svc/go.sum,services/device-svc/go.mod,services/device-svc/go.sum,services/task-svc/go.mod,services/task-svc/go.sum,docs/third-party-licenses.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  pkg/totp/,services/auth-svc/internal/store/,services/auth-svc/internal/http/gateway.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/service/service.go,internal/controlplane/auth_login.go,internal/controlplane/auth_totp.go,docs/operations.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
-  services/gpu-svc/internal/cache/,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  (无)
 
 TASKS:
   (无)
