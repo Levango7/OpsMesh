@@ -58,6 +58,27 @@ type MySQLReplicationFacts struct {
 	LastSQLErrno       string    `json:"last_sql_errno,omitempty"`
 }
 
+// HealthyNoBacklog reports whether the observation shows the replica already
+// healthy with nothing left to apply: both threads running, a reported lag of
+// zero (NULL is unknown, not zero), and the retrieved source GTID set fully
+// contained in the executed set (GTID_SUBSET semantics). The P1 self-heal case
+// (relay backlog recovers without intervention) lands here; an irreversible
+// switch must not be offered on evidence that no longer shows a backlog.
+//
+// Subset, not string equality: a replica's gtid_executed also carries its own
+// local transactions (system setup, local bookkeeping) that never appear in
+// retrieved, and SHOW REPLICA STATUS wraps long sets across lines.
+func (f *MySQLReplicationFacts) HealthyNoBacklog() bool {
+	if f == nil || f.LagSeconds == nil || *f.LagSeconds != 0 {
+		return false
+	}
+	if !strings.EqualFold(strings.TrimSpace(f.IORunning), "Yes") ||
+		!strings.EqualFold(strings.TrimSpace(f.SQLRunning), "Yes") {
+		return false
+	}
+	return gtidSetSubset(f.RetrievedGTIDSet, f.ExecutedGTIDSet)
+}
+
 var replicationFieldAliases = map[string]string{
 	"Source_Host":           "Master_Host",
 	"Source_User":           "Master_User",
@@ -137,28 +158,40 @@ func NewMySQLReplicationEvidence(obs *MySQLReplicationObservation) (*MySQLReplic
 func parseReplicationStatusFields(raw string) (map[string]string, error) {
 	fields := make(map[string]string)
 	rowMarkers := 0
+	currentField := ""
 	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimRight(line, "\r")
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "*") && strings.Contains(trimmed, ". row ") {
 			rowMarkers++
 			if rowMarkers > 1 {
 				return nil, fmt.Errorf("%w: multiple replication rows/channels are not one observation", ErrMySQLReplicationEvidenceInvalid)
 			}
+			currentField = ""
 			continue
 		}
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
+		key, value, hasColon := strings.Cut(line, ":")
+		if hasColon {
+			key = strings.TrimSpace(key)
+			if canonical, ok := replicationFieldAliases[key]; ok {
+				if _, exists := fields[canonical]; exists {
+					return nil, fmt.Errorf("%w: duplicate field or mixed Source/Master alias", ErrMySQLReplicationEvidenceInvalid)
+				}
+				fields[canonical] = strings.TrimSpace(value)
+				currentField = canonical
+				continue
+			}
 		}
-		key = strings.TrimSpace(key)
-		canonical, ok := replicationFieldAliases[key]
-		if !ok {
-			continue
+		// MySQL wraps long GTID sets onto unindented continuation lines that
+		// still contain ':' between the UUID and its intervals. Append them to
+		// the GTID field being read instead of keeping only the first line.
+		if currentField == "Retrieved_Gtid_Set" || currentField == "Executed_Gtid_Set" {
+			if trimmed != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
+				fields[currentField] += trimmed
+				continue
+			}
 		}
-		if _, exists := fields[canonical]; exists {
-			return nil, fmt.Errorf("%w: duplicate field or mixed Source/Master alias", ErrMySQLReplicationEvidenceInvalid)
-		}
-		fields[canonical] = strings.TrimSpace(value)
+		currentField = ""
 	}
 	return fields, nil
 }
