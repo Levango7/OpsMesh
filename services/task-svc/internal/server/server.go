@@ -145,6 +145,9 @@ func (s *Server) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskRequest
 		if err == service.ErrTaskNotFound {
 			return nil, status.Error(codes.NotFound, err.Error())
 		}
+		if err == service.ErrTaskConflict {
+			return nil, status.Error(codes.Aborted, err.Error())
+		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return task, nil

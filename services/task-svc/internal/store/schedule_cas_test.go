@@ -33,7 +33,7 @@ func TestReclaimTaskCASRejectsStaleSnapshot(t *testing.T) {
 func TestMarkFiredOncePerMinute(t *testing.T) {
 	m := NewMemoryStore()
 	_, _ = m.CreateTask(&models.Task{TaskID: "tf", Status: models.TaskStatusPending})
-	now := time.Now()
+	now := time.Date(2026, 1, 1, 12, 0, 10, 0, time.UTC)
 	if !m.MarkFired("tf", now) {
 		t.Fatal("first fire in window should succeed")
 	}

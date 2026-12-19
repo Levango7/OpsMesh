@@ -271,6 +271,25 @@ func (m *MemoryStore) CancelTask(taskID, tenantID string) bool {
 	return true
 }
 
+// CancelTaskVersion is CancelTask with an optimistic version check.
+func (m *MemoryStore) CancelTaskVersion(taskID, tenantID string, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	if t.Status == models.TaskStatusDone || t.Status == models.TaskStatusFailed {
+		return false
+	}
+	t.Status = models.TaskStatusCancelled
+	t.Version++
+	return true
+}
+
 // ApproveTask approves a pending_approval task.
 func (m *MemoryStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 	m.mu.Lock()

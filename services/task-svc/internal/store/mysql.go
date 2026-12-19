@@ -419,6 +419,22 @@ func (s *MySQLStore) CancelTask(taskID, tenantID string) bool {
 	return n > 0
 }
 
+// CancelTaskVersion cancels only if the caller's expected version matches.
+func (s *MySQLStore) CancelTaskVersion(taskID, tenantID string, expectedVersion int64) bool {
+	query := "UPDATE tasks SET status = ?, version = version + 1 WHERE task_id = ? AND status NOT IN (?, ?) AND version = ?"
+	args := []interface{}{models.TaskStatusCancelled, taskID, models.TaskStatusDone, models.TaskStatusFailed, expectedVersion}
+	if tenantID != "" {
+		query += " AND tenant_id = ?"
+		args = append(args, tenantID)
+	}
+	res, err := s.db.Exec(query, args...)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
 // ApproveTask approves a pending_approval task.
 func (s *MySQLStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 	now := time.Now()

@@ -340,7 +340,16 @@ func (s *Service) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest)
 	if req.TaskId == "" {
 		return ErrTaskInvalid
 	}
-	if !s.taskStore.CancelTask(req.TaskId, req.TenantId) {
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status == models.TaskStatusDone || mt.Status == models.TaskStatusFailed ||
+		(req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface{ CancelTaskVersion(string, string, int64) bool }); ok {
+		if !v.CancelTaskVersion(req.TaskId, req.TenantId, mt.Version) {
+			return ErrTaskConflict
+		}
+	} else if !s.taskStore.CancelTask(req.TaskId, req.TenantId) {
 		return ErrTaskNotFound
 	}
 	// A-2 阶段：任务生命周期事件审计（取消）
