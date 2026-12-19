@@ -46,7 +46,7 @@ func main() {
 		_, _ = os.Stdout.Write(encoded)
 		return
 	}
-	if err := os.WriteFile(*outPath, encoded, 0o644); err != nil {
+	if err := os.WriteFile(*outPath, encoded, 0o600); err != nil {
 		fmt.Fprintf(os.Stderr, "p1eval: write metrics: %v\n", err)
 		os.Exit(1)
 	}
