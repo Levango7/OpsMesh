@@ -28,10 +28,10 @@ type TaskStore interface {
 	// 会让调用方把无操作误计为失败（main.go 的 fire/reclaim 失败计数与
 	// task_scheduled_fire_failures 指标直接吃这个布尔）。
 	UpdateTask(t *models.Task) bool
-	// Scheduler CAS operations（乐观并发）：以 expectedEpoch 等预期值做条件更新，
+	// Scheduler CAS operations（乐观并发）：以 expectedEpoch/expectedVersion 等预期值做条件更新，
 	// 避免 fire/reclaim 的陈旧全行回写覆盖并发状态变更。
-	ReclaimTask(taskID string, expectedEpoch int64) bool
-	MarkFired(taskID string, at time.Time) bool
+	ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool
+	MarkFired(taskID string, at time.Time, expectedVersion int64) bool
 	// RetryDeadLetterTask 重新入队死信任务（TD-60 T-3）：DeadLetter=false、status=pending、
 	// retry_count=0、清除 ClaimedBy/ClaimedAt。仅 DeadLetter=true 且 status=failed 且
 	// tenant 匹配时生效，返回是否更新。与 controlplane store 契约（model/contract.go）同形。
@@ -202,11 +202,11 @@ func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task 
 // ReclaimTask requeues a stale running task only if the caller's snapshot
 // still matches the task's status and claim epoch. It bumps the epoch so a
 // report from the old execution cannot be accepted after requeue.
-func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
+func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[taskID]
-	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch {
+	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch || t.Version != expectedVersion {
 		return false
 	}
 	t.Status = models.TaskStatusPending
@@ -219,11 +219,11 @@ func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
 
 // MarkFired records a scheduled fire only once per minute window, without
 // rewriting any other column (no stale full-row overwrite).
-func (m *MemoryStore) MarkFired(taskID string, at time.Time) bool {
+func (m *MemoryStore) MarkFired(taskID string, at time.Time, expectedVersion int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[taskID]
-	if !ok {
+	if !ok || t.Version != expectedVersion {
 		return false
 	}
 	if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(at.Truncate(time.Minute)) {

@@ -301,7 +301,7 @@ func main() {
 				if t.Status != "running" || t.ClaimedAt.IsZero() || !t.ClaimedAt.Before(cutoff) {
 					continue
 				}
-				if ts.ReclaimTask(t.TaskID, t.ClaimEpoch) {
+				if ts.ReclaimTask(t.TaskID, t.ClaimEpoch, t.Version) {
 					reclaimed++
 				} else {
 					reclaimFailed++
@@ -330,7 +330,7 @@ func main() {
 				if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(minuteStart) {
 					continue
 				}
-				if ts.MarkFired(t.TaskID, now) {
+				if ts.MarkFired(t.TaskID, now, t.Version) {
 					fired++
 				} else {
 					fireFailed++

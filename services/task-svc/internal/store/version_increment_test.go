@@ -40,11 +40,11 @@ func TestTaskVersionIncrementsOnTransitions(t *testing.T) {
 		t.Fatal("cancel did not increment version")
 	}
 	mk("v-reclaim", models.TaskStatusRunning, 3)
-	if !m.ReclaimTask("v-reclaim", 3) || m.GetTask("v-reclaim").Version != 1 {
+	if !m.ReclaimTask("v-reclaim", 3, 0) || m.GetTask("v-reclaim").Version != 1 {
 		t.Fatal("reclaim did not increment version")
 	}
 	mk("v-fire", models.TaskStatusPending, 0)
-	if !m.MarkFired("v-fire", time.Now()) || m.GetTask("v-fire").Version != 1 {
+	if !m.MarkFired("v-fire", time.Now(), 0) || m.GetTask("v-fire").Version != 1 {
 		t.Fatal("mark fired did not increment version")
 	}
 }
