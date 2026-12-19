@@ -74,6 +74,14 @@ spec:
             {{- with .Values.agent.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+            {{- if .Values.taskGrpcAuth.existingSecret }}
+            # task-svc gRPC 调用凭据（Agent 权限：仅 task:agent）
+            - name: TASK_SVC_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.taskGrpcAuth.existingSecret | quote }}
+                  key: {{ .Values.taskGrpcAuth.agentTokenKey | quote }}
+            {{- end }}
           ports:
             - name: grpc
               containerPort: 9090

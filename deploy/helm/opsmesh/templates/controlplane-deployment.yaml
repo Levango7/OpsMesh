@@ -203,6 +203,14 @@ spec:
             {{- with .Values.controlplane.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
+            {{- if .Values.taskGrpcAuth.existingSecret }}
+            # task-svc gRPC 调用凭据（控制面权限：read/write/approve/leader）
+            - name: TASK_SVC_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.taskGrpcAuth.existingSecret | quote }}
+                  key: {{ .Values.taskGrpcAuth.controlplaneTokenKey | quote }}
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080

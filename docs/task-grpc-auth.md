@@ -29,22 +29,26 @@ go run ./cmd/opsmesh-task-token -preset agent -tenant default -service-id '<agen
 | 控制面 | `TASK_SVC_GRPC_TOKEN` | 上一步 controlplane token |
 | Agent | `TASK_SVC_GRPC_TOKEN` | 上一步 agent token |
 
-控制面与 Agent 的 Helm values 已支持 `extraEnv` 追加任意 Secret 引用。例如在私有 values 中：
+在集群里创建一个包含三个键的 Secret（值来自上面的命令输出，勿提交 git）：
 
-```yaml
-controlplane:
-  extraEnv:
-    - name: TASK_SVC_GRPC_TOKEN
-      valueFrom:
-        secretKeyRef: { name: opsmesh-task-grpc, key: controlplane-token }
-agent:
-  extraEnv:
-    - name: TASK_SVC_GRPC_TOKEN
-      valueFrom:
-        secretKeyRef: { name: opsmesh-task-grpc, key: agent-token }
+```bash
+kubectl -n <namespace> create secret generic opsmesh-task-grpc \
+  --from-literal=TASK_SVC_GRPC_AUTH_SECRET='<secret>' \
+  --from-literal=TASK_SVC_GRPC_TOKEN_CONTROLPLANE='<controlplane token>' \
+  --from-literal=TASK_SVC_GRPC_TOKEN_AGENT='<agent token>'
 ```
 
-task-svc 的通用 `services.task_svc.env` 只支持字面值，**尚未**接入 Secret 引用；在模板补齐前不要把密钥填进明文 values。
+然后在私有 values 中设置：
+
+```yaml
+taskGrpcAuth:
+  existingSecret: opsmesh-task-grpc
+```
+
+模板会把 `TASK_SVC_GRPC_AUTH_SECRET` 注入 task-svc，把
+`TASK_SVC_GRPC_TOKEN` 分别从 controlplane/agent 对应的键注入两个调用方。
+留空 `existingSecret` 时不注入任何这些环境变量；启用独立 task-svc 后会因未配置认证而拒绝所有数据 RPC。
+`services.task_svc.env` 仍只支持字面值，不要把密钥填进那里。
 
 ## 本地/测试
 
