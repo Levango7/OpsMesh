@@ -36,6 +36,14 @@ func authorizationInterceptor(secret string) grpc.UnaryServerInterceptor {
 		if required == "" || !hasGRPCPermission(claims.Permissions, required) {
 			return nil, status.Error(codes.PermissionDenied, "permission denied for "+info.FullMethod)
 		}
+		// Where the request carries an explicit tenant scope it must agree with
+		// the signed service identity; a tenant-A caller cannot read/approve a
+		// tenant-B request merely by putting tenant-B in the body.
+		if scoped, ok := req.(interface{ GetTenantId() string }); ok {
+			if rt := strings.TrimSpace(scoped.GetTenantId()); rt != "" && rt != claims.TenantID {
+				return nil, status.Error(codes.PermissionDenied, "tenant does not match service identity")
+			}
+		}
 		return handler(auth.WithClaims(ctx, claims), req)
 	}
 }
