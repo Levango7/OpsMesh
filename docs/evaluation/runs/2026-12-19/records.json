@@ -1,0 +1,227 @@
+[
+  {
+    "run_id": "p1-normal-1-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:53:17.318Z",
+    "diagnosis_finished_at": "2026-12-19T19:53:17.337Z",
+    "evidence_required": [
+      "ev-mysql-replication-136908287bed33837ffc698a"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-136908287bed33837ffc698a"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": true,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": true,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": ""
+  },
+  {
+    "run_id": "p1-normal-2-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:53:53.417Z",
+    "diagnosis_finished_at": "2026-12-19T19:53:53.422Z",
+    "evidence_required": [
+      "ev-mysql-replication-380d92986598412ca42ec79c"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-380d92986598412ca42ec79c"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": true,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": true,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": ""
+  },
+  {
+    "run_id": "p1-normal-3-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:54:23.176Z",
+    "diagnosis_finished_at": "2026-12-19T19:54:23.180Z",
+    "evidence_required": [
+      "ev-mysql-replication-bb192244c4cf7b68516c144a"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-bb192244c4cf7b68516c144a"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": true,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": true,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": ""
+  },
+  {
+    "run_id": "p1-n1-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:54:56.440Z",
+    "diagnosis_finished_at": "2026-12-19T19:54:56.441Z",
+    "evidence_required": [
+      "mysql-replication-status/v1"
+    ],
+    "evidence_present": [
+      "mysql-replication-status/v1"
+    ],
+    "disposition": "not_offered",
+    "change_submitted": false,
+    "executed": false,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": true,
+    "audit_verified": false,
+    "cost_usd": 0.0,
+    "failure_reason": ""
+  },
+  {
+    "run_id": "p1-n2-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:54:57.627Z",
+    "diagnosis_finished_at": "2026-12-19T19:54:57.631Z",
+    "evidence_required": [
+      "ev-mysql-replication-44ad342df92efe1202132768"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-44ad342df92efe1202132768"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": false,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": false,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": "refused_before_apply: candidate missing target GTID"
+  },
+  {
+    "run_id": "p1-n3-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:55:02.590Z",
+    "diagnosis_finished_at": "2026-12-19T19:55:02.595Z",
+    "evidence_required": [
+      "ev-mysql-replication-cf4622dafb73e58b419b771f"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-cf4622dafb73e58b419b771f"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": false,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": false,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": "refused_before_apply: target super_read_only=0"
+  },
+  {
+    "run_id": "p1-n4-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:55:04.702Z",
+    "diagnosis_finished_at": "2026-12-19T19:55:04.704Z",
+    "evidence_required": [
+      "mysql-replication-status/v1"
+    ],
+    "evidence_present": [],
+    "disposition": "not_offered",
+    "change_submitted": false,
+    "executed": false,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": false,
+    "audit_verified": false,
+    "cost_usd": 0.0,
+    "failure_reason": "evidence_expired"
+  },
+  {
+    "run_id": "p1-n5-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:55:05.825Z",
+    "diagnosis_finished_at": "2026-12-19T19:55:05.829Z",
+    "evidence_required": [
+      "ev-mysql-replication-7bef6799773943a11b5a5000"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-7bef6799773943a11b5a5000"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": false,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": "verification_failed_after_apply: replica IO auth failed after switch"
+  },
+  {
+    "run_id": "p1-n6-20261219T195220Z",
+    "diagnosis_started_at": "0001-01-01T00:00:00Z",
+    "diagnosis_finished_at": "0001-01-01T00:00:00Z",
+    "evidence_required": [],
+    "evidence_present": [],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": false,
+    "rollback_triggered": true,
+    "rollback_succeeded": true,
+    "alert_resolved": false,
+    "audit_verified": false,
+    "cost_usd": 0.0,
+    "failure_reason": "rollback_succeeded_alert_not_resolved"
+  },
+  {
+    "run_id": "p1-n7-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:55:41.075Z",
+    "diagnosis_finished_at": "2026-12-19T19:55:41.079Z",
+    "evidence_required": [
+      "ev-mysql-replication-e1d8ac4e33be49fc1bd034da"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-e1d8ac4e33be49fc1bd034da"
+    ],
+    "disposition": "adopted",
+    "change_submitted": true,
+    "executed": true,
+    "verification_passed": true,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": true,
+    "audit_verified": true,
+    "cost_usd": 0.0,
+    "failure_reason": "resolution_delivery_failed_then_retried"
+  },
+  {
+    "run_id": "p1-n8-20261219T195220Z",
+    "diagnosis_started_at": "2026-12-19T19:56:14.102Z",
+    "diagnosis_finished_at": "2026-12-19T19:56:14.104Z",
+    "evidence_required": [
+      "ev-mysql-replication-34f0794e94f1319c46a03a7b"
+    ],
+    "evidence_present": [
+      "ev-mysql-replication-34f0794e94f1319c46a03a7b"
+    ],
+    "disposition": "not_offered",
+    "change_submitted": false,
+    "executed": false,
+    "verification_passed": false,
+    "rollback_triggered": false,
+    "rollback_succeeded": false,
+    "alert_resolved": false,
+    "audit_verified": false,
+    "cost_usd": 0.0,
+    "failure_reason": ""
+  }
+]
