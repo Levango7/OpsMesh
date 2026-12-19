@@ -282,6 +282,15 @@ func main() {
 				if t.Status != "running" || t.ClaimedAt.IsZero() || !t.ClaimedAt.Before(cutoff) {
 					continue
 				}
+				if cas, ok := ts.(interface{ ReclaimTask(string, int64) bool }); ok {
+					if cas.ReclaimTask(t.TaskID, t.ClaimEpoch) {
+						reclaimed++
+					} else {
+						reclaimFailed++
+						logx.Warn(ctx, "[reclaim] CAS failed (state/epoch changed since snapshot)", "service", "task-svc", "taskID", t.TaskID)
+					}
+					continue
+				}
 				t.Status = "pending"
 				t.ClaimedAt = time.Time{}
 				t.ClaimedBy = ""
@@ -312,6 +321,15 @@ func main() {
 					continue
 				}
 				if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(minuteStart) {
+					continue
+				}
+				if cas, ok := ts.(interface{ MarkFired(string, time.Time) bool }); ok {
+					if cas.MarkFired(t.TaskID, now) {
+						fired++
+					} else {
+						fireFailed++
+						logx.Warn(ctx, "[fire] CAS failed (already fired in this window)", "service", "task-svc", "taskID", t.TaskID)
+					}
 					continue
 				}
 				t.LastFiredAt = now

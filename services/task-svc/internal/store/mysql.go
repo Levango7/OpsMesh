@@ -1055,6 +1055,35 @@ func (s *MySQLStore) ListCanaries(tenantID string) []*models.CanaryRelease {
 }
 
 // 编译期断言：MySQLStore 实现全部五个 store 接口。
+// ReclaimTask conditionally requeues a stale running task. It only succeeds
+// when the stored status and claim epoch still match the caller's snapshot;
+// a late result from the previous claim epoch then fails the epoch check.
+func (s *MySQLStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
+	res, err := s.db.Exec(
+		"UPDATE tasks SET status = ?, claimed_by = '', claimed_at = NULL, claim_epoch = claim_epoch + 1 WHERE task_id = ? AND status = ? AND claim_epoch = ?",
+		models.TaskStatusPending, taskID, models.TaskStatusRunning, expectedEpoch,
+	)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
+// MarkFired only updates last_fired_at, guarded by the per-minute window. It
+// never rewrites the rest of the row from a possibly stale snapshot.
+func (s *MySQLStore) MarkFired(taskID string, at time.Time) bool {
+	res, err := s.db.Exec(
+		"UPDATE tasks SET last_fired_at = ? WHERE task_id = ? AND (last_fired_at IS NULL OR last_fired_at < ?)",
+		at, taskID, at.Truncate(time.Minute),
+	)
+	if err != nil {
+		return false
+	}
+	n, err := res.RowsAffected()
+	return err == nil && n > 0
+}
+
 var (
 	_ TaskStore     = (*MySQLStore)(nil)
 	_ ScheduleStore = (*MySQLStore)(nil)
