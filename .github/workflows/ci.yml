@@ -850,6 +850,7 @@ jobs:
       sbom_prefix: controlplane
       job_label: image job
       gitops: true
+      promote_tags: false   # 由 promote-images 在 binary + agent 都成功后整体提权
     secrets: inherit
 
   # E4/：agent 镜像构建/推送 —— 与 image job 对称（同一套仓库解析与回落策略，见 image job 顶部注释），
@@ -871,7 +872,69 @@ jobs:
       sbom_prefix: agent
       job_label: image-agent job
       gitops: false
+      promote_tags: false   # 由 promote-images 在 binary + agent 都成功后整体提权
     secrets: inherit
+
+  # 镜像标签是舰队级发布结果，不是单镜像 job 的副产品。needs 未满足时本 job
+  # 不启动：一个镜像失败/取消，不会把另一枚已推的镜像改成 latest 或版本标签。
+  promote-images:
+    needs: [image, image-agent]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ${{ secrets.REGISTRY }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+    steps:
+      - name: 两枚镜像源均存在后整体推进标签，并逐个核对 digest
+        run: |
+          set -euo pipefail
+          if [ -n "${REGISTRY:-}" ] && [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_TOKEN:-}" ]; then
+            BASE="${REGISTRY}"
+          else
+            GHCR_OWNER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+            BASE="ghcr.io/${GHCR_OWNER}"
+          fi
+          targets=()
+          if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
+            targets=(latest)
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            targets=("${GITHUB_REF_NAME#v}" latest)
+          else
+            echo "非默认分支或版本 tag，本次只保留不可变 :${GITHUB_SHA}"
+            exit 0
+          fi
+          leaves=(opsmesh-binary opsmesh-agent)
+          declare -A SRC_DIGEST
+          for leaf in "${leaves[@]}"; do
+            ref="${BASE}/${leaf}:${GITHUB_SHA}"
+            got=""
+            for i in 1 2 3 4 5; do
+              if got="$(docker buildx imagetools inspect --raw "$ref" | sha256sum | awk '{print "sha256:"$1}')" && [ -n "$got" ]; then break; fi
+              if [ "$i" = 5 ]; then echo "::error::读不到源镜像 ${ref}，不推进任何标签"; exit 1; fi
+              sleep $((i * 10))
+            done
+            SRC_DIGEST[$leaf]="$got"
+          done
+          for t in "${targets[@]}"; do
+            for leaf in "${leaves[@]}"; do
+              ref="${BASE}/${leaf}:${t}"
+              docker buildx imagetools create -t "$ref" "${BASE}/${leaf}:${GITHUB_SHA}"
+              got=""
+              for i in 1 2 3 4 5; do
+                if got="$(docker buildx imagetools inspect --raw "$ref" | sha256sum | awk '{print "sha256:"$1}')" && [ -n "$got" ]; then break; fi
+                if [ "$i" = 5 ]; then echo "::error::提权后读不到 ${ref}"; exit 1; fi
+                sleep $((i * 10))
+              done
+              if [ "$got" != "${SRC_DIGEST[$leaf]}" ]; then
+                echo "::error::digest 不一致：${ref}=${got} 源=${SRC_DIGEST[$leaf]}"; exit 1
+              fi
+              echo "已提权并核对 digest: ${ref}"
+            done
+          done
 
 
   # Release：推送 v* tag 时触发 goreleaser 跨平台发布（linux/amd64+arm64）。
@@ -1398,10 +1461,32 @@ jobs:
           # 换证 runner 通过数在 ~38m；按 "红点折入本族 PR + 登记 CLAIMS/CHANGELOG" 先例放宽预算。
           go test -race -p 1 -count=3 -timeout 2400s ./internal/controlplane/...
           go test -race -p 1 -count=3 -timeout 900s ./internal/store/...
-          # agent 包同 build-test 注：TSan 在该包 goroutine 密集场景下内部分配器
-          # 恒 OOM（hardlimit 无法约束），race 检测改为 count=1 降载尝试；若仍
-          # OOM 则移除该批（覆盖已由本 job 其它批 + build-test 无 race 批保证）。
-          go test -race -p 1 -count=1 -timeout 600s ./internal/agent/... || echo "::warning::agent 包 race 检测 TSan OOM（已知限制，见 build-test Test 步注释）"
+          # agent 包保留单轮 race（count=1）；TSan OOM 或任何其他非零退出都是判据失败，
+          # 沿用同一现象级判定仅允许一次基础设施死亡重试，不吞为 warning。
+          agent_race_log="$(mktemp)"
+          agent_race_rc=0
+          agent_race_attempt=1
+          agent_race_status=0
+          run_agent_race() {
+            while true; do
+              agent_race_rc=0
+              go test -race -p 1 -count=1 -timeout 600s ./internal/agent/... 2>&1 | tee "$agent_race_log" || agent_race_rc="${PIPESTATUS[0]}"
+              if [ "$agent_race_rc" -eq 0 ]; then agent_race_status=0; return; fi
+              if [ "$agent_race_attempt" -lt 2 ]; then
+                if agent_race_why="$(bash deploy/scripts/ci-infra-death.sh "$agent_race_log" 2>&1)"; then
+                  echo "::warning::内部 agent race 第 1 轮基础设施型失败：${agent_race_why}；仅重试一次"
+                  agent_race_attempt=2
+                  continue
+                fi
+              fi
+              echo "::error::agent 包 race 检测失败 rc=${agent_race_rc}（${agent_race_why:-错误未匹配基础设施判据}；见 build-test Test 步注释）"
+              agent_race_status="$agent_race_rc"
+              return
+            done
+          }
+          run_agent_race
+          rm -f "$agent_race_log"
+          [ "$agent_race_status" -eq 0 ] || exit "$agent_race_status"
           # 同 build-test 的 pkgs 批：用数组，避免裸 $(go list …) 的词分裂（SC2046）
           mapfile -t RACE_PKGS < <(go list ./... | grep -v -E 'internal/(controlplane|store|agent)' | grep -v 'cmd/')
           # 空清单必须判红：`go test "${RACE_PKGS[@]}"` 零参数时只测当前目录，

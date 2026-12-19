@@ -1,0 +1,179 @@
+package tenant
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/Levango7/OpsMesh/pkg/auth"
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// Only an already authenticated caller may omit the service identity and use
+// the verified tenant. A missing claim must never make the header authoritative.
+func TestExtractTenant_AuthenticatedIdentity(t *testing.T) {
+	const secret = "test-secret-tenant-0123456789"
+	service, err := auth.GenerateServiceToken(auth.ServiceClaims{ServiceID: "svc-1", TenantID: "tenant-a"}, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userOnly, err := auth.GenerateServiceToken(auth.ServiceClaims{TenantID: "tenant-a"}, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name, token, header, want, wantErr string
+	}{
+		{"verified service with matching header", service, "tenant-a", "tenant-a", ""},
+		{"verified service alone", service, "", "tenant-a", ""},
+		{"verified service with other header", service, "tenant-b", "", ErrTenantConflict.Error()},
+		{"verified user-only tenant", userOnly, "", "tenant-a", ""},
+		{"verified user-only tenant with other header", userOnly, "tenant-b", "", ErrTenantConflict.Error()},
+		{"wrong signature with header", service[:len(service)-1] + "x", "tenant-a", "", ErrUnauthenticated.Error()},
+		{"malformed bearer with header", "not-a-jwt", "tenant-a", "", ErrUnauthenticated.Error()},
+		{"missing tenant with matching header", withoutTenantToken(t, secret, "svc-1"), "tenant-a", "", ErrTenantNotFound.Error()},
+		{"missing tenant without header", withoutTenantToken(t, secret, "svc-1"), "", "", ErrTenantNotFound.Error()},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.Header.Set("Authorization", "Bearer "+tc.token)
+			if tc.header != "" { r.Header.Set("X-Tenant-ID", tc.header) }
+			got, err := extractTenant(r, secret)
+			if got != tc.want || !matchesTenantErr(err, tc.wantErr) {
+				t.Fatalf("got (%q, %v), want (%q, %q)", got, err, tc.want, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestExtractTenant_RejectsMalformedCredentials verifies that the envelope is
+// not an alternative identity source when a credential was supplied, or when
+// the caller explicitly enables signature checking.
+func TestExtractTenant_RejectsMalformedCredentials(t *testing.T) {
+	const secret = "test-secret-tenant-0123456789"
+	noID, err := auth.GenerateServiceToken(auth.ServiceClaims{ServiceID: "svc-1"}, secret)
+	if err != nil { t.Fatal(err) }
+	tests := []struct {
+		name, secret, authHeader, header, wantErr string
+	}{
+		{"empty bearer with header", secret, "Bearer ", "tenant-b", ErrUnauthenticated.Error()},
+		{"non-bearer credential", secret, "Basic dXNlcjpwYXNz", "tenant-b", ErrUnauthenticated.Error()},
+		{"null auth ignored", secret, "null", "tenant-a", ErrUnauthenticated.Error()},
+		{"bad signature without header", secret, "Bearer not-a-jwt", "", ErrUnauthenticated.Error()},
+		{"expired token with matching header", secret, "Bearer " + expired(t, secret), "tenant-a", ErrUnauthenticated.Error()},
+		{"future token with matching header", secret, "Bearer " + future(t, secret), "tenant-a", ErrUnauthenticated.Error()},
+		{"header only with configured service secret", secret, "", "tenant-b", ErrUnauthenticated.Error()},
+		{"missing identity with configured secret", secret, "Bearer "+noID, "tenant-a", ErrTenantNotFound.Error()},
+		{"malformed no-identity bearer", secret, "Bearer not-a-jwt", "tenant-a", ErrUnauthenticated.Error()},
+		{"explicit envelope-only mode", "", "", "tenant-b", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			if tc.authHeader != "" { r.Header.Set("Authorization", tc.authHeader) }
+			if tc.header != "" { r.Header.Set("X-Tenant-ID", tc.header) }
+			_, err := extractTenant(r, tc.secret)
+			if !matchesTenantErr(err, tc.wantErr) {
+				t.Fatalf("got err=%v want=%q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestRequireTenant_RejectsBrokenCredentialsBeforeHandler(t *testing.T) {
+	const secret = "test-secret-tenant-0123456789"
+	called := false
+	h := RequireTenant(secret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer not-a-jwt")
+	r.Header.Set("X-Tenant-ID", "tenant-b")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if called || rec.Code != http.StatusUnauthorized {
+		t.Fatalf("called=%v code=%d, want false/401", called, rec.Code)
+	}
+}
+
+func TestExtractTenant_RejectsUnmetTimeClaims(t *testing.T) {
+	const secret = "test-secret-tenant-0123456789"
+	called := false
+	h := Middleware(secret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	// GenerateServiceToken used NotBefore/Expiry in the past with no leeway.
+	for _, claims := range []auth.ServiceClaims{
+		{ServiceID: "svc-1", TenantID: "tenant-a", ExpiresAt: time.Now().Add(-time.Minute)},
+		{ServiceID: "svc-1", TenantID: "tenant-a", ExpiresAt: time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)},
+	} {
+		tok, err := auth.GenerateServiceToken(claims, secret)
+		if err != nil { t.Fatal(err) }
+		r := httptest.NewRequest(http.MethodGet, "/", nil)
+		r.Header.Set("Authorization", "Bearer "+tok)
+		r.Header.Set("X-Tenant-ID", claims.TenantID)
+		got, err := extractTenant(r, secret)
+		if got != "" || err == nil { t.Fatalf("expired token passed: got=%q, err=%v", got, err) }
+	}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer not-a-jwt")
+	r.Header.Set("X-Tenant-ID", "tenant-b")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	if called || rec.Code != http.StatusUnauthorized { t.Fatalf("middleware called=%v code=%d", called, rec.Code) }
+}
+
+func TestExtractTenant_SignedRolesDoNotGrantAuthorization(t *testing.T) {
+	const secret = "test-secret-tenant-0123456789"
+	tok, err := auth.GenerateServiceToken(auth.ServiceClaims{ServiceID: "svc-1", TenantID: "tenant-a", Permissions: []string{"anything"}}, secret)
+	if err != nil { t.Fatal(err) }
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.Header.Set("Authorization", "Bearer "+tok)
+	if got, err := extractTenant(r, secret); err != nil || got != "tenant-a" {
+		t.Fatalf("static fixture invalid: got=%q err=%v", got, err)
+	}
+}
+
+func matchesTenantErr(err error, want string) bool {
+	if want == "" {
+		return err == nil
+	}
+	if want == ErrTenantNotFound.Error() {
+		return errors.Is(err, ErrTenantNotFound)
+	}
+	if want == ErrTenantConflict.Error() {
+		return errors.Is(err, ErrTenantConflict)
+	}
+	return errors.Is(err, ErrUnauthenticated)
+}
+
+func withoutTenantToken(t *testing.T, secret, serviceID string) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"service_id": serviceID, "exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil { t.Fatal(err) }
+	return token
+}
+
+func expired(t *testing.T, secret string) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"service_id": "svc-1", "tenant_id": "tenant-a", "exp": time.Now().Add(-time.Minute).Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func future(t *testing.T, secret string) string {
+	t.Helper()
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"service_id": "svc-1", "tenant_id": "tenant-a", "exp": time.Now().Add(time.Hour).Unix(),
+		"nbf": time.Now().Add(20 * time.Minute).Unix(),
+	}).SignedString([]byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}

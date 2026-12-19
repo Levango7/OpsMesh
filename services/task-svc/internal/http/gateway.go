@@ -53,6 +53,14 @@ func NewGateway(svc *service.Service, jwtSecret string) *Gateway {
 // RegisterRoutes 注册全部 HTTP 路由到给定 mux。
 // 鉴权/租户中间件由 main 在 handler 链统一包裹（tenant.Middleware），此处只注册业务路由。
 func (g *Gateway) RegisterRoutes(mux *http.ServeMux) {
+	// Refuse to mount task/schedule/bulk writes without a verifier. Draft-only
+	// endpoints still answer 501, never impersonate an approval engine.
+	if g.jwtSecret == "" {
+		mux.HandleFunc("/api/v1/", func(w http.ResponseWriter, r *http.Request) {
+			writeError(w, http.StatusServiceUnavailable, "task service authentication is not configured")
+		})
+		return
+	}
 	// 任务
 	mux.HandleFunc("/api/v1/tasks", g.handleTasks)        // GET 列表 / POST 创建
 	mux.HandleFunc("/api/v1/tasks/", g.handleTaskRouting) // {id}, {id}/cancel, {id}/result, {id}/approve, {id}/reject
@@ -88,38 +96,53 @@ type authContext struct {
 //   - 头非空 + token 也携带 tenant_id → 校验一致，不一致 403
 //   - 来源：2026-09-16-multi-tenant-token-header-cross-validation-forgery
 func (g *Gateway) extractAuth(r *http.Request) (authContext, error) {
-	actx := authContext{TenantID: "default"}
+	// With no verification key there is no trustworthy authenticated identity.
+	// Production main already requires JWT_SECRET; fail closed at the boundary as
+	// well so a route mounted independently cannot become a header-only API.
+	if g.jwtSecret == "" {
+		return authContext{}, errInvalidToken
+	}
+	ctxTenant, contextErr := tenant.TenantIDFromContext(r.Context())
+	if contextErr == nil && strings.TrimSpace(ctxTenant) == "" {
+		return authContext{}, errTenantRequired
+	}
+	actx := authContext{}
 
 	// 1. 从 context 提取（tenant.Middleware 注入）
 	if tid, err := tenant.TenantIDFromContext(r.Context()); err == nil && tid != "" {
 		actx.TenantID = tid
 	}
 
-	// 2. X-Tenant-ID 头
 	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
-	if headerTenant != "" {
-		actx.TenantID = headerTenant
-	}
-
-	// 3. token 校验 + 租户一致性校验
-	token := bearerOrCookie(r)
-	if token != "" && g.jwtSecret != "" {
-		claims, err := auth.ValidateServiceToken(token, g.jwtSecret)
-		if err != nil {
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	var token string
+	if authHeader != "" {
+		if len(authHeader) <= len("Bearer ") || !strings.EqualFold(authHeader[:len("Bearer ")], "Bearer ") {
 			return actx, errInvalidToken
 		}
-		actx.UserID = claims.ServiceID
-		actx.Roles = claims.Permissions
-		// 租户一致性校验：头非空 + token 也携带 tenant_id → 必须一致，否则 403
-		// 防绕过网关伪造租户头（来源：multi-tenant-token-header-cross-validation-forgery）
-		if claims.TenantID != "" {
-			if headerTenant != "" && headerTenant != claims.TenantID {
-				return actx, errTenantMismatch
-			}
-			actx.TenantID = claims.TenantID
-		}
+		token = strings.TrimSpace(authHeader[len("Bearer "):])
+	} else {
+		token = bearerOrCookie(r)
 	}
-
+	if token == "" {
+		return actx, errAuthRequired
+	}
+	claims, err := auth.ValidateServiceToken(token, g.jwtSecret)
+	if err != nil {
+		return actx, errInvalidToken
+	}
+	if claims.TenantID == "" {
+		return actx, errTenantRequired
+	}
+	if headerTenant != "" && headerTenant != claims.TenantID {
+		return actx, errTenantMismatch
+	}
+	if contextErr == nil && ctxTenant != claims.TenantID {
+		return actx, errTenantMismatch
+	}
+	actx.TenantID = claims.TenantID
+	actx.UserID = claims.ServiceID
+	actx.Roles = claims.Permissions
 	return actx, nil
 }
 
@@ -157,15 +180,17 @@ func (g *Gateway) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, err)
 		return
 	}
+	if !hasTaskPermission(actx, "task:read") {
+		writeError(w, http.StatusForbidden, "permission denied")
+		return
+	}
 	q := r.URL.Query()
 	status := q.Get("status")
 	agentID := q.Get("agent_id")
 	limit := parseInt32(q.Get("limit"))
 	// query tenantID 兜底（仅当 context/头未注入时）
 	tenantID := actx.TenantID
-	if tid := q.Get("tenantID"); tid != "" && tenantID == "default" {
-		tenantID = tid
-	}
+	// A verified tenant is authoritative, including the tenant literally named "default".
 	resp, err := g.svc.ListTasks(r.Context(), &taskv1.ListTasksRequest{
 		TenantId: tenantID,
 		Status:   status,
@@ -196,6 +221,10 @@ func (g *Gateway) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:write") {
+		writeError(w, http.StatusForbidden, "permission denied")
 		return
 	}
 	var body struct {
@@ -264,6 +293,35 @@ func (g *Gateway) handleTaskRouting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "task id required")
 		return
 	}
+	// Task-scoped actions are authorized at the service boundary. Permissions
+	// come from signed claims; proxy-supplied role headers are not sufficient.
+	permission := "task:read"
+	if r.Method != http.MethodGet {
+		permission = "task:write"
+	}
+	if len(parts) == 2 && (parts[1] == "approve" || parts[1] == "reject") {
+		permission = "task:approve"
+	}
+	ctx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(ctx, permission) {
+		writeError(w, http.StatusForbidden, "permission denied")
+		return
+	}
+	if r.Method == http.MethodGet && len(parts) == 1 {
+		req, err := g.svc.GetTask(r.Context(), &taskv1.GetTaskRequest{TaskId: id})
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		if req.GetTenantId() != ctx.TenantID {
+			writeError(w, http.StatusNotFound, "task not found")
+			return
+		}
+	}
 	switch {
 	case len(parts) == 1 && r.Method == http.MethodGet:
 		g.handleGetTask(w, r, id)
@@ -282,13 +340,22 @@ func (g *Gateway) handleTaskRouting(w http.ResponseWriter, r *http.Request) {
 
 // handleGetTask 处理 GET /api/v1/tasks/{id}。
 func (g *Gateway) handleGetTask(w http.ResponseWriter, r *http.Request, id string) {
-	if _, err := g.extractAuth(r); err != nil {
+	actx, err := g.extractAuth(r)
+	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:read") {
+		writeError(w, http.StatusForbidden, "permission denied")
 		return
 	}
 	task, err := g.svc.GetTask(r.Context(), &taskv1.GetTaskRequest{TaskId: id})
 	if err != nil {
 		writeServiceError(w, err)
+		return
+	}
+	if task.GetTenantId() != actx.TenantID {
+		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, taskToResponse(task))
@@ -308,13 +375,26 @@ func (g *Gateway) handleCancelTask(w http.ResponseWriter, r *http.Request, id st
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled", "taskID": id})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "cancel_requested", "taskID": id})
 }
 
 // handleTaskResult 处理 GET /api/v1/tasks/{id}/result。
 func (g *Gateway) handleTaskResult(w http.ResponseWriter, r *http.Request, id string) {
-	if _, err := g.extractAuth(r); err != nil {
+	actx, err := g.extractAuth(r)
+	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:read") {
+		writeError(w, http.StatusForbidden, "permission denied")
+		return
+	}
+	if task, err := g.svc.GetTask(r.Context(), &taskv1.GetTaskRequest{TaskId: id}); err != nil {
+		writeServiceError(w, err)
+		return
+	} else if task.GetTenantId() != actx.TenantID {
+		// Keep existence of another tenant's result hidden.
+		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
 	res, err := g.svc.GetTaskResult(r.Context(), &taskv1.GetTaskResultRequest{TaskId: id})
@@ -383,6 +463,34 @@ func (g *Gateway) handleSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleCreateSchedule is kept for a future scheduler integration; standalone
+// writes return 501 until tenant ownership is wired here.
+func (g *Gateway) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone schedule writes are not wired to the task service")
+	return
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:write") {
+		writeError(w, http.StatusForbidden, "permission denied")
+		return
+	}
+	var body scheduleResponse
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	body.TenantID = actx.TenantID
+	created, err := g.svc.CreateSchedule(r.Context(), &taskv1.CreateScheduleRequest{Schedule: responseToScheduleProto(&body)})
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, scheduleToResponse(created))
+}
+
 // handleListSchedules 处理 GET /api/v1/schedules?tenantID=。
 func (g *Gateway) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 	actx, err := g.extractAuth(r)
@@ -390,10 +498,11 @@ func (g *Gateway) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, err)
 		return
 	}
-	tenantID := actx.TenantID
-	if tid := r.URL.Query().Get("tenantID"); tid != "" && tenantID == "default" {
-		tenantID = tid
+	if !hasTaskPermission(actx, "task:read") {
+		writeError(w, http.StatusForbidden, "permission denied")
+		return
 	}
+	tenantID := actx.TenantID
 	resp, err := g.svc.ListSchedules(r.Context(), &taskv1.ListSchedulesRequest{TenantId: tenantID})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -406,37 +515,13 @@ func (g *Gateway) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"schedules": out})
 }
 
-// handleCreateSchedule 处理 POST /api/v1/schedules。
-func (g *Gateway) handleCreateSchedule(w http.ResponseWriter, r *http.Request) {
-	actx, err := g.extractAuth(r)
-	if err != nil {
-		writeAuthError(w, err)
-		return
-	}
-	var body scheduleResponse
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
-		return
-	}
-	if body.Name == "" || body.CronExpr == "" {
-		writeError(w, http.StatusBadRequest, "name and cronExpr are required")
-		return
-	}
-	// 强制使用认证租户，防 body 覆盖越权
-	body.TenantID = actx.TenantID
-	created, err := g.svc.CreateSchedule(r.Context(), &taskv1.CreateScheduleRequest{
-		Schedule: responseToScheduleProto(&body),
-	})
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, scheduleToResponse(created))
-}
-
 // handleScheduleRouting 处理 /api/v1/schedules/{id}[/pause|/resume]：GET / PUT / DELETE / POST pause / POST resume。
 // 对齐 controlplane server_schedules.go handleScheduleRouting。
 func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) {
+	// This gateway does not transfer the schedule's tenant into update/delete.
+	// Return an explicit unavailable response rather than dropping the write.
+	writeError(w, http.StatusNotImplemented, "standalone schedule mutation is not wired to tenant-scoped ownership")
+	return
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/schedules/")
 	parts := strings.SplitN(idAndRest, "/", 2)
 	id := parts[0]
@@ -444,8 +529,17 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "schedule id required")
 		return
 	}
-	if _, err := g.extractAuth(r); err != nil {
+	actx, err := g.extractAuth(r)
+	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	perm := "task:write"
+	if r.Method == http.MethodGet {
+		perm = "task:read"
+	}
+	if !hasTaskPermission(actx, perm) {
+		writeError(w, http.StatusForbidden, "permission denied")
 		return
 	}
 	// 无子路径：/api/v1/schedules/{id}

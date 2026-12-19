@@ -8,12 +8,13 @@
     <div class="card" v-if="authStore.hasPerm('task:write')">
       <h3 class="card__title" data-testid="task-form-title">{{ $t('tasks.dispatch_form_title') }}</h3>
       <form @submit.prevent="onSubmit">
+        <p v-if="!agentItems.length" class="muted" data-testid="task-agents-empty">{{ $t('tasks.please_select') }}</p>
         <div class="row">
           <div class="field field--fixed">
             <label>{{ $t('tasks.agent') }}</label>
             <select v-model="form.agentID" required data-testid="task-agent-select">
               <option value="">{{ $t('tasks.please_select') }}</option>
-              <option v-for="a in agents" :key="a.agentID" :value="a.agentID">
+              <option v-for="a in agentItems" :key="a.agentID" :value="a.agentID">
                 {{ a.agentID }} ({{ a.hostname }})
               </option>
             </select>
@@ -93,13 +94,13 @@
         :page="store.page"
         :page-size="store.list.length"
         :limit="store.pageSize"
-        @prev="store.fetchTasks(store.page - 1)"
-        @next="store.fetchTasks(store.page + 1)"
+        @prev="goToPage(store.page - 1)"
+        @next="goToPage(store.page + 1)"
       />
     </div>
 
     <!-- 待审批任务段 -->
-    <div class="card" v-if="authStore.hasPerm('task:write')">
+    <div class="card" v-if="canApprove">
       <h3 class="card__title" data-testid="task-approval-title">{{ $t('tasks.pending_approval_title') }}</h3>
       <DataTable :loading="store.loading" :columns="approvalColumns" :rows="store.pendingApprovals" row-key="taskID" :empty-text="$t('tasks.empty')">
         <template #cell-taskID="{ value }"><code>{{ value }}</code></template>
@@ -108,7 +109,7 @@
           <StatusBadge :status="value" :text="value" />
         </template>
         <template #cell-actions="{ row }">
-          <div class="row-actions">
+          <div v-if="canApprove" class="row-actions">
             <Button variant="ghost" size="sm" data-testid="task-approve-btn" @click.stop="askAction('approve', row.taskID)">
               {{ $t('tasks.approve') }}
             </Button>
@@ -116,8 +117,10 @@
               {{ $t('tasks.reject') }}
             </Button>
           </div>
+          <span v-else class="muted">—</span>
         </template>
       </DataTable>
+      <p v-if="!canApprove" class="muted" data-testid="task-approval-readonly">{{ $t('common.write_denied') }}</p>
     </div>
 
     <!-- 取消确认（替代 confirm） -->
@@ -143,7 +146,7 @@
 <script setup>
 import PageShell from '@/components/PageShell.vue'
 
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useTaskStore } from '@/stores/task'
 import { useAuthStore } from '@/stores/auth'
 import { getAgents } from '@/api/device'
@@ -158,12 +161,19 @@ import Pagination from '@/components/Pagination.vue'
 
 const store = useTaskStore()
 const authStore = useAuthStore()
+// 与任务 HTTP 网关的 approve/reject 权限一致（task:write 只能创建，不能审批）。
+const canApprove = computed(() => authStore.hasPerm('task:approve'))
 const agents = ref([])
+const agentItems = computed(() => agents.value.filter((a) => a?.agentID))
 const form = ref({ agentID: '', type: 'shell', command: '', path: '', content: '' })
 const msg = ref('')
 
 // 审计整改批次29（ADR-3）：服务端分页——页码/总数由 store 维护，视图只读。
 const pagedList = computed(() => store.list)
+function goToPage(page) {
+  if (page < 1 || (page - 1) * store.pageSize >= store.total) return
+  store.fetchTasks(page)
+}
 const msgOk = ref(false)
 const submitting = ref(false)
 
@@ -182,7 +192,7 @@ async function onActionConfirm() {
   const id = actionConfirm.id
   const kind = actionConfirm.kind
   actionConfirm.show = false
-  if (!id) return
+  if (!id || !canApprove.value) return
   try {
     if (kind === 'approve') await store.approve(id)
     else await store.reject(id)
@@ -214,8 +224,9 @@ function scheduleSSEFetch() {
 }
 
 function truncateCmd(v) {
-  if (!v) return ''
-  const s = String(v)
+  const s = v?.command ?? v?.cmd ?? v
+  if (!s) return ''
+  if (typeof s !== 'string') return '…'
   return s.length > 80 ? s.slice(0, 80) + '…' : s
 }
 
@@ -239,6 +250,7 @@ const approvalColumns = [
 
 async function onSubmit() {
   if (submitting.value) return
+  if (!authStore.hasPerm('task:write')) return
   submitting.value = true
   try {
     const r = await store.create({ ...form.value })
@@ -263,19 +275,34 @@ function onCancel(id) {
 }
 async function onCancelConfirm() {
   const id = cancelConfirm.id
+  cancelConfirm.show = false
   if (!id) return
    try { await store.cancel(id) } catch { toast.error('cancel task failed') }
 }
 
 onMounted(async () => {
-   try { agents.value = await getAgents() || [] } catch { toast.error('fetch agents failed') }
+  if (authStore.hasPerm('task:write')) {
+    try {
+      const list = await getAgents()
+      agents.value = Array.isArray(list) ? list : (list?.data || list?.agents || [])
+    } catch (e) {
+      msgOk.value = false
+      msg.value = t('tasks.dispatch_failed') + (e?.j?.error || e?.message || '')
+    }
+  }
   store.fetchTasks()
-  store.fetchPendingApprovals()
   // SSE 实时推送：任务状态变更（创建/领取/回执）到达即刷新列表（App.vue 事件总线）。
   window.addEventListener('opsmesh:task-status', onTaskStatus)
   // 任务取消（issue #16 裁决：取消必须即时反映在列表）——独立事件名，复用同一节流刷新。
   window.addEventListener('opsmesh:task-cancel', onTaskStatus)
 })
+watch(canApprove, (allowed) => {
+  if (allowed) {
+    store.fetchPendingApprovals()
+  } else {
+    store.pendingApprovals = []
+  }
+}, { immediate: true })
 onUnmounted(() => {
   window.removeEventListener('opsmesh:task-status', onTaskStatus)
   window.removeEventListener('opsmesh:task-cancel', onTaskStatus)
@@ -286,7 +313,8 @@ onUnmounted(() => {
 // 状态事件与取消事件共用：节流 refetch 任务列表 + 同步刷新待审批计数。
 function onTaskStatus() {
   scheduleSSEFetch()
-  store.fetchPendingApprovals()
+  if (canApprove.value) store.fetchPendingApprovals()
+  else store.pendingApprovals = []
 }
 </script>
 

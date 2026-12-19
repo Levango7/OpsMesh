@@ -9,12 +9,15 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/approval"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/service"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/store"
@@ -40,8 +43,16 @@ func newTestGateway(t *testing.T) *http.ServeMux {
 	svc := service.NewService(st, st, st, st)
 	svc.SetCanaryStore(st) // 注入灰度存储，使 canary API 可用
 
-	g := NewGateway(svc, "") // jwtSecret 空=仅租户隔离
+	g := NewGateway(svc, taskGatewayTestSecret)
 	g.SetApprovalEngine(approval.New())
+
+	ConfigureBatchTargets(func(_ context.Context, tenant, device string) (string, error) {
+		if tenant != "default" || !strings.HasPrefix(device, "dev-") {
+			return "", errTenantMismatch
+		}
+		return "agent-" + strings.TrimPrefix(device, "dev-"), nil
+	}, nil)
+	t.Cleanup(func() { ConfigureBatchTargets(nil, nil) })
 
 	mux := http.NewServeMux()
 	g.RegisterRoutes(mux)
@@ -57,6 +68,14 @@ func doReq(t *testing.T, mux *http.ServeMux, method, path, body string) *httptes
 	} else {
 		req = httptest.NewRequest(method, path, nil)
 	}
+	token, err := auth.GenerateServiceToken(auth.ServiceClaims{
+		ServiceID: "test-operator", TenantID: "default", Permissions: []string{"*"},
+		ExpiresAt: time.Now().Add(time.Hour),
+	}, taskGatewayTestSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 	return rec

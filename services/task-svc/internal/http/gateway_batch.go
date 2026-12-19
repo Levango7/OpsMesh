@@ -128,11 +128,20 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 	tenant := actx.TenantID
 	batchID := genBatchID("batch")
 	items := make([]batchTaskItem, 0, len(body.DeviceIDs))
+	targets := groupBatchTargets(r.Context(), tenant, body.DeviceIDs)
 	for _, devID := range body.DeviceIDs {
-		// task-svc 不管理 agent/device，直接为每个 deviceID 创建任务。
-		// service 层 CreateTask 内置 ValidateCommand 校验（等价 controlplane 循环外 validateCommand）。
+		agentID := targets[devID]
+		if agentID == "" {
+			items = append(items, batchTaskItem{
+				DeviceID: devID, Status: "failed",
+				Error: "device is unavailable or not bound to an agent in this tenant",
+			})
+			continue
+		}
+		// Resolve the device through its authoritative binding before creating
+		// a task. Never interpret an arbitrary deviceID as an agent ID.
 		task := &taskv1.Task{
-			AgentId:  devID,
+			AgentId:  agentID,
 			TenantId: tenant,
 			Type:     body.TaskType,
 			Command:  body.Command,
@@ -183,9 +192,17 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
+	if g.svc == nil {
+		writeError(w, http.StatusServiceUnavailable, "task service unavailable")
+		return
+	}
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:read") {
+		writeError(w, http.StatusForbidden, "permission denied")
 		return
 	}
 	batchIdx.mu.RLock()
@@ -247,16 +264,19 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 // 全部完成 ⇒ succeeded/failed；有在进行中 ⇒ running；全未完成 ⇒ pending。
 func batchOverallStatus(total, succeeded, failed int) string {
 	done := succeeded + failed
-	if done == 0 {
-		return "pending"
+	if done >= total && failed > 0 {
+		return "failed"
 	}
 	if done >= total {
-		if failed > 0 {
-			return "failed"
-		}
 		return "succeeded"
 	}
-	return "running"
+	if succeeded > 0 && failed > 0 {
+		return "partial"
+	}
+	if done > 0 {
+		return "running"
+	}
+	return "pending"
 }
 
 // handleBatchRouting 路由分派 /api/v1/tasks/batch/{id}。

@@ -58,7 +58,12 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
-	// 强制使用认证租户，防 body 覆盖越权（对齐 handleCreateTask 的防御语义）。
+	// Never bypass device binding in the standalone rollout path. With opaque
+	// device IDs a fallback to agentID would execute on the wrong host. Mounting
+	// this route again requires resolving the targets before creating any task.
+	_ = actx
+	writeError(w, http.StatusNotImplemented, "standalone canary rollout is not wired to authoritative device bindings")
+	return
 	canary, err := g.svc.CreateCanary(r.Context(), &service.CanaryCreateRequest{
 		DeviceIDs:  body.DeviceIDs,
 		TaskType:   body.TaskType,
@@ -96,6 +101,8 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 // GET  /api/v1/tasks/canary/{id}         → handleCanaryStatus
 // POST /api/v1/tasks/canary/{id}/advance → handleCanaryAdvance
 func (g *Gateway) handleCanaryRouting(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone canary rollout is not wired to authoritative device bindings")
+	return
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/tasks/canary/")
 	if idAndRest == "" {
 		writeError(w, http.StatusNotFound, "canary id required")
@@ -115,7 +122,8 @@ func (g *Gateway) handleCanaryRouting(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// handleCanaryStatus 处理 GET /api/v1/tasks/canary/{id}：灰度发布状态。
+// handleCanaryStatus retains the in-memory model route, not mounted for use.
+
 // 返回灰度发布状态 + 各阶段详情（含每设备任务实时状态）。
 func (g *Gateway) handleCanaryStatus(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
@@ -165,6 +173,10 @@ func (g *Gateway) handleCanaryAdvance(w http.ResponseWriter, r *http.Request, id
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
+		return
+	}
+	if !hasTaskPermission(actx, "task:write") {
+		writeError(w, http.StatusForbidden, "permission denied")
 		return
 	}
 	canary, err := g.svc.AdvanceCanary(r.Context(), id, actx.TenantID, actx.UserID)

@@ -525,26 +525,28 @@ func TestMiddleware_JWT(t *testing.T) {
 		t.Fatalf("应从 JWT 提取租户 t-jwt, got %q", gotID)
 	}
 
-	// JWT 无 tenant_id 声明：回退 default
+	// 已验证但无 tenant_id 的 JWT 不能获得一个默认租户身份。
 	tokenNoTenant, err := auth.GenerateServiceToken(auth.ServiceClaims{ServiceID: "svc-2"}, secret)
 	if err != nil {
 		t.Fatalf("GenerateServiceToken: %v", err)
 	}
+	gotID = ""
 	req = httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Authorization", "Bearer "+tokenNoTenant)
 	rec = httptest.NewRecorder()
 	mw(next).ServeHTTP(rec, req)
-	if gotID != "default" {
-		t.Fatalf("无 tenant_id 声明应回退 default, got %q", gotID)
+	if rec.Code != http.StatusForbidden || gotID != "" {
+		t.Fatalf("缺少 tenant_id 应拒绝且不得注入身份, got code=%d id=%q", rec.Code, gotID)
 	}
 
-	// 非法 token：回退 default（fail-open 语义，不 401）
+	// 已启用验签后，非法 token 不得降级为 default 租户。
+	gotID = ""
 	req = httptest.NewRequest("GET", "/", nil)
 	req.Header.Set("Authorization", "Bearer not-a-jwt")
 	rec = httptest.NewRecorder()
 	mw(next).ServeHTTP(rec, req)
-	if gotID != "default" {
-		t.Fatalf("非法 token 应回退 default, got %q", gotID)
+	if rec.Code != http.StatusUnauthorized || gotID != "" {
+		t.Fatalf("非法 token 应 401 且不得注入身份, got code=%d id=%q", rec.Code, gotID)
 	}
 }
 

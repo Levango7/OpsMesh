@@ -335,20 +335,31 @@ func tenantIDFromGRPCContext(ctx context.Context) string {
 //
 // 两者都不存在时兜底 "default"（宽松模式）；严格模式见 RequireTenant。
 func Middleware(authSecret string) func(http.Handler) http.Handler {
+	return tenantMiddleware(authSecret, true)
+}
+
+func tenantMiddleware(authSecret string, allowAnonymous bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			tenantID, err := extractTenant(r, authSecret)
 			if err != nil {
-				// 冲突不能走 default 兜底：那会把越权请求静默写进默认租户桶。
-				httpx.WriteError(w, http.StatusForbidden, err.Error())
+				status := http.StatusForbidden
+				if errors.Is(err, ErrUnauthenticated) {
+					status = http.StatusUnauthorized
+				}
+				httpx.WriteError(w, status, err.Error())
 				return
 			}
 			// Middleware 语义：无法确定租户时兜底 default（宽松模式）。
 			// RequireTenant 才是严格模式（无租户 403）——两模式差异由这里兜底
 			// 实现：extractTenant 不再自带兜底，否则 RequireTenant
 			// 的 403 分支永不可达（"stricter"宣称形同虚设，测试补齐时实测确认）。
-			if tenantID == "" {
+			if tenantID == "" && allowAnonymous {
 				tenantID = "default"
+			}
+			if tenantID == "" {
+				httpx.WriteError(w, http.StatusForbidden, "tenant: missing tenant identity")
+				return
 			}
 			ctx := WithTenantID(r.Context(), tenantID)
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -359,21 +370,7 @@ func Middleware(authSecret string) func(http.Handler) http.Handler {
 // RequireTenant is a stricter middleware that rejects requests without a valid tenant.
 // Unlike Middleware, it returns 403 if no tenant can be determined.
 func RequireTenant(authSecret string) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			tenantID, err := extractTenant(r, authSecret)
-			if err != nil {
-				httpx.WriteError(w, http.StatusForbidden, err.Error())
-				return
-			}
-			if tenantID == "" {
-				httpx.WriteError(w, http.StatusForbidden, "tenant: missing tenant identity")
-				return
-			}
-			ctx := WithTenantID(r.Context(), tenantID)
-			next.ServeHTTP(w, r.WithContext(ctx))
-		})
-	}
+	return tenantMiddleware(authSecret, false)
 }
 
 // QuotaMiddleware wraps an HTTP handler with quota enforcement for a specific resource type.
@@ -409,35 +406,51 @@ func (m *Manager) QuotaMiddleware(resourceType ResourceType, amount int) func(ht
 // 调用方必须拒绝请求：继续放行等于让持有 A 租户令牌的人读写 B 租户的数据。
 var ErrTenantConflict = errors.New("tenant: X-Tenant-ID 与 JWT tenant_id 不一致")
 
-// extractTenant 从请求中解析租户身份，并检测"头与 JWT 互相矛盾"的越权形态。
+// ErrUnauthenticated 表示已携带凭据，或在必须验证服务凭据时，凭据未通过验签。
+var ErrUnauthenticated = errors.New("tenant: invalid credential")
+
+// extractTenant 区分已验证的 JWT 与仅由可信代理注入的租户头。
 //
-// 返回 (租户, nil)：正常，租户可能为空串（由调用方决定兜底或拒绝）。
-// 返回 ("", ErrTenantConflict)：头与 JWT 都非空且不相等，调用方必须拒绝。
-//
-// 保留"头优先"的合法场景：网关注入模式（路径 B）下请求不带本系统可验签的
-// JWT，此时 jwtTenant 为空，直接采用网关已认证的头值。
+// authSecret 非空时只信任经签名的 JWT；头只能与已验证的租户交叉校验。
+// 显式传空 secret 才允许独立的网关注入模式（代理须先剥离客户端身份头）。
+// 宽松 Middleware 只允许没有凭据也没有租户头的请求进入 default，绝不把坏凭据降级为头身份。
 func extractTenant(r *http.Request, authSecret string) (string, error) {
 	headerTenant := strings.TrimSpace(r.Header.Get("X-Tenant-ID"))
-	jwtTenant := ""
-	if authSecret != "" {
-		authHeader := r.Header.Get("Authorization")
-		if strings.HasPrefix(authHeader, "Bearer ") {
-			token := strings.TrimSpace(strings.TrimPrefix(authHeader, "Bearer "))
-			jwtTenant = extractTenantFromToken(token, authSecret)
-		}
-	}
-
-	switch {
-	case headerTenant != "" && jwtTenant != "":
-		if headerTenant != jwtTenant {
-			return "", ErrTenantConflict
+	authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+	if authSecret == "" {
+		if authHeader != "" {
+			return "", ErrUnauthenticated
 		}
 		return headerTenant, nil
-	case headerTenant != "":
-		return headerTenant, nil
-	default:
-		return jwtTenant, nil
 	}
+	if authHeader == "" {
+		if headerTenant != "" {
+			return "", ErrUnauthenticated
+		}
+		return "", nil
+	}
+	if len(authHeader) < len("Bearer ") || !strings.EqualFold(authHeader[:len("Bearer ")], "Bearer ") {
+		return "", ErrUnauthenticated
+	}
+	token := strings.TrimSpace(authHeader[len("Bearer "):])
+	if token == "" {
+		return "", ErrUnauthenticated
+	}
+	jwtTenant, err := validateTokenForTenant(token, authSecret)
+	if err != nil {
+		if errors.Is(err, ErrTenantNotFound) {
+			return "", ErrTenantNotFound
+		}
+		return "", fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+	}
+	jwtTenant = strings.TrimSpace(jwtTenant)
+	if jwtTenant == "" {
+		return "", ErrTenantNotFound
+	}
+	if headerTenant != "" && headerTenant != jwtTenant {
+		return "", ErrTenantConflict
+	}
+	return jwtTenant, nil
 }
 
 // extractTenantFromToken parses a JWT token and extracts the tenant_id claim.
