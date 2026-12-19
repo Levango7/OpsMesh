@@ -35,6 +35,13 @@ name: _publish-image
         type: boolean
         required: false
         default: false
+      # Tag promotion is a fleet decision. Callers that publish more than one
+      # image must keep this false and promote from a job needing every image
+      # (see ci.yml promote-images); a per-image caller can opt into it.
+      promote_tags:
+        type: boolean
+        required: false
+        default: false
     secrets:
       COSIGN_PRIVATE_KEY:
         required: false
@@ -304,7 +311,8 @@ jobs:
         env:
           SBOM_PREFIX: ${{ inputs.sbom_prefix }}
           JOB_LABEL: ${{ inputs.job_label }}
-          GITOPS_ENABLED: ${{ inputs.gitops }}
+          GITOPS_REQUIRED: ${{ inputs.gitops }}
+          GITOPS_REQUESTED: ${{ inputs.gitops && env.GITOPS_REPO != '' && env.GITOPS_PAT != '' }}
         run: |
           set -euo pipefail
           MODE="${{ steps.check.outputs.mode }}"
@@ -327,19 +335,23 @@ jobs:
             echo "| cosign 签名 | ${cosign_mode} |"
             echo "| cosign attest（镜像侧 .att 证据） | ${cosign_mode}（未启用即无） |"
           } >>"$GITHUB_STEP_SUMMARY"
-          if [ "${GITOPS_ENABLED}" = "true" ]; then
-            if [ -n "${GITOPS_REPO:-}" ] && [ -n "${GITOPS_PAT:-}" ]; then
-              gitops_mode="启用"
+          if [ "${GITOPS_REQUIRED}" = "true" ]; then
+            if [ "${GITOPS_REQUESTED}" = "true" ]; then
+              gitops_mode="已请求（缺 GITOPS_REPO/GITOPS_PAT 将导致发布失败）"
             else
-              gitops_mode="未启用（缺 GITOPS_REPO/GITOPS_PAT）"
-              echo "::warning::GitOps tag/digest 写回未启用——发布链路此段本次未验证"
+              gitops_mode="跳过（缺少 GITOPS_REPO/GITOPS_PAT；不视为已发布到 GitOps）"
+              echo "::warning::GitOps tag/digest 写回本次未启用——镜像发布与 GitOps 写回是两个独立结果"
             fi
             echo "| GitOps 写回 | ${gitops_mode} |" >>"$GITHUB_STEP_SUMMARY"
+          elif [ "${GITOPS_REQUIRED}" != "false" ]; then
+            echo "::error::无效的 gitops 输入：${GITOPS_REQUIRED}" >&2
+            exit 1
           fi
-      - name: 提权 latest/版本 tag（门禁全绿后才落，registry 侧改标、不重建）
-        # 与 release.yml 的 promote job 同一口径：这里每个调用只出一个镜像，故在本 job 末尾提权即可
-        # （前一个 gate 步骤红，就跑不到这里）。MOVE_TAGS 为空是合法状态：feature 分支只推不可变
-        # :<sha>，刻意不动 :latest（否则 latest 被"最后合入者之外"的推送改写）——如实跳过并说明。
+      - name: 提权 latest/版本 tag（仅调用方显式授权单镜像发布时）
+        if: ${{ inputs.promote_tags }}
+        # ci.yml 同时发布 binary 与 agent，只有 promote-images 在两个镜像 job 都成功后才整体改标；
+        # 此处默认不执行，避免一个镜像成功、另一个失败时留下半套 latest。
+        # MOVE_TAGS 为空是合法状态：feature 分支只推不可变 :<sha>，不动 :latest。
         env:
           PREFIX: ${{ steps.check.outputs.prefix }}
           MOVE_TAGS: ${{ steps.check.outputs.move_tags }}
@@ -359,6 +371,7 @@ jobs:
           done <<< "$MOVE_TAGS"
           [ "$n" -gt 0 ] || { echo "::error::MOVE_TAGS 非空却一个都没提权，判红"; exit 1; }
       - name: 自验提权后的 digest 与被扫的那份是同一份
+        if: ${{ inputs.promote_tags }}
         # 判据是"digest 相同"而不是"tag 存在"：改标若被解析成重新构建，就会推出一份 Trivy 从没
         # 看过的镜像，而 job 照样全绿。重试必需（GHCR 写后读窗口，本仓 .sig 上实测过），5 次退避后
         # 仍拿不到判红，并把"读不到"与"digest 不一致"分开报——前者重跑，后者是发布事故。
@@ -393,7 +406,20 @@ jobs:
             fi
             echo "digest 一致: ${t} = ${got}"
           done <<< "$MOVE_TAGS"
-      - name: 钉死镜像 tag 写回 GitOps values（E4，可选）
+      - name: 钉死镜像 tag 写回 GitOps values（E4，可选；未请求显式跳过）
+        if: ${{ inputs.gitops && (!env.GITOPS_REPO || !env.GITOPS_PAT) }}
+        env:
+          GITOPS_REPO: ${{ secrets.GITOPS_REPO }}
+          GITOPS_PAT: ${{ secrets.GITOPS_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITOPS_REPO:-}" ] && [ -z "${GITOPS_PAT:-}" ]; then
+            echo "::notice::跳过 GitOps 写回：未配置 GITOPS_REPO/GITOPS_PAT；不创建提交、不推送，不推断为已写入。"
+          else
+            echo "::error::GitOps 写回配置不完整（GITOPS_REPO/GITOPS_PAT 必须成对）；未执行 clone/commit/push。" >&2
+            exit 1
+          fi
+      - name: 钉死镜像 tag 写回 GitOps values（E4，已请求则成功才通过）
         if: ${{ inputs.gitops && env.GITOPS_REPO != '' && env.GITOPS_PAT != '' }}
         env:
           TAG: ${{ github.sha }}
@@ -401,26 +427,34 @@ jobs:
           GITOPS_REPO: ${{ secrets.GITOPS_REPO }}
           GITOPS_PAT: ${{ secrets.GITOPS_PAT }}
         run: |
+          set -euo pipefail
+          : "${TAG:?缺少镜像提交 SHA}"; : "${DIGEST:?缺少构建结果 digest（未调用 GitOps 写回）}"
+          case "$DIGEST" in sha256:*) ;; *) echo "::error::无效 digest: ${DIGEST}" >&2; exit 1 ;; esac
           echo "pinned tag = ${TAG}, digest = ${DIGEST}"
           command -v yq >/dev/null 2>&1 || {
             # 钉死 yq v4.40.5，防 latest 供应链漂移。github release 资产在当前 CI runner 稳 504，
             # 改 go install + 国内 Go 模块代理。
-                        go install github.com/mikefarah/yq/v4/cmd/yq@v4.40.5
+            go install github.com/mikefarah/yq/v4/cmd/yq@v4.40.5
             GOPATH_BIN="$(go env GOPATH)/bin"
             export PATH="$GOPATH_BIN:$PATH"
             echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           }
-          git config --global user.email "ci@opsmesh"
-          git config --global user.name "OpsMesh CI"
-          if ! git clone --depth 1 "https://${GITOPS_PAT}@${GITOPS_REPO}" /tmp/gitops; then
-            echo "::warning::GitOps 仓库 clone 失败（未创建或无权限），跳过写回"
-            exit 0
-          fi
-          cd /tmp/gitops
-          if [ ! -f charts/opsmesh-controlplane/values.yaml ]; then
-            echo "::warning::charts/opsmesh-controlplane/values.yaml 不存在，跳过（待 chart 仓库初始化）"
-            exit 0
-          fi
+          GITOPS_DIR="$(mktemp -d)"
+          trap 'rm -rf "$GITOPS_DIR"' EXIT
+          # 凭据只用于本次认证，不写进 runner 的全局 Git 配置。
+          export GIT_CONFIG_COUNT=4
+          export GIT_CONFIG_KEY_0=user.email GIT_CONFIG_VALUE_0=ci@opsmesh
+          export GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1="OpsMesh CI"
+          : "${GITOPS_PAT:?已请求 GitOps 写回但缺少 GITOPS_PAT}"
+          export GIT_ASKPASS= GIT_TERMINAL_PROMPT=0
+          GITOPS_AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$GITOPS_PAT" | base64 | tr -d '\r\n')"
+          export GIT_CONFIG_KEY_2=http.https://github.com/.extraheader GIT_CONFIG_VALUE_2="$GITOPS_AUTH"
+          unset GITOPS_AUTH
+          git clone --depth 1 "https://${GITOPS_REPO}" "$GITOPS_DIR" || {
+            echo "::error::已请求 GitOps 写回但 clone 失败（请检查仓库、权限和 chart 初始化）" >&2
+            exit 1
+          }
+          cd "$GITOPS_DIR"
           # 同时写回 tag 与 digest：tag 作可读标记，digest 为不可变引用的最终防线
           # （helm helper：digest 非空时优先于 tag 输出 repo@sha256:... 引用）。
           yq -i '.global.image.tag = strenv(TAG) | .global.image.digest = strenv(DIGEST)' charts/opsmesh-controlplane/values.yaml
@@ -433,5 +467,16 @@ jobs:
             exit 1
           fi
           git add charts/opsmesh-controlplane/values.yaml
-          git commit -m "ci: pin ${{ inputs.image_leaf }} to ${TAG}" || exit 0
-          git push || { echo "::warning::git push 失败，跳过"; exit 0; }
+          # 已有相同的 tag+digest 时不产生新提交；其他差异或提交失败必须显式报错。
+          if git diff --cached --quiet; then
+            echo "GitOps values 已指向 ${TAG}@${DIGEST}，无需新提交或推送。"
+          else
+            git commit -m "ci: pin ${{ inputs.image_leaf }} to ${TAG}" || {
+              echo "::error::已请求 GitOps 写回但 commit 失败" >&2
+              exit 1
+            }
+            git push || {
+              echo "::error::已请求 GitOps 写回但 push 失败" >&2
+              exit 1
+            }
+          fi

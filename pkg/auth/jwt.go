@@ -79,7 +79,7 @@ func ValidateServiceToken(tokenString string, secret string) (*ServiceClaims, er
 	if secret == "" {
 		return nil, errors.New("auth: JWT 验签密钥为空")
 	}
-	parserOpts := []jwt.ParserOption{jwt.WithValidMethods([]string{"HS256"})}
+	parserOpts := []jwt.ParserOption{jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired()}
 	token, err := jwt.ParseWithClaims(tokenString, &serviceClaimsInternal{}, func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("auth: 非预期签名算法 %v（仅接受 HS256）", t.Header["alg"])

@@ -1,4 +1,6 @@
-// gateway_approval.go 实现 task-svc 的审批流管理 HTTP API，对齐 controlplane 的审批 API。
+// Draft workflow storage only. This handler is intentionally not a task or
+// LEVEE approval authority. All approval reads/writes through this standalone
+// route return 501 until a versioned, bound implementation replaces it.
 //
 // 端点清单（与 controlplane server_approval.go 逐一对齐）：
 //   - GET    /api/v1/approval/flows             列表审批流
@@ -56,37 +58,20 @@ func (g *Gateway) RegisterApprovalRoutes(mux *http.ServeMux) {
 // 审批流 CRUD
 // ============================================================================
 
-// handleApprovalFlows 处理 /api/v1/approval/flows（GET 列表 / POST 创建）。
+// handleApprovalFlows responds unavailable: in-memory draft routes are not authority.
 func (g *Gateway) handleApprovalFlows(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	switch r.Method {
-	case http.MethodGet:
-		g.approvalListFlows(w, r)
-	case http.MethodPost:
-		g.approvalCreateFlow(w, r)
+	case http.MethodGet, http.MethodPost:
+		writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
-// approvalListFlows GET /api/v1/approval/flows：列表审批流（按租户过滤）。
-func (g *Gateway) approvalListFlows(w http.ResponseWriter, r *http.Request) {
-	actx, err := g.extractAuth(r)
-	if err != nil {
-		writeAuthError(w, err)
-		return
-	}
-	if g.approvalEngine == nil {
-		writeError(w, http.StatusServiceUnavailable, "approval engine not configured")
-		return
-	}
-	flows := g.approvalEngine.ListFlows(actx.TenantID)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"flows": flows,
-		"total": len(flows),
-	})
-}
-
-// approvalCreateFlow POST /api/v1/approval/flows：创建审批流。
+// approvalCreateFlow is retained for in-process callers only. The mounted route
+// is unavailable: it is not a certified task or LEVEE approval workflow.
 func (g *Gateway) approvalCreateFlow(w http.ResponseWriter, r *http.Request) {
 	actx, err := g.extractAuth(r)
 	if err != nil {
@@ -117,6 +102,8 @@ func (g *Gateway) approvalCreateFlow(w http.ResponseWriter, r *http.Request) {
 
 // handleApprovalFlowRouting 处理 /api/v1/approval/flows/{id}（GET/PUT/DELETE）。
 func (g *Gateway) handleApprovalFlowRouting(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	id := strings.TrimPrefix(r.URL.Path, "/api/v1/approval/flows/")
 	if id == "" {
 		writeError(w, http.StatusBadRequest, "flow id required")
@@ -210,6 +197,8 @@ func (g *Gateway) approvalDeleteFlow(w http.ResponseWriter, r *http.Request, id 
 
 // handleApprovalRequests 处理 /api/v1/approval/requests（GET 列表 / POST 提交）。
 func (g *Gateway) handleApprovalRequests(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	switch r.Method {
 	case http.MethodGet:
 		g.approvalListRequests(w, r)
@@ -239,6 +228,8 @@ func (g *Gateway) approvalListRequests(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *Gateway) approvalSubmitRequest(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval requests are not wired to task admission")
+	return
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
@@ -287,6 +278,8 @@ func (g *Gateway) approvalSubmitRequest(w http.ResponseWriter, r *http.Request) 
 
 // handleApprovalRequestRouting 处理 /api/v1/approval/requests/{id}[/approve|/reject|/cancel|/history]。
 func (g *Gateway) handleApprovalRequestRouting(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/approval/requests/")
 	if idAndRest == "" {
 		writeError(w, http.StatusBadRequest, "request id required")
@@ -334,6 +327,8 @@ func (g *Gateway) handleApprovalRequestRouting(w http.ResponseWriter, r *http.Re
 }
 
 func (g *Gateway) approvalGetRequest(w http.ResponseWriter, r *http.Request, id string) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
@@ -356,6 +351,11 @@ func (g *Gateway) approvalGetRequest(w http.ResponseWriter, r *http.Request, id 
 }
 
 func (g *Gateway) approvalApproveRequest(w http.ResponseWriter, r *http.Request, id string) {
+	// This in-memory engine is not connected to the task approval transition.
+	// Never certify an approval that cannot be enforced by the task service.
+	writeError(w, http.StatusNotImplemented, "standalone approval decisions are not wired to task admission; use the authoritative task approval flow")
+	return
+
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
@@ -381,6 +381,8 @@ func (g *Gateway) approvalApproveRequest(w http.ResponseWriter, r *http.Request,
 }
 
 func (g *Gateway) approvalRejectRequest(w http.ResponseWriter, r *http.Request, id string) {
+	writeError(w, http.StatusNotImplemented, "standalone approval decisions are not wired to task admission; use the authoritative task approval flow")
+	return
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
@@ -406,6 +408,8 @@ func (g *Gateway) approvalRejectRequest(w http.ResponseWriter, r *http.Request, 
 }
 
 func (g *Gateway) approvalCancelRequest(w http.ResponseWriter, r *http.Request, id string) {
+	writeError(w, http.StatusNotImplemented, "standalone approval requests are not wired to task admission")
+	return
 	actx, err := g.extractAuth(r)
 	if err != nil {
 		writeAuthError(w, err)
@@ -453,6 +457,8 @@ func (g *Gateway) approvalGetHistory(w http.ResponseWriter, r *http.Request, id 
 
 // handleApprovalPending 处理 GET /api/v1/approval/pending：待我审批列表。
 func (g *Gateway) handleApprovalPending(w http.ResponseWriter, r *http.Request) {
+	writeError(w, http.StatusNotImplemented, "standalone approval workflow API is not a task or LEVEE approval authority")
+	return
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
