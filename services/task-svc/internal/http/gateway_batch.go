@@ -94,6 +94,12 @@ func genBatchID(prefix string) string {
 // 单设备创建失败不中断整批（与 controlplane lookupAgent 失败时 continue 语义一致），
 // 记录失败原因到对应 item.Error，批次仍创建并返回。
 func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
+	// The root controlplane owns the device registry (device -> agent binding,
+	// tenant, online state). task-svc has none of those facts and no device API
+	// contract, so it must not act as a second batch authority. Withdrawn until
+	// an authoritative resolver is designed and wired.
+	writeError(w, http.StatusNotImplemented, "standalone task-svc batch is withdrawn; use the controlplane batch API")
+	return
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
@@ -184,6 +190,8 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 // 实时刷新每个任务的状态（从 service 层 GetTask 拉取最新状态）。
 // 返回: { batchID, taskType, command, createdAt, createdBy, tasks: [{deviceID, taskID, status}] }
 func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id string) {
+	writeError(w, http.StatusNotImplemented, "standalone task-svc batch is withdrawn; use the controlplane batch API")
+	return
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
