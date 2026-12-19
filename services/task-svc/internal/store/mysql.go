@@ -1108,10 +1108,10 @@ func (s *MySQLStore) ListCanaries(tenantID string) []*models.CanaryRelease {
 // ReclaimTask conditionally requeues a stale running task. It only succeeds
 // when the stored status and claim epoch still match the caller's snapshot;
 // a late result from the previous claim epoch then fails the epoch check.
-func (s *MySQLStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
+func (s *MySQLStore) ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool {
 	res, err := s.db.Exec(
-		"UPDATE tasks SET status = ?, claimed_by = '', claimed_at = NULL, claim_epoch = claim_epoch + 1, version = version + 1 WHERE task_id = ? AND status = ? AND claim_epoch = ?",
-		models.TaskStatusPending, taskID, models.TaskStatusRunning, expectedEpoch,
+		"UPDATE tasks SET status = ?, claimed_by = '', claimed_at = NULL, claim_epoch = claim_epoch + 1, version = version + 1 WHERE task_id = ? AND status = ? AND claim_epoch = ? AND version = ?",
+		models.TaskStatusPending, taskID, models.TaskStatusRunning, expectedEpoch, expectedVersion,
 	)
 	if err != nil {
 		return false
@@ -1122,10 +1122,10 @@ func (s *MySQLStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
 
 // MarkFired only updates last_fired_at, guarded by the per-minute window. It
 // never rewrites the rest of the row from a possibly stale snapshot.
-func (s *MySQLStore) MarkFired(taskID string, at time.Time) bool {
+func (s *MySQLStore) MarkFired(taskID string, at time.Time, expectedVersion int64) bool {
 	res, err := s.db.Exec(
-		"UPDATE tasks SET last_fired_at = ?, version = version + 1 WHERE task_id = ? AND (last_fired_at IS NULL OR last_fired_at < ?)",
-		at, taskID, at.Truncate(time.Minute),
+		"UPDATE tasks SET last_fired_at = ?, version = version + 1 WHERE task_id = ? AND version = ? AND (last_fired_at IS NULL OR last_fired_at < ?)",
+		at, taskID, expectedVersion, at.Truncate(time.Minute),
 	)
 	if err != nil {
 		return false

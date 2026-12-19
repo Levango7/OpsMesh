@@ -21,8 +21,8 @@ type TaskStore interface {
 	AllTasks() []*models.Task
 	// Scheduler CAS operations. UpdateTask (unconditional full-row overwrite)
 	// is deliberately not part of the store interface anymore.
-	ReclaimTask(taskID string, expectedEpoch int64) bool
-	MarkFired(taskID string, at time.Time) bool
+	ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool
+	MarkFired(taskID string, at time.Time, expectedVersion int64) bool
 }
 
 // ScheduleStore is the interface for schedule persistence.
@@ -186,11 +186,11 @@ func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task 
 // ReclaimTask requeues a stale running task only if the caller's snapshot
 // still matches the task's status and claim epoch. It bumps the epoch so a
 // report from the old execution cannot be accepted after requeue.
-func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
+func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[taskID]
-	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch {
+	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch || t.Version != expectedVersion {
 		return false
 	}
 	t.Status = models.TaskStatusPending
@@ -203,11 +203,11 @@ func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch int64) bool {
 
 // MarkFired records a scheduled fire only once per minute window, without
 // rewriting any other column (no stale full-row overwrite).
-func (m *MemoryStore) MarkFired(taskID string, at time.Time) bool {
+func (m *MemoryStore) MarkFired(taskID string, at time.Time, expectedVersion int64) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[taskID]
-	if !ok {
+	if !ok || t.Version != expectedVersion {
 		return false
 	}
 	if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(at.Truncate(time.Minute)) {
