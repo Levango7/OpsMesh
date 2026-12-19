@@ -166,9 +166,13 @@ func main() {
 
 	srv := server.NewServer(svc, elector)
 
+	if cfg.GRPCAuthSecret != "" && cfg.GRPCAuthSecret == cfg.JWTSecret {
+		lgr.Fatal("TASK_SVC_GRPC_AUTH_SECRET must differ from JWT_SECRET (user access tokens must not authenticate task RPCs)")
+	}
 	grpcServer := grpc.NewServer(
 		grpc.ChainUnaryInterceptor(
 			ratelimit.GRPCInterceptor(),
+			server.AuthorizationInterceptor(cfg.GRPCAuthSecret),
 		),
 	)
 	taskv1.RegisterTaskServiceServer(grpcServer, srv)

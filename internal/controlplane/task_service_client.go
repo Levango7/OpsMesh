@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 )
 
@@ -38,7 +40,7 @@ func NewGRPCTaskServiceClient(ctx context.Context, target string) (*GRPCTaskServ
 	defer cancel()
 
 	// WithBlock 已废弃 ⇒ 改用 dialGRPCBlocking（NewClient + Connect + 等到 READY，语义等价）。
-	conn, err := dialGRPCBlocking(ctx, target)
+	conn, err := dialGRPCBlocking(ctx, target, grpc.WithChainUnaryInterceptor(auth.UnaryClientInterceptor(os.Getenv("TASK_SVC_GRPC_TOKEN"))))
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +229,7 @@ func NewGRPCResultServiceClient(ctx context.Context, target string) (*GRPCResult
 	defer cancel()
 
 	// WithBlock 已废弃 ⇒ 改用 dialGRPCBlocking（NewClient + Connect + 等到 READY，语义等价）。
-	conn, err := dialGRPCBlocking(ctx, target)
+	conn, err := dialGRPCBlocking(ctx, target, grpc.WithChainUnaryInterceptor(auth.UnaryClientInterceptor(os.Getenv("TASK_SVC_GRPC_TOKEN"))))
 	if err != nil {
 		return nil, err
 	}

@@ -37,6 +37,11 @@ type Config struct {
 	// 与 controlplane/auth-svc 的 JWT_SECRET 同源。
 	JWTSecret string `json:"jwtSecret"`
 
+	// GRPCAuthSecret verifies service-to-service gRPC tokens (HS256). It must be
+	// task-specific, never JWT_SECRET (browser user tokens share that secret).
+	// Empty disables all task RPCs except gRPC health probes (fail closed).
+	GRPCAuthSecret string `json:"grpcAuthSecret"`
+
 	// LeaderMode 选主模式（多副本安全的核心开关，2026-09-27 补齐）：
 	//   - "stub"（默认）：永真，单副本语义。多副本部署下 fire/reclaim 会
 	//     重复执行——这是 TD-60 评估登记的缺陷，扩容前必须切 mysql。
@@ -67,6 +72,7 @@ func Load() *Config {
 		ShadowMode:         getEnv("TASK_SVC_SHADOW_MODE", "false") == "true",
 		HTTPGatewayEnabled: getEnv("TASK_SVC_HTTP_GATEWAY_ENABLED", "true") != "false",
 		JWTSecret:          getEnv("JWT_SECRET", ""),
+		GRPCAuthSecret:     getEnv("TASK_SVC_GRPC_AUTH_SECRET", ""),
 		LeaderMode:         getEnv("TASK_SVC_LEADER_MODE", ""),
 		LeaderLeaseName:    getEnv("TASK_SVC_LEADER_LEASE", "task-svc-leader"),
 		LeaderHolderID:     getEnv("TASK_SVC_LEADER_HOLDER", getEnv("HOSTNAME", "task-svc-single")),

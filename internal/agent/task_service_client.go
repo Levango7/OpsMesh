@@ -3,12 +3,14 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 )
 
@@ -35,7 +37,9 @@ func NewGRPCTaskServiceClient(ctx context.Context, target string) (*GRPCTaskServ
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	conn, err := grpc.NewClient(target, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(target,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithChainUnaryInterceptor(auth.UnaryClientInterceptor(os.Getenv("TASK_SVC_GRPC_TOKEN"))))
 	if err != nil {
 		return nil, err
 	}
