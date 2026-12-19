@@ -1,0 +1,42 @@
+name: soak
+
+# 长跑存活 / goroutine 泄漏回归（issue #97）。
+#
+# 为什么独立 workflow：ci.yml 每个 PR 都跑全套，不适合塞 20min 长跑腿。
+# 本 workflow 只在 schedule（夜间）/ workflow_dispatch / pull_request 触发，
+# PR 跑 2m 冒烟抓快速 stall/泄漏，夜间与手动跑 20m 复现真栈的「~20min 存活」窗口。
+#
+# 判据见 internal/controlplane/soak_test.go：
+#   - /healthz 在整窗内任意一次超过 2s 即判停摆（#97 症状）并 dump goroutine；
+#   - SSE 反复建连/断开后 goroutine 数累积即判泄漏并 dump。
+on:
+  schedule:
+    # 每夜 02:00 UTC（避开高峰），复现 20min 窗口。
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'internal/controlplane/**'
+      - '.github/workflows/soak.yml'
+
+concurrency:
+  group: soak-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controlplane-soak:
+    name: controlplane 20-min survival + SSE goroutine-leak (issue #97)
+    runs-on: ubuntu-latest
+    # 20m 窗口 + 编译 + 余量；PR 冒烟只有 2m 腿，绰绰有余。
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: soak — healthz survival + SSE goroutine-leak
+        env:
+          # 夜间/手动：20m 复现 #97 窗口；PR：2m 冒烟（path 过滤只在本目录改动时触发）。
+          OPSMESH_SOAK_DURATION: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '20m' || '2m' }}
+        run: go test ./internal/controlplane -run 'TestControlPlane_SurvivalHealthz|TestControlPlane_SSESoak_NoGoroutineLeak' -count=1 -timeout 30m -v
