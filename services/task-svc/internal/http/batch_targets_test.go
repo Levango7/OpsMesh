@@ -48,6 +48,21 @@ func TestBatchTargetBindingRejectsWrongTenantAndMissingAgent(t *testing.T) {
 	})
 }
 
+func TestBatchUnavailableWhenDeviceBindingNotConfigured(t *testing.T) {
+	ConfigureBatchTargets(nil, nil)
+	st := store.NewMemoryStore()
+	svc := service.NewService(st, st, st, st)
+	mux := http.NewServeMux()
+	NewGateway(svc, taskGatewayTestSecret).RegisterRoutes(mux)
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/tasks/batch-exec", `{"deviceIDs":["dev-1"],"command":"echo hello"}`)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unconfigured batch binding: code=%d, want 503; body=%s", rec.Code, rec.Body.String())
+	}
+	if tasks, _ := st.ListTasks("default", "", "", 0); len(tasks) != 0 {
+		t.Fatalf("unconfigured resolver still created tasks: %v", tasks)
+	}
+}
+
 func TestBatchTargetWithValidJWTAndTenantMapsDeviceToAgent(t *testing.T) {
 	const secret = "this-secret-is-long-enough-for-test-only"
 	token, err := auth.GenerateServiceToken(auth.ServiceClaims{

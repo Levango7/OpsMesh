@@ -53,6 +53,15 @@ func resolveBatchTarget(ctx context.Context, tenantID, deviceID string) (string,
 	return agentID, nil
 }
 
+// batchTargetsConfigured reports whether this process has an authoritative
+// device registry adapter. Without one the batch API is unavailable (503),
+// never a batch of per-item failures with a success status code.
+func batchTargetsConfigured() bool {
+	resolverMu.RLock()
+	defer resolverMu.RUnlock()
+	return batchResolver != nil && batchResolverErr == nil
+}
+
 // groupBatchTargets reports unbound targets separately; no task is created for
 // an invalid member, while each valid member retains its own stable input ID.
 func groupBatchTargets(ctx context.Context, tenantID string, deviceIDs []string) map[string]string {

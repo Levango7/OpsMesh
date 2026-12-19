@@ -102,6 +102,10 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		writeAuthError(w, err)
 		return
 	}
+	if !batchTargetsConfigured() {
+		writeError(w, http.StatusServiceUnavailable, "batch target binding is not configured (device registry unavailable)")
+		return
+	}
 	var body struct {
 		DeviceIDs []string `json:"deviceIDs"`
 		TaskType  string   `json:"taskType"`
