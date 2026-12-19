@@ -47,6 +47,7 @@ func TestMigrateTasksIdempotent(t *testing.T) {
 		}
 		// last_fired_at：本用例聚焦 batch_id 的幂等，第二列假定既有库已存在。
 		expectBatchColumn(mock, "last_fired_at", 1)
+		expectBatchColumn(mock, "version", 1)
 		if err := s.migrateTasks(); err != nil {
 			t.Fatal(err)
 		}
@@ -68,6 +69,7 @@ func TestMigrateTasksNewTableHasBatchColumn(t *testing.T) {
 	expectTasksTable(mock).WillReturnResult(sqlmock.NewResult(0, 0))
 	expectBatchColumn(mock, "batch_id", 1)
 	expectBatchColumn(mock, "last_fired_at", 1)
+	expectBatchColumn(mock, "version", 1)
 	if err := (&MySQLStore{db: db}).migrateTasks(); err != nil {
 		t.Fatal(err)
 	}
@@ -107,6 +109,7 @@ func TestMigrateTasksErrorsAndConcurrentStartup(t *testing.T) {
 			expectBatchColumn(m, "batch_id", 1)
 			// 第一列竞态补上后，ensureColumns 继续走第二列（正常存在）。
 			expectBatchColumn(m, "last_fired_at", 1)
+			expectBatchColumn(m, "version", 1)
 		}, nil},
 		{"concurrent recheck failure", func(m sqlmock.Sqlmock) {
 			expectTasksTable(m).WillReturnResult(sqlmock.NewResult(0, 0))

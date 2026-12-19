@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     claimed_by VARCHAR(64) DEFAULT '',
     claimed_at TIMESTAMP NULL,
     claim_epoch BIGINT NOT NULL DEFAULT 0,
+    version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     retry_count INT NOT NULL DEFAULT 0,
     max_retries INT NOT NULL DEFAULT 3,

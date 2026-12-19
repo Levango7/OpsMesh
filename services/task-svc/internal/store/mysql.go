@@ -114,7 +114,7 @@ func (s *MySQLStore) CreateTask(t *models.Task) (*models.Task, error) {
 // GetTask returns a task by ID.
 func (s *MySQLStore) GetTask(taskID string) *models.Task {
 	row := s.db.QueryRow(
-		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE task_id = ?",
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, version FROM tasks WHERE task_id = ?",
 		taskID,
 	)
 	return s.scanTask(row)
@@ -131,7 +131,7 @@ func (s *MySQLStore) scanTask(row *sql.Row) *models.Task {
 	err := row.Scan(&t.TaskID, &t.AgentID, &t.TenantID, &t.Type, &command, &content, &path, &t.Status,
 		&claimedBy, &claimedAt, &t.ClaimEpoch, &t.CreatedAt, &t.RetryCount, &t.MaxRetries,
 		&deadLetter, &t.Timeout, &t.RetryDelay, &t.Schedule, &t.ParentID, &dependsOn,
-		&approvalRequired, &approvedBy, &approvedAt, &batchID)
+		&approvalRequired, &approvedBy, &approvedAt, &batchID, &t.Version)
 	if err != nil {
 		logx.Warn(context.Background(), "[store] scanTask 失败", "service", "task-svc", "taskID", t.TaskID, "error", err.Error())
 		return nil
@@ -168,7 +168,7 @@ func (s *MySQLStore) scanTask(row *sql.Row) *models.Task {
 
 // ListTasks returns tasks with optional filtering.
 func (s *MySQLStore) ListTasks(tenantID, status, agentID string, limit int) ([]*models.Task, error) {
-	query := "SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE 1=1"
+	query := "SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, version FROM tasks WHERE 1=1"
 	args := []interface{}{}
 	if tenantID != "" {
 		query += " AND tenant_id = ?"
@@ -212,7 +212,7 @@ func (s *MySQLStore) scanTasks(rows *sql.Rows) ([]*models.Task, error) {
 		if err := rows.Scan(&t.TaskID, &t.AgentID, &t.TenantID, &t.Type, &command, &content, &path, &t.Status,
 			&claimedBy, &claimedAt, &t.ClaimEpoch, &t.CreatedAt, &t.RetryCount, &t.MaxRetries,
 			&deadLetter, &t.Timeout, &t.RetryDelay, &t.Schedule, &t.ParentID, &dependsOn,
-			&approvalRequired, &approvedBy, &approvedAt, &batchID); err != nil {
+			&approvalRequired, &approvedBy, &approvedAt, &batchID, &t.Version); err != nil {
 			return nil, fmt.Errorf("scan task: %w", err)
 		}
 		if content.Valid {
@@ -266,7 +266,7 @@ func (s *MySQLStore) ClaimTask(agentID string) *models.Task {
 	defer tx.Rollback()
 
 	row := tx.QueryRow(
-		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE status = 'pending' AND agent_id = ? ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, version FROM tasks WHERE status = 'pending' AND agent_id = ? ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
 		agentID,
 	)
 	t := s.scanTask(row)
@@ -310,12 +310,12 @@ func (s *MySQLStore) ReportResult(result *models.TaskResult) error {
 	var content, command, path, claimedBy, approvedBy, batchID sql.NullString
 	var claimedAt, approvedAt sql.NullTime
 	err = tx.QueryRow(
-		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE task_id = ? FOR UPDATE",
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, version FROM tasks WHERE task_id = ? FOR UPDATE",
 		result.TaskID,
 	).Scan(&t.TaskID, &t.AgentID, &t.TenantID, &t.Type, &command, &content, &path, &t.Status,
 		&claimedBy, &claimedAt, &t.ClaimEpoch, &t.CreatedAt, &t.RetryCount, &t.MaxRetries,
 		&deadLetter, &t.Timeout, &t.RetryDelay, &t.Schedule, &t.ParentID, &dependsOn,
-		&approvalRequired, &approvedBy, &approvedAt, &batchID)
+		&approvalRequired, &approvedBy, &approvedAt, &batchID, &t.Version)
 	if err != nil {
 		return ErrTaskNotFound
 	}
@@ -474,7 +474,7 @@ func (s *MySQLStore) GetTaskStatus(taskID string) *models.Task {
 // 用 sql.NullTime 承接。
 func (s *MySQLStore) AllTasks() []*models.Task {
 	rows, err := s.db.Query(
-		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, last_fired_at FROM tasks",
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, last_fired_at, version FROM tasks",
 	)
 	if err != nil {
 		return nil
@@ -499,7 +499,7 @@ func (s *MySQLStore) scanAllTasks(rows *sql.Rows) []*models.Task {
 		if err := rows.Scan(&t.TaskID, &t.AgentID, &t.TenantID, &t.Type, &command, &content, &path, &t.Status,
 			&claimedBy, &claimedAt, &t.ClaimEpoch, &t.CreatedAt, &t.RetryCount, &t.MaxRetries,
 			&deadLetter, &t.Timeout, &t.RetryDelay, &t.Schedule, &t.ParentID, &dependsOn,
-			&approvalRequired, &approvedBy, &approvedAt, &batchID, &lastFired); err != nil {
+			&approvalRequired, &approvedBy, &approvedAt, &batchID, &lastFired, &t.Version); err != nil {
 			continue
 		}
 		if content.Valid {
@@ -1147,7 +1147,7 @@ func (s *MySQLStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
 	}
 	defer tx.Rollback()
 	row := tx.QueryRow(
-		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id FROM tasks WHERE status = 'pending' AND agent_id = ? AND tenant_id = ? ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
+		"SELECT task_id, agent_id, tenant_id, type, command, content, path, status, claimed_by, claimed_at, claim_epoch, created_at, retry_count, max_retries, dead_letter, timeout, retry_delay, schedule, parent_id, depends_on, approval_required, approved_by, approved_at, batch_id, version FROM tasks WHERE status = 'pending' AND agent_id = ? AND tenant_id = ? ORDER BY created_at ASC LIMIT 1 FOR UPDATE",
 		agentID, tenantID,
 	)
 	t := s.scanTask(row)
