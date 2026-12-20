@@ -184,6 +184,9 @@ func main() {
 	svc.SetCircuitBreaker(cb)
 
 	srv := server.NewServer(svc, elector)
+	// gRPC 鉴权未启用时（无 TASK_SVC_GRPC_AUTH_SECRET），调用方不携带 service 身份，
+	// 关闭按身份覆盖的租户校验以保持既有部署行为；启用后强制校验。
+	srv.SetSkipTenantScope(cfg.GRPCAuthSecret == "")
 
 	if cfg.GRPCAuthSecret != "" && cfg.GRPCAuthSecret == cfg.JWTSecret {
 		lgr.Fatal("TASK_SVC_GRPC_AUTH_SECRET must differ from JWT_SECRET (user access tokens must not authenticate task RPCs)")

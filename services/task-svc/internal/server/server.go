@@ -22,15 +22,22 @@ type Server struct {
 	taskv1.UnimplementedResultServiceServer
 	taskv1.UnimplementedBatchServiceServer
 	taskv1.UnimplementedLeaderElectorServiceServer
-	svc             *service.Service
-	elector         leader.LeaderElector
-	skipTenantScope bool // legacy direct-handler unit tests only; main never sets it
+	svc     *service.Service
+	elector leader.LeaderElector
+	// skipTenantScope 关闭按调用方身份的租户范围校验。仅当服务间 gRPC 鉴权未启用
+	// （TASK_SVC_GRPC_AUTH_SECRET 为空，调用方不带 service 身份）或直连 handler 单测时置真；
+	// 启用鉴权时保持 false，强制 ownedTask/ClaimTask 校验调用方租户。
+	skipTenantScope bool
 }
 
 // NewServer creates a new gRPC server.
 func NewServer(svc *service.Service, elector leader.LeaderElector) *Server {
 	return &Server{svc: svc, elector: elector}
 }
+
+// SetSkipTenantScope toggles per-caller tenant scoping. main 在 gRPC 鉴权未启用时置真，
+// 以保留既有行为；启用鉴权时必须置假。
+func (s *Server) SetSkipTenantScope(skip bool) { s.skipTenantScope = skip }
 
 // TaskService methods
 
