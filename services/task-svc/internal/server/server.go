@@ -110,6 +110,9 @@ func (s *Server) ReportResult(ctx context.Context, req *taskv1.ReportResultReque
 		if err == service.ErrClaimEpochMismatch {
 			return nil, status.Error(codes.FailedPrecondition, err.Error())
 		}
+		if err == service.ErrTaskConflict {
+			return nil, status.Error(codes.Aborted, err.Error())
+		}
 		return nil, status.Error(codes.Internal, err.Error())
 	}
 	return result, nil

@@ -236,6 +236,16 @@ func (m *MemoryStore) MarkFired(taskID string, at time.Time, expectedVersion int
 
 // ReportResult reports a task result.
 func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
+	return m.reportResult(result, nil)
+}
+
+// ReportResultVersion reports a result only when the task version still
+// matches the caller's expected version.
+func (m *MemoryStore) ReportResultVersion(result *models.TaskResult, expectedVersion int64) error {
+	return m.reportResult(result, &expectedVersion)
+}
+
+func (m *MemoryStore) reportResult(result *models.TaskResult, expectedVersion *int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[result.TaskID]
@@ -244,6 +254,9 @@ func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 	}
 	if result.ClaimEpoch != 0 && result.ClaimEpoch != t.ClaimEpoch {
 		return ErrClaimEpochMismatch
+	}
+	if expectedVersion != nil && t.Version != *expectedVersion {
+		return ErrTaskVersionConflict
 	}
 	prev := m.results[result.TaskID]
 	m.results[result.TaskID] = result
