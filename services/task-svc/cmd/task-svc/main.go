@@ -188,11 +188,15 @@ func main() {
 	if cfg.GRPCAuthSecret != "" && cfg.GRPCAuthSecret == cfg.JWTSecret {
 		lgr.Fatal("TASK_SVC_GRPC_AUTH_SECRET must differ from JWT_SECRET (user access tokens must not authenticate task RPCs)")
 	}
+	unaryInterceptors := []grpc.UnaryServerInterceptor{ratelimit.GRPCInterceptor()}
+	// 服务间 gRPC 鉴权是显式开关：未配置 TASK_SVC_GRPC_AUTH_SECRET 时保持既有部署行为
+	// （控制面客户端此时也不携带令牌），避免未启用该密钥的环境整栈被打成 401。
+	// 配置后强制校验，并要求客户端以 TASK_SVC_GRPC_TOKEN 传入同一密钥。
+	if cfg.GRPCAuthSecret != "" {
+		unaryInterceptors = append(unaryInterceptors, server.AuthorizationInterceptor(cfg.GRPCAuthSecret))
+	}
 	grpcServer := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			ratelimit.GRPCInterceptor(),
-			server.AuthorizationInterceptor(cfg.GRPCAuthSecret),
-		),
+		grpc.ChainUnaryInterceptor(unaryInterceptors...),
 	)
 	taskv1.RegisterTaskServiceServer(grpcServer, srv)
 	taskv1.RegisterScheduleServiceServer(grpcServer, srv)
