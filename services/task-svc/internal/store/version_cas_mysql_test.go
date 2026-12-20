@@ -32,10 +32,10 @@ func TestVersionCASMySQL(t *testing.T) {
 
 	approveID := "cas-approve-" + suffix
 	mk(approveID, models.TaskStatusPendingApproval, 0)
-	if !s.ApproveTaskVersion(approveID, "tenant-a", "u1", 0) {
+	if !s.ApproveTaskVersion(approveID, "tenant-a", "u1", 0, "hash-approve") {
 		t.Fatal("approve with matching version should win")
 	}
-	if s.ApproveTaskVersion(approveID, "tenant-a", "u2", 0) || s.RejectTaskVersion(approveID, "tenant-a", "u2", 0) {
+	if s.ApproveTaskVersion(approveID, "tenant-a", "u2", 0, "hash-approve") || s.RejectTaskVersion(approveID, "tenant-a", "u2", 0) {
 		t.Fatal("stale approval/reject version must lose")
 	}
 	if got := s.GetTask(approveID); got == nil || got.Status != models.TaskStatusPending || got.Version != 1 || got.ApprovedBy != "u1" {

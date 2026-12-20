@@ -16,6 +16,7 @@ import (
 	"github.com/Levango7/OpsMesh/pkg/auth"
 	"github.com/Levango7/OpsMesh/pkg/circuit"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/taskbind"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/events"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/models"
@@ -395,13 +396,18 @@ func (s *Service) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskReques
 		return nil, ErrTaskNotFound
 	}
 	if v, ok := s.taskStore.(interface {
-		ApproveTaskVersion(string, string, string, int64) bool
+		ApproveTaskVersion(string, string, string, int64, string) bool
 	}); ok {
 		expected := mt.Version
 		if req.ExpectedVersion != nil {
 			expected = req.GetExpectedVersion()
 		}
-		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, expected) {
+		approvalHash := taskbind.Snapshot{
+			TaskID: mt.TaskID, TenantID: mt.TenantID, AgentID: mt.AgentID, Type: mt.Type,
+			Command: mt.Command, Content: mt.Content, Path: mt.Path, Schedule: mt.Schedule,
+			Timeout: mt.Timeout, RetryDelay: mt.RetryDelay, MaxRetries: mt.MaxRetries,
+		}.Fingerprint()
+		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, expected, approvalHash) {
 			return nil, ErrTaskConflict
 		}
 		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
