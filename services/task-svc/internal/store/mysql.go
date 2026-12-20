@@ -1243,7 +1243,9 @@ func (s *MySQLStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
 		qerr := tx.QueryRow("SELECT fingerprint FROM task_approvals WHERE task_id = ?", t.TaskID).Scan(&fp)
 		if qerr == nil && fp != approvalFingerprint(t) {
 			if _, uerr := tx.Exec("UPDATE tasks SET status = ?, version = version + 1 WHERE task_id = ? AND tenant_id = ?", models.TaskStatusBlocked, t.TaskID, tenantID); uerr == nil {
-				_ = tx.Commit()
+				if cerr := tx.Commit(); cerr != nil {
+					logx.Warn(context.Background(), "[store] claim blocked: commit failed", "service", "task-svc", "taskID", t.TaskID, "error", cerr.Error())
+				}
 			}
 			logx.Warn(context.Background(), "[store] claim refused: approval fingerprint mismatch", "service", "task-svc", "taskID", t.TaskID)
 			return nil
