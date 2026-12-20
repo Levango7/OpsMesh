@@ -297,6 +297,16 @@ func (s *MySQLStore) ClaimTask(agentID string) *models.Task {
 
 // ReportResult reports a task result.
 func (s *MySQLStore) ReportResult(result *models.TaskResult) error {
+	return s.reportResult(result, nil)
+}
+
+// ReportResultVersion reports a result only when the stored version matches
+// the caller's expected version (inside the same transaction).
+func (s *MySQLStore) ReportResultVersion(result *models.TaskResult, expectedVersion int64) error {
+	return s.reportResult(result, &expectedVersion)
+}
+
+func (s *MySQLStore) reportResult(result *models.TaskResult, expectedVersion *int64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
@@ -349,6 +359,9 @@ func (s *MySQLStore) ReportResult(result *models.TaskResult) error {
 
 	if result.ClaimEpoch != 0 && result.ClaimEpoch != t.ClaimEpoch {
 		return ErrClaimEpochMismatch
+	}
+	if expectedVersion != nil && t.Version != *expectedVersion {
+		return ErrTaskVersionConflict
 	}
 
 	if result.FinishedAt.IsZero() {

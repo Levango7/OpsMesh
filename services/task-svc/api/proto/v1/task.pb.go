@@ -967,10 +967,11 @@ func (x *ClaimTaskRequest) GetAgentId() string {
 
 // ReportResultRequest 上报结果请求。
 type ReportResultRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Result        *TaskResult            `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Result          *TaskResult            `protobuf:"bytes,1,opt,name=result,proto3" json:"result,omitempty"`
+	ExpectedVersion *int64                 `protobuf:"varint,2,opt,name=expected_version,json=expectedVersion,proto3,oneof" json:"expected_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReportResultRequest) Reset() {
@@ -1008,6 +1009,13 @@ func (x *ReportResultRequest) GetResult() *TaskResult {
 		return x.Result
 	}
 	return nil
+}
+
+func (x *ReportResultRequest) GetExpectedVersion() int64 {
+	if x != nil && x.ExpectedVersion != nil {
+		return *x.ExpectedVersion
+	}
+	return 0
 }
 
 // CancelTaskRequest 取消任务请求。
@@ -2475,9 +2483,11 @@ const file_task_proto_rawDesc = "" +
 	"\x11ListTasksResponse\x12+\n" +
 	"\x05tasks\x18\x01 \x03(\v2\x15.opsmesh.task.v1.TaskR\x05tasks\"-\n" +
 	"\x10ClaimTaskRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"J\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\x8f\x01\n" +
 	"\x13ReportResultRequest\x123\n" +
-	"\x06result\x18\x01 \x01(\v2\x1b.opsmesh.task.v1.TaskResultR\x06result\"\x8e\x01\n" +
+	"\x06result\x18\x01 \x01(\v2\x1b.opsmesh.task.v1.TaskResultR\x06result\x12.\n" +
+	"\x10expected_version\x18\x02 \x01(\x03H\x00R\x0fexpectedVersion\x88\x01\x01B\x13\n" +
+	"\x11_expected_version\"\x8e\x01\n" +
 	"\x11CancelTaskRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12.\n" +
@@ -2731,6 +2741,7 @@ func file_task_proto_init() {
 	if File_task_proto != nil {
 		return
 	}
+	file_task_proto_msgTypes[10].OneofWrappers = []any{}
 	file_task_proto_msgTypes[11].OneofWrappers = []any{}
 	file_task_proto_msgTypes[12].OneofWrappers = []any{}
 	file_task_proto_msgTypes[13].OneofWrappers = []any{}

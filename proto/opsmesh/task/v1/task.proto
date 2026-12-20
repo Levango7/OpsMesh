@@ -189,6 +189,7 @@ message ClaimTaskRequest {
 // ReportResultRequest 上报结果请求。
 message ReportResultRequest {
   TaskResult result = 1;
+  optional int64 expected_version = 2;
 }
 
 // CancelTaskRequest 取消任务请求。

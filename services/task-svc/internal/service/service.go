@@ -250,6 +250,19 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 	if r.FinishedAt == nil {
 		r.FinishedAt = timestamppb.Now()
 	}
+	report := func(result *models.TaskResult) error { return s.taskStore.ReportResult(result) }
+	if req.ExpectedVersion != nil {
+		versioned, ok := s.taskStore.(interface {
+			ReportResultVersion(*models.TaskResult, int64) error
+		})
+		if !ok {
+			return nil, ErrTaskConflict
+		}
+		expected := req.GetExpectedVersion()
+		report = func(result *models.TaskResult) error {
+			return versioned.ReportResultVersion(result, expected)
+		}
+	}
 
 	var wasDeadLetter bool
 	if prev := s.taskStore.GetTask(r.TaskId); prev != nil {
@@ -260,7 +273,7 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 	if s.breaker != nil {
 		err := s.breaker.Execute(func() error {
 			modelResult := protoToResult(r)
-			if err := s.taskStore.ReportResult(modelResult); err != nil {
+			if err := report(modelResult); err != nil {
 				reportErr = err
 				if errors.Is(err, store.ErrClaimEpochMismatch) {
 					return nil // Don't retry epoch mismatch
@@ -279,15 +292,21 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 				if errors.Is(reportErr, store.ErrClaimEpochMismatch) {
 					return nil, ErrClaimEpochMismatch
 				}
+				if errors.Is(reportErr, store.ErrTaskVersionConflict) {
+					return nil, ErrTaskConflict
+				}
 				return nil, reportErr
 			}
 			return nil, err
 		}
 	} else {
 		modelResult := protoToResult(r)
-		if err := s.taskStore.ReportResult(modelResult); err != nil {
+		if err := report(modelResult); err != nil {
 			if errors.Is(err, store.ErrClaimEpochMismatch) {
 				return nil, ErrClaimEpochMismatch
+			}
+			if errors.Is(err, store.ErrTaskVersionConflict) {
+				return nil, ErrTaskConflict
 			}
 			return nil, err
 		}
