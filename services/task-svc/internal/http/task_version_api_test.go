@@ -15,7 +15,7 @@ import (
 func TestExpectedVersionHTTPConflictAndSuccess(t *testing.T) {
 	st := store.NewMemoryStore()
 	svc := service.NewService(st, st, st, st)
-	g := NewGateway(svc, taskGatewayTestSecret)
+	g := NewGateway(svc, "")
 	mux := http.NewServeMux()
 	g.RegisterRoutes(mux)
 	if _, err := st.CreateTask(&models.Task{
