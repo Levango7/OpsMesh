@@ -368,9 +368,14 @@ func (g *Gateway) handleCancelTask(w http.ResponseWriter, r *http.Request, id st
 		writeAuthError(w, err)
 		return
 	}
+	var body struct {
+		ExpectedVersion *int64 `json:"expectedVersion"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
 	if err := g.svc.CancelTask(r.Context(), &taskv1.CancelTaskRequest{
-		TaskId:   id,
-		TenantId: actx.TenantID,
+		TaskId:          id,
+		TenantId:        actx.TenantID,
+		ExpectedVersion: body.ExpectedVersion,
 	}); err != nil {
 		writeServiceError(w, err)
 		return
@@ -412,10 +417,15 @@ func (g *Gateway) handleApproveTask(w http.ResponseWriter, r *http.Request, id s
 		writeAuthError(w, err)
 		return
 	}
+	var body struct {
+		ExpectedVersion *int64 `json:"expectedVersion"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
 	task, err := g.svc.ApproveTask(r.Context(), &taskv1.ApproveTaskRequest{
-		TaskId:     id,
-		TenantId:   actx.TenantID,
-		ApprovedBy: actx.UserID,
+		TaskId:          id,
+		TenantId:        actx.TenantID,
+		ApprovedBy:      actx.UserID,
+		ExpectedVersion: body.ExpectedVersion,
 	})
 	if err != nil {
 		writeServiceError(w, err)
@@ -434,13 +444,15 @@ func (g *Gateway) handleRejectTask(w http.ResponseWriter, r *http.Request, id st
 	}
 	// body 可选（reason 仅用于审计，service 层 RejectTask 不消费）
 	var body struct {
-		Reason string `json:"reason"`
+		Reason          string `json:"reason"`
+		ExpectedVersion *int64 `json:"expectedVersion"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body) // best-effort，空 body 兼容
 	task, err := g.svc.RejectTask(r.Context(), &taskv1.RejectTaskRequest{
-		TaskId:     id,
-		TenantId:   actx.TenantID,
-		RejectedBy: actx.UserID,
+		TaskId:          id,
+		TenantId:        actx.TenantID,
+		RejectedBy:      actx.UserID,
+		ExpectedVersion: body.ExpectedVersion,
 	})
 	if err != nil {
 		writeServiceError(w, err)
@@ -650,6 +662,7 @@ type taskResponse struct {
 	ClaimedBy        string    `json:"claimedBy"`
 	ClaimedAt        time.Time `json:"claimedAt"`
 	ClaimEpoch       int64     `json:"claimEpoch"`
+	Version          int64     `json:"version"`
 	CreatedAt        time.Time `json:"createdAt"`
 	RetryCount       int32     `json:"retryCount"`
 	MaxRetries       int32     `json:"maxRetries"`
@@ -680,6 +693,7 @@ func taskToResponse(t *taskv1.Task) taskResponse {
 		Status:           t.Status,
 		ClaimedBy:        t.ClaimedBy,
 		ClaimEpoch:       t.ClaimEpoch,
+		Version:          t.Version,
 		RetryCount:       t.RetryCount,
 		MaxRetries:       t.MaxRetries,
 		DeadLetter:       t.DeadLetter,
@@ -840,6 +854,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	case errors.Is(err, service.ErrBatchNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, service.ErrClaimEpochMismatch):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, service.ErrTaskConflict):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

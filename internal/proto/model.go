@@ -317,6 +317,8 @@ type Task struct {
 	// StatusMachine 显式状态机枚举值，替代原始字符串 status。
 	// 枚举：pending|claimed|running|done|failed|cancelled|blocked|pending_approval|rejected|dead_letter
 	StatusMachine string `json:"statusMachine,omitempty"`
+	// Version 乐观锁版本；每次任务状态迁移递增。
+	Version int64 `json:"version,omitempty"`
 	// ScriptBody 多行脚本体（独立于 Command 的第二条通道）。
 	//
 	// 为什么要有它：Command 走「内联单行命令」通道，agent 端 checkShellMetachars

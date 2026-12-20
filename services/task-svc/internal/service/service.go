@@ -345,8 +345,14 @@ func (s *Service) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest)
 		(req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ CancelTaskVersion(string, string, int64) bool }); ok {
-		if !v.CancelTaskVersion(req.TaskId, req.TenantId, mt.Version) {
+	if v, ok := s.taskStore.(interface {
+		CancelTaskVersion(string, string, int64) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		if !v.CancelTaskVersion(req.TaskId, req.TenantId, expected) {
 			return ErrTaskConflict
 		}
 	} else if !s.taskStore.CancelTask(req.TaskId, req.TenantId) {
@@ -369,8 +375,14 @@ func (s *Service) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskReques
 	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return nil, ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ ApproveTaskVersion(string, string, string, int64) bool }); ok {
-		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, mt.Version) {
+	if v, ok := s.taskStore.(interface {
+		ApproveTaskVersion(string, string, string, int64) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, expected) {
 			return nil, ErrTaskConflict
 		}
 		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
@@ -390,8 +402,14 @@ func (s *Service) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest)
 	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return nil, ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ RejectTaskVersion(string, string, string, int64) bool }); ok {
-		if !v.RejectTaskVersion(req.TaskId, req.TenantId, req.RejectedBy, mt.Version) {
+	if v, ok := s.taskStore.(interface {
+		RejectTaskVersion(string, string, string, int64) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		if !v.RejectTaskVersion(req.TaskId, req.TenantId, req.RejectedBy, expected) {
 			return nil, ErrTaskConflict
 		}
 		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
@@ -613,6 +631,7 @@ func protoToTask(t *taskv1.Task) *models.Task {
 		ClaimedBy:        t.ClaimedBy,
 		ClaimedAt:        t.ClaimedAt.AsTime(),
 		ClaimEpoch:       t.ClaimEpoch,
+		Version:          t.Version,
 		CreatedAt:        t.CreatedAt.AsTime(),
 		RetryCount:       int(t.RetryCount),
 		MaxRetries:       int(t.MaxRetries),
@@ -642,6 +661,7 @@ func taskToProto(mt *models.Task) *taskv1.Task {
 		ClaimedBy:        mt.ClaimedBy,
 		ClaimedAt:        timestamppb.New(mt.ClaimedAt),
 		ClaimEpoch:       mt.ClaimEpoch,
+		Version:          mt.Version,
 		CreatedAt:        timestamppb.New(mt.CreatedAt),
 		RetryCount:       int32(mt.RetryCount),
 		MaxRetries:       int32(mt.MaxRetries),
