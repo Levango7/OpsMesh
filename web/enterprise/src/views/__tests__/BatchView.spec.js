@@ -42,9 +42,12 @@ const table = {
     </template>
   </template></div>`,
 }
-let originalHidden
-beforeEach(async () => { originalHidden ??= Object.getOwnPropertyDescriptor(document, 'hidden'); Object.defineProperty(document, 'hidden', { value: false, configurable: true }) })
-afterEach(() => { Object.defineProperty(document, 'hidden', originalHidden) })
+const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+beforeEach(async () => { Object.defineProperty(document, 'hidden', { value: false, configurable: true }) })
+afterEach(() => {
+  if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+  else delete document.hidden
+})
 function mountView() {
   return mount(BatchView, {
     attachTo: document.body,

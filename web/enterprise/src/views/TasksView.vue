@@ -100,7 +100,7 @@
     </div>
 
     <!-- 待审批任务段 -->
-    <div class="card" v-if="canApprove">
+    <div class="card" v-if="canApprove || authStore.hasPerm('task:write')">
       <h3 class="card__title" data-testid="task-approval-title">{{ $t('tasks.pending_approval_title') }}</h3>
       <DataTable :loading="store.loading" :columns="approvalColumns" :rows="store.pendingApprovals" row-key="taskID" :empty-text="$t('tasks.empty')">
         <template #cell-taskID="{ value }"><code>{{ value }}</code></template>
@@ -110,10 +110,10 @@
         </template>
         <template #cell-actions="{ row }">
           <div v-if="canApprove" class="row-actions">
-            <Button variant="ghost" size="sm" data-testid="task-approve-btn" @click.stop="askAction('approve', row.taskID)">
+            <Button variant="ghost" size="sm" data-testid="task-approve-btn" @click="askAction('approve', row.taskID)">
               {{ $t('tasks.approve') }}
             </Button>
-            <Button variant="danger" size="sm" data-testid="task-reject-btn" @click.stop="askAction('reject', row.taskID)">
+            <Button variant="danger" size="sm" data-testid="task-reject-btn" @click="askAction('reject', row.taskID)">
               {{ $t('tasks.reject') }}
             </Button>
           </div>
