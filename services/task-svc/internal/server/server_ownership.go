@@ -4,9 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Levango7/OpsMesh/pkg/auth"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/Levango7/OpsMesh/pkg/auth"
 
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 )

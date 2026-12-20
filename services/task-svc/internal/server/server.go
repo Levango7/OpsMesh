@@ -120,9 +120,8 @@ func (s *Server) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest) 
 	if terr != nil {
 		return nil, terr
 	}
-	reqCopy := *req
-	reqCopy.TenantId = tenant
-	if err := s.svc.CancelTask(ctx, &reqCopy); err != nil {
+	req.TenantId = tenant
+	if err := s.svc.CancelTask(ctx, req); err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
 		}
@@ -142,9 +141,8 @@ func (s *Server) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskRequest
 	if terr != nil {
 		return nil, terr
 	}
-	reqCopy := *req
-	reqCopy.TenantId = tenant
-	task, err := s.svc.ApproveTask(ctx, &reqCopy)
+	req.TenantId = tenant
+	task, err := s.svc.ApproveTask(ctx, req)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -165,9 +163,8 @@ func (s *Server) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest) 
 	if terr != nil {
 		return nil, terr
 	}
-	reqCopy := *req
-	reqCopy.TenantId = tenant
-	task, err := s.svc.RejectTask(ctx, &reqCopy)
+	req.TenantId = tenant
+	task, err := s.svc.RejectTask(ctx, req)
 	if err != nil {
 		if err == service.ErrTaskInvalid {
 			return nil, status.Error(codes.InvalidArgument, err.Error())

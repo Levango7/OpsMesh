@@ -4,11 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"github.com/Levango7/OpsMesh/pkg/auth"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/Levango7/OpsMesh/pkg/auth"
 )
 
 // authorizationInterceptor enforces service identity and a per-method

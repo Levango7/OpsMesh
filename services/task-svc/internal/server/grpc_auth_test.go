@@ -5,13 +5,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Levango7/OpsMesh/pkg/auth"
-	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/golang-jwt/jwt/v5"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/Levango7/OpsMesh/pkg/auth"
+	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 )
 
 const testGRPCSecret = "task-grpc-test-secret-0123456789-abcdef"
