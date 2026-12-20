@@ -120,14 +120,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  internal/aiops/aiops.go,internal/aiops/handler.go,internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replica_switch_proposal_test.go,internal/aiops/gtid_set.go,internal/aiops/gtid_set_test.go,internal/aiops/p1_eval.go,internal/aiops/p1_eval_test.go,scripts/drill/p1_eval_lab.py,scripts/drill/test_p1_eval_lab.py,scripts/drill/p1eval/,docs/evaluation/p1-mysql-replication-eval-2026-12.md,docs/evaluation/runs/2026-12-19/,docs/CLAIMS.md <- zcode  (ttl=8h by zcode)
-  internal/controlplane/soak_test.go,.github/workflows/soak.yml <- opencode  (ttl=48h by opencode)
+  (无)
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---
