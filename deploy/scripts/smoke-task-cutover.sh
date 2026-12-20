@@ -55,6 +55,17 @@ purge(){
     pkill -f "task-smoke-ts$EXE" >/dev/null 2>&1 || true
   fi
 }
+# purge_cp 只杀控制面——task-svc 全程存活（第 3/4/5 节只重启控制面翻转开关，
+# 若连 task-svc 一起杀，控制面 gRPC 客户端 dial 打空留存根，根路由代理
+# 的单建/读都会退化成存根行为，冒烟即失去"真进程"意义）。
+purge_cp(){
+  [ -n "${CP_PID:-}" ] && kill_pid "$CP_PID"
+  if command -v taskkill >/dev/null 2>&1; then
+    MSYS_NO_PATHCONV=1 taskkill /IM "task-smoke-cp$EXE" /F >/dev/null 2>&1 || true
+  else
+    pkill -f "task-smoke-cp$EXE" >/dev/null 2>&1 || true
+  fi
+}
 trap purge EXIT
 
 # wait_cp_up 等控制面应答（401 = 网关在听）。
@@ -86,10 +97,10 @@ echo "== 起控制面（$CP，--demo 播种 agent-demo-*）=="
 # TASK_SVC_URL 指到本机 task-svc；OPSMESH_SERVICE_PROXY 默认空=全部转发。
 # 增量开关先关（基线），第 2 节再开——判据读 env 在**请求时**，故无需重启即可翻转。
 start_cp(){
-  OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" \
+  OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
   TASK_SVC_PROXY_ENABLED=false TASK_SVC_OWNS_NEW_TASKS=false OPSMESH_SERVICE_PROXY="${1:-}" \
   "$CPBIN" --http-port 19680 --grpc-port 19681 --metrics-port 19682 \
-    --store memory --demo=true >> "$OUT/cp.log" 2>&1 &
+    --store memory --demo=true --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
   CP_PID=$!
 }
 start_cp ""
@@ -101,6 +112,8 @@ local_create(){ curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: applica
 # create_ts 直接打 task-svc 的 HTTP 网关。
 ts_create(){ curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
   -H 'X-Tenant-ID: default' -X POST "$TS/api/v1/tasks" -d "$1"; }
+# ts_get 直读 task-svc 侧任务详情（归属验证用）。
+ts_get(){ curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$TS/api/v1/tasks/$1"; }
 
 echo "== 0. 双进程在听 =="
 c=$(curl -s -o /dev/null -w '%{http_code}' "$TS/health")
@@ -121,45 +134,61 @@ if [ "$c" = "201" ]; then ok "代理前缀 /api/v1/task-svc/tasks 落到 task-sv
 J=$(curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/admin/service-routing")
 if grep -q '"domain":"task"' <<<"$J"; then ok "service-routing 报告 task 域状态"; else no "service-routing 缺失 task 域"; fi
 
-echo "== 3. 增量开关打开：四个入口 409 + 指引 =="
+echo "== 3. 增量开关打开：单建经根路由代理归 task-svc，批量三入口 409 + 指引 =="
 # 判据读 env 在**请求时**，但已在运行的控制面进程不会继承脚本后来导出的变量——
 # 故这里用重启把两个开关真正注入进程（生产上改 .env 后重启同理）。
-purge; sleep 1
-OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" \
+# 设计语义（registerTaskRoutes）：总闸 TASK_SVC_PROXY_ENABLED=true 时根路由
+# /api/v1/tasks 注册为 handleTaskProxy——GET 列表 / POST 下发一并代理到
+# task-svc gRPC。故"单建"不 409，而是 201 落到 task-svc，这正是"新任务归
+# task-svc 持有"的增量开关语义。批量下发/批量执行/灰度创建三个入口保留
+# 本地 handler，命中归属闸门 409 + 指引（首版实现只拦前两个的缺口已由
+# task_ownership_gate_test 钉死四个入口；此处单建走代理、批量走 409，
+# 二者共同守住"新任务不落在控制面本地 store"的不变式）。
+purge_cp; sleep 1
+OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
   TASK_SVC_PROXY_ENABLED=true TASK_SVC_OWNS_NEW_TASKS=true OPSMESH_SERVICE_PROXY="" \
   "$CPBIN" --http-port 19680 --grpc-port 19681 --metrics-port 19682 \
-    --store memory --demo=true >> "$OUT/cp.log" 2>&1 &
+    --store memory --demo=true --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
 CP_PID=$!
 wait_cp_up 25 || true
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
-if [ "$c" = "409" ]; then ok "单建入口 409（增量开关生效）"; else no "单建入口应 409，实得 $c"; fi
+if [ "$c" = "201" ]; then ok "单建入口经根路由代理落到 task-svc（201，新任务归对侧持有）"; else no "单建入口应 201（代理），实得 $c"; fi
+# 归属验证：直读 task-svc 侧取回刚建任务，确认它确实在对侧（而非控制面本地 store）
 B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks" \
   -d '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
-if grep -q 'task-svc' <<<"$B"; then ok "409 文案指引去 task-svc 侧"; else no "409 文案未指引：$B"; fi
+TID=$(grep -o '"taskID":"[^"]*"' <<<"$B" | head -1 | cut -d'"' -f4)
+if [ -n "$TID" ] && [ "$(ts_get "$TID")" = "200" ]; then ok "task-svc 侧可取回 $TID（归属对侧确认）"; else no "归属验证失败：taskID=$TID ts_get=$(ts_get "$TID")"; fi
 for ep in "/api/v1/tasks/batch|{\"targets\":[\"agent-demo-1\"],\"type\":\"shell\",\"command\":\"uname -a\"}" \
           "/api/v1/tasks/batch-exec|{\"agentIDs\":[\"agent-demo-1\"],\"type\":\"shell\",\"command\":\"uname -a\"}" \
           "/api/v1/tasks/canary|{\"deviceIDs\":[\"dev-demo-01\"],\"type\":\"shell\",\"command\":\"uname -a\"}"; do
   p="${ep%%|*}"; b="${ep#*|}"
   c=$(local_create "$p" "$b")
-  if [ "$c" = "409" ]; then ok "入口 $p 409"; else no "入口 $p 应 409，实得 $c"; fi
+  if [ "$c" = "409" ]; then ok "入口 $p 409（归属闸门）"; else no "入口 $p 应 409，实得 $c"; fi
 done
+B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks/batch" \
+  -d '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
+if grep -q 'task-svc' <<<"$B"; then ok "批量入口 409 文案指引去 task-svc 侧"; else no "批量 409 文案未指引：$B"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1/tasks")
-if [ "$c" = "200" ]; then ok "读路径不受闸门影响（GET /api/v1/tasks 200）"; else no "读路径应 200，实得 $c"; fi
+if [ "$c" = "200" ]; then ok "读路径不受归属闸门拦截（GET /api/v1/tasks 200，经根路由代理读 task-svc）"; else no "读路径应 200，实得 $c"; fi
 
 echo "== 4. 联锁：域停用（OPSMESH_SERVICE_PROXY=task）时不得 409 =="
-purge; sleep 1
+purge_cp; sleep 1
 # 域停用 + 两个开关都打开，重启生效（OPSMESH_SERVICE_PROXY 只在启动期读）。
-OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" \
+OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
   TASK_SVC_PROXY_ENABLED=true TASK_SVC_OWNS_NEW_TASKS=true OPSMESH_SERVICE_PROXY=task \
   "$CPBIN" --http-port 19680 --grpc-port 19681 --metrics-port 19682 \
-    --store memory --demo=true >> "$OUT/cp.log" 2>&1 &
+    --store memory --demo=true --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
 CP_PID=$!
 wait_cp_up 25 || true
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
-if [ "$c" != "409" ]; then ok "域停用时本地建任务未被 409（联锁生效，实得 $c）"; else no "域停用却 409——自伤式停摆"; fi
+if [ "$c" != "409" ]; then ok "域停用时单建未被 409（联锁生效，实得 $c）"; else no "域停用却 409——自伤式停摆"; fi
+# 联锁的强证据在批量入口：域停用时它本应命中归属闸门 409，但联锁要求
+# "域停用优先于增量开关"，故批量下发必须落回本地 201（单体仍在服务任务）。
+c=$(local_create /api/v1/tasks/batch '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
+if [ "$c" = "201" ]; then ok "域停用时批量下发落回本地 201（联锁：域停用优先于增量开关）"; else no "域停用时批量下发应 201（不得 409），实得 $c"; fi
 
 echo "== 5. 回退：域恢复 + 增量开关关回 false（重启）后本地可建 =="
-purge; sleep 1; start_cp ""; wait_cp_up 25 || true
+purge_cp; sleep 1; start_cp ""; wait_cp_up 25 || true
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
 if [ "$c" = "201" ]; then ok "回退后本地建任务 201（域恢复 + 开关关）"; else no "回退后本地建任务应 201，实得 $c"; fi
 

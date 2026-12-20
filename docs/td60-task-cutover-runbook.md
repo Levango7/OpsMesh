@@ -34,7 +34,7 @@ curl -s -H 'X-Tenant-ID: default' http://<控制面>/api/v1/admin/service-traffi
 | 开关 | 环境变量 / Flag | 默认 | 含义 |
 |---|---|---|---|
 | **整域开关** | 控制面 `--mode=controlplane` 固定 | — | 控制面始终运行；此开关不是二选一，而是「哪侧处理新任务」的决策 |
-| **增量开关** | `TASK_SVC_OWNS_NEW_TASKS` | `false` | `true` 时控制面四个建任务入口（单建/batch/batch-exec/canary）均返回 409，指引去 task-svc；读路径不受影响 |
+| **增量开关** | `TASK_SVC_OWNS_NEW_TASKS` | `false` | `true` 且总闸开启时：新任务归 task-svc 持有。单建入口经根路由代理透明落到 task-svc（201）；批量下发/批量执行/灰度创建三个本地入口返回 409 并指引去 task-svc；读路径（GET 列表）经根路由代理读 task-svc，不被归属闸门拦截 |
 | **代理域锁** | `OPSMESH_SERVICE_PROXY` | 空（全部转发） | 含 `task` 时表示 task 域停用（单体在服务任务），即便两个开关都打开也不得 409——否则单体"读得到任务、建不了任务"，前端没有任何一条路可走（自伤式停摆） |
 
 **联锁规则**：`OPSMESH_SERVICE_PROXY=task` 且 `TASK_SVC_OWNS_NEW_TASKS=true` 时，控制面**不得** 409。域停用优先于增量开关。
@@ -67,21 +67,22 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
     --store memory --demo=false
 
 # 步骤 B：验证 /api/v1/tasks 主代理已生效（TASK_SVC_PROXY_ENABLED=true 时根路由与子路径走 task-svc gRPC）
-# 备注：四个建任务入口的 409 只在 TASK_SVC_PROXY_ENABLED=false 且 TASK_SVC_OWNS_NEW_TASKS=true 时出现
+# 备注：归属闸门 409 只命中保留本地的三个批量入口（batch/batch-exec/canary）；
+# 单建入口的根路由已被代理，POST 透明落到 task-svc（201），不经过 409。
 ```
 
-**判据**：重启后，`TASK_SVC_PROXY_ENABLED=true` 时 `/api/v1/tasks` 根路由与 `/api/v1/tasks/` 子路径（GET 列表/详情、POST 下发）均走 task-svc gRPC（`internal/controlplane/server_lifecycle.go:705-715`）；409 语义只在总闸关闭时对本地四个建任务入口（单建/batch/batch-exec/canary）生效，文案指向 task-svc。
+**判据**：重启后，`TASK_SVC_PROXY_ENABLED=true` 时 `/api/v1/tasks` 根路由与 `/api/v1/tasks/` 子路径注册为 `handleTaskProxy`（`internal/controlplane/server_lifecycle.go` `registerTaskRoutes`），GET 列表/POST 下发/详情/cancel/result 均经 gRPC 代理到 task-svc；批量下发/批量执行/灰度创建三个入口保留本地 handler，总闸开启且增量开关打开时命中归属闸门 409 + 指引（`internal/controlplane/server_tasks.go`、`server_batch.go` 的 `RouteTaskCreate` 判据）。
 
 ### 2.4 生效与抽验（切换后 30s 内）
 
 | 抽验 | 期望 |
 |---|---|
-| 控制面 POST `/api/v1/tasks`（新建） | **409** + 文案指向 task-svc |
-| 控制面 POST `/api/v1/tasks/batch` | **409** |
+| 控制面 POST `/api/v1/tasks`（单建） | **201**（经根路由代理落到 task-svc，新任务归对侧持有） |
+| 控制面 POST `/api/v1/tasks/batch` | **409** + 文案指向 task-svc |
 | 控制面 POST `/api/v1/tasks/batch-exec` | **409** |
 | 控制面 POST `/api/v1/tasks/canary` | **409** |
-| 控制面 GET `/api/v1/tasks`（读） | **200**，走本地 |
-| 控制面 POST `/api/v1/task-svc/tasks`（代理） | **201**，落到 task-svc |
+| 控制面 GET `/api/v1/tasks`（读） | **200**（经根路由代理读 task-svc 列表） |
+| 控制面 POST `/api/v1/task-svc/tasks`（代理别名） | **201**，落到 task-svc |
 | task-svc 直接 POST `/api/v1/tasks` | **201** |
 | 存量任务（在某一侧已建）的 GET / cancel / result | 按原侧继续工作，不受影响 |
 
@@ -141,4 +142,7 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
 ---
 
 *本 runbook 由 task 线于 2026-10-16 编写，随机制（cutover/router.go `TaskEnabled()`/`TaskOwnsNewTasks()`/`RouteTaskCreate()`）一同交付；
+2026-12-20 按真进程冒烟（`deploy/scripts/smoke-task-cutover.sh`，PASS=16/FAIL=0）订正 §1/§2.3/§2.4：
+总闸开启时根路由 `/api/v1/tasks` 注册为 `handleTaskProxy`，单建经代理透明落到 task-svc（201），
+归属闸门 409 只命中保留本地的三个批量入口（batch/batch-exec/canary）。
 与 auth 域差异：task 域**无名册、无搬号 job、无重登**；整域开关 + 增量开关即完整切流。*
