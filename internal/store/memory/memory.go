@@ -34,6 +34,8 @@ type MemoryStore struct {
 	// 任务从不删除（无 delete task 路径），故无需处理索引移除。
 	// 与 m.tasks 同由 m.mu 保护并发安全。
 	tasksByID map[string]*proto.Task
+	// approvals 记录批准时的任务内容指纹（taskID -> sha256 hex）；缺失表示旧审批，兼容放行。
+	approvals map[string]string
 	results   map[string][]*proto.TaskResult // agentID -> 上报结果
 	audits    []*proto.AuditEvent            // 审计事件（留痕）
 	alerts    []*proto.Alert                 // 告警事件（M7）
@@ -343,6 +345,7 @@ func NewMemoryStore() *MemoryStore {
 		segments:              make(map[string][]*proto.DeviceInfo),
 		tasks:                 make(map[string][]*proto.Task),
 		tasksByID:             make(map[string]*proto.Task),
+		approvals:             make(map[string]string),
 		results:               make(map[string][]*proto.TaskResult),
 		tokens:                make(map[string]*tokenMeta),
 		users:                 make(map[string]*User),
@@ -715,14 +718,20 @@ func (m *MemoryStore) ClaimTask(agentID string) *proto.Task {
 	sort.SliceStable(candidates, func(i, j int) bool {
 		return candidates[i].Priority > candidates[j].Priority
 	})
-	t := candidates[0]
-	t.Status = "running"
-	t.ClaimedAt = time.Now()
-	t.ClaimedBy = agentID
-	t.ClaimEpoch++
-	// 返回锁内拷贝：调用方（gRPC 层）在锁外读取/序列化，避免与 SubmitResult 锁内修改构成 data race。
-	c := *t
-	return &c
+	for _, t := range candidates {
+		if fp, ok := m.approvals[t.TaskID]; ok && fp != approvalFingerprint(t) {
+			t.Status = "blocked"
+			continue
+		}
+		t.Status = "running"
+		t.ClaimedAt = time.Now()
+		t.ClaimedBy = agentID
+		t.ClaimEpoch++
+		// 返回锁内拷贝：调用方（gRPC 层）在锁外读取/序列化，避免与 SubmitResult 锁内修改构成 data race。
+		c := *t
+		return &c
+	}
+	return nil
 }
 
 // UpsertDevice 写入/更新一台纳管设备（真实网段发现 用；按 deviceID 幂等）。
@@ -1794,6 +1803,10 @@ func (m *MemoryStore) ApproveTask(id, tenantID, approvedBy string) bool {
 	t.Status = "pending"
 	t.ApprovedBy = approvedBy
 	t.ApprovedAt = time.Now()
+	if m.approvals == nil {
+		m.approvals = make(map[string]string)
+	}
+	m.approvals[t.TaskID] = approvalFingerprint(t)
 	m.publish(events.Event{Action: "task_approved", Target: t.TaskID, TenantID: t.TenantID,
 		Detail: "by=" + approvedBy, Level: events.LevelInfo})
 	return true
