@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  docs/td60-task-cutover-runbook.md,docs/td60-task-cutover-smoke.md,deploy/scripts/smoke-task-cutover.sh <- qoder  (ttl=24h by qoder)
+  (无)
 
 TASKS:
   (无)
