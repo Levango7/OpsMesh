@@ -13,10 +13,10 @@ func TestApproveRejectVersionCAS(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !m.ApproveTaskVersion("a1", "t", "u", 0) {
+	if !m.ApproveTaskVersion("a1", "t", "u", 0, "hash-a1") {
 		t.Fatal("approve with matching version should win")
 	}
-	if m.ApproveTaskVersion("a1", "t", "u2", 0) || m.RejectTaskVersion("a1", "t", "u2", 0) {
+	if m.ApproveTaskVersion("a1", "t", "u2", 0, "hash-a1") || m.RejectTaskVersion("a1", "t", "u2", 0) {
 		t.Fatal("stale approval version must lose")
 	}
 	if got := m.GetTask("a1"); got.Status != models.TaskStatusPending || got.ApprovedBy != "u" || got.Version != 1 {

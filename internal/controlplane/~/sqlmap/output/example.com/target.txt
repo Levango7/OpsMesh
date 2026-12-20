@@ -1,0 +1,1 @@
+https://example.com/$(touch C:/Users/winge/AppData/Local/Temp/TestB12SemanticNoSideEffect2359605164/001/pwned) (GET)  # E:\dev-tools\python-3.14.3\Scripts\sqlmap -u "https://example.com/$(touch C:/Users/winge/AppData/Local/Temp/TestB12SemanticNoSideEffect2359605164/001/pwned)" --batch --level=1 --risk=1

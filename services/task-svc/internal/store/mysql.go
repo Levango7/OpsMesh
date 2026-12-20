@@ -48,6 +48,10 @@ func NewMySQLStore(dsn string) (*MySQLStore, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("failed to migrate mysql record tables: %w", err)
 	}
+	if err := s.migrateApprovalSnapshots(); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("failed to migrate task approval snapshots: %w", err)
+	}
 	return s, nil
 }
 
@@ -490,19 +494,36 @@ func (s *MySQLStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 
 // ApproveTaskVersion approves only if the caller's expected version still
 // matches the row (optimistic CAS). False means conflict, not necessarily 404.
-func (s *MySQLStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64) bool {
+func (s *MySQLStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64, approvalHash string) bool {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false
+	}
+	defer tx.Rollback()
 	query := "UPDATE tasks SET status = ?, approved_by = ?, approved_at = ?, version = version + 1 WHERE task_id = ? AND status = ? AND version = ?"
 	args := []interface{}{models.TaskStatusPending, approvedBy, time.Now(), taskID, models.TaskStatusPendingApproval, expectedVersion}
 	if tenantID != "" {
 		query += " AND tenant_id = ?"
 		args = append(args, tenantID)
 	}
-	res, err := s.db.Exec(query, args...)
+	res, err := tx.Exec(query, args...)
 	if err != nil {
 		return false
 	}
 	n, err := res.RowsAffected()
-	return err == nil && n > 0
+	if err != nil || n == 0 {
+		return false
+	}
+	if _, err := tx.Exec(
+		"INSERT INTO task_approvals (task_id, tenant_id, approved_version, fingerprint) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE tenant_id = VALUES(tenant_id), approved_version = VALUES(approved_version), fingerprint = VALUES(fingerprint)",
+		taskID, tenantID, expectedVersion, approvalHash,
+	); err != nil {
+		return false
+	}
+	if err := tx.Commit(); err != nil {
+		return false
+	}
+	return true
 }
 
 // RejectTaskVersion rejects only if the caller's expected version matches.
@@ -1173,6 +1194,21 @@ func (s *MySQLStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
 	t := s.scanTask(row)
 	if t == nil {
 		return nil
+	}
+	if t.ApprovalRequired && t.ApprovedBy != "" {
+		var fp string
+		qerr := tx.QueryRow("SELECT fingerprint FROM task_approvals WHERE task_id = ?", t.TaskID).Scan(&fp)
+		if qerr == nil && fp != approvalFingerprint(t) {
+			if _, uerr := tx.Exec("UPDATE tasks SET status = ?, version = version + 1 WHERE task_id = ? AND tenant_id = ?", models.TaskStatusBlocked, t.TaskID, tenantID); uerr == nil {
+				_ = tx.Commit()
+			}
+			logx.Warn(context.Background(), "[store] claim refused: approval fingerprint mismatch", "service", "task-svc", "taskID", t.TaskID)
+			return nil
+		}
+		if qerr != nil && qerr != sql.ErrNoRows {
+			logx.Warn(context.Background(), "[store] approval snapshot lookup failed; refusing claim", "service", "task-svc", "taskID", t.TaskID, "error", qerr.Error())
+			return nil
+		}
 	}
 	now := time.Now()
 	if _, err := tx.Exec(

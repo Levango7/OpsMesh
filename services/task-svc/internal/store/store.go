@@ -71,6 +71,7 @@ type MemoryStore struct {
 	batches   map[string]*models.BatchTask
 	batchTask map[string][]string
 	canaries  map[string]*models.CanaryRelease
+	approvals map[string]approvalRecord
 }
 
 // NewMemoryStore creates a new MemoryStore.
@@ -83,6 +84,7 @@ func NewMemoryStore() *MemoryStore {
 		batches:   make(map[string]*models.BatchTask),
 		batchTask: make(map[string][]string),
 		canaries:  make(map[string]*models.CanaryRelease),
+		approvals: make(map[string]approvalRecord),
 	}
 }
 
@@ -148,6 +150,11 @@ func (m *MemoryStore) ClaimTask(agentID string) *models.Task {
 	defer m.mu.Unlock()
 	for _, t := range m.tasks {
 		if t.Status == models.TaskStatusPending && t.AgentID == agentID {
+			if m.approvalMismatchLocked(t) {
+				t.Status = models.TaskStatusBlocked
+				t.Version++
+				continue
+			}
 			t.Status = models.TaskStatusClaimed
 			t.ClaimedBy = agentID
 			t.ClaimedAt = time.Now()
@@ -171,6 +178,11 @@ func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task 
 	defer m.mu.Unlock()
 	for _, t := range m.tasks {
 		if t.Status == models.TaskStatusPending && t.AgentID == agentID && t.TenantID == tenantID {
+			if m.approvalMismatchLocked(t) {
+				t.Status = models.TaskStatusBlocked
+				t.Version++
+				continue
+			}
 			t.Status = models.TaskStatusClaimed
 			t.ClaimedBy = agentID
 			t.ClaimedAt = time.Now()
@@ -325,7 +337,7 @@ func (m *MemoryStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 }
 
 // ApproveTaskVersion is ApproveTask with an optimistic version check.
-func (m *MemoryStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64) bool {
+func (m *MemoryStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64, approvalHash string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[taskID]
@@ -339,6 +351,7 @@ func (m *MemoryStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, ex
 	t.ApprovedBy = approvedBy
 	t.ApprovedAt = time.Now()
 	t.Version++
+	m.saveApprovalRecordLocked(taskID, expectedVersion, approvalHash)
 	return true
 }
 

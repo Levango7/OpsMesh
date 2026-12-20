@@ -12,6 +12,7 @@ const (
 	TaskStatusCancelled       = "cancelled"
 	TaskStatusPendingApproval = "pending_approval"
 	TaskStatusRejected        = "rejected"
+	TaskStatusBlocked         = "blocked"
 )
 
 // TaskType represents the type of a task.
