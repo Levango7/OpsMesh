@@ -815,7 +815,9 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 		}.Fingerprint()
 		if approvalFP != fp {
 			if _, uerr := tx.ExecContext(ctx, `UPDATE tasks SET status='blocked' WHERE task_id=?`, taskID); uerr == nil {
-				_ = tx.Commit()
+				if cerr := tx.Commit(); cerr != nil {
+					storefail.Record("[store] ClaimTask 标记 blocked 提交失败 %s: %v", taskID, cerr)
+				}
 			}
 			storefail.Record("[store] ClaimTask 拒绝：审批指纹不匹配 %s", taskID)
 			return nil
