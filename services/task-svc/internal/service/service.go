@@ -345,7 +345,9 @@ func (s *Service) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest)
 		(req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ CancelTaskVersion(string, string, int64) bool }); ok {
+	if v, ok := s.taskStore.(interface {
+		CancelTaskVersion(string, string, int64) bool
+	}); ok {
 		if !v.CancelTaskVersion(req.TaskId, req.TenantId, mt.Version) {
 			return ErrTaskConflict
 		}
@@ -369,7 +371,9 @@ func (s *Service) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskReques
 	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return nil, ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ ApproveTaskVersion(string, string, string, int64) bool }); ok {
+	if v, ok := s.taskStore.(interface {
+		ApproveTaskVersion(string, string, string, int64) bool
+	}); ok {
 		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, mt.Version) {
 			return nil, ErrTaskConflict
 		}
@@ -390,7 +394,9 @@ func (s *Service) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest)
 	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
 		return nil, ErrTaskNotFound
 	}
-	if v, ok := s.taskStore.(interface{ RejectTaskVersion(string, string, string, int64) bool }); ok {
+	if v, ok := s.taskStore.(interface {
+		RejectTaskVersion(string, string, string, int64) bool
+	}); ok {
 		if !v.RejectTaskVersion(req.TaskId, req.TenantId, req.RejectedBy, mt.Version) {
 			return nil, ErrTaskConflict
 		}

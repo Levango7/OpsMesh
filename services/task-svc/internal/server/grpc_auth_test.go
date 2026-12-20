@@ -63,7 +63,9 @@ func TestGRPCAuthRejectsUserTokenWithoutServiceID(t *testing.T) {
 	claims := jwt.MapClaims{"sub": "alice", "tenant_id": "tenant-a", "permissions": []string{"task:agent", "task:write"},
 		"exp": time.Now().Add(time.Hour).Unix()}
 	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testGRPCSecret))
-	if err != nil { t.Fatal(err) }
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code := status.Code(invokeWithToken(t, testGRPCSecret, "/opsmesh.task.v1.TaskService/ClaimTask", tok)); code != codes.Unauthenticated {
 		t.Fatalf("user token accepted as service identity: %v", code)
 	}
