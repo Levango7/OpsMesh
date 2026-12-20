@@ -106,6 +106,7 @@ message Task {
   string idempotency_key = 27;   // 幂等键，(tenantID, idempotencyKey) 去重
   string status_machine = 28;    // 状态机枚举值
   string script_body = 29;       // 多行脚本体（独立于 command 的脚本通道；不参与内联换行禁令）
+  int64 version = 30;            // 乐观锁版本；每次任务状态迁移递增
 }
 
 // TaskResult 任务执行结果。
@@ -188,12 +189,14 @@ message ClaimTaskRequest {
 // ReportResultRequest 上报结果请求。
 message ReportResultRequest {
   TaskResult result = 1;
+  optional int64 expected_version = 2;
 }
 
 // CancelTaskRequest 取消任务请求。
 message CancelTaskRequest {
   string task_id = 1;
   string tenant_id = 2;
+  optional int64 expected_version = 4;
 }
 
 // ApproveTaskRequest 审批通过请求。
@@ -201,6 +204,7 @@ message ApproveTaskRequest {
   string task_id = 1;
   string tenant_id = 2;
   string approved_by = 3;
+  optional int64 expected_version = 4;
 }
 
 // RejectTaskRequest 驳回请求。
@@ -208,6 +212,7 @@ message RejectTaskRequest {
   string task_id = 1;
   string tenant_id = 2;
   string rejected_by = 3;
+  optional int64 expected_version = 4;
 }
 
 // GetTaskStatusRequest 获取任务状态请求。

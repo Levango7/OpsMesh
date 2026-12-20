@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     claimed_by VARCHAR(64) DEFAULT '',
     claimed_at TIMESTAMP NULL,
     claim_epoch BIGINT NOT NULL DEFAULT 0,
+    version BIGINT NOT NULL DEFAULT 0,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     retry_count INT NOT NULL DEFAULT 0,
     max_retries INT NOT NULL DEFAULT 3,
@@ -100,4 +101,13 @@ CREATE TABLE IF NOT EXISTS canary_releases (
     payload JSON NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_canary_tenant (tenant_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- 审批快照：记录批准时任务内容的摘要与批准版本；领取前核对摘要，防止批准后被改内容。
+CREATE TABLE IF NOT EXISTS task_approvals (
+    task_id VARCHAR(64) PRIMARY KEY,
+    tenant_id VARCHAR(64) NOT NULL DEFAULT '',
+    approved_version BIGINT NOT NULL DEFAULT 0,
+    fingerprint VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

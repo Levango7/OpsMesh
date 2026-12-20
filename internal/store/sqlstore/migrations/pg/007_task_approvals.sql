@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS task_approvals (
+    task_id VARCHAR(64) PRIMARY KEY,
+    tenant_id VARCHAR(64) NOT NULL DEFAULT '',
+    approved_version BIGINT NOT NULL DEFAULT 0,
+    fingerprint VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

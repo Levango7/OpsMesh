@@ -357,6 +357,9 @@ jobs:
     runs-on: ubuntu-latest
     needs: [build-and-push]
     timeout-minutes: 30
+    # 不继承默认的 success()，部分 matrix 失败/取消时绝不在成功槽位重新写 :latest 或 :<版本>。
+    # 独立 :<sha> 已由 build-and-push 推送，保留给失败复现/排障，不等同于可发布产物。
+    if: ${{ !cancelled() && needs.build-and-push.result == 'success' }}
     # 只写包，不写仓库内容；id-token 不需要（证据已挂在 digest 上，提权不产生新签名）。
     permissions:
       contents: read

@@ -81,15 +81,16 @@ func (e *Engine) IssueTokenWithDeviceFP(userID, username string, roles, permissi
 	if tenantID == "" {
 		tenantID = "default"
 	}
+	now := time.Now()
 	jti := randHex(16)
-	expiresAt := time.Now().Add(ttl)
+	expiresAt := now.Add(ttl)
 	claims := &jwtClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Subject:   userID,
 			ExpiresAt: jwt.NewNumericDate(expiresAt),
-			IssuedAt:  jwt.NewNumericDate(time.Now()),
-			NotBefore: jwt.NewNumericDate(time.Now()),
+			IssuedAt:  jwt.NewNumericDate(now),
+			NotBefore: jwt.NewNumericDate(now),
 		},
 		Username:    username,
 		Roles:       roles,
@@ -123,7 +124,7 @@ func (e *Engine) ValidateToken(tokenStr string) (*Claims, error) {
 	if len(e.secret) == 0 {
 		return nil, errors.New("auth: JWT secret is empty")
 	}
-	parserOpts := []jwt.ParserOption{jwt.WithValidMethods([]string{"HS256"})}
+	parserOpts := []jwt.ParserOption{jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired()}
 	claims := &jwtClaims{}
 	token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {

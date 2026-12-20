@@ -13,8 +13,10 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/pkg/auth"
 	"github.com/Levango7/OpsMesh/pkg/circuit"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/taskbind"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/events"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/models"
@@ -25,6 +27,7 @@ import (
 var (
 	ErrTaskNotFound       = errors.New("task not found")
 	ErrTaskInvalid        = errors.New("task invalid")
+	ErrTaskConflict       = errors.New("task changed concurrently; reload and retry")
 	ErrClaimEpochMismatch = errors.New("claim epoch mismatch")
 	ErrScheduleNotFound   = errors.New("schedule not found")
 	ErrBatchNotFound      = errors.New("batch not found")
@@ -187,11 +190,19 @@ func (s *Service) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (
 	if req.AgentId == "" {
 		return nil, ErrTaskInvalid
 	}
+	claimTask := func() *models.Task { return s.taskStore.ClaimTask(req.AgentId) }
+	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims != nil && claims.TenantID != "" {
+		if scoped, ok := s.taskStore.(interface {
+			ClaimTaskForTenant(string, string) *models.Task
+		}); ok {
+			claimTask = func() *models.Task { return scoped.ClaimTaskForTenant(req.AgentId, claims.TenantID) }
+		}
+	}
 	var mt *models.Task
 	var execErr error
 	if s.breaker != nil {
 		err := s.breaker.Execute(func() error {
-			mt = s.taskStore.ClaimTask(req.AgentId)
+			mt = claimTask()
 			if mt == nil {
 				execErr = ErrTaskNotFound
 				// 空队列是正常控制流（不是后端故障），**不计入熔断器**：
@@ -210,7 +221,7 @@ func (s *Service) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRequest) (
 			return nil, err
 		}
 	} else {
-		mt = s.taskStore.ClaimTask(req.AgentId)
+		mt = claimTask()
 		if mt == nil {
 			return nil, ErrTaskNotFound
 		}
@@ -240,6 +251,19 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 	if r.FinishedAt == nil {
 		r.FinishedAt = timestamppb.Now()
 	}
+	report := func(result *models.TaskResult) error { return s.taskStore.ReportResult(result) }
+	if req.ExpectedVersion != nil {
+		versioned, ok := s.taskStore.(interface {
+			ReportResultVersion(*models.TaskResult, int64) error
+		})
+		if !ok {
+			return nil, ErrTaskConflict
+		}
+		expected := req.GetExpectedVersion()
+		report = func(result *models.TaskResult) error {
+			return versioned.ReportResultVersion(result, expected)
+		}
+	}
 
 	var wasDeadLetter bool
 	if prev := s.taskStore.GetTask(r.TaskId); prev != nil {
@@ -250,7 +274,7 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 	if s.breaker != nil {
 		err := s.breaker.Execute(func() error {
 			modelResult := protoToResult(r)
-			if err := s.taskStore.ReportResult(modelResult); err != nil {
+			if err := report(modelResult); err != nil {
 				reportErr = err
 				if errors.Is(err, store.ErrClaimEpochMismatch) {
 					return nil // Don't retry epoch mismatch
@@ -269,15 +293,21 @@ func (s *Service) ReportResult(ctx context.Context, req *taskv1.ReportResultRequ
 				if errors.Is(reportErr, store.ErrClaimEpochMismatch) {
 					return nil, ErrClaimEpochMismatch
 				}
+				if errors.Is(reportErr, store.ErrTaskVersionConflict) {
+					return nil, ErrTaskConflict
+				}
 				return nil, reportErr
 			}
 			return nil, err
 		}
 	} else {
 		modelResult := protoToResult(r)
-		if err := s.taskStore.ReportResult(modelResult); err != nil {
+		if err := report(modelResult); err != nil {
 			if errors.Is(err, store.ErrClaimEpochMismatch) {
 				return nil, ErrClaimEpochMismatch
+			}
+			if errors.Is(err, store.ErrTaskVersionConflict) {
+				return nil, ErrTaskConflict
 			}
 			return nil, err
 		}
@@ -330,7 +360,22 @@ func (s *Service) CancelTask(ctx context.Context, req *taskv1.CancelTaskRequest)
 	if req.TaskId == "" {
 		return ErrTaskInvalid
 	}
-	if !s.taskStore.CancelTask(req.TaskId, req.TenantId) {
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status == models.TaskStatusDone || mt.Status == models.TaskStatusFailed ||
+		(req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface {
+		CancelTaskVersion(string, string, int64) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		if !v.CancelTaskVersion(req.TaskId, req.TenantId, expected) {
+			return ErrTaskConflict
+		}
+	} else if !s.taskStore.CancelTask(req.TaskId, req.TenantId) {
 		return ErrTaskNotFound
 	}
 	// A-2 阶段：任务生命周期事件审计（取消）
@@ -346,11 +391,31 @@ func (s *Service) ApproveTask(ctx context.Context, req *taskv1.ApproveTaskReques
 	if req.TaskId == "" {
 		return nil, ErrTaskInvalid
 	}
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return nil, ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface {
+		ApproveTaskVersion(string, string, string, int64, string) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		approvalHash := taskbind.Snapshot{
+			TaskID: mt.TaskID, TenantID: mt.TenantID, AgentID: mt.AgentID, Type: mt.Type,
+			Command: mt.Command, Content: mt.Content, Path: mt.Path, Schedule: mt.Schedule,
+			Timeout: mt.Timeout, RetryDelay: mt.RetryDelay, MaxRetries: mt.MaxRetries,
+		}.Fingerprint()
+		if !v.ApproveTaskVersion(req.TaskId, req.TenantId, req.ApprovedBy, expected, approvalHash) {
+			return nil, ErrTaskConflict
+		}
+		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
+	}
 	if !s.taskStore.ApproveTask(req.TaskId, req.TenantId, req.ApprovedBy) {
 		return nil, ErrTaskNotFound
 	}
-	mt := s.taskStore.GetTask(req.TaskId)
-	return taskToProto(mt), nil
+	return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
 }
 
 // RejectTask rejects a pending_approval task.
@@ -358,11 +423,26 @@ func (s *Service) RejectTask(ctx context.Context, req *taskv1.RejectTaskRequest)
 	if req.TaskId == "" {
 		return nil, ErrTaskInvalid
 	}
+	mt := s.taskStore.GetTask(req.TaskId)
+	if mt == nil || mt.Status != models.TaskStatusPendingApproval || (req.TenantId != "" && mt.TenantID != req.TenantId) {
+		return nil, ErrTaskNotFound
+	}
+	if v, ok := s.taskStore.(interface {
+		RejectTaskVersion(string, string, string, int64) bool
+	}); ok {
+		expected := mt.Version
+		if req.ExpectedVersion != nil {
+			expected = req.GetExpectedVersion()
+		}
+		if !v.RejectTaskVersion(req.TaskId, req.TenantId, req.RejectedBy, expected) {
+			return nil, ErrTaskConflict
+		}
+		return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
+	}
 	if !s.taskStore.RejectTask(req.TaskId, req.TenantId, req.RejectedBy) {
 		return nil, ErrTaskNotFound
 	}
-	mt := s.taskStore.GetTask(req.TaskId)
-	return taskToProto(mt), nil
+	return taskToProto(s.taskStore.GetTask(req.TaskId)), nil
 }
 
 // GetTaskStatus gets the status of a task.
@@ -630,6 +710,7 @@ func protoToTask(t *taskv1.Task) *models.Task {
 		ClaimedBy:        t.ClaimedBy,
 		ClaimedAt:        t.ClaimedAt.AsTime(),
 		ClaimEpoch:       t.ClaimEpoch,
+		Version:          t.Version,
 		CreatedAt:        t.CreatedAt.AsTime(),
 		RetryCount:       int(t.RetryCount),
 		MaxRetries:       int(t.MaxRetries),
@@ -659,6 +740,7 @@ func taskToProto(mt *models.Task) *taskv1.Task {
 		ClaimedBy:        mt.ClaimedBy,
 		ClaimedAt:        timestamppb.New(mt.ClaimedAt),
 		ClaimEpoch:       mt.ClaimEpoch,
+		Version:          mt.Version,
 		CreatedAt:        timestamppb.New(mt.CreatedAt),
 		RetryCount:       int32(mt.RetryCount),
 		MaxRetries:       int32(mt.MaxRetries),

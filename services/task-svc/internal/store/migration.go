@@ -25,6 +25,7 @@ var taskEnsureColumns = []struct{ name, ddl string }{
 	// AllTasks() 与 fire/reclaim 闭包读写该列（fire 的同分钟去重依赖它回写）；
 	// 旧库若拿不到这一列，AllTasks 静默失败 → 调度整轮空转（AllTasks 不打日志）。
 	{"last_fired_at", "ALTER TABLE tasks ADD COLUMN last_fired_at TIMESTAMP NULL"},
+	{"version", "ALTER TABLE tasks ADD COLUMN version BIGINT NOT NULL DEFAULT 0"},
 }
 
 // recordEnsureColumns 是「任务周边表」的补列清单（本服务建表语句的列集合 ⊇ 这几张表

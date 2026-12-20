@@ -125,6 +125,9 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
+
+ISSUES:
+  CLAIM 过期未闭环：docs/plans/ai-change-p0-p1-2026-11.md,docs/CLAIMS.md（认领人 opencode，ttl 24h）
 ```
 
 ---

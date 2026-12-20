@@ -28,6 +28,10 @@ type TaskStore interface {
 	// 会让调用方把无操作误计为失败（main.go 的 fire/reclaim 失败计数与
 	// task_scheduled_fire_failures 指标直接吃这个布尔）。
 	UpdateTask(t *models.Task) bool
+	// Scheduler CAS operations（乐观并发）：以 expectedEpoch/expectedVersion 等预期值做条件更新，
+	// 避免 fire/reclaim 的陈旧全行回写覆盖并发状态变更。
+	ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool
+	MarkFired(taskID string, at time.Time, expectedVersion int64) bool
 	// RetryDeadLetterTask 重新入队死信任务（TD-60 T-3）：DeadLetter=false、status=pending、
 	// retry_count=0、清除 ClaimedBy/ClaimedAt。仅 DeadLetter=true 且 status=failed 且
 	// tenant 匹配时生效，返回是否更新。与 controlplane store 契约（model/contract.go）同形。
@@ -83,6 +87,7 @@ type MemoryStore struct {
 	batches   map[string]*models.BatchTask
 	batchTask map[string][]string
 	canaries  map[string]*models.CanaryRelease
+	approvals map[string]approvalRecord
 }
 
 // NewMemoryStore creates a new MemoryStore.
@@ -95,6 +100,7 @@ func NewMemoryStore() *MemoryStore {
 		batches:   make(map[string]*models.BatchTask),
 		batchTask: make(map[string][]string),
 		canaries:  make(map[string]*models.CanaryRelease),
+		approvals: make(map[string]approvalRecord),
 	}
 }
 
@@ -160,10 +166,16 @@ func (m *MemoryStore) ClaimTask(agentID string) *models.Task {
 	defer m.mu.Unlock()
 	for _, t := range m.tasks {
 		if t.Status == models.TaskStatusPending && t.AgentID == agentID {
+			if m.approvalMismatchLocked(t) {
+				t.Status = models.TaskStatusBlocked
+				t.Version++
+				continue
+			}
 			t.Status = models.TaskStatusClaimed
 			t.ClaimedBy = agentID
 			t.ClaimedAt = time.Now()
 			t.ClaimEpoch++
+			t.Version++
 			cp := *t
 			return &cp
 		}
@@ -171,8 +183,81 @@ func (m *MemoryStore) ClaimTask(agentID string) *models.Task {
 	return nil
 }
 
+// ClaimTaskForTenant is ClaimTask scoped inside one tenant. The filter is part
+// of the same locked selection, so a same-named agent in another tenant can
+// never be claimed by this call.
+func (m *MemoryStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
+	if tenantID == "" {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tasks {
+		if t.Status == models.TaskStatusPending && t.AgentID == agentID && t.TenantID == tenantID {
+			if m.approvalMismatchLocked(t) {
+				t.Status = models.TaskStatusBlocked
+				t.Version++
+				continue
+			}
+			t.Status = models.TaskStatusClaimed
+			t.ClaimedBy = agentID
+			t.ClaimedAt = time.Now()
+			t.ClaimEpoch++
+			t.Version++
+			cp := *t
+			return &cp
+		}
+	}
+	return nil
+}
+
+// ReclaimTask requeues a stale running task only if the caller's snapshot
+// still matches the task's status and claim epoch. It bumps the epoch so a
+// report from the old execution cannot be accepted after requeue.
+func (m *MemoryStore) ReclaimTask(taskID string, expectedEpoch, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Status != models.TaskStatusRunning || t.ClaimEpoch != expectedEpoch || t.Version != expectedVersion {
+		return false
+	}
+	t.Status = models.TaskStatusPending
+	t.ClaimedAt = time.Time{}
+	t.ClaimedBy = ""
+	t.ClaimEpoch++
+	t.Version++
+	return true
+}
+
+// MarkFired records a scheduled fire only once per minute window, without
+// rewriting any other column (no stale full-row overwrite).
+func (m *MemoryStore) MarkFired(taskID string, at time.Time, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion {
+		return false
+	}
+	if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(at.Truncate(time.Minute)) {
+		return false
+	}
+	t.LastFiredAt = at
+	t.Version++
+	return true
+}
+
 // ReportResult reports a task result.
 func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
+	return m.reportResult(result, nil)
+}
+
+// ReportResultVersion reports a result only when the task version still
+// matches the caller's expected version.
+func (m *MemoryStore) ReportResultVersion(result *models.TaskResult, expectedVersion int64) error {
+	return m.reportResult(result, &expectedVersion)
+}
+
+func (m *MemoryStore) reportResult(result *models.TaskResult, expectedVersion *int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasks[result.TaskID]
@@ -182,10 +267,14 @@ func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 	if result.ClaimEpoch != 0 && result.ClaimEpoch != t.ClaimEpoch {
 		return ErrClaimEpochMismatch
 	}
+	if expectedVersion != nil && t.Version != *expectedVersion {
+		return ErrTaskVersionConflict
+	}
 	prev := m.results[result.TaskID]
 	m.results[result.TaskID] = result
 	if result.ExitCode == 0 {
 		t.Status = models.TaskStatusDone
+		t.Version++
 	} else if prev != nil && prev.ClaimEpoch == result.ClaimEpoch && prev.ExitCode != 0 {
 		// 该 claim 的失败已记录过 ⇒ 这是重复上报（at-least-once 重试上报），
 		// 不重复计重试、不改状态，防止「一次真失败 + 一次重复上报」被误判多次重试而提前死信。
@@ -199,6 +288,7 @@ func (m *MemoryStore) ReportResult(result *models.TaskResult) error {
 			t.ClaimedBy = ""
 			t.ClaimedAt = time.Time{}
 		}
+		t.Version++
 	}
 	return nil
 }
@@ -218,6 +308,26 @@ func (m *MemoryStore) CancelTask(taskID, tenantID string) bool {
 		return false
 	}
 	t.Status = models.TaskStatusCancelled
+	t.Version++
+	return true
+}
+
+// CancelTaskVersion is CancelTask with an optimistic version check.
+func (m *MemoryStore) CancelTaskVersion(taskID, tenantID string, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	if t.Status == models.TaskStatusDone || t.Status == models.TaskStatusFailed {
+		return false
+	}
+	t.Status = models.TaskStatusCancelled
+	t.Version++
 	return true
 }
 
@@ -238,6 +348,26 @@ func (m *MemoryStore) ApproveTask(taskID, tenantID, approvedBy string) bool {
 	t.Status = models.TaskStatusPending
 	t.ApprovedBy = approvedBy
 	t.ApprovedAt = time.Now()
+	t.Version++
+	return true
+}
+
+// ApproveTaskVersion is ApproveTask with an optimistic version check.
+func (m *MemoryStore) ApproveTaskVersion(taskID, tenantID, approvedBy string, expectedVersion int64, approvalHash string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion || t.Status != models.TaskStatusPendingApproval {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	t.Status = models.TaskStatusPending
+	t.ApprovedBy = approvedBy
+	t.ApprovedAt = time.Now()
+	t.Version++
+	m.saveApprovalRecordLocked(taskID, expectedVersion, approvalHash)
 	return true
 }
 
@@ -258,6 +388,25 @@ func (m *MemoryStore) RejectTask(taskID, tenantID, rejectedBy string) bool {
 	t.Status = models.TaskStatusRejected
 	t.ApprovedBy = rejectedBy
 	t.ApprovedAt = time.Now()
+	t.Version++
+	return true
+}
+
+// RejectTaskVersion is RejectTask with an optimistic version check.
+func (m *MemoryStore) RejectTaskVersion(taskID, tenantID, rejectedBy string, expectedVersion int64) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t, ok := m.tasks[taskID]
+	if !ok || t.Version != expectedVersion || t.Status != models.TaskStatusPendingApproval {
+		return false
+	}
+	if tenantID != "" && t.TenantID != tenantID {
+		return false
+	}
+	t.Status = models.TaskStatusRejected
+	t.ApprovedBy = rejectedBy
+	t.ApprovedAt = time.Now()
+	t.Version++
 	return true
 }
 

@@ -184,11 +184,22 @@ func main() {
 	svc.SetCircuitBreaker(cb)
 
 	srv := server.NewServer(svc, elector)
+	// gRPC 鉴权未启用时（无 TASK_SVC_GRPC_AUTH_SECRET），调用方不携带 service 身份，
+	// 关闭按身份覆盖的租户校验以保持既有部署行为；启用后强制校验。
+	srv.SetSkipTenantScope(cfg.GRPCAuthSecret == "")
 
+	if cfg.GRPCAuthSecret != "" && cfg.GRPCAuthSecret == cfg.JWTSecret {
+		lgr.Fatal("TASK_SVC_GRPC_AUTH_SECRET must differ from JWT_SECRET (user access tokens must not authenticate task RPCs)")
+	}
+	unaryInterceptors := []grpc.UnaryServerInterceptor{ratelimit.GRPCInterceptor()}
+	// 服务间 gRPC 鉴权是显式开关：未配置 TASK_SVC_GRPC_AUTH_SECRET 时保持既有部署行为
+	// （控制面客户端此时也不携带令牌），避免未启用该密钥的环境整栈被打成 401。
+	// 配置后强制校验，并要求客户端以 TASK_SVC_GRPC_TOKEN 传入同一密钥。
+	if cfg.GRPCAuthSecret != "" {
+		unaryInterceptors = append(unaryInterceptors, server.AuthorizationInterceptor(cfg.GRPCAuthSecret))
+	}
 	grpcServer := grpc.NewServer(
-		grpc.ChainUnaryInterceptor(
-			ratelimit.GRPCInterceptor(),
-		),
+		grpc.ChainUnaryInterceptor(unaryInterceptors...),
 	)
 	taskv1.RegisterTaskServiceServer(grpcServer, srv)
 	taskv1.RegisterScheduleServiceServer(grpcServer, srv)
@@ -297,14 +308,11 @@ func main() {
 				if t.Status != "running" || t.ClaimedAt.IsZero() || !t.ClaimedAt.Before(cutoff) {
 					continue
 				}
-				t.Status = "pending"
-				t.ClaimedAt = time.Time{}
-				t.ClaimedBy = ""
-				if ts.UpdateTask(t) {
+				if ts.ReclaimTask(t.TaskID, t.ClaimEpoch, t.Version) {
 					reclaimed++
 				} else {
 					reclaimFailed++
-					logx.Warn(ctx, "[reclaim] UpdateTask failed", "service", "task-svc", "taskID", t.TaskID)
+					logx.Warn(ctx, "[reclaim] CAS failed (state/epoch changed since snapshot)", "service", "task-svc", "taskID", t.TaskID)
 				}
 			}
 			// 计数在这里出，不在调度器里出：reclaimed/reclaimFailed 是这一轮的事实来源，
@@ -329,12 +337,11 @@ func main() {
 				if !t.LastFiredAt.IsZero() && !t.LastFiredAt.Before(minuteStart) {
 					continue
 				}
-				t.LastFiredAt = now
-				if ts.UpdateTask(t) {
+				if ts.MarkFired(t.TaskID, now, t.Version) {
 					fired++
 				} else {
 					fireFailed++
-					logx.Warn(ctx, "[fire] UpdateTask failed", "service", "task-svc", "taskID", t.TaskID)
+					logx.Warn(ctx, "[fire] CAS failed (already fired in this window)", "service", "task-svc", "taskID", t.TaskID)
 				}
 			}
 			// 同 reclaimFn：本轮事实就地成序列，失败单独一列（见上）。

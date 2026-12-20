@@ -67,6 +67,12 @@ func UnaryClientInterceptor(token string) grpc.UnaryClientInterceptor {
 	}
 }
 
+// WithClaims attaches already-validated service claims to ctx for downstream
+// handlers. Callers must validate the token first; it is not an authentication.
+func WithClaims(ctx context.Context, claims *ServiceClaims) context.Context {
+	return context.WithValue(ctx, authenticatedClaimsKey, claims)
+}
+
 // ClaimsFromContext 从经过拦截器的 gRPC context 提取 ServiceClaims。
 func ClaimsFromContext(ctx context.Context) (*ServiceClaims, bool) {
 	claims, ok := ctx.Value(authenticatedClaimsKey).(*ServiceClaims)

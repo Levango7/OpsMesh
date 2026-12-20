@@ -107,6 +107,14 @@ spec:
             - name: TASK_SVC_LEADER_MODE
               value: mysql
             {{- end }}
+            {{- if and (eq $name "task_svc") $.Values.taskGrpcAuth.existingSecret }}
+            # task-svc gRPC 验签密钥：引用运维预建 Secret，避免明文落在 values 中
+            - name: TASK_SVC_GRPC_AUTH_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.taskGrpcAuth.existingSecret | quote }}
+                  key: {{ $.Values.taskGrpcAuth.secretKey | quote }}
+            {{- end }}
             {{- end }}
             {{- range $k, $v := $svc.env }}
             # 用户自定义 env（渲染在派生项之后，同名键可覆盖上方默认）
