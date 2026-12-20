@@ -178,6 +178,10 @@ LEVEE 侧驱动需包含本批的 `LEVEE_LAB_EXPECT`（`completed` / `failure` /
 场景模式与结果回执。首次执行的脱敏快照保存在 [`runs/2026-12-19/`](runs/2026-12-19/)
 （`records.json`、`cases.json`、`metrics.json`）。
 
+也可用 GitHub Actions 手动工作流 **p1-eval-lab**（`.github/workflows/p1-eval-lab.yml`）运行：
+`gh workflow run p1-eval-lab.yml`（可选输入 `mysql_image` / `levee_ref` / `normal_runs`），
+artifact `p1-eval-lab-evidence` 包含 `p1-eval/{records,cases,metrics}.json` 与各 lab 证据。
+
 没有客户数据、没有生产库、没有付费试点结论；以上是隔离实验室结果，不是生产 HA 验收。
 
 ## 7. 边界

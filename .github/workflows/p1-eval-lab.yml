@@ -1,0 +1,134 @@
+name: p1-eval-lab
+
+# Manually dispatched P1 evaluation lab, on GitHub-hosted runners only.
+# It runs the real chain against an isolated three-node MySQL lab:
+# OpsMesh proposal -> LEVEE high-risk change -> two human approvals ->
+# real mysql.replica_switch -> verification -> OpsMesh Resolution,
+# then executes the pre-registered negative set P1-N1..P1-N8 and writes
+# P1EvalRecord JSON plus P1Metrics recomputed by internal/aiops.
+# No production systems and no AWS resources.
+on:
+  workflow_dispatch:
+    inputs:
+      mysql_image:
+        description: MySQL image used for the isolated lab
+        required: true
+        default: mysql:8.4
+        type: string
+      levee_ref:
+        description: LEVEE ref containing the lab driver scenario modes
+        required: true
+        default: master
+        type: string
+      normal_runs:
+        description: Normal-path runs executed before the negative set
+        required: true
+        default: "3"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  p1-eval-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout OpsMesh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+
+      - name: Checkout LEVEE driver
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+        with:
+          repository: Levango7/LEVEE
+          ref: ${{ inputs.levee_ref }}
+          path: levee
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # was: @v5
+        with:
+          # LEVEE's go.mod pins the toolchain the driver needs; reading it keeps
+          # the lab aligned with the checked-out LEVEE ref.
+          go-version-file: levee/go.mod
+          cache: false
+
+      - name: Build OpsMesh
+        run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
+
+      - name: Ensure MySQL client
+        run: |
+          if ! command -v mysql >/dev/null 2>&1; then
+            sudo apt-get update
+            # Ubuntu's current metapackage resolves to the distro's MySQL
+            # client; the hosted image may already ship one.
+            sudo apt-get install -y mysql-client
+          fi
+          mysql --version
+
+      - name: Check lab helper unit tests
+        run: |
+          python3 scripts/drill/test_mysql_replication_lab.py
+          python3 scripts/drill/test_p1_eval_lab.py
+
+      - name: Run P1 evaluation lab
+        env:
+          MYSQL_IMAGE: ${{ inputs.mysql_image }}
+        run: |
+          python3 scripts/drill/p1_eval_lab.py \
+            --work-dir "$RUNNER_TEMP/p1-eval-lab" \
+            --image "$MYSQL_IMAGE" \
+            --opsmesh-bin "$RUNNER_TEMP/opsmesh" \
+            --levee-dir levee \
+            --normal-runs "${{ inputs.normal_runs }}"
+
+      - name: Recompute P1 metrics with internal/aiops
+        run: |
+          go run ./scripts/drill/p1eval \
+            --records "$RUNNER_TEMP/p1-eval-lab/p1-eval/records.json" \
+            --out "$RUNNER_TEMP/p1-eval-lab/p1-eval/metrics.json"
+
+      - name: Upload sanitized P1 evaluation evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: p1-eval-lab-evidence
+          path: |
+            ${{ runner.temp }}/p1-eval-lab/p1-eval/
+            ${{ runner.temp }}/p1-eval-lab/lab-*/evidence/
+            ${{ runner.temp }}/p1-eval-lab/lab-*/levee/governance-result.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Remove containers, network and credential file
+        if: always()
+        run: |
+          for d in "$RUNNER_TEMP"/p1-eval-lab/lab-*; do
+            if [ -d "$d" ]; then
+              python3 scripts/drill/mysql_replication_lab.py cleanup --work-dir "$d" || true
+            fi
+          done
+
+      - name: Verify cleanup and no credential artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/p1-eval-lab" ]; then
+            stale_env=$(find "$RUNNER_TEMP/p1-eval-lab" -name "p05-lab.env")
+            if [ -n "$stale_env" ]; then
+              echo "credential env file still exists"
+              exit 1
+            fi
+            if docker ps -a --format '{{.Names}}' | grep -E "p05-${GITHUB_RUN_ID}-mysql-(a|b|c)"; then
+              echo "lab container still exists"
+              exit 1
+            fi
+            if find "$RUNNER_TEMP/p1-eval-lab" -type f \
+                \( -path "*/p1-eval/*" -o -path "*/evidence/*" -o -name "governance-result.json" \) \
+                -print0 | xargs -0 -r grep -l -E \
+                'MYSQL_ROOT_PASSWORD|MYSQL_REPLICATION_PASSWORD|Master_Password|password='; then
+              echo "credential material found in evidence"
+              exit 1
+            fi
+          fi
