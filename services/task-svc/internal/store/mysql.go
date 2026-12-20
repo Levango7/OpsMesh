@@ -1238,7 +1238,7 @@ func (s *MySQLStore) ClaimTaskForTenant(agentID, tenantID string) *models.Task {
 	if t == nil {
 		return nil
 	}
-	if t.ApprovalRequired && t.ApprovedBy != "" {
+	if t.ApprovalRequired {
 		var fp string
 		qerr := tx.QueryRow("SELECT fingerprint FROM task_approvals WHERE task_id = ?", t.TaskID).Scan(&fp)
 		if qerr == nil && fp != approvalFingerprint(t) {

@@ -46,7 +46,7 @@ func (m *MemoryStore) saveApprovalRecordLocked(taskID string, approvedVersion in
 // from the snapshot written at approval time. Tasks without a snapshot
 // (legacy approvals, or local controlplane approvals) are not blocked.
 func (m *MemoryStore) approvalMismatchLocked(t *models.Task) bool {
-	if !t.ApprovalRequired || t.ApprovedBy == "" {
+	if !t.ApprovalRequired {
 		return false
 	}
 	rec, ok := m.approvals[t.TaskID]
