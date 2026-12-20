@@ -23,6 +23,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
+	"github.com/Levango7/OpsMesh/pkg/taskbind"
 )
 
 // claimEpochCond 返回 SubmitResult UPDATE 语句的 claim_epoch 校验片段。
@@ -72,14 +73,35 @@ func (s *SQLStore) checkLeaderFence(ctx context.Context, op string) bool {
 func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	now := time.Now().UTC()
-	q := `UPDATE tasks SET status='pending', approved_by=?, approved_at=? WHERE task_id=? AND status='pending_approval'`
-	args := []interface{}{approvedBy, now, id}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		storefail.Record("[store] ApproveTask begin 失败 %s: %v", id, err)
+		return false
+	}
+	defer tx.Rollback()
+
+	// Read the approval-relevant snapshot under the same lock as the status
+	// transition so the fingerprint cannot describe a different version.
+	var tenant, agentID, typ, command, content, path, schedule sql.NullString
+	var timeout, retryDelay, maxRetries sql.NullInt64
+	q := `SELECT tenant_id, agent_id, type, command, content, path, schedule, timeout, retry_delay, max_retries FROM tasks WHERE task_id=? AND status='pending_approval'`
+	args := []interface{}{id}
 	if tenantID != "" {
 		q += ` AND tenant_id=?`
 		args = append(args, tenantID)
 	}
-	res, err := s.db.ExecContext(ctx, q, args...)
+	q += ` FOR UPDATE`
+	if err := tx.QueryRowContext(ctx, q, args...).Scan(&tenant, &agentID, &typ, &command, &content, &path, &schedule, &timeout, &retryDelay, &maxRetries); err != nil {
+		return false
+	}
+	now := time.Now().UTC()
+	upd := `UPDATE tasks SET status='pending', approved_by=?, approved_at=? WHERE task_id=? AND status='pending_approval'`
+	updArgs := []interface{}{approvedBy, now, id}
+	if tenantID != "" {
+		upd += ` AND tenant_id=?`
+		updArgs = append(updArgs, tenantID)
+	}
+	res, err := tx.ExecContext(ctx, upd, updArgs...)
 	if err != nil {
 		storefail.Record("[store] ApproveTask 失败 %s: %v", id, err)
 		return false
@@ -89,6 +111,24 @@ func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 		return false
 	}
 	if n > 0 {
+		fp := taskbind.Snapshot{
+			TaskID: id, TenantID: tenant.String, AgentID: agentID.String, Type: typ.String,
+			Command: command.String, Content: content.String, Path: path.String, Schedule: schedule.String,
+			Timeout: int(timeout.Int64), RetryDelay: int(retryDelay.Int64), MaxRetries: int(maxRetries.Int64),
+		}.Fingerprint()
+		if _, err := tx.ExecContext(ctx, `DELETE FROM task_approvals WHERE task_id=?`, id); err != nil {
+			storefail.Record("[store] ApproveTask delete snapshot 失败 %s: %v", id, err)
+			return false
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO task_approvals (task_id, tenant_id, approved_version, fingerprint) VALUES (?, ?, ?, ?)`,
+			id, tenant.String, 0, fp); err != nil {
+			storefail.Record("[store] ApproveTask insert snapshot 失败 %s: %v", id, err)
+			return false
+		}
+		if err := tx.Commit(); err != nil {
+			storefail.Record("[store] ApproveTask commit 失败 %s: %v", id, err)
+			return false
+		}
 		s.publish(events.Event{Action: "task_approved", Target: id, TenantID: tenantID,
 			Detail: "by=" + approvedBy, Level: events.LevelInfo})
 	}
@@ -742,7 +782,7 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 	var tenantID, typ, command, content, path sql.NullString
 	var createdAt sql.NullTime
 	var claimEpoch sql.NullInt64
-	var timeout, retryDelay sql.NullInt64
+	var timeout, retryDelay, maxRetries sql.NullInt64
 	var priority sql.NullInt64
 	var scriptBody sql.NullString
 	// (tenant_id IS NULL OR tenant_id='' OR tenant_id=?)：空租户任务视为「无租户标记」放行，
@@ -751,11 +791,11 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 	// 扫描却必须用 sql.Null* 承接，否则这些行会被驱动判成转换错误而整行丢弃（agent 领不到任务）。
 	// Wave 4-B：ORDER BY priority DESC, created_at ASC，高优先级任务先被领取，同优先级按下发先后。
 	if err := tx.QueryRowContext(ctx,
-		`SELECT task_id, tenant_id, type, command, content, path, created_at, claim_epoch, timeout, retry_delay, priority, script_body FROM tasks
+		`SELECT task_id, tenant_id, type, command, content, path, created_at, claim_epoch, timeout, retry_delay, priority, script_body, max_retries FROM tasks
 		 WHERE agent_id=? AND (status IS NULL OR status='pending') AND (schedule IS NULL OR schedule='')
 		   AND (tenant_id IS NULL OR tenant_id='' OR tenant_id=?)
 		 ORDER BY priority DESC, created_at ASC LIMIT 1 FOR UPDATE`,
-		agentID, agentTenant).Scan(&taskID, &tenantID, &typ, &command, &content, &path, &createdAt, &claimEpoch, &timeout, &retryDelay, &priority, &scriptBody); err != nil {
+		agentID, agentTenant).Scan(&taskID, &tenantID, &typ, &command, &content, &path, &createdAt, &claimEpoch, &timeout, &retryDelay, &priority, &scriptBody, &maxRetries); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = model.ErrNotFound
 		}
@@ -763,6 +803,25 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 			return nil
 		}
 		storefail.Record("[store] ClaimTask 查询失败 %s: %v", agentID, err)
+		return nil
+	}
+	var approvalFP string
+	qerr := tx.QueryRowContext(ctx, `SELECT fingerprint FROM task_approvals WHERE task_id=?`, taskID).Scan(&approvalFP)
+	if qerr == nil {
+		fp := taskbind.Snapshot{
+			TaskID: taskID, TenantID: tenantID.String, AgentID: agentID, Type: typ.String,
+			Command: command.String, Content: content.String, Path: path.String,
+			Timeout: int(timeout.Int64), RetryDelay: int(retryDelay.Int64), MaxRetries: int(maxRetries.Int64),
+		}.Fingerprint()
+		if approvalFP != fp {
+			if _, uerr := tx.ExecContext(ctx, `UPDATE tasks SET status='blocked' WHERE task_id=?`, taskID); uerr == nil {
+				_ = tx.Commit()
+			}
+			storefail.Record("[store] ClaimTask 拒绝：审批指纹不匹配 %s", taskID)
+			return nil
+		}
+	} else if !errors.Is(qerr, sql.ErrNoRows) {
+		storefail.Record("[store] ClaimTask 读取审批快照失败 %s: %v", taskID, qerr)
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx,
