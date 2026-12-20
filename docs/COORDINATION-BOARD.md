@@ -124,9 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：internal/aiops/aiops.go,internal/aiops/handler.go,internal/aiops/mysql_replication_evidence.go,internal/aiops/mysql_replica_switch_proposal_test.go,internal/aiops/gtid_set.go,internal/aiops/gtid_set_test.go,internal/aiops/p1_eval.go,internal/aiops/p1_eval_test.go,scripts/drill/p1_eval_lab.py,scripts/drill/test_p1_eval_lab.py,scripts/drill/p1eval/,docs/evaluation/p1-mysql-replication-eval-2026-12.md,docs/evaluation/runs/2026-12-19/,docs/CLAIMS.md（认领人 zcode，ttl 8h）
 ```
 
 ---
