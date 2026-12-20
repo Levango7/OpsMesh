@@ -1,7 +1,7 @@
 <template>
   <PageShell :title="$t('batch.title')" :desc="$t('batch.subtitle')" testid="batch" :error="store.error">
     <!-- 批量下发表单（详情页不显示） -->
-    <div v-if="!canOperate && !canRead" class="muted" data-testid="write-denied-hint">{{ $t('common.write_denied') }}</div>
+    <div v-if="!authStore.hasPerm('task:write')" class="muted" data-testid="write-denied-hint">{{ $t('common.write_denied') }}</div>
     <div v-if="!detailId && authStore.hasPerm('task:write')" class="card card--raised">
       <h3>{{ $t('batch.dispatch_form_title') }}</h3>
       <form @submit.prevent="confirmSubmit">
@@ -10,23 +10,15 @@
           <div class="agent-picker">
             <div class="agent-toolbar">
               <Input v-model="agentFilter" :placeholder="$t('batch.filter_placeholder')" />
-              <Button variant="ghost" size="sm" :disabled="!selectableAgents.length" @click="selectAllAgents">{{ $t('batch.select_all') }}</Button>
+              <Button variant="ghost" size="sm" @click="selectAllAgents">{{ $t('batch.select_all') }}</Button>
               <Button variant="ghost" size="sm" @click="agentIDs = []">{{ $t('batch.clear_selection') }}</Button>
-              <span class="muted count">{{ agentIDs.length }} / {{ selectableAgents.length }}</span>
+              <span class="muted count">{{ agentIDs.length }} / {{ filteredAgents.length }}</span>
             </div>
             <div class="agent-list">
               <label v-for="a in filteredAgents" :key="a.agentID" class="agent-item">
-                <input
-                  type="checkbox"
-                  :value="a.agentID"
-                  v-model="agentIDs"
-                  :disabled="!a.deviceID || Boolean(a.issue)"
-                  :aria-label="a.agentID"
-                />
+                <input type="checkbox" :value="a.agentID" v-model="agentIDs" />
                 <span>{{ a.agentID }}</span>
                 <small class="muted">({{ a.hostname || a.ip || '—' }})</small>
-                <small v-if="a.deviceID" class="muted"> · {{ a.deviceID }}</small>
-                <small v-if="a.issue" class="msg err">{{ a.issue }}</small>
               </label>
               <div v-if="!filteredAgents.length" class="muted">{{ $t('batch.no_agents') }}</div>
             </div>
@@ -57,13 +49,13 @@
           <Button
             variant="primary"
             native-type="submit"
-            :disabled="!canOperate || submitting || !selectedTargets().length"
+            :disabled="!authStore.hasPerm('task:write') || submitting || !agentIDs.length"
             data-testid="batch-submit-btn"
           >
             {{ submitting ? $t('common.loading') : $t('batch.submit') }}
           </Button>
         </div>
-        <p v-if="msg" role="status" aria-live="polite" :class="['msg', msgOk ? 'ok' : 'err']" data-testid="batch-result-msg">{{ msg }}</p>
+        <p v-if="msg" :class="['msg', msgOk ? 'ok' : 'err']">{{ msg }}</p>
       </form>
     </div>
 
@@ -74,14 +66,8 @@
         <Button v-if="store.current.batchID" variant="ghost" size="sm" @click="refreshCurrent">
           <Icon name="refresh" :size="13" /> {{ $t('common.refresh') }}
         </Button>
-        <Button variant="ghost" size="sm" @click="closeCurrent">{{ $t('common.close') }}</Button>
+        <Button variant="ghost" size="sm" @click="store.clearCurrent()">{{ $t('common.close') }}</Button>
       </div>
-      <p v-if="failedTasks.length" role="status" data-testid="batch-item-failures">
-        {{ $t('batch.stat_failed') }}:
-        <template v-for="(task, index) in failedTasks" :key="task.taskID || task.deviceID || index">
-          {{ index ? '; ' : '' }}{{ task.agentID || task.deviceID || task.taskID }} — {{ failureText(task) }}
-        </template>
-      </p>
       <div class="stats">
         <div class="stat indigo">
           <div class="stat-v">{{ store.current.total || 0 }}</div>
@@ -103,12 +89,12 @@
       <Table
         :data="store.current.tasks || []"
         :columns="taskColumns"
-        row-key="deviceID"
+        row-key="taskID"
         :empty-text="$t('batch.no_tasks')"
       >
-        <template #cell-taskID="{ value }"><code>{{ value || '—' }}</code></template>
-        <template #cell-status="{ value, row }">
-          <span :class="['status-badge', 'status-' + statusTone(row)]">{{ row.status || value }}</span>
+        <template #cell-taskID="{ value }"><code>{{ value }}</code></template>
+        <template #cell-status="{ value }">
+          <span :class="['status-badge', 'status-' + value]">{{ value }}</span>
         </template>
       </Table>
     </div>
@@ -142,7 +128,7 @@
       v-model="submitConfirm.show"
       data-testid="batch-submit-confirm"
       :title="$t('batch.submit')"
-      :message="$t('batch.confirm_dispatch', { count: selectedTargets().length })"
+      :message="$t('batch.confirm_dispatch', { count: agentIDs.length })"
       @confirm="onSubmit"
     />
   </PageShell>
@@ -153,7 +139,7 @@ import PageShell from '@/components/PageShell.vue'
 
 // 批量运维页 — 选择设备 + 批量下发 + 状态查看
 // 路由：/batch | /batch-exec | /batch/:id
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useBatchStore } from '@/stores/batch'
 import { useAuthStore } from '@/stores/auth'
@@ -167,8 +153,6 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 const route = useRoute()
 const store = useBatchStore()
 const authStore = useAuthStore()
-const canOperate = computed(() => authStore.hasPerm('task:write'))
-const canRead = computed(() => authStore.hasPerm('task:read'))
 const agents = ref([])
 const agentIDs = ref([])
 const agentFilter = ref('')
@@ -182,7 +166,7 @@ const errorConfirm = reactive({ show: false, message: '' })
 const submitConfirm = reactive({ show: false })
 
 function confirmSubmit() {
-  if (submitting.value || !canOperate.value || !selectedTargets().length) return
+  if (submitting.value || !agentIDs.value.length) return
   submitConfirm.show = true
 }
 
@@ -194,114 +178,26 @@ const typeOptions = [
   { value: 'service', label: 'service' }
 ]
 
-const allAgents = computed(() => {
-  const raw = agents.value
-  const records = Array.isArray(raw) ? raw : (raw?.data || raw?.agents || [])
-  if (!Array.isArray(records)) return []
-  const byAgent = new Map()
-  for (const a of records) {
-    if (!a?.agentID || byAgent.has(a.agentID)) continue
-    if (a.deviceID ?? a.deviceId) {
-      byAgent.set(a.agentID, { ...a, deviceID: String(a.deviceID ?? a.deviceId) })
-    } else {
-      // API 的 agentID 不是批量接口所需的 deviceID，不得猜测两者相等。
-      byAgent.set(a.agentID, { ...a, deviceID: '', issue: t('batch.col_agent') + ': deviceID?' })
-    }
-  }
-  return [...byAgent.values()]
-})
-watch(allAgents, (items) => {
-  const available = new Set(items.filter((a) => a.deviceID).map((a) => a.agentID))
-  agentIDs.value = agentIDs.value.filter((id) => available.has(id) && !items.find((a) => a.agentID === id)?.issue)
-})
-const selectableAgents = computed(() => filteredAgents.value.filter((a) => a.deviceID && !a.issue))
 const filteredAgents = computed(() => {
   const q = agentFilter.value.trim().toLowerCase()
-  if (!q) return allAgents.value
-  return allAgents.value.filter((a) =>
-    [a.agentID, a.hostname, a.ip, a.deviceID, a.issue].some((v) => v && String(v).toLowerCase().includes(q))
+  if (!q) return agents.value
+  return agents.value.filter((a) =>
+    (a.agentID && a.agentID.toLowerCase().includes(q)) ||
+    (a.hostname && a.hostname.toLowerCase().includes(q)) ||
+    (a.ip && a.ip.toLowerCase().includes(q))
   )
 })
 
 function selectAllAgents() {
-  agentIDs.value = selectableAgents.value.map((a) => a.agentID)
+  agentIDs.value = filteredAgents.value.map((a) => a.agentID)
 }
 
-function selectedTargets() {
-  return allAgents.value.filter((a) => a.deviceID && !a.issue && agentIDs.value.includes(a.agentID))
-}
-function isFailure(task) {
-  const status = String(task?.status || '').toLowerCase()
-  return ['failed', 'cancelled', 'partial', 'blocked', 'error'].includes(status) || Boolean(task?.error || task?.failureReason || task?.reason)
-}
-function failureText(task) {
-  return String(task?.error || task?.failureReason || task?.reason || task?.status || 'failed')
-}
-function statusTone(task) {
-  if (String(task?.status || '').toLowerCase() === 'partial') return 'failed'
-  return isFailure(task) ? 'failed' : task?.status
-}
-const failedTasks = computed(() => (store.current?.tasks || []).filter(isFailure))
-const taskColumns = computed(() => {
-  const base = [
-    { prop: 'taskID', label: t('batch.col_task_id'), slot: 'cell-taskID' },
-    { prop: 'agentID', label: t('batch.col_agent'), slot: 'cell-agentID' },
-    { prop: 'status', label: t('batch.col_status'), slot: 'cell-status' },
-    { prop: 'output', label: t('batch.col_output') }
-  ]
-  return failedTasks.value.length
-    ? base.map((c) => c.prop === 'output'
-      ? { ...c, formatter: (value, row) => failureText(row) ?? value }
-      : c)
-    : base
-})
-
-let statusTimer = null
-let requestGeneration = 0
-function stopStatusPolling() {
-  if (statusTimer) clearTimeout(statusTimer)
-  statusTimer = null
-}
-function closeCurrent() {
-  stopBatchView()
-  store.current = null
-}
-async function fetchCurrent(id) {
-  if (!id) return
-  const generation = ++requestGeneration
-  stopStatusPolling()
-  try {
-    await store.fetchStatus(id)
-    if (generation !== requestGeneration || store.current?.batchID !== id) return
-    if (!document.hidden && !['completed', 'failed', 'partial', 'cancelled'].includes(String(store.current.status || '').toLowerCase())) {
-      if (statusTimer) clearTimeout(statusTimer)
-      statusTimer = setTimeout(() => {
-        statusTimer = null
-        fetchCurrent(id)
-      }, 1500)
-    }
-  } catch {
-    // store 已有页面错误；不自动重试，可手动查询。
-  }
-}
-function stopBatchView() {
-  requestGeneration += 1
-  stopStatusPolling()
-}
-function onVisibility() {
-  if (!document.hidden && store.current?.batchID) fetchCurrent(store.current.batchID)
-}
-onMounted(() => document.addEventListener('visibilitychange', onVisibility))
-onUnmounted(() => {
-  stopBatchView()
-  document.removeEventListener('visibilitychange', onVisibility)
-})
-watch(canOperate, (allowed) => {
-  if (!allowed) {
-    agentIDs.value = []
-    agents.value = []
-  }
-})
+const taskColumns = computed(() => [
+  { prop: 'taskID', label: t('batch.col_task_id') },
+  { prop: 'agentID', label: t('batch.col_agent') },
+  { prop: 'status', label: t('batch.col_status') },
+  { prop: 'output', label: t('batch.col_output') }
+])
 
 const historyColumns = computed(() => [
   { prop: 'batchID', label: t('batch.col_batch_id') },
@@ -314,35 +210,23 @@ const historyColumns = computed(() => [
 
 async function onSubmit() {
   if (submitting.value) return
-  const targets = selectedTargets()
-  if (!canOperate.value || !targets.length) return
+  if (!agentIDs.value.length) return
   submitting.value = true
   msg.value = ''
-  msgOk.value = false
   try {
     const body = {
-      deviceIDs: targets.map((a) => a.deviceID),
+      deviceIDs: agentIDs.value,
       taskType: form.value.type,
       command: form.value.command,
       path: form.value.path,
       content: form.value.content
     }
     const r = await store.exec(body)
-    const items = Array.isArray(r.j?.tasks) ? r.j.tasks : []
-    const failures = items.filter(isFailure)
-    if (!r.j?.batchID || r.s >= 400) {
-      msg.value = r.j?.error || t('batch.dispatch_failed')
-      return
-    }
-    if (failures.length) {
-      msg.value = t('batch.dispatch_failed') + ' ' + failures.length + '/' + items.length + ': ' + failures.map((item) => `${item.agentID || item.deviceID || '—'} — ${failureText(item)}`).join('; ')
-    } else {
-      msgOk.value = true
-      msg.value = t('batch.dispatch_success', { id: r.j.batchID })
-    }
-    await fetchCurrent(r.j.batchID)
+    msg.value = t('batch.dispatch_success', { id: r.j?.batchID || '—' })
+    msgOk.value = true
+    if (r.j?.batchID) await store.fetchStatus(r.j.batchID)
   } catch (e) {
-    msg.value = t('batch.dispatch_failed') + (e?.j?.error || e?.message || '')
+    msg.value = t('batch.dispatch_failed') + (e.j?.error || e.message || '')
     msgOk.value = false
   } finally {
     submitting.value = false
@@ -350,7 +234,7 @@ async function onSubmit() {
 }
 
 async function viewBatch(id) {
-  try { await fetchCurrent(id) }
+  try { await store.fetchStatus(id) }
   catch (e) {
     errorConfirm.message = e.j?.error || t('batch.fetch_status_failed')
     errorConfirm.show = true
@@ -359,7 +243,7 @@ async function viewBatch(id) {
 
 async function refreshCurrent() {
   if (!store.current?.batchID) return
-  try { await fetchCurrent(store.current.batchID) }
+  try { await store.fetchStatus(store.current.batchID) }
   catch (e) {
     errorConfirm.message = e.j?.error || t('batch.fetch_status_failed')
     errorConfirm.show = true
@@ -368,16 +252,14 @@ async function refreshCurrent() {
 
 onMounted(async () => {
   if (detailId.value) {
-    try { await fetchCurrent(detailId.value) }
+    try { await store.fetchStatus(detailId.value) }
     catch (e) {
       errorConfirm.message = e.j?.error || t('batch.fetch_status_failed')
       errorConfirm.show = true
     }
   }
-  if (canOperate.value) {
-    try { agents.value = await getAgents() || [] }
-    catch { toast.error('fetch agents failed') }
-  }
+   try { agents.value = await getAgents() || [] }
+   catch { toast.error('fetch agents failed') }
 })
 </script>
 

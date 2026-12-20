@@ -446,7 +446,7 @@ jobs:
           export GIT_CONFIG_KEY_0=user.email GIT_CONFIG_VALUE_0=ci@opsmesh
           export GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1="OpsMesh CI"
           : "${GITOPS_PAT:?已请求 GitOps 写回但缺少 GITOPS_PAT}"
-          export GIT_ASKPASS= GIT_TERMINAL_PROMPT=0
+          export GIT_ASKPASS='' GIT_TERMINAL_PROMPT=0
           GITOPS_AUTH="Authorization: Basic $(printf 'x-access-token:%s' "$GITOPS_PAT" | base64 | tr -d '\r\n')"
           export GIT_CONFIG_KEY_2=http.https://github.com/.extraheader GIT_CONFIG_VALUE_2="$GITOPS_AUTH"
           unset GITOPS_AUTH
