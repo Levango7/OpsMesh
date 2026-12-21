@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | **P0-0 已实施并入 main**；**P0-1 除证书签发/轮换 runbook 外已实施**（mTLS 客户端证书投递 #224 + LEVEE 侧 URI SAN → 租户 claim 推导均已落地）；**P0-2 已实施**（Resolution 接收、校验、告警详情展示与"结果待回传"）；**P1 仅证据入口与复制专用 Proposal 已实施**，拓扑/历史引用、审批后执行验证与 Assessment/指标仍未实施。逐项状态见各节实施状态表 |
+| 状态 | **P0-0 已实施并入 main**；**P0-1 除证书签发/轮换自动化外已实施**（mTLS 客户端证书投递 #224 + LEVEE 侧 URI SAN → 租户 claim 推导均已落地；人工签发/轮换 runbook 见 [`docs/runbooks/aiops-levee-mtls-cert-rotation.md`](../runbooks/aiops-levee-mtls-cert-rotation.md)）；**P0-2 已实施**（Resolution 接收、校验、告警详情展示与"结果待回传"）；**P1 仅证据入口与复制专用 Proposal 已实施**，拓扑/历史引用、审批后执行验证与 Assessment/指标仍未实施。逐项状态见各节实施状态表 |
 | 产品决策 | [`docs/ai-product-decision.md`](../ai-product-decision.md) |
 | 跨产品 ADR | Levango7/Levee `docs/adr/ADR-010-ai-change-cross-product-contract.md` |
 | 契约正本 | Levango7/Levee `contracts/ai-change/v1` |
@@ -83,9 +83,9 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 | OPS-CTC-P0-01 | **已实施（main #199）**：vendor 官方 schema/样例，严格字段、revision/target/route、过期和凭据材料校验；服务端 JCS 摘要。本刀在存储层再次复核 `SHA256(JCS(payload))`，不接受仅格式正确的伪摘要。 |
 | OPS-OUT-P0-01 | **已实施**：复用 `ai_change_outbox` 基座，`ClaimNextAIChange` 领取 pending/retry/unknown/过期 sending；5xx/网络/408/425/429 指数退避、其余 4xx（含重定向）终态、重启续投；真实跨进程送达 LEVEE 并得到 `awaiting_approval`。**每租户配额已实施**（#225，`MaxNonTerminalOutboxPerTenant = 100`，超限返回 429 `outbox_quota_exceeded`）；**终态清理已实施**（#220，保留期后删除终态记录）。 |
 | OPS-DEDUPE-P0-01 | **已实施**：outbox 内同 `(tenant, kind, key)` 同 revision+摘要重放不产生第二条，不同内容 409；LEVEE intake 同 `proposal_id+revision` 重放返回同一 Change（真实跨进程验证）。 |
-| OPS-ROUTE-P0-01 / OPS-AUTH-P0-01 | **路由已实施（#199）**；**服务身份已实施 mTLS claim 路径**：OpsMesh 可配置客户端证书/私钥/CA（`OPSMESH_AIOPS_LEVEE_TLS_CERT|TLS_KEY|TLS_CA`），LEVEE `--http-client-ca` 校验客户端证书并从 URI SAN `spiffe://<trust-domain>/tenant/<id>/service/opsmesh` 推导租户；无/多/非法 claim 403，`X-Tenant-ID` 仅做一致性校验。静态 `service:opsmesh` 令牌保留为实验室替代。客户端证书/CA 支持 `--aiops-levee-tls-reload-interval > 0` 时轮询重载（原子换 transport；过期/损坏保留旧身份），`/metrics` 暴露 `opsmesh_aiops_levee_client_cert_expiry_timestamp_seconds`；证书签发与 CA 轮换仍未自动化，客户端证书/CA 配置变更仍需重启 OpsMesh，部署验收仍需覆盖。 |
+| OPS-ROUTE-P0-01 / OPS-AUTH-P0-01 | **路由已实施（#199）**；**服务身份已实施 mTLS claim 路径**：OpsMesh 可配置客户端证书/私钥/CA（`OPSMESH_AIOPS_LEVEE_TLS_CERT|TLS_KEY|TLS_CA`），LEVEE `--http-client-ca` 校验客户端证书并从 URI SAN `spiffe://<trust-domain>/tenant/<id>/service/opsmesh` 推导租户；无/多/非法 claim 403，`X-Tenant-ID` 仅做一致性校验。静态 `service:opsmesh` 令牌保留为实验室替代。客户端证书/CA 支持 `--aiops-levee-tls-reload-interval > 0` 时轮询重载（原子换 transport；过期/损坏保留旧身份），`/metrics` 暴露 `opsmesh_aiops_levee_client_cert_expiry_timestamp_seconds`；证书签发与 CA 轮换仍未自动化（人工步骤见 [`docs/runbooks/aiops-levee-mtls-cert-rotation.md`](../runbooks/aiops-levee-mtls-cert-rotation.md)），客户端证书/CA 配置变更仍需重启 OpsMesh，部署验收仍需覆盖。 |
 
-下一刀顺序：LEVEE `ApprovalManifest` 绑定 → 告警详情投递状态 → 证书签发/轮换 runbook。未通过这些验收前，P0-1 不能退出。
+下一刀顺序：LEVEE `ApprovalManifest` 绑定 → 告警详情投递状态（已由 #227 实施）→ 证书签发/轮换 runbook（已落地 [`docs/runbooks/aiops-levee-mtls-cert-rotation.md`](../runbooks/aiops-levee-mtls-cert-rotation.md)；签发/轮换自动化仍未做）。未通过这些验收前，P0-1 不能退出。
 
 ## 5. P0-2：Resolution 与评估
 
