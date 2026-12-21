@@ -120,27 +120,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-<<<<<<< HEAD
   (无)
 
 TASKS:
   (无)
-  .github/workflows/_publish-image.yml,.github/workflows/release.yml,docs/CLAIMS.md <- zcode  (ttl=6h by zcode)
-  cmd/eval/,docs/CLAIMS.md                       <- kilo  (ttl=4h by kilo)
-  go.mod,go.sum,services/alert-svc/go.mod,services/alert-svc/go.sum,services/device-svc/go.mod,services/device-svc/go.sum,services/task-svc/go.mod,services/task-svc/go.sum,docs/third-party-licenses.md,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  pkg/totp/,services/auth-svc/internal/store/,services/auth-svc/internal/http/gateway.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/service/service.go,internal/controlplane/auth_login.go,internal/controlplane/auth_totp.go,docs/operations.md,docs/CLAIMS.md <- kilo  (ttl=8h by kilo)
-  services/device-svc/internal/store/store.go,services/task-svc/internal/store/mysql_scan_test.go,services/task-svc/internal/http/gateway_td60_task_test.go,docs/CLAIMS.md <- zcode  (ttl=6h by zcode)
-  services/gpu-svc/internal/cache/,CHANGELOG.md,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
-  services/tf-provider/internal/client/client_test.go,docs/CLAIMS.md <- zcode  (ttl=6h by zcode)
-
-TASKS:
-  (无)
-
-ISSUES:
-ISSUES:
-  CLAIM 过期未闭环：.github/workflows/ci.yml,deploy/scripts/smoke-device-cutover.sh,services/auth-svc/internal/http/gateway_totp.go,services/auth-svc/internal/http/gateway_totp_test.go,services/auth-svc/internal/store/mysql.go,services/auth-svc/internal/store/mysql_scan_test.go,docs/CLAIMS.md（认领人 zcode，ttl 6h）
-  CLAIM 过期未闭环：pkg/totp/totp.go,internal/k8slifecycle/handler.go,docs/CLAIMS.md（认领人 zcode，ttl 6h）
->>>>>>> 54315da4 (feat(secrets): P0-1 Secret 静态加密落地——secrets 表支持 enc:v1: 密文（TD-88 引用优先的补充档）)
 ```
 
 ---
