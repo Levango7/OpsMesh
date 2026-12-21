@@ -1,5 +1,6 @@
 # CLAIMS.md — 领地日志（append-only；门禁 scripts/coord-gate.py 只解析本文件）
 # 2026-12-17 之前的条目已原样归档至 docs/archive/CLAIMS-2026-12-04-to-12-16.md（历史，不参与门禁判定）
+[CLAIM] 2026-12-21T19:20:00Z from=kilo ttl=8h scope=internal/cron/cron.go,internal/cron/parity_test.go,internal/cron/cron_test.go,pkg/cron/cron.go,docs/CLAIMS.md note=P1 cron 双份实现合并为单实现：internal/cron.Match 改为薄委托 pkg/cron.Match（pkg 为 task-svc 跨模块可访问的唯一实现），删重复 matchField；parity_test 由「断言语法超集差异」改为「断言同一实现+超集语法双方皆接受」；纯重构，行为面仅 internal 侧从拒绝组合语法变为接受（向后兼容的语法超集）
 [CLAIM] 2026-12-21T18:40:00Z from=kilo ttl=8h scope=deploy/docker/docker-compose.prod.yml,docs/CLAIMS.md note=修正 jaeger 服务注释的过时表述：14250 旧 jaeger gRPC 已淘汰（0.110.0 移除 jaeger exporter），真机验证实际走 OTLP jaeger:4317（otlp/jaeger exporter）；纯注释、零行为变更
 [DONE] 2026-12-21T18:42:00Z from=kilo scope=deploy/docker/docker-compose.prod.yml,docs/CLAIMS.md commit=955eb83a note=jaeger 服务注释已修正（OTLP jaeger:4317，非 14250）；真机端到端验证已完成：controlplane(healthy, 45 迁移通过, OTel 已启用) → otel-collector(otlp/jaeger exporter) → Jaeger（services=[opsmesh-controlplane]，traceID e5cb38bf2b41ab7a6318539fe827b47e，span HTTP GET /healthz 1189us）
 ﻿[RELEASE] 2026-12-05T01:15:00Z from=kilo scope=services/ reason=expired before work started

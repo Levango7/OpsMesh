@@ -15,8 +15,9 @@ import (
 // pkg 侧静默不匹配——于是同一条 "0 3 * * 7" 在控制面（internal/cron）会执行，
 // 在 task-svc（pkg/cron）静默不执行，两处给出相反答案。
 //
-// 本测试把「必须一致」从注释承诺变成 CI 事实：共同语法面上的每条表达式，
-// 两份实现的结果（匹配与否）与是否报错都必须相同。任何一侧今后单独改动都会在此变红。
+// 2026-12-21 合并为单实现：internal/cron.Match 已改为薄委托 pkg/cron.Match（唯一实现）。
+// 本组守卫保留：SharedGrammar/InvalidAligned/SundaySeven 断言的是**正确语义**
+// （不只是「两边一样」），pkg/cron 侧行为若回退（如周 7 又变永不匹配）仍会在此变红。
 func TestParity_SharedGrammar(t *testing.T) {
 	exprs := []string{
 		"* * * * *",
@@ -116,19 +117,25 @@ func TestParity_SundaySevenIsSunday(t *testing.T) {
 	}
 }
 
-// TestParity_PKGGrammarSuperset 显式断言「有意保留」的差异面，防止把它误当回归。
+// TestParity_SupersetGrammarAccepted 单实现合并后（2026-12-21）超集语法两侧皆接受。
 //
-// pkg/cron 允许区间/枚举/步长在同一字段内自由组合（分隔符粒度不同），internal/cron 只支持其一。
-// 属**语法超集**而非语义分歧：两者在共同语言上结论一致（TestParity_SharedGrammar 已证）。
-// 若将来收敛掉这一条（internal 也支持组合语法），请同时更新本测试与 TD-60 §5.11。
-func TestParity_PKGGrammarSuperset(t *testing.T) {
+// 合并前：pkg/cron 支持区间/枚举/步长在同一字段内自由组合（如 "1,3-10/2,15"），
+// internal/cron 只支持其一（当时断言 internal 报错 = TestParity_PKGGrammarSuperset）。
+// 合并后 internal/cron 委托 pkg/cron，同一语法面；本测试断言**两者都接受**且结论一致，
+// 防止将来有人把 internal/cron 又改回自带副本（语法面再次分叉）。
+func TestParity_SupersetGrammarAccepted(t *testing.T) {
 	now := time.Date(2026, 7, 27, 15, 0, 0, 0, time.UTC) // 周一 15:00
 	for _, expr := range []string{"1,3-10/2,15 * * * *", "*,5 * * * *"} {
-		if _, err := Match(expr, now); err == nil {
-			t.Errorf("internal/cron 对 %q 不再报错——若这是有意收敛，请同步更新本测试与 §5.11", expr)
+		gotI, errI := Match(expr, now)
+		gotP, errP := pkgcron.Match(expr, now)
+		if errI != nil {
+			t.Errorf("internal/cron 对 %q 应接受（单实现后与 pkg 同语法面），却报错: %v", expr, errI)
 		}
-		if _, err := pkgcron.Match(expr, now); err != nil {
-			t.Errorf("pkg/cron 对 %q 应接受（语法超集），却报错: %v", expr, err)
+		if errP != nil {
+			t.Errorf("pkg/cron 对 %q 应接受（语法超集），却报错: %v", expr, errP)
+		}
+		if errI == nil && errP == nil && gotI != gotP {
+			t.Errorf("表达式 %q 两侧结论不一致：internal=%v pkg=%v", expr, gotI, gotP)
 		}
 	}
 }
