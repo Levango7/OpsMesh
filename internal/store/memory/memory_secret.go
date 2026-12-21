@@ -26,17 +26,6 @@ import (
 // secretKey 拼装复合键。
 func secretKey(tenantID, key string) string { return tenantID + "|" + key }
 
-// cloneSecretItem 返回 item 的深拷贝。
-// SecretItem 字段均为值类型，浅拷贝即可；nil 返回 nil。
-// 用于读路径返回副本、写路径入 map 前拷贝，隔离外部修改对内部状态的影响。
-func cloneSecretItem(item *SecretItem) *SecretItem {
-	if item == nil {
-		return nil
-	}
-	cp := *item
-	return &cp
-}
-
 // cloneSecretMeta 返回 meta 的深拷贝。
 // SecretMeta 字段均为值类型，浅拷贝即可；nil 返回 nil。
 func cloneSecretMeta(meta *SecretMeta) *SecretMeta {
