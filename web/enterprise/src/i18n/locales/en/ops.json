@@ -938,7 +938,7 @@
     "content": "Content",
     "submit": "Dispatch",
     "status_title": "Execution Status",
-    "confirm_dispatch": "Dispatch to {count} device(s)? This executes the command on every selected agent.",
+    "confirm_dispatch": "Dispatch to {count} device(s)? This executes the command on the agent bound to each selected device.",
     "stat_total": "Total",
     "stat_succeeded": "Succeeded",
     "stat_failed": "Failed",
@@ -955,7 +955,10 @@
     "col_status": "Status",
     "col_output": "Output",
     "col_batch_id": "Batch ID",
-    "col_actions": "Actions"
+    "col_actions": "Actions",
+    "col_device": "Device",
+    "col_error": "Error",
+    "dispatch_partial": "Batch created (ID: {id}), {total} target(s): {succeeded} succeeded, {failed} failed: {errors}"
   },
   "configHotpush": {
     "title": "Config Hotpush",

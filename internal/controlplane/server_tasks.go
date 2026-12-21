@@ -534,13 +534,13 @@ func (s *Server) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) 
 	}
 	fails := make([]fail, 0)
 	for _, tid := range body.Targets {
-		agent := s.lookupAgent(tid)
-		if agent == nil || (targetTenant != "" && agent.TenantID != targetTenant) {
-			fails = append(fails, fail{Target: tid, Error: "agent not found or tenant mismatch"})
+		agent, reason := s.resolveBatchTarget(tid, targetTenant)
+		if agent == nil {
+			fails = append(fails, fail{Target: tid, Error: reason})
 			continue
 		}
 		task, err := s.store.CreateTask(&proto.Task{
-			AgentID:          tid,
+			AgentID:          agent.AgentID,
 			TenantID:         targetTenant,
 			Type:             body.Type,
 			Command:          body.Command,
@@ -577,7 +577,7 @@ func (s *Server) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) 
 		s.publishEvent(r.Context(), "task_status", targetTenant, map[string]string{
 			"taskID":  task.TaskID,
 			"status":  task.Status,
-			"agentID": tid,
+			"agentID": agent.AgentID,
 		})
 	}
 	if s.metrics != nil {

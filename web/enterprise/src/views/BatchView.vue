@@ -9,18 +9,18 @@
           <label>{{ $t('batch.agent_select') }}</label>
           <div class="agent-picker">
             <div class="agent-toolbar">
-              <Input v-model="agentFilter" :placeholder="$t('batch.filter_placeholder')" />
-              <Button variant="ghost" size="sm" @click="selectAllAgents">{{ $t('batch.select_all') }}</Button>
-              <Button variant="ghost" size="sm" @click="agentIDs = []">{{ $t('batch.clear_selection') }}</Button>
-              <span class="muted count">{{ agentIDs.length }} / {{ filteredAgents.length }}</span>
+              <Input v-model="deviceFilter" :placeholder="$t('batch.filter_placeholder')" />
+              <Button variant="ghost" size="sm" @click="selectAllDevices">{{ $t('batch.select_all') }}</Button>
+              <Button variant="ghost" size="sm" @click="deviceIDs = []">{{ $t('batch.clear_selection') }}</Button>
+              <span class="muted count">{{ deviceIDs.length }} / {{ filteredDevices.length }}</span>
             </div>
             <div class="agent-list">
-              <label v-for="a in filteredAgents" :key="a.agentID" class="agent-item">
-                <input type="checkbox" :value="a.agentID" v-model="agentIDs" />
-                <span>{{ a.agentID }}</span>
-                <small class="muted">({{ a.hostname || a.ip || '—' }})</small>
+              <label v-for="d in filteredDevices" :key="d.deviceID" class="agent-item">
+                <input type="checkbox" :value="d.deviceID" v-model="deviceIDs" />
+                <span>{{ d.deviceID }}</span>
+                <small class="muted">({{ d.hostname || d.ip || '—' }})</small>
               </label>
-              <div v-if="!filteredAgents.length" class="muted">{{ $t('batch.no_agents') }}</div>
+              <div v-if="!filteredDevices.length" class="muted">{{ $t('batch.no_agents') }}</div>
             </div>
           </div>
         </div>
@@ -49,13 +49,13 @@
           <Button
             variant="primary"
             native-type="submit"
-            :disabled="!authStore.hasPerm('task:write') || submitting || !agentIDs.length"
+            :disabled="!authStore.hasPerm('task:write') || submitting || !deviceIDs.length"
             data-testid="batch-submit-btn"
           >
             {{ submitting ? $t('common.loading') : $t('batch.submit') }}
           </Button>
         </div>
-        <p v-if="msg" :class="['msg', msgOk ? 'ok' : 'err']">{{ msg }}</p>
+        <p v-if="msg" :class="['msg', msgOk ? 'ok' : 'err']" data-testid="batch-result-msg">{{ msg }}</p>
       </form>
     </div>
 
@@ -96,6 +96,9 @@
         <template #cell-status="{ value }">
           <span :class="['status-badge', 'status-' + value]">{{ value }}</span>
         </template>
+        <template #cell-error="{ value }">
+          <span v-if="value" class="error-text">{{ value }}</span>
+        </template>
       </Table>
     </div>
 
@@ -128,7 +131,7 @@
       v-model="submitConfirm.show"
       data-testid="batch-submit-confirm"
       :title="$t('batch.submit')"
-      :message="$t('batch.confirm_dispatch', { count: agentIDs.length })"
+      :message="$t('batch.confirm_dispatch', { count: deviceIDs.length })"
       @confirm="onSubmit"
     />
   </PageShell>
@@ -143,7 +146,7 @@ import { ref, reactive, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useBatchStore } from '@/stores/batch'
 import { useAuthStore } from '@/stores/auth'
-import { getAgents } from '@/api/device'
+import { getDevices } from '@/api/device'
 import { t } from '@/i18n'
 import { toast } from '@/utils/toast'
 import { Button, Input, Select, Table, Modal } from '@/components/ui'
@@ -153,9 +156,9 @@ import ConfirmModal from '@/components/ConfirmModal.vue'
 const route = useRoute()
 const store = useBatchStore()
 const authStore = useAuthStore()
-const agents = ref([])
-const agentIDs = ref([])
-const agentFilter = ref('')
+const devices = ref([])
+const deviceIDs = ref([])
+const deviceFilter = ref('')
 const form = ref({ type: 'shell', command: '', path: '', content: '' })
 const msg = ref('')
 const msgOk = ref(false)
@@ -166,7 +169,7 @@ const errorConfirm = reactive({ show: false, message: '' })
 const submitConfirm = reactive({ show: false })
 
 function confirmSubmit() {
-  if (submitting.value || !agentIDs.value.length) return
+  if (submitting.value || !deviceIDs.value.length) return
   submitConfirm.show = true
 }
 
@@ -178,25 +181,26 @@ const typeOptions = [
   { value: 'service', label: 'service' }
 ]
 
-const filteredAgents = computed(() => {
-  const q = agentFilter.value.trim().toLowerCase()
-  if (!q) return agents.value
-  return agents.value.filter((a) =>
-    (a.agentID && a.agentID.toLowerCase().includes(q)) ||
-    (a.hostname && a.hostname.toLowerCase().includes(q)) ||
-    (a.ip && a.ip.toLowerCase().includes(q))
+const filteredDevices = computed(() => {
+  const q = deviceFilter.value.trim().toLowerCase()
+  if (!q) return devices.value
+  return devices.value.filter((d) =>
+    (d.deviceID && d.deviceID.toLowerCase().includes(q)) ||
+    (d.hostname && d.hostname.toLowerCase().includes(q)) ||
+    (d.ip && d.ip.toLowerCase().includes(q)) ||
+    (d.agentID && d.agentID.toLowerCase().includes(q))
   )
 })
 
-function selectAllAgents() {
-  agentIDs.value = filteredAgents.value.map((a) => a.agentID)
+function selectAllDevices() {
+  deviceIDs.value = filteredDevices.value.map((d) => d.deviceID)
 }
 
 const taskColumns = computed(() => [
+  { prop: 'deviceID', label: t('batch.col_device') },
   { prop: 'taskID', label: t('batch.col_task_id') },
-  { prop: 'agentID', label: t('batch.col_agent') },
   { prop: 'status', label: t('batch.col_status') },
-  { prop: 'output', label: t('batch.col_output') }
+  { prop: 'error', label: t('batch.col_error') }
 ])
 
 const historyColumns = computed(() => [
@@ -210,21 +214,44 @@ const historyColumns = computed(() => [
 
 async function onSubmit() {
   if (submitting.value) return
-  if (!agentIDs.value.length) return
+  if (!deviceIDs.value.length) return
   submitting.value = true
   msg.value = ''
   try {
     const body = {
-      deviceIDs: agentIDs.value,
+      deviceIDs: deviceIDs.value,
       taskType: form.value.type,
       command: form.value.command,
       path: form.value.path,
       content: form.value.content
     }
     const r = await store.exec(body)
-    msg.value = t('batch.dispatch_success', { id: r.j?.batchID || '—' })
-    msgOk.value = true
-    if (r.j?.batchID) await store.fetchStatus(r.j.batchID)
+    const j = r.j || {}
+    const tasks = Array.isArray(j.tasks) ? j.tasks : null
+    if (!j.batchID || !tasks || tasks.length === 0) {
+      msg.value = t('batch.dispatch_failed') + (j.error || 'no tasks returned')
+      msgOk.value = false
+    } else {
+      const failed = tasks.filter((item) => item.status === 'failed' || item.error)
+      if (failed.length === 0) {
+        msg.value = t('batch.dispatch_success', { id: j.batchID })
+        msgOk.value = true
+      } else {
+        msg.value = t('batch.dispatch_partial', {
+          id: j.batchID,
+          total: tasks.length,
+          succeeded: tasks.length - failed.length,
+          failed: failed.length,
+          errors: failed.map((item) => `${item.deviceID || '?'}: ${item.error || item.status}`).join('; ')
+        })
+        msgOk.value = false
+      }
+      try { await store.fetchStatus(j.batchID) }
+      catch (e) {
+        errorConfirm.message = e.j?.error || t('batch.fetch_status_failed')
+        errorConfirm.show = true
+      }
+    }
   } catch (e) {
     msg.value = t('batch.dispatch_failed') + (e.j?.error || e.message || '')
     msgOk.value = false
@@ -258,8 +285,12 @@ onMounted(async () => {
       errorConfirm.show = true
     }
   }
-   try { agents.value = await getAgents() || [] }
-   catch { toast.error('fetch agents failed') }
+  try {
+    const segments = await getDevices() || {}
+    devices.value = Object.values(segments).flatMap((arr) =>
+      (Array.isArray(arr) ? arr : []).filter((d) => d && d.deviceID && !d.retired)
+    )
+  } catch { toast.error('fetch devices failed') }
 })
 </script>
 
@@ -294,6 +325,7 @@ onMounted(async () => {
 .status-completed { background: var(--ok-soft); color: var(--ok); }
 .status-failed { background: var(--fail-soft); color: var(--fail); }
 .status-cancelled { background: var(--surface-3); color: var(--text-3); }
+.error-text { color: var(--fail); font-size: 12px; }
 
 @media (max-width: 768px) {
   .stats { grid-template-columns: repeat(2, 1fr); }
