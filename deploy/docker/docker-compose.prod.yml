@@ -390,10 +390,11 @@ services:
   # TD-75：链路追踪查询侧。otel-collector 的 traces pipeline 此前
   # 只接 logging exporter（span 落日志即丢），本服务入栈后提供
   # 按服务/操作/标签检索的调用链图（宿主仅发布 UI 口 16686 到
-  # 127.0.0.1；collector 走 monitoring_net 内 14250 gRPC 推数，
-  # 不发布到宿主）。存储为内置内存（与 loki/prometheus 同为
-  # 单容器自托管形态）；需要持久化检索历史时换 external storage
-  # （cassandra/elasticsearch）配置，见 Jaeger 官方文档。
+  # 127.0.0.1；collector 走 monitoring_net 内 OTLP gRPC（jaeger:4317，
+  # otlp/jaeger exporter；otelcol-contrib 0.110.0 已移除旧 jaeger
+  # exporter，不再走 14250）推数，不发布到宿主）。存储为内置内存
+  # （与 loki/prometheus 同为单容器自托管形态）；需要持久化检索历史时
+  # 换 external storage（cassandra/elasticsearch）配置，见 Jaeger 官方文档。
   jaeger:
     image: jaegertracing/all-in-one:1.61
     container_name: opsmesh-jaeger
