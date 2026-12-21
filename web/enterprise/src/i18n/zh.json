@@ -1969,7 +1969,10 @@
     "col_output": "输出",
     "col_batch_id": "批次 ID",
     "col_actions": "操作",
-    "confirm_dispatch": "确认向 {count} 台设备批量下发？命令将在每个选中的 agent 上执行。"
+    "confirm_dispatch": "确认向 {count} 台设备批量下发？命令将在每台设备绑定的 Agent 上执行。",
+    "col_device": "设备",
+    "col_error": "错误",
+    "dispatch_partial": "批量任务已创建（ID: {id}），共 {total} 台：成功 {succeeded} 台，失败 {failed} 台：{errors}"
   },
   "canary": {
     "title": "灰度发布",

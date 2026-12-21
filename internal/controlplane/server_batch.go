@@ -284,17 +284,17 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 	batchID := genBatchID("batch")
 	items := make([]batchTaskItem, 0, len(body.DeviceIDs))
 	for _, devID := range body.DeviceIDs {
-		agent := s.lookupAgent(devID)
-		if agent == nil || (tenant != "" && agent.TenantID != tenant) {
+		agent, reason := s.resolveBatchTarget(devID, tenant)
+		if agent == nil {
 			items = append(items, batchTaskItem{
 				DeviceID: devID,
 				Status:   "failed",
-				Error:    "agent not found or tenant mismatch",
+				Error:    reason,
 			})
 			continue
 		}
 		task, err := s.store.CreateTask(&proto.Task{
-			AgentID:    devID,
+			AgentID:    agent.AgentID,
 			TenantID:   tenant,
 			Type:       body.TaskType,
 			Command:    body.Command,
@@ -329,7 +329,7 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 		s.publishEvent(r.Context(), "task_status", tenant, map[string]string{
-			"taskID": task.TaskID, "status": task.Status, "agentID": devID,
+			"taskID": task.TaskID, "status": task.Status, "agentID": agent.AgentID,
 		})
 	}
 	bt := &batchTask{
@@ -602,15 +602,15 @@ func (s *Server) execCanaryPhase(canary *canaryRelease, phase *canaryPhase, task
 	phase.Status = "running"
 	phase.Tasks = make([]batchTaskItem, 0, len(phase.DeviceIDs))
 	for _, devID := range phase.DeviceIDs {
-		agent := s.lookupAgent(devID)
-		if agent == nil || (tenant != "" && agent.TenantID != tenant) {
+		agent, reason := s.resolveBatchTarget(devID, tenant)
+		if agent == nil {
 			phase.Tasks = append(phase.Tasks, batchTaskItem{
-				DeviceID: devID, Status: "failed", Error: "agent not found or tenant mismatch",
+				DeviceID: devID, Status: "failed", Error: reason,
 			})
 			continue
 		}
 		task, err := s.store.CreateTask(&proto.Task{
-			AgentID:    devID,
+			AgentID:    agent.AgentID,
 			TenantID:   tenant,
 			Type:       taskType,
 			Command:    command,
@@ -640,7 +640,7 @@ func (s *Server) execCanaryPhase(canary *canaryRelease, phase *canaryPhase, task
 			})
 		}
 		s.publishEvent(r.Context(), "task_status", tenant, map[string]string{
-			"taskID": task.TaskID, "status": task.Status, "agentID": devID,
+			"taskID": task.TaskID, "status": task.Status, "agentID": agent.AgentID,
 		})
 	}
 }

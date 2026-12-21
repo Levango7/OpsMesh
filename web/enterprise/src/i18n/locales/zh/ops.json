@@ -938,7 +938,7 @@
     "content": "内容",
     "submit": "下发",
     "status_title": "执行状态",
-    "confirm_dispatch": "确认向 {count} 台设备批量下发？命令将在每个选中的 agent 上执行。",
+    "confirm_dispatch": "确认向 {count} 台设备批量下发？命令将在每台设备绑定的 Agent 上执行。",
     "stat_total": "总数",
     "stat_succeeded": "成功",
     "stat_failed": "失败",
@@ -955,7 +955,10 @@
     "col_status": "状态",
     "col_output": "输出",
     "col_batch_id": "批次 ID",
-    "col_actions": "操作"
+    "col_actions": "操作",
+    "col_device": "设备",
+    "col_error": "错误",
+    "dispatch_partial": "批量任务已创建（ID: {id}），共 {total} 台：成功 {succeeded} 台，失败 {failed} 台：{errors}"
   },
   "configHotpush": {
     "title": "配置热推送",
