@@ -1,0 +1,80 @@
+name: outbox-mysql-ha-lab
+
+# Manually dispatched two-process outbox HA lab, on GitHub-hosted runners only.
+# It starts a fresh isolated MySQL container, a stub LEVEE acceptance endpoint
+# and TWO real opsmesh control-plane processes sharing that MySQL database.
+# It proves the persisted proposal outbox behaviour end-to-end: live-lease
+# exactly-once delivery, terminal no-replay, crash during delivery, lease
+# expiry takeover with epoch 2, and that the dead attempt never completes.
+# No production systems and no AWS resources.
+on:
+  workflow_dispatch:
+    inputs:
+      mysql_image:
+        description: MySQL image used for the isolated lab
+        required: true
+        default: mysql:8.4
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  outbox-mysql-ha-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout OpsMesh
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff  # was: @v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build OpsMesh
+        run: go build -o "$RUNNER_TEMP/opsmesh" ./cmd/opsmesh
+
+      - name: Check lab helper unit tests
+        run: python3 scripts/drill/test_outbox_mysql_ha_lab.py
+
+      - name: Run outbox MySQL HA lab
+        env:
+          MYSQL_IMAGE: ${{ inputs.mysql_image }}
+        run: |
+          python3 scripts/drill/outbox_mysql_ha_lab.py \
+            --work-dir "$RUNNER_TEMP/outbox-ha-lab" \
+            --image "$MYSQL_IMAGE" \
+            --opsmesh-bin "$RUNNER_TEMP/opsmesh"
+
+      - name: Upload sanitized evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: outbox-mysql-ha-lab-evidence
+          path: ${{ runner.temp }}/outbox-ha-lab/outbox-ha-evidence.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Verify cleanup and no credential artifacts
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -d "$RUNNER_TEMP/outbox-ha-lab" ]; then
+            stale_env=$(find "$RUNNER_TEMP/outbox-ha-lab" -name "opsmesh-outbox-ha-*.env")
+            if [ -n "$stale_env" ]; then
+              echo "credential env file still exists"
+              exit 1
+            fi
+            if docker ps -a --format '{{.Names}}' | grep -E "^opsmesh-outbox-ha-"; then
+              echo "lab container still exists"
+              exit 1
+            fi
+            if grep -E 'MYSQL_ROOT_PASSWORD|mysql-dsn|tcp\(|OPSMESH_AIOPS_LEVEE_API_TOKEN' \
+                "$RUNNER_TEMP/outbox-ha-lab/outbox-ha-evidence.json" 2>/dev/null; then
+              echo "credential material found in evidence"
+              exit 1
+            fi
+          fi

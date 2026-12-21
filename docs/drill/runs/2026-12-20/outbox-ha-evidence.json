@@ -1,0 +1,74 @@
+{
+  "schema_version": "opsmesh-outbox-mysql-ha-evidence/v1",
+  "started_at": "2026-12-20T19:20:44.138Z",
+  "environment": {
+    "mysql_image": "mysql:8.4",
+    "mysql_source": "isolated-docker-container",
+    "opsmesh_processes": 2
+  },
+  "scenarios": {
+    "live_lease_exactly_once": {
+      "idempotency_key": "proposal-c5f1e306eed3cfcf9f9e48ad-v1",
+      "hits_while_held": 1,
+      "hits_after_release": 1,
+      "observed_while_held": {
+        "status": "sending",
+        "attempt_count": 0,
+        "lease_owner_present": true,
+        "lease_epoch": 1,
+        "lease_expires_at": "2026-12-20T19:24:20.709977Z",
+        "last_error_present": false
+      },
+      "observed_final": {
+        "status": "delivered",
+        "attempt_count": 1,
+        "lease_owner_present": false,
+        "lease_epoch": 1,
+        "lease_expires_at": null,
+        "last_error_present": false
+      },
+      "checks": {
+        "lease_claimed_epoch_1": true,
+        "second_process_blocked_by_live_lease": true,
+        "lease_still_sending_while_held": true,
+        "exactly_one_delivery": true,
+        "delivered_once": true,
+        "terminal_not_replayed": true
+      },
+      "passed": true
+    },
+    "crash_lease_takeover": {
+      "idempotency_key": "proposal-9f7bb8d328d6ec3a34a00a18-v1",
+      "lease_expires_at_before_crash": "2026-12-20T19:24:26.194773Z",
+      "waited_seconds_after_crash": 122.9,
+      "hits_after_takeover": 3,
+      "observed_after_crash": {
+        "status": "sending",
+        "attempt_count": 0,
+        "lease_owner_present": true,
+        "lease_epoch": 1,
+        "lease_expires_at": "2026-12-20T19:24:26.194773Z",
+        "last_error_present": false
+      },
+      "observed_final": {
+        "status": "delivered",
+        "attempt_count": 1,
+        "lease_owner_present": false,
+        "lease_epoch": 2,
+        "lease_expires_at": null,
+        "last_error_present": false
+      },
+      "checks": {
+        "killed_worker_left_row_sending": true,
+        "lease_expired_before_takeover": true,
+        "takeover_claimed_epoch_2": true,
+        "dead_attempt_not_completed": true,
+        "takeover_delivered_once": true,
+        "terminal_not_replayed": true
+      },
+      "passed": true
+    }
+  },
+  "finished_at": "2026-12-20T19:24:53.495Z",
+  "passed": true
+}
