@@ -1,0 +1,77 @@
+# OpsMesh 生产部署 —— 服务发现后端 overlay（etcd v3 / Consul，opt-in）
+#
+# 用途：默认部署不引入任何外部注册中心（agent 默认 --discovery-backend=memory/static）。
+# 本 overlay 以 compose profile 提供可选 etcd v3 与 Consul，配合 agent 侧开关：
+#   --discovery-backend=etcd   --discovery-etcd-endpoints=<host>:${ETCD_CLIENT_PORT}
+#   --discovery-backend=consul --discovery-consul-addr=<host>:${CONSUL_HTTP_PORT}
+# 详细语义与回滚见 docs/operations.md「服务发现后端（opt-in）」与
+# docs/projects/discovery-backends-charter.md。
+#
+# 用法（profile 门控：不带 --profile discovery 时这些服务完全不会被创建，
+#       base 的 `docker compose config` 输出也不含 etcd/consul）：
+#   docker compose --env-file .env \
+#     -f docker-compose.prod.yml -f docker-compose.discovery.yml \
+#     --profile discovery up -d etcd consul
+#   # 只起一个：--profile discovery up -d etcd（或 ... up -d consul）
+#
+# 端口：仅绑 127.0.0.1（运维/Jump 机或本机 agent 访问）；默认 etcd 2379 / consul 8500，
+#   可在 .env 覆盖 ETCD_CLIENT_PORT / CONSUL_HTTP_PORT（宿主冲突时）。
+# 存储：etcd_data / consul_data 命名卷仅存注册信息，不承载业务数据；
+#   回滚到 memory/static 只需改 agent 参数重启，无需迁移。
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.15
+    container_name: opsmesh-etcd
+    profiles: ["discovery"]
+    restart: unless-stopped
+    command:
+      - --name=opsmesh-etcd
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://127.0.0.1:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://127.0.0.1:2380
+      - --initial-cluster=opsmesh-etcd=http://127.0.0.1:2380
+      - --logger=zap
+      - --log-level=warn
+    environment:
+      ETCDCTL_API: "3"
+    ports:
+      - "127.0.0.1:${ETCD_CLIENT_PORT:-2379}:2379"
+    volumes:
+      - etcd_data:/etcd-data
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  consul:
+    image: hashicorp/consul:1.20
+    container_name: opsmesh-consul
+    profiles: ["discovery"]
+    restart: unless-stopped
+    command:
+      - agent
+      - -server
+      - -ui
+      - -bootstrap-expect=1
+      - -client=0.0.0.0
+      - -bind=0.0.0.0
+      - -data-dir=/consul/data
+    ports:
+      - "127.0.0.1:${CONSUL_HTTP_PORT:-8500}:8500"
+    volumes:
+      - consul_data:/consul/data
+    healthcheck:
+      test: ["CMD", "consul", "members"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  etcd_data:
+  consul_data:

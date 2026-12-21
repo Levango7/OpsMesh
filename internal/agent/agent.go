@@ -519,7 +519,11 @@ func (a *Agent) Run() error {
 		logx.Info(context.Background(), "Task service 客户端使用存根实现（单副本/开发模式）")
 	}
 
-	// 服务发现：用 StaticDiscovery 加载多控制面地址，按 --lb-strategy 构造 balancer，
+	// 服务发现：按 --discovery-backend 构造发现后端，按 --lb-strategy 构造 balancer 注入 gRPC 客户端。
+	// 2026-12-21 修复：7c5a835d（TD-60 TaskService 客户端提交）误删了本调用，导致生产路径从未
+	// 启用服务发现 balancer（仅测试调用）——现已恢复，并扩展 etcd/consul 后端与后台 Watch 刷新。
+	a.setupDiscoveryBalancer(trimmed)
+
 	// OTel 优雅关闭：flush 残留 span 到导出器。defer 在 cli.Close() 之后注册，
 	// 故执行顺序为先 shutdownOTel（flush span）再 cli.Close（关 gRPC），确保 span 上报完成。
 	defer a.shutdownOTel()
@@ -651,43 +655,75 @@ func (a *Agent) applyRlimits() {
 	setRlimits(a)
 }
 
+// discoveryStartupListTimeout 是 agent 启动时首次 List 的超时上限（立项书 M3：
+// 发现后端挂起不得阻塞 agent 启动；超时后回退 addrs failover 继续跑）。
+const discoveryStartupListTimeout = 1 * time.Second
+
 // setupDiscoveryBalancer 服务发现：按 --discovery-backend 构造发现后端，
 // 按 --lb-strategy 构造 balancer 并注入 gRPC 客户端。
 //
 // 逻辑：
-//  1. 按 DiscoveryBackend 选择实现（memory 默认 / static / file），服务名 "opsmesh-controlplane"。
-//  2. 用 List 获取实例列表，按 cfg.LBStrategy 构造 balancer（round-robin/failover）。
+//  1. 按 DiscoveryBackend 选择实现（memory 默认 / static / file / etcd / consul），
+//     服务名 "opsmesh-controlplane"。
+//  2. 用 List（有界超时 1s）获取实例列表，按 cfg.LBStrategy 构造 balancer（round-robin/failover）。
 //  3. 通过 SetBalancer 注入 GRPCClient，invoke 后续优先走 balancer 路径。
+//  4. 动态后端（etcd/consul）：后台 Watch 持续把最新全量快照 Update 进 balancer
+//     （立项书 M3「启动刷新 + 后台刷新」）。
 //
 // 单地址时 Failover 退化为始终用该地址（不破坏现有行为）。
-// addrs 为空时不注入 balancer（回退到 addrs failover，向后兼容）。
+// memory/static 依赖静态地址列表：addrs 为空时不注入 balancer（回退 addrs failover，向后兼容）。
 func (a *Agent) setupDiscoveryBalancer(addrs []string) {
 	const serviceName = "opsmesh-controlplane"
-	if len(addrs) == 0 || a.grpc == nil {
+	if a.grpc == nil {
 		return
 	}
-	// 用逗号拼接的地址列表供各后端构造实例（memory/static 语义一致）。
+	backend := strings.ToLower(strings.TrimSpace(a.cfg.DiscoveryBackend))
+	if (backend == "" || backend == "memory" || backend == "static") && len(addrs) == 0 {
+		return
+	}
+	// 用逗号拼接的地址列表供 memory/static 后端构造实例。
 	joined := strings.Join(addrs, ",")
 	disc, err := newDiscoveryForConfig(a.cfg, serviceName, joined)
 	if err != nil {
 		// 构造失败已在 helper 内记录 WARN；不注入 balancer，回退到 addrs failover。
 		return
 	}
-	instances, err := disc.List(context.Background(), serviceName)
+	lctx, cancel := context.WithTimeout(context.Background(), discoveryStartupListTimeout)
+	instances, err := disc.List(lctx, serviceName)
+	cancel()
 	if err != nil || len(instances) == 0 {
-		// 静态实现不应出错，但防御性处理：不注入 balancer，回退到 addrs failover。
+		// 启动 List 失败/无实例：不注入 balancer，回退到 addrs failover
+		// （有界 1s，不阻塞启动；etcd/consul 之后恢复也不影响本次启动的 failover 路径）。
 		return
 	}
 	balancer := discovery.NewBalancer(a.cfg.LBStrategy, instances)
 	a.grpc.SetBalancer(balancer)
 	logx.Info(context.Background(), "服务发现已启用",
 		"backend", a.cfg.DiscoveryBackend, "instances", len(instances), "lb-strategy", a.cfg.LBStrategy)
+	// 动态后端（etcd/consul）：后台 Watch 持续刷新 balancer 实例列表。
+	if backend != "etcd" && backend != "consul" {
+		return
+	}
+	ub, ok := balancer.(discovery.UpdatableBalancer)
+	if !ok {
+		return
+	}
+	ch, werr := disc.Watch(context.Background(), serviceName)
+	if werr != nil {
+		logx.Warn(context.Background(), "服务发现 Watch 启动失败（仅使用启动快照）", "error", werr.Error())
+		return
+	}
+	go func() {
+		for snap := range ch {
+			ub.Update(snap)
+		}
+	}()
 }
 
 // newDiscoveryForConfig 按 cfg.DiscoveryBackend 构造服务发现后端（服务名统一为 serviceName）。
 // joinedAddrs 为逗号分隔的初始地址，仅 memory/static 后端使用。
-// 返回 error 表示后端不可用（未知后端 / file 路径非法），调用方应回退 addrs failover；
-// 这两种情况均在返回前记录 WARN（与 setupDiscoveryBalancer 既有日志语义一致）。
+// 返回 error 表示后端不可用（未知后端 / file 路径非法 / etcd 缺 endpoints / consul 缺地址），
+// 调用方应回退 addrs failover；这些情况均在返回前记录 WARN。
 func newDiscoveryForConfig(cfg *config.Config, serviceName, joinedAddrs string) (discovery.ServiceDiscovery, error) {
 	switch strings.ToLower(strings.TrimSpace(cfg.DiscoveryBackend)) {
 	case "", "memory":
@@ -702,11 +738,37 @@ func newDiscoveryForConfig(cfg *config.Config, serviceName, joinedAddrs string) 
 			return nil, err
 		}
 		return fd, nil
+	case "etcd":
+		ed, err := discovery.NewEtcdDiscovery(splitAndTrimList(cfg.DiscoveryEtcdEndpoints))
+		if err != nil {
+			logx.Warn(context.Background(), "服务发现 etcd 后端初始化失败，回退 addrs failover", "error", err.Error())
+			return nil, err
+		}
+		return ed, nil
+	case "consul":
+		cd, err := discovery.NewConsulDiscovery(strings.TrimSpace(cfg.DiscoveryConsulAddr), cfg.DiscoveryConsulToken)
+		if err != nil {
+			logx.Warn(context.Background(), "服务发现 consul 后端初始化失败，回退 addrs failover", "error", err.Error())
+			return nil, err
+		}
+		return cd, nil
 	default:
 		// config.Validate 已拒绝未知值；此处防御程序化构造的配置。
 		logx.Warn(context.Background(), "未知服务发现后端，回退 addrs failover", "backend", cfg.DiscoveryBackend)
 		return nil, fmt.Errorf("未知服务发现后端 %q", cfg.DiscoveryBackend)
 	}
+}
+
+// splitAndTrimList 解析逗号分隔列表（去空白与空项）。
+func splitAndTrimList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // capabilityNote 返回目标机能力矩阵提示（显式能力边界，避免“能注册但半数任务类型必挂”错觉）。

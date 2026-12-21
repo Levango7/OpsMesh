@@ -75,3 +75,32 @@ func TestConfig_DiscoveryBackendValidate(t *testing.T) {
 		t.Fatal("未知 backend 应被 Validate 拒绝")
 	}
 }
+
+// TestConfig_DiscoveryEtcdConsulValidate 验证 etcd / consul 后端：缺地址 fail-fast，给全参数通过。
+func TestConfig_DiscoveryEtcdConsulValidate(t *testing.T) {
+	// etcd：给了 endpoints 通过；缺 endpoints 拒绝。
+	c := base()
+	c.DiscoveryBackend = "etcd"
+	c.DiscoveryEtcdEndpoints = "127.0.0.1:2379,127.0.0.2:2379"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("backend=etcd + endpoints 应通过 Validate: %v", err)
+	}
+	c = base()
+	c.DiscoveryBackend = "etcd"
+	if err := c.Validate(); err == nil {
+		t.Fatal("backend=etcd 缺 --discovery-etcd-endpoints 应被拒绝")
+	}
+
+	// consul：给了 addr 通过；缺 addr 拒绝；token 可选。
+	c = base()
+	c.DiscoveryBackend = "consul"
+	c.DiscoveryConsulAddr = "127.0.0.1:8500"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("backend=consul + addr 应通过 Validate: %v", err)
+	}
+	c = base()
+	c.DiscoveryBackend = "consul"
+	if err := c.Validate(); err == nil {
+		t.Fatal("backend=consul 缺 --discovery-consul-addr 应被拒绝")
+	}
+}

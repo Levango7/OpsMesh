@@ -63,11 +63,20 @@ type Config struct {
 	// 为空时回退到 ControlAddrs / ControlAddr（向后兼容）。
 	ControlplaneEndpoints string
 	// 服务发现后端：memory（默认，进程内注册表）| static（--controlplane-endpoints 静态地址）|
-	// file（JSON 文件，--discovery-file）。非法值在 Validate 中拒绝启动。
+	// file（JSON 文件，--discovery-file）| etcd（etcd v3）| consul（Consul）。
+	// 非法值在 Validate 中拒绝启动。etcd/consul 为 opt-in 可选后端（默认仍是 memory）。
 	DiscoveryBackend string
 	// DiscoveryFile 是 file 后端的 JSON 持久化路径（--discovery-file）；
 	// --discovery-backend=file 时必填，Validate 中 fail-fast。
 	DiscoveryFile string
+	// DiscoveryEtcdEndpoints 是 etcd 后端的 endpoints（--discovery-etcd-endpoints，逗号分隔）；
+	// --discovery-backend=etcd 时必填，Validate 中 fail-fast。
+	DiscoveryEtcdEndpoints string
+	// DiscoveryConsulAddr 是 Consul 后端地址（--discovery-consul-addr，host:port）；
+	// --discovery-backend=consul 时必填，Validate 中 fail-fast。
+	DiscoveryConsulAddr string
+	// DiscoveryConsulToken 是 Consul ACL token（可选，--discovery-consul-token）。
+	DiscoveryConsulToken string
 	// 负载均衡策略：round-robin（轮询）| failover（主备切换，默认）。
 	// 单控制面地址时退化为始终用该地址（不破坏现有行为）。
 	LBStrategy      string
@@ -628,9 +637,12 @@ func Load() *Config {
 	// 优先级：--controlplane-endpoints > --control-addrs > --control-addr。
 	// 显式设置 --controlplane-endpoints 时覆盖 --control-addrs；或 env OPSMESH_CONTROLPLANE_ENDPOINTS。
 	controlplaneEndpoints := flag.String("controlplane-endpoints", "", "服务发现：多控制面地址（逗号分隔，如 cp1:9090,cp2:9090）；与 --control-addrs 同义，作为服务发现入口；优先级高于 --control-addrs；空则回退 --control-addrs/--control-addr；或 env OPSMESH_CONTROLPLANE_ENDPOINTS")
-	// 服务发现后端选择：memory（默认，进程内注册表）| static（静态地址）| file（JSON 文件）。
-	discoveryBackend := flag.String("discovery-backend", "memory", "服务发现后端: memory（默认，进程内） | static（--controlplane-endpoints 静态地址） | file（JSON 文件）；非法值启动失败；或 env OPSMESH_DISCOVERY_BACKEND")
+	// 服务发现后端选择：memory（默认，进程内注册表）| static（静态地址）| file（JSON 文件）| etcd | consul。
+	discoveryBackend := flag.String("discovery-backend", "memory", "服务发现后端: memory（默认，进程内） | static（--controlplane-endpoints 静态地址） | file（JSON 文件） | etcd（etcd v3） | consul（Consul）；非法值启动失败；或 env OPSMESH_DISCOVERY_BACKEND")
 	discoveryFile := flag.String("discovery-file", "", "服务发现 file 后端的 JSON 文件路径（--discovery-backend=file 时必填）；或 env OPSMESH_DISCOVERY_FILE")
+	discoveryEtcdEndpoints := flag.String("discovery-etcd-endpoints", "", "服务发现 etcd 后端 endpoints（逗号分隔，如 etcd1:2379,etcd2:2379；--discovery-backend=etcd 时必填）；或 env OPSMESH_DISCOVERY_ETCD_ENDPOINTS")
+	discoveryConsulAddr := flag.String("discovery-consul-addr", "", "服务发现 consul 后端地址（host:port，如 consul:8500；--discovery-backend=consul 时必填）；或 env OPSMESH_DISCOVERY_CONSUL_ADDR")
+	discoveryConsulToken := flag.String("discovery-consul-token", "", "服务发现 consul ACL token（可选）；或 env OPSMESH_DISCOVERY_CONSUL_TOKEN")
 	// 负载均衡策略：round-robin | failover（默认 failover，向后兼容现有 多控制面依次重试行为）。
 	lbStrategy := flag.String("lb-strategy", "failover", "负载均衡策略：round-robin（轮询）| failover（主备切换，默认）；单控制面地址时退化为始终用该地址；或 env OPSMESH_LB_STRATEGY")
 	segment := flag.String("segment", "default", "agent 所属网段")
@@ -926,6 +938,9 @@ func Load() *Config {
 		ControlplaneEndpoints:    val("controlplane-endpoints", *controlplaneEndpoints, "OPSMESH_CONTROLPLANE_ENDPOINTS"),
 		DiscoveryBackend:         strings.ToLower(strings.TrimSpace(val("discovery-backend", *discoveryBackend, "OPSMESH_DISCOVERY_BACKEND"))),
 		DiscoveryFile:            val("discovery-file", *discoveryFile, "OPSMESH_DISCOVERY_FILE"),
+		DiscoveryEtcdEndpoints:   val("discovery-etcd-endpoints", *discoveryEtcdEndpoints, "OPSMESH_DISCOVERY_ETCD_ENDPOINTS"),
+		DiscoveryConsulAddr:      val("discovery-consul-addr", *discoveryConsulAddr, "OPSMESH_DISCOVERY_CONSUL_ADDR"),
+		DiscoveryConsulToken:     val("discovery-consul-token", *discoveryConsulToken, "OPSMESH_DISCOVERY_CONSUL_TOKEN"),
 		LBStrategy:               val("lb-strategy", *lbStrategy, "OPSMESH_LB_STRATEGY"),
 		Segment:                  val("segment", *segment, "OPSMESH_SEGMENT"),
 		HTTPPort:                 valInt("http-port", *httpPort, "OPSMESH_HTTP_PORT"),
@@ -1535,14 +1550,20 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("生产模式（--production=true）必须配置 --encryption-key（或 OPSMESH_ENCRYPTION_KEY）：kubeconfig 明文存储不满足等保三级要求；建议 openssl rand 32 | base64 生成 32 字节 AES-256 密钥")
 	}
 	// 服务发现后端校验：未知值启动即失败（不静默回退到 memory）；
-	// file 后端必须提供 --discovery-file。
+	// file / etcd / consul 后端必须提供必需参数（缺地址启动失败，不静默回退）。
 	switch c.DiscoveryBackend {
-	case "", "memory", "static", "file":
+	case "", "memory", "static", "file", "etcd", "consul":
 	default:
-		return fmt.Errorf("非法 --discovery-backend=%q（应为 memory | static | file）", c.DiscoveryBackend)
+		return fmt.Errorf("非法 --discovery-backend=%q（应为 memory | static | file | etcd | consul）", c.DiscoveryBackend)
 	}
 	if c.DiscoveryBackend == "file" && strings.TrimSpace(c.DiscoveryFile) == "" {
 		return fmt.Errorf("--discovery-backend=file 但 --discovery-file 为空（需要 JSON 文件路径）")
+	}
+	if c.DiscoveryBackend == "etcd" && strings.TrimSpace(c.DiscoveryEtcdEndpoints) == "" {
+		return fmt.Errorf("--discovery-backend=etcd 但 --discovery-etcd-endpoints 为空（需要 etcd 地址，逗号分隔，如 localhost:2379）")
+	}
+	if c.DiscoveryBackend == "consul" && strings.TrimSpace(c.DiscoveryConsulAddr) == "" {
+		return fmt.Errorf("--discovery-backend=consul 但 --discovery-consul-addr 为空（需要 Consul HTTP 地址，host:port，如 localhost:8500）")
 	}
 	// 日志检索后端校验：非法值或缺失必要 endpoint 直接 fail-fast。
 	switch c.LogBackend {

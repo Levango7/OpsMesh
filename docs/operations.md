@@ -342,8 +342,27 @@ OpsMesh 采用「flag 优先、环境变量兜底」的统一配置模型（`int
 | `--control-addrs` | `OPSMESH_CONTROL_ADDRS` | 空 | 多控制面地址（逗号分隔，HA failover） |
 | `--controlplane-endpoints` | `OPSMESH_CONTROLPLANE_ENDPOINTS` | 空 | 服务发现入口（与 `--control-addrs` 同义，优先级更高） |
 | `--lb-strategy` | `OPSMESH_LB_STRATEGY` | failover | 负载均衡策略：round-robin \| failover |
+| `--discovery-backend` | `OPSMESH_DISCOVERY_BACKEND` | memory | 服务发现后端：memory \| static \| file \| etcd \| consul（etcd/consul 为 opt-in 可选后端，缺地址启动失败；非法值启动即拒） |
+| `--discovery-file` | `OPSMESH_DISCOVERY_FILE` | 空 | file 后端 JSON 文件路径（`--discovery-backend=file` 必填） |
+| `--discovery-etcd-endpoints` | `OPSMESH_DISCOVERY_ETCD_ENDPOINTS` | 空 | etcd v3 后端 endpoints（逗号分隔，如 `etcd:2379,etcd2:2379`；`--discovery-backend=etcd` 必填） |
+| `--discovery-consul-addr` | `OPSMESH_DISCOVERY_CONSUL_ADDR` | 空 | Consul 后端地址（`host:port`，如 `consul:8500`；`--discovery-backend=consul` 必填） |
+| `--discovery-consul-token` | `OPSMESH_DISCOVERY_CONSUL_TOKEN` | 空 | Consul ACL token（可选） |
 | `--segment` | `OPSMESH_SEGMENT` | default | agent 所属网段（分桶键） |
 | `--trust-proxy` | `OPSMESH_TRUST_PROXY` | false | 信任反向代理（取 X-Forwarded-For 首段为 clientIP） |
+
+**服务发现后端（opt-in，2026-12-21 补齐）**：`memory`（默认）/ `static`（`--controlplane-endpoints`）/
+`file`（JSON 文件）之外，新增 `etcd`（etcd v3：lease TTL 15s + KeepAlive）与 `consul`
+（TTL check 15s + 后台续约）。两者均为可选后端，**默认部署不引入任何外部依赖**：
+
+- 启用示例（agent 侧）：`--discovery-backend=etcd --discovery-etcd-endpoints=127.0.0.1:2379`
+  或 `--discovery-backend=consul --discovery-consul-addr=127.0.0.1:8500`；
+  本地联调可用可选 compose profile：`deploy/docker/docker-compose.discovery.yml`（需 `--profile discovery`）。
+- 韧性语义：`List` 有界超时（1s）并在 RPC 失败时回退 last-known-good 快照；`Watch` 断线按
+  指数退避+抖动（1s→30s）重连并在恢复后推全量快照；后端不可用不阻塞 agent 启动
+  （启动 List 超时即回退 static addrs failover）。
+- 空列表是合法结果（全部实例主动下线即清空），只有 RPC 失败/超时才会用 LKG 兜底。
+- 切换/回滚：改 `--discovery-backend` 并重启 agent 即可；etcd/Consul 中的数据仅为注册信息，
+  不承载业务数据，回滚无需迁移。
 
 ### 2.4 持久化与存储
 

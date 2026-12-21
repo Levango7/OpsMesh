@@ -288,6 +288,45 @@ func TestSetupDiscoveryBalancer_FallbackNoPanic(t *testing.T) {
 	}
 }
 
+// TestNewDiscoveryForConfig_EtcdConsul 验证 etcd / consul 后端构造与缺参回退。
+func TestNewDiscoveryForConfig_EtcdConsul(t *testing.T) {
+	t.Run("etcd-ok", func(t *testing.T) {
+		disc, err := newDiscoveryForConfig(
+			&config.Config{DiscoveryBackend: "etcd", DiscoveryEtcdEndpoints: "127.0.0.1:2379, 127.0.0.2:2379"},
+			testDiscoveryService, "")
+		if err != nil {
+			t.Fatalf("etcd 构造失败: %v", err)
+		}
+		if _, ok := disc.(*discovery.EtcdDiscovery); !ok {
+			t.Fatalf("期望 *EtcdDiscovery，得到 %T", disc)
+		}
+		if c, ok := disc.(interface{ Close() error }); ok {
+			_ = c.Close()
+		}
+	})
+	t.Run("etcd-missing-endpoints", func(t *testing.T) {
+		if _, err := newDiscoveryForConfig(&config.Config{DiscoveryBackend: "etcd"}, testDiscoveryService, ""); err == nil {
+			t.Fatal("etcd 缺 endpoints 应返回错误（调用方回退 addrs failover）")
+		}
+	})
+	t.Run("consul-ok", func(t *testing.T) {
+		disc, err := newDiscoveryForConfig(
+			&config.Config{DiscoveryBackend: "consul", DiscoveryConsulAddr: "127.0.0.1:8500"},
+			testDiscoveryService, "")
+		if err != nil {
+			t.Fatalf("consul 构造失败: %v", err)
+		}
+		if _, ok := disc.(*discovery.ConsulDiscovery); !ok {
+			t.Fatalf("期望 *ConsulDiscovery，得到 %T", disc)
+		}
+	})
+	t.Run("consul-missing-addr", func(t *testing.T) {
+		if _, err := newDiscoveryForConfig(&config.Config{DiscoveryBackend: "consul"}, testDiscoveryService, ""); err == nil {
+			t.Fatal("consul 缺地址应返回错误（调用方回退 addrs failover）")
+		}
+	})
+}
+
 // TestClampExitCode 验证退出码收敛到 int32 值域（含 Windows DWORD 2^32+5）。
 func TestClampExitCode(t *testing.T) {
 	cases := []struct {

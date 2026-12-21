@@ -207,8 +207,8 @@ go test ./internal/config/... -count=1
 
 ## 10. 状态与决策记录
 
-**当前状态：待批准**
-**负责人：待定**
+**当前状态：已批准并实施（2026-12-21，owner 委托 lead 代决；见文末进展记录）**
+**负责人：kilo**
 
 | 日期 | 决策 / 事件 | 出处 |
 |---|---|---|
@@ -219,6 +219,46 @@ go test ./internal/config/... -count=1
 
 > 本项不改变 ADR-4 的结论：etcd / Consul 是 opt-in 的可选后端，默认仍是 InMemory；
 > 若未来要让动态发现成为生产默认，需要追加新 ADR，而不是在本立项书里悄悄改默认。
+
+### §7 owner 决策落定（2026-12-21，owner 委托 lead 代决）
+
+| 决策项 | 结论 |
+|---|---|
+| 1. 新增两个客户端 SDK | **批准**：`go.etcd.io/etcd/client/v3 v3.5.37`、`github.com/hashicorp/consul/api v1.35.1`（`go.mod`/`go.sum` 已纳入；`docs/third-party-licenses.md` 已按门禁重生成） |
+| 2. 支持矩阵 | **实验性可选（opt-in）**：不进默认部署、不是默认后端；不承诺生产 SLA |
+| 3. 故障策略 | **last-known-good**（保任务面不发散）：List RPC 失败/超时回退 LKG；「空列表」按合法结果立即生效（N=1）——否则「注销最后一个实例」永远不生效且与 conformance 冲突；连接失败/超时才是故障信号 |
+| 4. TTL / 健康参数 | etcd lease TTL 15s + KeepAlive；Consul TTL check 15s + 每 TTL/3 续约；List 超时 1s；Watch 退避 1s→30s（±20% 抖动） |
+| 5. 默认值兼容 | 默认仍 `memory`；`--discovery-backend` 未给时行为不变（显式 `--controlplane-endpoints` 仍由 memory 播种） |
+| 6. 可选部署单元 | **接受**，仅以 opt-in compose profile 形式（`deploy/docker/docker-compose.discovery.yml`，`--profile discovery` 才创建） |
+
+### 进展记录（2026-12-21，M1–M4 落地）
+
+- **M1 etcd v3 后端**：`internal/discovery/etcd.go`（`EtcdDiscovery`，实现 `ServiceDiscovery` 五方法）。
+  key=`/opsmesh/services/<name>/<addr>:<port>`，value=JSON 记录；每个实例一个 lease（默认 TTL 15s）
+  + `KeepAlive` 保活，重复注册按 (Name,Addr,Port) 幂等 upsert 并换新租约；`Deregister`/`MarkHealthy`
+  不存在返回 `ErrNotRegistered`。开关：`--discovery-backend=etcd` + `--discovery-etcd-endpoints`
+  （env `OPSMESH_DISCOVERY_ETCD_ENDPOINTS`，缺地址 Validate fail-fast）。
+- **M2 Consul 后端**：`internal/discovery/consul.go`（`ConsulDiscovery`）。`Agent().ServiceRegister` +
+  TTL check（默认 15s，后台每 TTL/3 续约）；`List` 用 `Health().Service(..., passingOnly=true)`；
+  `MarkHealthy(false)`=`UpdateTTL(critical)`；`Watch` 用 Consul blocking query（`WaitIndex`，处理
+  索引倒退）。开关：`--discovery-backend=consul` + `--discovery-consul-addr`（+ 可选 `--discovery-consul-token`）。
+- **M3 重连/健康语义 + agent 接线**：`internal/discovery/resilience.go` 提供 `lkgCache`（LKG 缓存；
+  深拷贝；空快照照常覆盖）、`backoffWithJitter`（1s→30s ±20%）、`sleepCtx`、`pushSnapshot`。
+  两个后端 `List` 默认 1s 超时失败回退 LKG（`ListFallbackCount()` 可观测）；`Watch` 断线退避重连并
+  重连后推全量快照（`ReconnectCount()` 可观测）。agent 侧：`setupDiscoveryBalancer` 增加
+  etcd/consul 分支（不再要求静态 addrs）；启动 List 有界 1s 超时；etcd/consul 后台 `Watch` 持续
+  `UpdatableBalancer.Update` 刷新；**顺带修复回归**：commit `7c5a835d` 误删了 `Run()` 里
+  `a.setupDiscoveryBalancer(trimmed)` 调用（仅测试调用，生产路径从未启用 balancer），已恢复并加注。
+- **M4 文档 + compose profile**：`docs/operations.md` 参数表新增 5 个 flag/env 并补「服务发现后端（opt-in）」
+  节；`deploy/docker/docker-compose.discovery.yml`（etcd `quay.io/coreos/etcd:v3.5.15` + consul
+  `hashicorp/consul:1.20`，`profiles: ["discovery"]` 门控；base `docker compose config` 不含二者）。
+- **共享契约测试**：`internal/discovery/conformance_test.go`（`TestServiceDiscoveryConformance`）对
+  inmemory/file 常跑；etcd/consul 由 `OPSMESH_TEST_ETCD_ENDPOINTS` / `OPSMESH_TEST_CONSUL_ADDR`
+  开启，未设置时显式 `t.Skip` 并打印原因。**实测证据**：真实 etcd 3.5.15 与 Consul 1.20（Docker
+  容器）上 5/5 子用例全过（Register 幂等/健康过滤/注销与空列表/List 稳定排序/Watch 快照与取消）。
+  `static` 不入套件（周期推送的模拟 Watch 语义不同构，见 conformance_test.go 头注）。
+- **未纳入本批**：真实多副本 etcd 集群/Consul ACL token 与 TLS 的端到端验证（需外部环境，属验收项）；
+  etcd/Consul 作为**生产默认**后端的决策（按 §10 需另行 ADR）。
 
 ---
 
