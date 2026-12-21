@@ -911,6 +911,7 @@ jobs:
       sbom_prefix: controlplane
       job_label: image job
       gitops: true
+      promote_tags: false   # 由 promote-images 在 binary + agent 都成功后整体提权
     secrets: inherit
 
   # E4/：agent 镜像构建/推送 —— 与 image job 对称（同一套仓库解析与回落策略，见 image job 顶部注释），
@@ -932,7 +933,95 @@ jobs:
       sbom_prefix: agent
       job_label: image-agent job
       gitops: false
+      promote_tags: false   # 由 promote-images 在 binary + agent 都成功后整体提权
     secrets: inherit
+
+  # 镜像标签是舰队级发布结果，不是单镜像 job 的副产品。needs 未满足时本 job
+  # 不启动：一个镜像失败/取消，不会把另一枚已推的镜像改成 latest 或版本标签。
+  promote-images:
+    needs: [image, image-agent]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      REGISTRY: ${{ secrets.REGISTRY }}
+      REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+      REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+    steps:
+      - name: 解析镜像仓库（与 _publish-image 同规则）
+        id: resolve
+        run: |
+          set -euo pipefail
+          if [ -n "${REGISTRY:-}" ] && [ -n "${REGISTRY_USER:-}" ] && [ -n "${REGISTRY_TOKEN:-}" ]; then
+            {
+              echo "mode=private"
+              echo "registry=${REGISTRY}"
+              echo "username=${REGISTRY_USER}"
+              echo "base=${REGISTRY}"
+            } >> "$GITHUB_OUTPUT"
+          else
+            GHCR_OWNER="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+            {
+              echo "mode=ghcr"
+              echo "registry=ghcr.io"
+              echo "username=${GITHUB_ACTOR}"
+              echo "base=ghcr.io/${GHCR_OWNER}"
+            } >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # was: @v4
+      - name: 登录镜像仓库
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # was: @v4
+        with:
+          registry: ${{ steps.resolve.outputs.registry }}
+          username: ${{ steps.resolve.outputs.username }}
+          # 私有路径用 REGISTRY_TOKEN；GHCR 路径用内置 GITHUB_TOKEN（三者齐备才走私有）。
+          password: ${{ steps.resolve.outputs.mode == 'private' && secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+      - name: 两枚镜像源均存在后整体推进标签，并逐个核对 digest
+        env:
+          BASE: ${{ steps.resolve.outputs.base }}
+        run: |
+          set -euo pipefail
+          targets=()
+          if [ "${GITHUB_REF:-}" = "refs/heads/main" ]; then
+            targets=(latest)
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            targets=("${GITHUB_REF_NAME#v}" latest)
+          else
+            echo "非默认分支或版本 tag，本次只保留不可变 :${GITHUB_SHA}"
+            exit 0
+          fi
+          leaves=(opsmesh-binary opsmesh-agent)
+          declare -A SRC_DIGEST
+          for leaf in "${leaves[@]}"; do
+            ref="${BASE}/${leaf}:${GITHUB_SHA}"
+            got=""
+            for i in 1 2 3 4 5; do
+              if got="$(docker buildx imagetools inspect --raw "$ref" | sha256sum | awk '{print "sha256:"$1}')" && [ -n "$got" ]; then break; fi
+              if [ "$i" = 5 ]; then echo "::error::读不到源镜像 ${ref}，不推进任何标签"; exit 1; fi
+              sleep $((i * 10))
+            done
+            SRC_DIGEST[$leaf]="$got"
+          done
+          for t in "${targets[@]}"; do
+            for leaf in "${leaves[@]}"; do
+              ref="${BASE}/${leaf}:${t}"
+              docker buildx imagetools create -t "$ref" "${BASE}/${leaf}:${GITHUB_SHA}"
+              got=""
+              for i in 1 2 3 4 5; do
+                if got="$(docker buildx imagetools inspect --raw "$ref" | sha256sum | awk '{print "sha256:"$1}')" && [ -n "$got" ]; then break; fi
+                if [ "$i" = 5 ]; then echo "::error::提权后读不到 ${ref}"; exit 1; fi
+                sleep $((i * 10))
+              done
+              if [ "$got" != "${SRC_DIGEST[$leaf]}" ]; then
+                echo "::error::digest 不一致：${ref}=${got} 源=${SRC_DIGEST[$leaf]}"; exit 1
+              fi
+              echo "已提权并核对 digest: ${ref}"
+            done
+          done
 
 
   # Release：推送 v* tag 时触发 goreleaser 跨平台发布（linux/amd64+arm64）。

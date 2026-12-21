@@ -1720,6 +1720,36 @@ if len(sys.argv) >= 4:
         errs.append(f"无法解析 ci.yml / .goreleaser.yml（单一所有者判据失去比较对象）：{e}")
     if (gr_doc.get("release") or {}).get("mode") != "keep-existing":
         errs.append(".goreleaser.yml 的 release.mode 不是 keep-existing ⇒ goreleaser 可能改写/覆盖 github-release 经校验的 Release 正文")
+    # ci.yml 的两个核心镜像走 reusable _publish-image.yml；它默认不自动提权（promote_tags=false）。
+    # 因此必须同时满足：两个调用方显式保持 false，由专门的 promote-images 在两条构建腿都成功
+    # 之后统一改标。2026-12-21 实测：只保留 _publish-image 的 promote_tags 门、漏掉 ci.yml 的
+    # promote-images job 时，两个主镜像在 main 与 tag 上都不会再推进 :latest/:<版本>，
+    # 而原 §17 只看 release.yml，常规 CI 全绿看不见——这就是这道断言要挡的形状。
+    ci_jobs = ci_doc.get("jobs") or {}
+    for role in ("image", "image-agent"):
+        role_job = ci_jobs.get(role) or {}
+        if ((role_job.get("with") or {}).get("promote_tags")) is not False:
+            errs.append(f"ci.yml {role} 未显式 promote_tags: false ⇒ 单镜像成功即可改标，另一枚失败会留下半套 latest/版本 tag")
+    promote_images = ci_jobs.get("promote-images")
+    if promote_images is None:
+        errs.append("ci.yml 缺少 promote-images job ⇒ _publish-image 的 promote_tags 默认 false 使两个主镜像的 :latest/:<版本> 永不推进")
+    else:
+        pi_needs = promote_images.get("needs")
+        pi_needs = [pi_needs] if isinstance(pi_needs, str) else list(pi_needs or [])
+        if "image" not in pi_needs or "image-agent" not in pi_needs:
+            errs.append(f"ci.yml promote-images 的 needs 不含 image 与 image-agent（当前={pi_needs}）⇒ 单镜像成功也能改标")
+        pi_if = str(promote_images.get("if") or "")
+        if "github.event_name == 'push'" not in pi_if:
+            errs.append("ci.yml promote-images 未限定 github.event_name == 'push' ⇒ PR/分支上可能改 latest")
+        pi_steps = promote_images.get("steps") or []
+        pi_uses = {str(st.get("uses") or "").split("@")[0] for st in pi_steps}
+        if "docker/login-action" not in pi_uses or "docker/setup-buildx-action" not in pi_uses:
+            errs.append("ci.yml promote-images 缺少 registry 登录或 Buildx ⇒ 私有仓库/首次运行可能读不到源镜像")
+        pi_run = "\n".join(str(st.get("run") or "") for st in pi_steps)
+        if "imagetools create" not in pi_run or "sha256sum" not in pi_run:
+            errs.append("ci.yml promote-images 未同时做 imagetools create 与 digest 校验 ⇒ 提权后的 tag 可能不是被扫描过的那份")
+        if "opsmesh-binary" not in pi_run or "opsmesh-agent" not in pi_run:
+            errs.append("ci.yml promote-images 的 run 未同时包含 opsmesh-binary 与 opsmesh-agent ⇒ 只提了半边镜像")
     rel_steps = (((ci_doc.get("jobs") or {}).get("release") or {}).get("steps") or [])
     wait_idx = gore_idx = None
     for i, st in enumerate(rel_steps):
