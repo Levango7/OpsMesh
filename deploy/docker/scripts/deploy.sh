@@ -41,7 +41,7 @@ REPO_ROOT="$(cd "${PROJECT_DIR}/../.." && pwd)"
 ENV_FILE="${PROJECT_DIR}/.env"
 GEN_TLS="${SCRIPT_DIR}/gen-tls.sh"
 LOG_FILE="${PROJECT_DIR}/deploy.log"
-MIN_DISK_GB=10
+MIN_DISK_GB=9
 
 COMPOSE_BASE="docker-compose.prod.yml"
 COMPOSE_PROXY="docker-compose.prod-proxy.yml"

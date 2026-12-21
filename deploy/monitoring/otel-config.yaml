@@ -71,8 +71,12 @@ exporters:
   # logging exporter，span 落日志后即丢，仓库内没有查询后端；
   # 启用后 Jaeger UI（compose 的 jaeger 服务，宿主 127.0.0.1:16686）
   # 提供按服务/操作/标签检索的调用链图）。
-  jaeger:
-    endpoint: "jaeger:14250"
+  # ⚠️ 不可用 `jaeger` exporter：otelcol-contrib 0.110.0 已移除该类型
+  # （unknown type: "jaeger"，实测 crash-loop）——Jaeger 1.35+ 原生支持
+  # OTLP 接入（all-in-one 容器内 4317/4318），用 otlp exporter 直推即可，
+  # 不再需要老的 14250 Jaeger gRPC 协议。
+  otlp/jaeger:
+    endpoint: "jaeger:4317"
     tls:
       insecure: true
 
@@ -101,7 +105,7 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, tail_sampling, batch, resource]
-      exporters: [jaeger, logging]
+      exporters: [otlp/jaeger, logging]
 
 extensions:
   health_check:
