@@ -78,6 +78,7 @@ type SQLStore struct {
 	isLeader   bool       // 本实例当前是否自认为 leader
 	leaseUntil time.Time  // 当前租约过期时间（UTC）
 	secret     string     // B1 install token 的 HMAC 签名密钥（WithSecret 注入；空则构造时随机）
+	secretKey  []byte     // secretcrypto 加密密钥（32 字节 AES-256）；空则不加密，存引用
 
 	// 设备实时监控指标缓存：deviceID -> 环形缓冲（保留最近 N 条历史）。
 	// 高频时序数据落库应由 Prometheus/InfluxDB 承担，控制面仅缓存最近 2h 历史供 API 查询，
@@ -115,6 +116,17 @@ func (s *SQLStore) Dialect() Dialect { return s.dialect }
 
 func (s *SQLStore) WithBus(b events.Bus) *SQLStore {
 	s.bus = b
+	return s
+}
+
+// WithSecretKey 设置 secretcrypto 加密密钥（32 字节 AES-256）。
+// 空则不加密（仅存引用），设置后 SetSecret/RotateSecret 会自动加密非引用值，
+// GetSecret 自动解密 enc:v1: 前缀的密文。
+func (s *SQLStore) WithSecretKey(key []byte) *SQLStore {
+	if len(key) != 0 && len(key) != 32 {
+		panic(fmt.Sprintf("secretKey 必须为 32 字节（AES-256），当前 %d 字节", len(key)))
+	}
+	s.secretKey = key
 	return s
 }
 

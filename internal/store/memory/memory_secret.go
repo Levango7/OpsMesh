@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/internal/secrets"
 	"github.com/Levango7/OpsMesh/internal/store/model"
+	"github.com/Levango7/OpsMesh/pkg/secretcrypto"
 )
 
 // memory_secret.go MemoryStore 对 SecretStore 接口的实现。
@@ -47,6 +49,7 @@ func cloneSecretMeta(meta *SecretMeta) *SecretMeta {
 
 // GetSecret 按 (tenantID, key) 返回当前版本密钥明文项；不存在返回 (nil, false)。
 // 返回内部数据的深拷贝副本，外部修改不影响内部状态。
+// 若存储值为 enc:v1: 前缀密文，自动解密返回明文。
 func (m *MemoryStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -54,7 +57,17 @@ func (m *MemoryStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 	if !ok {
 		return nil, false
 	}
-	return cloneSecretItem(item), true
+	// 解密：enc:v1: 前缀为密文，其余（引用/明文）原样返回。
+	value := item.Value
+	if secretcrypto.HasPrefix(item.Value) {
+		plain, _, err := secretcrypto.Decrypt(m.secretKey, item.Value)
+		if err != nil {
+			logx.Error(context.Background(), "memory: GetSecret 解密失败", err, "tenantID", tenantID, "key", key)
+			return nil, false
+		}
+		value = plain
+	}
+	return &SecretItem{Key: item.Key, Value: value, KeyType: item.KeyType}, true
 }
 
 // SetSecret 写入/轮换密钥（按 key 幂等）。已存在则 Version+1；不存在则 Version=1。
@@ -70,10 +83,20 @@ func (m *MemoryStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 	if item.KeyType == "" {
 		item.KeyType = "passphrase"
 	}
-	// TD-88：secrets 表只存 ${provider:key} 引用（明文拒绝；契约见 model.RequireSecretReference）。
+	// TD-88：secrets 表接受 ${provider:key} 引用或 enc:v1: 加密密文（明文拒绝；契约见 model.RequireSecretReference）。
 	if err := model.RequireSecretReference(item.Value); err != nil {
-		logx.Warn(context.Background(), "store: SetSecret 拒绝非引用值", "tenantID", tenantID, "key", item.Key, "err", err)
+		logx.Warn(context.Background(), "store: SetSecret 拒绝非引用/非加密值", "tenantID", tenantID, "key", item.Key, "err", err)
 		return nil
+	}
+	// 加密：引用原样存储；已加密(enc:v1:)原样存储；明文加密存储。
+	valueToStore := item.Value
+	if !secrets.IsReference(item.Value) && !secretcrypto.HasPrefix(item.Value) {
+		encrypted, err := secretcrypto.Encrypt(m.secretKey, item.Value)
+		if err != nil {
+			logx.Error(context.Background(), "memory: SetSecret 加密失败", err, "tenantID", tenantID, "key", item.Key)
+			return nil
+		}
+		valueToStore = encrypted
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -84,8 +107,8 @@ func (m *MemoryStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 		oldMeta.Version++
 		oldMeta.KeyType = item.KeyType
 		oldMeta.UpdatedAt = now
-		// 更新明文值（入 map 前拷贝，隔离外部修改）。
-		m.secrets[sk] = cloneSecretItem(item)
+		// 更新加密后的值（入 map 前拷贝，隔离外部修改对内部状态的影响）。
+		m.secrets[sk] = &SecretItem{Key: item.Key, Value: valueToStore, KeyType: item.KeyType}
 		// 追加新版本元信息到历史（深拷贝）。
 		metaCopy := *oldMeta
 		m.secretVersions[sk] = append(m.secretVersions[sk], &metaCopy)
@@ -100,7 +123,7 @@ func (m *MemoryStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	m.secrets[sk] = cloneSecretItem(item)
+	m.secrets[sk] = &SecretItem{Key: item.Key, Value: valueToStore, KeyType: item.KeyType}
 	m.secretMetas[sk] = meta
 	metaCopy := *meta
 	m.secretVersions[sk] = append(m.secretVersions[sk], &metaCopy)

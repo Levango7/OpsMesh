@@ -6,9 +6,11 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Levango7/OpsMesh/internal/secrets"
 	"github.com/Levango7/OpsMesh/internal/store/model"
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
+	"github.com/Levango7/OpsMesh/pkg/secretcrypto"
 )
 
 // sql_secret.go 实现 SQLStore 的 SecretStore 子接口（P0.3 密钥管理，生产就绪）。
@@ -48,7 +50,8 @@ func scanSecretAccessLog(row rowScanner) *SecretAccessLog {
 }
 
 // GetSecret 按 (tenantID, key) 返回当前版本密钥明文项。
-// 通过 MAX(version) 子查询定位当前版本；不存在返回 (nil, false).
+// 通过 MAX(version) 子查询定位当前版本；不存在返回 (nil, false)。
+// 若存储值为 enc:v1: 前缀密文，自动解密返回明文。
 func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 	var value, keyType string
 	err := s.db.QueryRowContext(context.Background(),
@@ -66,6 +69,15 @@ func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 		storefail.Record("[store] GetSecret 读取失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, false
 	}
+	// 解密：enc:v1: 前缀为密文，其余（引用/明文）原样返回。
+	if secretcrypto.HasPrefix(value) {
+		plain, _, err := secretcrypto.Decrypt(s.secretKey, value)
+		if err != nil {
+			storefail.Record("[store] GetSecret 解密失败 (tenant=%s key=%s): %v", tenantID, key, err)
+			return nil, false
+		}
+		value = plain
+	}
 	return &SecretItem{Key: key, Value: value, KeyType: keyType}, true
 }
 
@@ -81,10 +93,20 @@ func (s *SQLStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 	if item.KeyType == "" {
 		item.KeyType = "passphrase"
 	}
-	// TD-88：secrets 表只存 ${provider:key} 引用（明文拒绝；契约见 model.RequireSecretReference）。
+	// TD-88：secrets 表接受 ${provider:key} 引用或 enc:v1: 加密密文（明文拒绝；契约见 model.RequireSecretReference）。
 	if err := model.RequireSecretReference(item.Value); err != nil {
-		storefail.Record("[store] SetSecret 拒绝非引用值 (tenant=%s key=%s): %v", tenantID, item.Key, err)
+		storefail.Record("[store] SetSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, item.Key, err)
 		return nil
+	}
+	// 加密：引用原样存储；已加密(enc:v1:)原样存储；明文加密存储。
+	valueToStore := item.Value
+	if !secrets.IsReference(item.Value) && !secretcrypto.HasPrefix(item.Value) {
+		encrypted, err := secretcrypto.Encrypt(s.secretKey, item.Value)
+		if err != nil {
+			storefail.Record("[store] SetSecret 加密失败 (tenant=%s key=%s): %v", tenantID, item.Key, err)
+			return nil
+		}
+		valueToStore = encrypted
 	}
 	// 查当前最大版本号（无历史则 0，新版本 = max+1）。
 	// MAX(version) 在无任何行时返回一行 NULL（而非 ErrNoRows），须用 NullInt64 承接；
@@ -102,7 +124,7 @@ func (s *SQLStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 	if _, err := s.db.ExecContext(context.Background(),
 		`INSERT INTO secrets (tenant_id, key_name, version, value, key_type, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		tenantID, item.Key, newVersion, item.Value, item.KeyType, now, now); err != nil {
+		tenantID, item.Key, newVersion, valueToStore, item.KeyType, now, now); err != nil {
 		storefail.Record("[store] SetSecret 插入失败 (tenant=%s key=%s version=%d): %v", tenantID, item.Key, newVersion, err)
 		return nil
 	}
@@ -173,10 +195,20 @@ func (s *SQLStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy stri
 			keyType = "passphrase"
 		}
 	}
-	// TD-88：只存引用，拒绝明文。
+	// TD-88：接受 ${provider:key} 引用或 enc:v1: 加密密文（明文拒绝；契约见 model.RequireSecretReference）。
 	if err := model.RequireSecretReference(newValue); err != nil {
-		storefail.Record("[store] RotateSecret 拒绝非引用值 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.Record("[store] RotateSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
+	}
+	// 加密：引用原样存储；已加密(enc:v1:)原样存储；明文加密存储。
+	valueToStore := newValue
+	if !secrets.IsReference(newValue) && !secretcrypto.HasPrefix(newValue) {
+		encrypted, err := secretcrypto.Encrypt(s.secretKey, newValue)
+		if err != nil {
+			storefail.Record("[store] RotateSecret 加密失败 (tenant=%s key=%s): %v", tenantID, key, err)
+			return nil, err
+		}
+		valueToStore = encrypted
 	}
 	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
@@ -197,7 +229,7 @@ func (s *SQLStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy stri
 	if _, err := tx.ExecContext(context.Background(),
 		`INSERT INTO secrets (tenant_id, key_name, version, value, key_type, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		tenantID, key, newVersion, newValue, keyType, now, now); err != nil {
+		tenantID, key, newVersion, valueToStore, keyType, now, now); err != nil {
 		storefail.Record("[store] RotateSecret 插入新版本失败 (tenant=%s key=%s version=%d): %v", tenantID, key, newVersion, err)
 		return nil, err
 	}
