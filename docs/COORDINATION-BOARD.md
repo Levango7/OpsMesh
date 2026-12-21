@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  internal/store/memory/memory_secret.go,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  internal/discovery/,internal/config/config.go,internal/config/config_discovery_test.go,internal/agent/agent.go,internal/agent/discovery_test.go,go.mod,go.sum,docs/third-party-licenses.md,docs/operations.md,docs/projects/discovery-backends-charter.md,deploy/docker/docker-compose.discovery.yml,docs/CLAIMS.md <- kilo  (ttl=12h by kilo)
 
 TASKS:
   (无)
