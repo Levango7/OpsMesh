@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestExtractTenant_AuthenticatedIdentity(t *testing.T) {
 		{"verified service with other header", service, "tenant-b", "", ErrTenantConflict.Error()},
 		{"verified user-only tenant", userOnly, "", "tenant-a", ""},
 		{"verified user-only tenant with other header", userOnly, "tenant-b", "", ErrTenantConflict.Error()},
-		{"wrong signature with header", service[:len(service)-1] + "x", "tenant-a", "", ErrUnauthenticated.Error()},
+		{"wrong signature with header", corruptSignature(service), "tenant-a", "", ErrUnauthenticated.Error()},
 		{"malformed bearer with header", "not-a-jwt", "tenant-a", "", ErrUnauthenticated.Error()},
 		{"missing tenant with matching header", withoutTenantToken(t, secret, "svc-1"), "tenant-a", "", ErrTenantNotFound.Error()},
 		{"missing tenant without header", withoutTenantToken(t, secret, "svc-1"), "", "", ErrTenantNotFound.Error()},
@@ -161,6 +162,25 @@ func matchesTenantErr(err error, want string) bool {
 		return errors.Is(err, ErrTenantConflict)
 	}
 	return errors.Is(err, ErrUnauthenticated)
+}
+
+// corruptSignature flips the first character of the JWT signature segment. The
+// leading base64url quantum is fully significant, so the decoded HMAC tag always
+// changes and the token is always rejected. Rewriting the LAST character (or a
+// fixed literal) is unreliable: base64url pads the final quantum with
+// insignificant bits, and an overwrite can leave the decoded signature byte-for-
+// byte identical — which made this assertion flaky (~2–6% of runs).
+func corruptSignature(token string) string {
+	dot := strings.LastIndexByte(token, '.')
+	if dot < 0 || dot+1 >= len(token) {
+		return token
+	}
+	at := dot + 1
+	replacement := byte('A')
+	if token[at] == 'A' {
+		replacement = 'B'
+	}
+	return token[:at] + string(replacement) + token[at+1:]
 }
 
 func withoutTenantToken(t *testing.T, secret, serviceID string) string {
