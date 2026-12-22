@@ -509,6 +509,12 @@ OpsMesh 采用「flag 优先、环境变量兜底」的统一配置模型（`int
 | `--quota-max-tasks` | `OPSMESH_QUOTA_MAX_TASKS` | 0 | 默认最大任务数 |
 | `--quota-max-alerts` | `OPSMESH_QUOTA_MAX_ALERTS` | 0 | 默认最大告警数 |
 
+> **SSH 主机密钥校验（K8s 集群部署/节点远程执行，`internal/platform/ssh` 连接池，2026-12-22 默认加固）**：
+> 环境变量 `OPSMESH_SSH_KNOWN_HOSTS` 未设置时——若 `~/.ssh/known_hosts` 存在则**自动启用严格校验**（防 MITM）；
+> 不存在则退回不校验（`InsecureIgnoreHostKey`）并打一次 WARN（兼容既有部署）。
+> `OPSMESH_SSH_KNOWN_HOSTS=<文件路径>` 指定 known_hosts 文件；`OPSMESH_SSH_KNOWN_HOSTS=insecure` 显式关闭校验（逃生门）。
+> 预置主机键：`ssh-keyscan -p 22 <node-host> >> ~/.ssh/known_hosts`（非默认端口写成 `[host]:port`）。
+
 ### 2.11 事件总线与密钥外置
 
 表：事件总线与密钥外置配置说明表

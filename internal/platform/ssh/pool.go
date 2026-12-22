@@ -2,41 +2,80 @@
 package ssh
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	cryptossh "golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
+
+	"github.com/Levango7/OpsMesh/internal/logx"
 )
 
-// EnvSSHKnownHosts 是可选 known_hosts 文件路径的环境变量名（P3 补齐）。
+// EnvSSHKnownHosts 控制 SSH 主机密钥校验策略（P3 补齐 + 2026-12-22 默认加固）。
 //
-// 设置后 dial 用 knownhosts.New(路径) 做严格主机密钥校验（防 MITM）：
-// 主机密钥未登记或与记录不符时拨号失败（错误含 "knownhosts"/"ssh dial"）。
-// 未设置时保持 InsecureIgnoreHostKey 的既有语义（内网运维自动化：连接平台自管/
-// 托管的 K8s 节点，主机密钥未预注册；严格化会断开全部既有部署，故为 opt-in）。
+// 取值：
+//   - 空（默认）：若当前用户 ~/.ssh/known_hosts 存在 → 自动启用严格校验（防 MITM）；
+//     不存在则退回 InsecureIgnoreHostKey（内网运维自动化：连接平台自管/托管 K8s 节点，
+//     主机密钥未预注册；无法验证主机身份时打一条 WARN，且保持既有部署可用）。
+//   - "insecure"：显式退回 InsecureIgnoreHostKey（兼容旧部署的逃生门，不推荐长期使用）。
+//   - 其它值：视为 known_hosts 文件路径，用 knownhosts.New(路径) 严格校验。
 //
-// 生成 known_hosts 片段示例：ssh-keyscan -p 22 <node-host> >> known_hosts
+// 严格校验失败（主机密钥未登记或与记录不符）时拨号失败（错误含 "knownhosts"/"ssh dial"）。
+//
+// 生成 known_hosts 片段示例：ssh-keyscan -p 22 <node-host> >> ~/.ssh/known_hosts
 // （或 ssh-keyscan -p <ssh端口> 127.0.0.1，非默认端口会写成 [host]:port 形式）。
 const EnvSSHKnownHosts = "OPSMESH_SSH_KNOWN_HOSTS"
 
-// hostKeyCallback 按环境变量决定主机密钥校验策略（见 EnvSSHKnownHosts 注释）。
+// insecureFallbackWarnOnce 保证「无 known_hosts 降级为不校验」的 WARN 只打一次（避免拨号刷屏）。
+var insecureFallbackWarnOnce sync.Once
+
+// hostKeyCallback 按 EnvSSHKnownHosts 与 ~/.ssh/known_hosts 约定决定主机密钥校验策略。
 func hostKeyCallback() (cryptossh.HostKeyCallback, error) {
-	path := strings.TrimSpace(os.Getenv(EnvSSHKnownHosts))
-	if path == "" {
-		// #nosec G106 -- 默认兼容既有部署（内网自管/托管 K8s 节点未预注册主机密钥）；
-		// 配置 OPSMESH_SSH_KNOWN_HOSTS 后走下方 knownhosts 强校验分支。
+	switch v := strings.TrimSpace(os.Getenv(EnvSSHKnownHosts)); {
+	case strings.EqualFold(v, "insecure"):
+		// #nosec G106 -- 显式逃生门：调用方已明示接受不校验主机密钥的旧部署语义。
 		return cryptossh.InsecureIgnoreHostKey(), nil
+	case v != "":
+		cb, err := knownhosts.New(v)
+		if err != nil {
+			return nil, fmt.Errorf("load ssh known_hosts %q: %w", v, err)
+		}
+		return cb, nil
 	}
-	cb, err := knownhosts.New(path)
-	if err != nil {
-		return nil, fmt.Errorf("load ssh known_hosts %q: %w", path, err)
+	// 未设置环境变量：若 ~/.ssh/known_hosts 存在则默认严格校验（安全默认）。
+	if p, ok := defaultKnownHostsPath(); ok {
+		cb, err := knownhosts.New(p)
+		if err != nil {
+			return nil, fmt.Errorf("load default ssh known_hosts %q: %w", p, err)
+		}
+		return cb, nil
 	}
-	return cb, nil
+	// 没有 known_hosts 可用的旧部署兜底：退回 InsecureIgnoreHostKey 并打一次 WARN。
+	insecureFallbackWarnOnce.Do(func() {
+		logx.Warn(context.Background(), "ssh: 未找到 known_hosts，主机密钥校验降级为不校验（InsecureIgnoreHostKey）",
+			"hint", "配置 OPSMESH_SSH_KNOWN_HOSTS 或 ~/.ssh/known_hosts 启用校验；显式设 OPSMESH_SSH_KNOWN_HOSTS=insecure 关闭本告警")
+	})
+	// #nosec G106 -- 无 known_hosts 可用时的兼容兜底（见上 WARN；显式 insecure 走上面分支）。
+	return cryptossh.InsecureIgnoreHostKey(), nil
+}
+
+// defaultKnownHostsPath 返回 ~/.ssh/known_hosts 的路径（仅当文件存在且非目录时 ok=true）。
+func defaultKnownHostsPath() (string, bool) {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return "", false
+	}
+	p := filepath.Join(home, ".ssh", "known_hosts")
+	if st, err := os.Stat(p); err != nil || st.IsDir() {
+		return "", false
+	}
+	return p, true
 }
 
 // Pool SSH 连接池，缓存复用 TCP+SSH 连接。

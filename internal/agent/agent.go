@@ -1802,8 +1802,10 @@ func (a *Agent) runProcess(ctx context.Context, cmd *exec.Cmd, stdout, stderr io
 		if err := cmd.Process.Kill(); err != nil {
 			logx.Error(context.Background(), "agent: Process.Kill 失败", err, "pid", cmd.Process.Pid)
 		}
-		// 等待 cmd.Wait 返回，回收子进程资源避免僵尸进程
-		<-waitCh
+		// 等待 cmd.Wait 返回，回收子进程资源避免僵尸进程；接收并处理错误（errcheck）。
+		if werr := <-waitCh; werr != nil {
+			logx.Warn(ctx, "agent: 进程终止后 Wait 返回错误", "err", werr.Error())
+		}
 		return ctx.Err()
 	}
 }

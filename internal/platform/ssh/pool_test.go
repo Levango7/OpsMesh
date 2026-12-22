@@ -20,6 +20,15 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+// TestMain 让本包既有测试默认走显式 insecure 路径：不受宿主机 ~/.ssh/known_hosts 影响
+// （开发机通常存在该文件，会导致 dial 到测试服务器的未知主机密钥被拒）。
+// TestDialWithKnownHosts / TestHostKeyCallbackDefaultKnownHosts 用 t.Setenv 覆盖
+// EnvSSHKnownHosts 来测试严格校验与默认发现分支。
+func TestMain(m *testing.M) {
+	_ = os.Setenv(EnvSSHKnownHosts, "insecure")
+	os.Exit(m.Run())
+}
+
 // execHandler 模拟远端命令：返回 stdout/stderr/退出码，需要 stdin 的命令自行读取。
 type execHandler func(cmd string, stdin io.Reader) (stdout, stderr string, code int)
 
@@ -258,6 +267,87 @@ func TestDialWithKnownHosts(t *testing.T) {
 		_, err := dial("127.0.0.1", srv.port, "ops", "", "secret")
 		if err == nil || !strings.Contains(err.Error(), "known_hosts") {
 			t.Fatalf("known_hosts 文件缺失应报错，得到 err=%v", err)
+		}
+	})
+}
+
+// TestHostKeyCallbackDefaultKnownHosts OPSMESH_SSH_KNOWN_HOSTS 未设置时的默认策略：
+// ~/.ssh/known_hosts 存在 → 默认严格校验（匹配通过 / 不符拒绝）；
+// 不存在 → 退回 insecure 兼容；显式 insecure 覆盖宿主 known_hosts。
+func TestHostKeyCallbackDefaultKnownHosts(t *testing.T) {
+	srv := startTestSSHServer(t, nil)
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(srv.port))
+
+	writeKH := func(t *testing.T, home string, key cryptossh.PublicKey) {
+		t.Helper()
+		dir := filepath.Join(home, ".ssh")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatalf("mkdir .ssh: %v", err)
+		}
+		line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, key)
+		if err := os.WriteFile(filepath.Join(dir, "known_hosts"), []byte(line+"\n"), 0600); err != nil {
+			t.Fatalf("写 known_hosts: %v", err)
+		}
+	}
+	setHome := func(t *testing.T, home string) {
+		t.Helper()
+		// Windows 的 os.UserHomeDir 读 USERPROFILE、Unix 读 HOME——两个都设保证跨平台。
+		t.Setenv("HOME", home)
+		t.Setenv("USERPROFILE", home)
+	}
+
+	t.Run("home known_hosts strict accepted", func(t *testing.T) {
+		home := t.TempDir()
+		writeKH(t, home, srv.hostKey)
+		setHome(t, home)
+		t.Setenv(EnvSSHKnownHosts, "")
+		if _, err := dial("127.0.0.1", srv.port, "ops", "", "secret"); err != nil {
+			t.Fatalf("HOME known_hosts 匹配应通过: %v", err)
+		}
+	})
+
+	t.Run("home known_hosts mismatch rejected", func(t *testing.T) {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("生成另一把主机键: %v", err)
+		}
+		other, err := cryptossh.NewPublicKey(pub)
+		if err != nil {
+			t.Fatalf("构造另一把公钥: %v", err)
+		}
+		home := t.TempDir()
+		writeKH(t, home, other)
+		setHome(t, home)
+		t.Setenv(EnvSSHKnownHosts, "")
+		_, err = dial("127.0.0.1", srv.port, "ops", "", "secret")
+		if err == nil || !strings.Contains(err.Error(), "ssh dial") {
+			t.Fatalf("HOME known_hosts 不符应拒绝，得到 %v", err)
+		}
+	})
+
+	t.Run("no known_hosts falls back insecure", func(t *testing.T) {
+		setHome(t, t.TempDir()) // 空目录 → 没有 .ssh/known_hosts
+		t.Setenv(EnvSSHKnownHosts, "")
+		if _, err := dial("127.0.0.1", srv.port, "ops", "", "secret"); err != nil {
+			t.Fatalf("无 known_hosts 时应退回 insecure 兼容: %v", err)
+		}
+	})
+
+	t.Run("explicit insecure overrides home known_hosts", func(t *testing.T) {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("生成另一把主机键: %v", err)
+		}
+		other, err := cryptossh.NewPublicKey(pub)
+		if err != nil {
+			t.Fatalf("构造另一把公钥: %v", err)
+		}
+		home := t.TempDir()
+		writeKH(t, home, other) // 故意放不匹配的主机键
+		setHome(t, home)
+		t.Setenv(EnvSSHKnownHosts, "insecure")
+		if _, err := dial("127.0.0.1", srv.port, "ops", "", "secret"); err != nil {
+			t.Fatalf("显式 insecure 应跳过校验: %v", err)
 		}
 	})
 }
