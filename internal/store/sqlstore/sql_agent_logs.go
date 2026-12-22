@@ -1,6 +1,8 @@
 package sqlstore
 
 import (
+	"context"
+
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
@@ -15,7 +17,7 @@ import (
 // tenantID 为 agent 归属租户（由控制面回填，agent 不可伪造）；强制覆盖 report.TenantID 保证行级隔离。
 // report 为 nil 时直接返回。深拷贝 report 及其 Lines 避免外部并发修改。
 // 驻留量受 storekit.MaxAgentLogReports / storekit.MaxAgentLogLines 约束（P1-4）：超限丢弃最旧批次，防长跑 OOM。
-func (s *SQLStore) SaveLogs(tenantID string, report *proto.LogReport) error {
+func (s *SQLStore) SaveLogs(ctx context.Context, tenantID string, report *proto.LogReport) error {
 	if report == nil {
 		return nil
 	}
@@ -34,7 +36,7 @@ func (s *SQLStore) SaveLogs(tenantID string, report *proto.LogReport) error {
 // AgentLogs ：查询已暂存的 agent 日志批次。
 // tenantID 非空时按租户过滤（行级隔离），agentID 非空时按 agent 过滤，
 // logName 非空时按日志标识过滤。返回深拷贝避免外部并发修改。
-func (s *SQLStore) AgentLogs(tenantID, agentID, logName string) []proto.LogReport {
+func (s *SQLStore) AgentLogs(ctx context.Context, tenantID, agentID, logName string) []proto.LogReport {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]proto.LogReport, 0, len(s.agentLogs))

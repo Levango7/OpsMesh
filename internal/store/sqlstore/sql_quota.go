@@ -26,14 +26,14 @@ import (
 
 // GetQuota 返回租户配额配置（不存在返回 nil + nil error，由调用方回退默认配额）。
 // DB 不可用或查询失败时返回 nil + nil error（与 MemoryStore 行为一致，避免阻断配额检查）。
-func (s *SQLStore) GetQuota(tenantID string) (*QuotaConfig, error) {
+func (s *SQLStore) GetQuota(ctx context.Context, tenantID string) (*QuotaConfig, error) {
 	if tenantID == "" {
 		return nil, nil
 	}
 	if s.db == nil {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var cfg QuotaConfig
 	var updatedAt sql.NullTime
@@ -55,11 +55,11 @@ func (s *SQLStore) GetQuota(tenantID string) (*QuotaConfig, error) {
 }
 
 // ListQuotas 返回所有租户的配额配置（管理端用，跨租户视图）。
-func (s *SQLStore) ListQuotas() ([]*QuotaConfig, error) {
+func (s *SQLStore) ListQuotas(ctx context.Context) ([]*QuotaConfig, error) {
 	if s.db == nil {
 		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT tenant_id, max_devices, max_tasks, max_alerts FROM quota_configs`)
@@ -85,14 +85,14 @@ func (s *SQLStore) ListQuotas() ([]*QuotaConfig, error) {
 }
 
 // SetQuota 设置或更新租户配额（按 tenantID 幂等 upsert）。cfg 为 nil 时删除该租户配额。
-func (s *SQLStore) SetQuota(tenantID string, cfg *QuotaConfig) error {
+func (s *SQLStore) SetQuota(ctx context.Context, tenantID string, cfg *QuotaConfig) error {
 	if tenantID == "" {
 		return fmt.Errorf("tenantID must not be empty")
 	}
 	if s.db == nil {
 		return fmt.Errorf("database not available")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// nil cfg = 删除该租户配额（回退到默认配额）。
 	if cfg == nil {

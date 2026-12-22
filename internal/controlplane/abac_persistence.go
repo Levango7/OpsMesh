@@ -86,7 +86,7 @@ func (s *Server) initABACPoliciesFromStore() {
 	if s.store == nil {
 		return
 	}
-	recs := s.store.ListABACPolicyRecords("")
+	recs := s.store.ListABACPolicyRecords(context.Background(), "")
 	sort.Slice(recs, func(i, j int) bool {
 		if recs[i].TenantID != recs[j].TenantID {
 			return recs[i].TenantID < recs[j].TenantID
@@ -156,7 +156,7 @@ func (s *Server) refreshABACPolicies(ctx context.Context) {
 		if ctx != nil && ctx.Err() != nil {
 			return
 		}
-		recs := s.store.ListABACPolicyRecords(tenantID)
+		recs := s.store.ListABACPolicyRecords(ctx, tenantID)
 		s.abacMu.Lock()
 		if s.abacRev != rev {
 			s.abacMu.Unlock()

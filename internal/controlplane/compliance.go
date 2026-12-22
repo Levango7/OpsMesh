@@ -144,7 +144,7 @@ func (s *Server) handleComplianceScan(w http.ResponseWriter, r *http.Request) {
 			CheckedAt: r.CheckedAt,
 		})
 	}
-	saved := s.store.SaveReport(actx.TenantID, storeReport)
+	saved := s.store.SaveReport(r.Context(), actx.TenantID, storeReport)
 	if saved == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "save report failed"})
 		return
@@ -176,7 +176,7 @@ func (s *Server) handleListComplianceReports(w http.ResponseWriter, r *http.Requ
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	reports := s.store.ListReports(actx.TenantID)
+	reports := s.store.ListReports(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"reports": reports})
 }
 
@@ -214,7 +214,7 @@ func (s *Server) handleGetComplianceReport(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	report, ok := s.store.GetReport(actx.TenantID, id)
+	report, ok := s.store.GetReport(r.Context(), actx.TenantID, id)
 	if !ok || report == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "report not found"})
 		return

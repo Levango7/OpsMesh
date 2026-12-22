@@ -2,6 +2,7 @@
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -66,28 +67,28 @@ func TestSQLStore_ListRoles_BadDB(t *testing.T) {
 
 func TestSQLStore_ListK8sClusters_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if c := s.ListK8sClusters("t1"); c != nil {
+	if c := s.ListK8sClusters(context.Background(), "t1"); c != nil {
 		t.Fatal("ListK8sClusters DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_GetK8sCluster_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if c := s.GetK8sCluster("k1"); c != nil {
+	if c := s.GetK8sCluster(context.Background(), "k1"); c != nil {
 		t.Fatal("GetK8sCluster DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_SaveK8sCluster_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if err := s.SaveK8sCluster(&K8sCluster{ID: "k1", TenantID: "t1"}); err == nil {
+	if err := s.SaveK8sCluster(context.Background(), &K8sCluster{ID: "k1", TenantID: "t1"}); err == nil {
 		t.Fatal("SaveK8sCluster DB 不可达应返回错误")
 	}
 }
 
 func TestSQLStore_DeleteK8sCluster_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteK8sCluster("k1") {
+	if s.DeleteK8sCluster(context.Background(), "k1") {
 		t.Fatal("DeleteK8sCluster DB 不可达应返回 false")
 	}
 }
@@ -270,28 +271,28 @@ func TestSQLStore_ConsumeRefreshToken_BadDB(t *testing.T) {
 
 func TestSQLStore_CreateSilence_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.CreateSilence(&SilenceRule{ID: "s1", TenantID: "t1"}); r != nil {
+	if r := s.CreateSilence(context.Background(), &SilenceRule{ID: "s1", TenantID: "t1"}); r != nil {
 		t.Fatal("CreateSilence DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListSilences_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListSilences("t1"); r != nil {
+	if r := s.ListSilences(context.Background(), "t1"); r != nil {
 		t.Fatal("ListSilences DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_GetSilence_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetSilence("s1"); r != nil {
+	if r := s.GetSilence(context.Background(), "s1"); r != nil {
 		t.Fatal("GetSilence DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_DeleteSilence_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteSilence("s1", "t1") {
+	if s.DeleteSilence(context.Background(), "s1", "t1") {
 		t.Fatal("DeleteSilence DB 不可达应返回 false")
 	}
 }
@@ -326,7 +327,7 @@ func TestSQLStore_ListNotifyTemplates_BadDB(t *testing.T) {
 
 func TestSQLStore_Provision_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	_, _, err := s.Provision("d1", "host", "t1")
+	_, _, err := s.Provision(context.Background(), "d1", "host", "t1")
 	if err == nil {
 		t.Fatal("Provision DB 不可达应返回错误")
 	}
@@ -334,7 +335,7 @@ func TestSQLStore_Provision_BadDB(t *testing.T) {
 
 func TestSQLStore_IssueToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	_, err := s.IssueToken("d1", "t1", 15*time.Minute)
+	_, err := s.IssueToken(context.Background(), "d1", "t1", 15*time.Minute)
 	if err == nil {
 		t.Fatal("IssueToken DB 不可达应返回错误")
 	}
@@ -342,14 +343,14 @@ func TestSQLStore_IssueToken_BadDB(t *testing.T) {
 
 func TestSQLStore_ConsumeToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if _, _, ok := s.ConsumeToken("tok1"); ok {
+	if _, _, ok := s.ConsumeToken(context.Background(), "tok1"); ok {
 		t.Fatal("ConsumeToken DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_GetQuota_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	cfg, err := s.GetQuota("t1")
+	cfg, err := s.GetQuota(context.Background(), "t1")
 	if cfg != nil || err != nil {
 		t.Fatalf("GetQuota DB 不可达应返回 nil, nil, got %+v, %v", cfg, err)
 	}
@@ -357,7 +358,7 @@ func TestSQLStore_GetQuota_BadDB(t *testing.T) {
 
 func TestSQLStore_SetQuota_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if err := s.SetQuota("t1", &QuotaConfig{}); err == nil {
+	if err := s.SetQuota(context.Background(), "t1", &QuotaConfig{}); err == nil {
 		t.Fatal("SetQuota DB 不可达应返回错误")
 	}
 }
@@ -576,7 +577,7 @@ func TestSQLStore_DeleteRole_BadDB(t *testing.T) {
 
 func TestSQLStore_ListPermissions_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if p := s.ListPermissions(); p != nil {
+	if p := s.ListPermissions(context.Background()); p != nil {
 		t.Fatal("ListPermissions DB 不可达应返回 nil")
 	}
 }
@@ -623,7 +624,7 @@ func TestSQLStore_DeleteMiddlewareTemplate_BadDB(t *testing.T) {
 
 func TestSQLStore_CleanupTokens_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if n := s.CleanupTokens(100); n != 0 {
+	if n := s.CleanupTokens(context.Background(), 100); n != 0 {
 		t.Fatalf("CleanupTokens DB 不可达应返回 0, got %d", n)
 	}
 }

@@ -11,6 +11,7 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -26,7 +27,7 @@ const (
 
 // AppendABACDecisionLogs 批量追加决策日志。内存后端无 I/O，恒返回 (len(logs), nil)。
 // ReceivedAt 为零时填当前 UTC；OccurredAt 为零时回填 ReceivedAt（handler 已校验，幂等兜底）。
-func (m *MemoryStore) AppendABACDecisionLogs(logs []ABACDecisionLog) (int, error) {
+func (m *MemoryStore) AppendABACDecisionLogs(ctx context.Context, logs []ABACDecisionLog) (int, error) {
 	if len(logs) == 0 {
 		return 0, nil
 	}
@@ -54,7 +55,7 @@ func (m *MemoryStore) AppendABACDecisionLogs(logs []ABACDecisionLog) (int, error
 
 // ListABACDecisionLogs 返回决策日志：tenantID 为空返回全部租户。
 // 按 ReceivedAt 倒序、ID 倒序（最新在前）；limit<=0 或超过 1000 时按 1000 处理。
-func (m *MemoryStore) ListABACDecisionLogs(tenantID string, limit int) []ABACDecisionLog {
+func (m *MemoryStore) ListABACDecisionLogs(ctx context.Context, tenantID string, limit int) []ABACDecisionLog {
 	if limit <= 0 || limit > ABACDecisionLogsListCap {
 		limit = ABACDecisionLogsListCap
 	}
@@ -80,7 +81,7 @@ func (m *MemoryStore) ListABACDecisionLogs(tenantID string, limit int) []ABACDec
 }
 
 // DeleteABACDecisionLogsBefore 删除 ReceivedAt 早于 cutoff 的记录，返回删除条数。
-func (m *MemoryStore) DeleteABACDecisionLogsBefore(cutoff time.Time) (int, error) {
+func (m *MemoryStore) DeleteABACDecisionLogsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(m.abacDecisionLogs) == 0 {

@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -49,16 +50,16 @@ func TestKubeconfigLegacyMigration_MySQL(t *testing.T) {
 		{ID: fmt.Sprintf("itest-kc-new-%d", suffix), Name: "new", Server: "https://new.example", Kubeconfig: newlyEnc},
 	}
 	for _, r := range rows {
-		if err := st.SaveK8sCluster(r); err != nil {
+		if err := st.SaveK8sCluster(context.Background(), r); err != nil {
 			t.Fatalf("SaveK8sCluster(%s): %v", r.ID, err)
 		}
-		defer func(id string) { _ = st.DeleteK8sCluster(id) }(r.ID)
+		defer func(id string) { _ = st.DeleteK8sCluster(context.Background(), id) }(r.ID)
 	}
 
 	// 读回（真库往返）+ 三段分流判定 + 机会式迁移（与 server.go 启动恢复环同一动作）。
 	wantMigrate := map[string]bool{rows[0].ID: true, rows[1].ID: false, rows[2].ID: false}
 	for _, r := range rows {
-		got := st.GetK8sCluster(r.ID)
+		got := st.GetK8sCluster(context.Background(), r.ID)
 		if got == nil {
 			t.Fatalf("GetK8sCluster(%s) 未命中——写入没落库", r.ID)
 		}
@@ -79,14 +80,14 @@ func TestKubeconfigLegacyMigration_MySQL(t *testing.T) {
 				t.Fatalf("%s 迁移加密: %v", r.Name, err)
 			}
 			got.Kubeconfig = enc
-			if err := st.SaveK8sCluster(got); err != nil {
+			if err := st.SaveK8sCluster(context.Background(), got); err != nil {
 				t.Fatalf("%s 迁移回写: %v", r.Name, err)
 			}
 		}
 	}
 
 	// 迁移后断言：legacy 行已变为带前缀且仍可解出；明文行与新建行内容未变。
-	after := st.GetK8sCluster(rows[0].ID)
+	after := st.GetK8sCluster(context.Background(), rows[0].ID)
 	if after == nil {
 		t.Fatal("legacy 行迁移后查不到")
 	}
@@ -96,14 +97,14 @@ func TestKubeconfigLegacyMigration_MySQL(t *testing.T) {
 	if plain, _, err := s.decryptKubeconfigForLoad(after.Kubeconfig); err != nil || plain != plaintext {
 		t.Fatalf("迁移后的 legacy 行解密 = (%q, %v)", plain, err)
 	}
-	plainRow := st.GetK8sCluster(rows[1].ID)
+	plainRow := st.GetK8sCluster(context.Background(), rows[1].ID)
 	if plainRow == nil {
 		t.Fatal("明文行迁移后查不到")
 	}
 	if plainRow.Kubeconfig != plaintext {
 		t.Fatalf("明文存量不应被重写（避免擅自加密运维有意写入的明文）: %q", plainRow.Kubeconfig)
 	}
-	newRow := st.GetK8sCluster(rows[2].ID)
+	newRow := st.GetK8sCluster(context.Background(), rows[2].ID)
 	if newRow == nil || newRow.Kubeconfig != newlyEnc {
 		t.Fatal("带前缀的新格式行不应被改动")
 	}

@@ -13,6 +13,7 @@ package memory
 //   - Results slice 深拷贝避免外部修改。
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -33,7 +34,7 @@ func cloneComplianceReport(r *ComplianceReport) *ComplianceReport {
 }
 
 // SaveReport 保存合规报告（ID 为空时分配随机 ID）。
-func (m *MemoryStore) SaveReport(tenantID string, r *ComplianceReport) *ComplianceReport {
+func (m *MemoryStore) SaveReport(ctx context.Context, tenantID string, r *ComplianceReport) *ComplianceReport {
 	if r == nil {
 		return nil
 	}
@@ -54,7 +55,7 @@ func (m *MemoryStore) SaveReport(tenantID string, r *ComplianceReport) *Complian
 }
 
 // GetReport 按 (tenantID, id) 返回单个合规报告（深拷贝）。
-func (m *MemoryStore) GetReport(tenantID, id string) (*ComplianceReport, bool) {
+func (m *MemoryStore) GetReport(ctx context.Context, tenantID, id string) (*ComplianceReport, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.complianceReports[id]
@@ -68,7 +69,7 @@ func (m *MemoryStore) GetReport(tenantID, id string) (*ComplianceReport, bool) {
 }
 
 // ListReports 返回指定租户的全部合规报告（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListReports(tenantID string) []*ComplianceReport {
+func (m *MemoryStore) ListReports(ctx context.Context, tenantID string) []*ComplianceReport {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*ComplianceReport, 0)
@@ -85,7 +86,7 @@ func (m *MemoryStore) ListReports(tenantID string) []*ComplianceReport {
 }
 
 // DeleteReport 删除合规报告。
-func (m *MemoryStore) DeleteReport(tenantID, id string) bool {
+func (m *MemoryStore) DeleteReport(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.complianceReports[id]

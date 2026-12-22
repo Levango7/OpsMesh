@@ -9,6 +9,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -116,7 +117,7 @@ func TestPredefinedData(t *testing.T) {
 	if wantPerms < minExpectedPermCount {
 		t.Fatalf("expected permission count %d < %d lower bound (silent loss suspected in rbacPermSpecs)", wantPerms, minExpectedPermCount)
 	}
-	perms := s.store.ListPermissions()
+	perms := s.store.ListPermissions(context.Background())
 	if len(perms) != wantPerms {
 		t.Fatalf("permissions count = %d, want %d (dynamically derived from rbacPermSpecs)", len(perms), wantPerms)
 	}

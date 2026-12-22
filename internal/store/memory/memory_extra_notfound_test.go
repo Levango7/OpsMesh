@@ -3,6 +3,7 @@
 package memory
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -221,14 +222,14 @@ func TestMemoryStore_CreateNotifyTemplate_Nil(t *testing.T) {
 // TestMemoryStore_DeleteSilence_NotFound 验证 DeleteSilence 不存在/越权返回 false。
 func TestMemoryStore_DeleteSilence_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteSilence("no-exist", "") {
+	if m.DeleteSilence(context.Background(), "no-exist", "") {
 		t.Fatal("DeleteSilence 不存在应返回 false")
 	}
-	s := m.CreateSilence(&SilenceRule{Reason: "r", TenantID: "t1"})
-	if m.DeleteSilence(s.ID, "t2") {
+	s := m.CreateSilence(context.Background(), &SilenceRule{Reason: "r", TenantID: "t1"})
+	if m.DeleteSilence(context.Background(), s.ID, "t2") {
 		t.Fatal("DeleteSilence 越权应返回 false")
 	}
-	if !m.DeleteSilence(s.ID, "t1") {
+	if !m.DeleteSilence(context.Background(), s.ID, "t1") {
 		t.Fatal("DeleteSilence 同租户应返回 true")
 	}
 }
@@ -236,7 +237,7 @@ func TestMemoryStore_DeleteSilence_NotFound(t *testing.T) {
 // TestMemoryStore_GetSilence_NotFound 验证 GetSilence 不存在返回 nil。
 func TestMemoryStore_GetSilence_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetSilence("no-exist") != nil {
+	if m.GetSilence(context.Background(), "no-exist") != nil {
 		t.Fatal("GetSilence 不存在应返回 nil")
 	}
 }
@@ -244,7 +245,7 @@ func TestMemoryStore_GetSilence_NotFound(t *testing.T) {
 // TestMemoryStore_CreateSilence_Nil 验证 CreateSilence nil 返回 nil。
 func TestMemoryStore_CreateSilence_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateSilence(nil) != nil {
+	if m.CreateSilence(context.Background(), nil) != nil {
 		t.Fatal("CreateSilence nil 应返回 nil")
 	}
 }
@@ -252,10 +253,10 @@ func TestMemoryStore_CreateSilence_Nil(t *testing.T) {
 // TestMemoryStore_K8s_DeleteNotFound 验证 DeleteK8sCluster 不存在返回 false。
 func TestMemoryStore_K8s_DeleteNotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteK8sCluster("no-exist") {
+	if m.DeleteK8sCluster(context.Background(), "no-exist") {
 		t.Fatal("DeleteK8sCluster 不存在应返回 false")
 	}
-	if m.GetK8sCluster("no-exist") != nil {
+	if m.GetK8sCluster(context.Background(), "no-exist") != nil {
 		t.Fatal("GetK8sCluster 不存在应返回 nil")
 	}
 }
@@ -263,7 +264,7 @@ func TestMemoryStore_K8s_DeleteNotFound(t *testing.T) {
 // TestMemoryStore_SaveK8sCluster_Nil 验证 SaveK8sCluster nil 返回 nil。
 func TestMemoryStore_SaveK8sCluster_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if err := m.SaveK8sCluster(nil); err != nil {
+	if err := m.SaveK8sCluster(context.Background(), nil); err != nil {
 		t.Fatalf("SaveK8sCluster nil 应返回 nil, got %v", err)
 	}
 }
@@ -334,14 +335,14 @@ func TestMemoryStore_SaveRefreshToken_InvalidHash(t *testing.T) {
 // TestMemoryStore_Quota_EmptyTenant 验证 Quota 空租户路径。
 func TestMemoryStore_Quota_EmptyTenant(t *testing.T) {
 	m := NewMemoryStore()
-	if cfg, err := m.GetQuota(""); cfg != nil || err != nil {
+	if cfg, err := m.GetQuota(context.Background(), ""); cfg != nil || err != nil {
 		t.Fatalf("GetQuota 空租户应返回 (nil,nil), got (%+v,%v)", cfg, err)
 	}
-	if err := m.SetQuota("", &QuotaConfig{MaxDevices: 10}); err == nil {
+	if err := m.SetQuota(context.Background(), "", &QuotaConfig{MaxDevices: 10}); err == nil {
 		t.Fatal("SetQuota 空租户应返回错误")
 	}
 	// cfg 为 nil 等价于删除
-	if err := m.SetQuota("t1", nil); err != nil {
+	if err := m.SetQuota(context.Background(), "t1", nil); err != nil {
 		t.Fatalf("SetQuota nil cfg 应返回 nil, got %v", err)
 	}
 }
@@ -402,10 +403,10 @@ func TestMemoryStore_ApproveTask_RejectTask_NotFound(t *testing.T) {
 // TestMemoryStore_Provision_InvalidChar 验证 Provision 含 | 字符返回错误。
 func TestMemoryStore_Provision_InvalidChar(t *testing.T) {
 	m := NewMemoryStore()
-	if _, _, err := m.Provision("dev|x", "host", "t1"); err == nil {
+	if _, _, err := m.Provision(context.Background(), "dev|x", "host", "t1"); err == nil {
 		t.Fatal("Provision 含 | 的 deviceID 应返回错误")
 	}
-	if _, _, err := m.Provision("dev1", "host", "t|1"); err == nil {
+	if _, _, err := m.Provision(context.Background(), "dev1", "host", "t|1"); err == nil {
 		t.Fatal("Provision 含 | 的 tenantID 应返回错误")
 	}
 }
@@ -413,7 +414,7 @@ func TestMemoryStore_Provision_InvalidChar(t *testing.T) {
 // TestMemoryStore_Provision_NotFound 验证 Provision 不存在设备返回错误。
 func TestMemoryStore_Provision_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if _, _, err := m.Provision("no-exist", "host", "t1"); err == nil {
+	if _, _, err := m.Provision(context.Background(), "no-exist", "host", "t1"); err == nil {
 		t.Fatal("Provision 不存在设备应返回错误")
 	}
 }
@@ -421,7 +422,7 @@ func TestMemoryStore_Provision_NotFound(t *testing.T) {
 // TestMemoryStore_IssueToken_EmptyDevice 验证 IssueToken 空 deviceID 返回错误。
 func TestMemoryStore_IssueToken_EmptyDevice(t *testing.T) {
 	m := NewMemoryStore()
-	if _, err := m.IssueToken("", "t1", time.Minute); err == nil {
+	if _, err := m.IssueToken(context.Background(), "", "t1", time.Minute); err == nil {
 		t.Fatal("IssueToken 空 deviceID 应返回错误")
 	}
 }
@@ -429,10 +430,10 @@ func TestMemoryStore_IssueToken_EmptyDevice(t *testing.T) {
 // TestMemoryStore_ConsumeToken_Invalid 验证 ConsumeToken 无效 token 返回 false。
 func TestMemoryStore_ConsumeToken_Invalid(t *testing.T) {
 	m := NewMemoryStore()
-	if _, _, ok := m.ConsumeToken("invalid"); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), "invalid"); ok {
 		t.Fatal("ConsumeToken 无效 token 应返回 false")
 	}
-	if _, _, ok := m.ConsumeToken(""); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), ""); ok {
 		t.Fatal("ConsumeToken 空串应返回 false")
 	}
 }
@@ -440,7 +441,7 @@ func TestMemoryStore_ConsumeToken_Invalid(t *testing.T) {
 // TestMemoryStore_AgentLogs_Nil 验证 SaveLogs nil 不 panic。
 func TestMemoryStore_AgentLogs_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if err := m.SaveLogs("t1", nil); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", nil); err != nil {
 		t.Fatalf("SaveLogs nil 应返回 nil, got %v", err)
 	}
 }
@@ -462,9 +463,9 @@ func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 		t.Fatalf("ListAlertRules(全部) = %d, want 2", len(got))
 	}
 
-	m.CreateSilence(&SilenceRule{TenantID: "t1", Reason: "r1"})
-	m.CreateSilence(&SilenceRule{TenantID: "t2", Reason: "r2"})
-	if got := m.ListSilences("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.CreateSilence(context.Background(), &SilenceRule{TenantID: "t1", Reason: "r1"})
+	m.CreateSilence(context.Background(), &SilenceRule{TenantID: "t2", Reason: "r2"})
+	if got := m.ListSilences(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListSilences(t1) = %+v, want t1", got)
 	}
 
@@ -480,9 +481,9 @@ func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 		t.Fatalf("ListNotifyTemplates(t1) = %+v, want t1", got)
 	}
 
-	m.SaveK8sCluster(&K8sCluster{TenantID: "t1", Name: "k1"})
-	m.SaveK8sCluster(&K8sCluster{TenantID: "t2", Name: "k2"})
-	if got := m.ListK8sClusters("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.SaveK8sCluster(context.Background(), &K8sCluster{TenantID: "t1", Name: "k1"})
+	m.SaveK8sCluster(context.Background(), &K8sCluster{TenantID: "t2", Name: "k2"})
+	if got := m.ListK8sClusters(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListK8sClusters(t1) = %+v, want t1", got)
 	}
 
@@ -742,14 +743,14 @@ func TestRandMiddlewareTemplateID_Default(t *testing.T) {
 // TestMemoryStore_IssueToken_ConsumeTwice 验证 token 一次性消费。
 func TestMemoryStore_IssueToken_ConsumeTwice(t *testing.T) {
 	m := NewMemoryStore()
-	tok, err := m.IssueToken("dev1", "t1", time.Minute)
+	tok, err := m.IssueToken(context.Background(), "dev1", "t1", time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken 失败: %v", err)
 	}
-	if _, _, ok := m.ConsumeToken(tok); !ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), tok); !ok {
 		t.Fatal("首次消费应成功")
 	}
-	if _, _, ok := m.ConsumeToken(tok); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), tok); ok {
 		t.Fatal("二次消费应失败")
 	}
 }
@@ -758,16 +759,16 @@ func TestMemoryStore_IssueToken_ConsumeTwice(t *testing.T) {
 func TestMemoryStore_CleanupTokens_Batch(t *testing.T) {
 	m := NewMemoryStore()
 	// 创建两个过期 token
-	tok1, _ := m.IssueToken("d1", "t1", -time.Minute) // 已过期
-	tok2, _ := m.IssueToken("d2", "t1", -time.Minute) // 已过期
+	tok1, _ := m.IssueToken(context.Background(), "d1", "t1", -time.Minute) // 已过期
+	tok2, _ := m.IssueToken(context.Background(), "d2", "t1", -time.Minute) // 已过期
 	_ = tok1
 	_ = tok2
 	// batch=1 只清理 1 个
-	if n := m.CleanupTokens(1); n != 1 {
+	if n := m.CleanupTokens(context.Background(), 1); n != 1 {
 		t.Fatalf("CleanupTokens(1) = %d, want 1", n)
 	}
 	// 再清理剩余
-	if n := m.CleanupTokens(10); n != 1 {
+	if n := m.CleanupTokens(context.Background(), 10); n != 1 {
 		t.Fatalf("CleanupTokens(10) = %d, want 1", n)
 	}
 }

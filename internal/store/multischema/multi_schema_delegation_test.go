@@ -5,6 +5,7 @@
 package multischema
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -219,17 +220,17 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 	}
 
 	// ---- P3 合规 ----
-	rep := m.SaveReport(ten, &ComplianceReport{DeviceID: "dev-1", Score: 90})
+	rep := m.SaveReport(context.Background(), ten, &ComplianceReport{DeviceID: "dev-1", Score: 90})
 	if rep == nil || rep.ID == "" {
 		t.Fatalf("SaveReport delegate = %+v", rep)
 	}
-	if g, ok := m.GetReport(ten, rep.ID); !ok || g.Score != 90 {
+	if g, ok := m.GetReport(context.Background(), ten, rep.ID); !ok || g.Score != 90 {
 		t.Fatalf("GetReport delegate = (%+v,%v)", g, ok)
 	}
-	if lst := m.ListReports(ten); len(lst) != 1 {
+	if lst := m.ListReports(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListReports delegate = %d", len(lst))
 	}
-	if !m.DeleteReport(ten, rep.ID) || m.DeleteReport(ten, rep.ID) {
+	if !m.DeleteReport(context.Background(), ten, rep.ID) || m.DeleteReport(context.Background(), ten, rep.ID) {
 		t.Fatal("DeleteReport delegate broken")
 	}
 

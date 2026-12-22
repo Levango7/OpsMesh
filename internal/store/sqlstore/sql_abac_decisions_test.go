@@ -9,6 +9,7 @@
 package sqlstore
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -36,12 +37,12 @@ func TestSQLABACDecisionLogs_AppendListDelete(t *testing.T) {
 			OccurredAt: base.Add(-1 * time.Hour), ReceivedAt: base.Add(-1 * time.Hour),
 		},
 	}
-	n, err := s.AppendABACDecisionLogs(logs)
+	n, err := s.AppendABACDecisionLogs(context.Background(), logs)
 	if err != nil || n != 3 {
 		t.Fatalf("append n=%d err=%v, want 3/nil", n, err)
 	}
 
-	a := s.ListABACDecisionLogs("tenant-a", 10)
+	a := s.ListABACDecisionLogs(context.Background(), "tenant-a", 10)
 	if len(a) != 2 {
 		t.Fatalf("tenant-a logs=%d, want 2", len(a))
 	}
@@ -56,18 +57,18 @@ func TestSQLABACDecisionLogs_AppendListDelete(t *testing.T) {
 			t.Fatalf("tenant isolation leaked %q", l.TenantID)
 		}
 	}
-	if all := s.ListABACDecisionLogs("", 10); len(all) != 3 {
+	if all := s.ListABACDecisionLogs(context.Background(), "", 10); len(all) != 3 {
 		t.Fatalf("platform logs=%d, want 3", len(all))
 	}
 
-	deleted, err := s.DeleteABACDecisionLogsBefore(base.Add(-90 * time.Minute))
+	deleted, err := s.DeleteABACDecisionLogsBefore(context.Background(), base.Add(-90*time.Minute))
 	if err != nil {
 		t.Fatalf("delete before: %v", err)
 	}
 	if deleted != 2 {
 		t.Fatalf("deleted=%d, want 2 (r-old + r-new)", deleted)
 	}
-	if left := s.ListABACDecisionLogs("", 10); len(left) != 1 || left[0].RequestID != "r-b" {
+	if left := s.ListABACDecisionLogs(context.Background(), "", 10); len(left) != 1 || left[0].RequestID != "r-b" {
 		t.Fatalf("left=%+v, want only r-b", left)
 	}
 }

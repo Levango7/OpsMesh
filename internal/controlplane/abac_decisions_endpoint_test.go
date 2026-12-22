@@ -4,6 +4,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -130,7 +131,7 @@ func TestABACDecision_AcceptedAndPersisted(t *testing.T) {
 		t.Fatalf("accepted=%d, want 1", resp["accepted"])
 	}
 
-	logs := s.store.ListABACDecisionLogs("tenant-a", 10)
+	logs := s.store.ListABACDecisionLogs(context.Background(), "tenant-a", 10)
 	if len(logs) != 1 {
 		t.Fatalf("tenant-a logs=%d, want 1", len(logs))
 	}
@@ -147,7 +148,7 @@ func TestABACDecision_AcceptedAndPersisted(t *testing.T) {
 	if got.ReceivedAt.IsZero() {
 		t.Fatal("receivedAt must be set")
 	}
-	if other := s.store.ListABACDecisionLogs("tenant-b", 10); len(other) != 0 {
+	if other := s.store.ListABACDecisionLogs(context.Background(), "tenant-b", 10); len(other) != 0 {
 		t.Fatalf("tenant-b logs=%d, want 0 (body tenant must be ignored)", len(other))
 	}
 }
@@ -169,7 +170,7 @@ func TestABACDecision_AcceptedCount(t *testing.T) {
 	if resp["accepted"] != 2 {
 		t.Fatalf("accepted=%d, want 2", resp["accepted"])
 	}
-	logs := s.store.ListABACDecisionLogs("tenant-a", 10)
+	logs := s.store.ListABACDecisionLogs(context.Background(), "tenant-a", 10)
 	if len(logs) != 2 {
 		t.Fatalf("logs=%d, want 2", len(logs))
 	}
@@ -237,7 +238,7 @@ func TestABACDecision_AuthMatrix(t *testing.T) {
 			}
 		})
 	}
-	if got := s.store.ListABACDecisionLogs("", 10); len(got) != 0 {
+	if got := s.store.ListABACDecisionLogs(context.Background(), "", 10); len(got) != 0 {
 		t.Fatalf("unauthorized requests must not persist logs; got %d", len(got))
 	}
 }
@@ -321,8 +322,8 @@ func TestABACDecision_TenantIsolationOnList(t *testing.T) {
 		}
 	}
 
-	a := s.store.ListABACDecisionLogs("tenant-a", 10)
-	b := s.store.ListABACDecisionLogs("tenant-b", 10)
+	a := s.store.ListABACDecisionLogs(context.Background(), "tenant-a", 10)
+	b := s.store.ListABACDecisionLogs(context.Background(), "tenant-b", 10)
 	if len(a) != 2 || len(b) != 2 {
 		t.Fatalf("tenant-a=%d tenant-b=%d, want 2/2", len(a), len(b))
 	}
@@ -336,7 +337,7 @@ func TestABACDecision_TenantIsolationOnList(t *testing.T) {
 			t.Fatalf("tenant-b list leaked %q", l.TenantID)
 		}
 	}
-	if all := s.store.ListABACDecisionLogs("", 10); len(all) != 4 {
+	if all := s.store.ListABACDecisionLogs(context.Background(), "", 10); len(all) != 4 {
 		t.Fatalf("platform logs=%d, want 4", len(all))
 	}
 }

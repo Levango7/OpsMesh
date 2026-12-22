@@ -48,7 +48,7 @@ func TestABACPersistence_CreateWritesStoreAndSurvivesRestart(t *testing.T) {
 	}
 
 	wantID := abacPolicyID(abacPersistTenant, "read", "alice", "vm:42")
-	recs := s.store.ListABACPolicyRecords(abacPersistTenant)
+	recs := s.store.ListABACPolicyRecords(context.Background(), abacPersistTenant)
 	if len(recs) != 1 {
 		t.Fatalf("store 应落 1 条策略，得到 %d 条", len(recs))
 	}
@@ -66,7 +66,7 @@ func TestABACPersistence_CreateWritesStoreAndSurvivesRestart(t *testing.T) {
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("重复 policy-create 应 202，得到 %d body=%s", w.Code, w.Body.String())
 	}
-	if recs = s.store.ListABACPolicyRecords(abacPersistTenant); len(recs) != 1 || recs[0].Version != 2 {
+	if recs = s.store.ListABACPolicyRecords(context.Background(), abacPersistTenant); len(recs) != 1 || recs[0].Version != 2 {
 		t.Fatalf("重复创建后 store 应为 1 条 version=2，得到 %+v", recs)
 	}
 
@@ -113,7 +113,7 @@ func TestABACPersistence_CrossReplicaRefreshAndDelete(t *testing.T) {
 		t.Fatalf("A policy-delete 应 202，得到 %d body=%s", w.Code, w.Body.String())
 	}
 	abacWaitForDecision(t, sB, abacPersistTenant, false)
-	if recs := shared.ListABACPolicyRecords(abacPersistTenant); len(recs) != 0 {
+	if recs := shared.ListABACPolicyRecords(context.Background(), abacPersistTenant); len(recs) != 0 {
 		t.Fatalf("删除后 store 应为空，得到 %+v", recs)
 	}
 	if got := sB.listABACPolicies(abacPersistTenant); len(got) != 0 {
@@ -126,7 +126,7 @@ type abacUpsertFailStore struct {
 	store.Store
 }
 
-func (s *abacUpsertFailStore) UpsertABACPolicyRecord(p store.ABACPolicyRecord) (store.ABACPolicyRecord, bool) {
+func (s *abacUpsertFailStore) UpsertABACPolicyRecord(ctx context.Context, p store.ABACPolicyRecord) (store.ABACPolicyRecord, bool) {
 	return p, false
 }
 
@@ -142,7 +142,7 @@ func TestABACPersistence_StoreFailureReturns500AndKeepsCache(t *testing.T) {
 	if got := s.listABACPolicies(abacPersistTenant); len(got) != 0 {
 		t.Fatalf("store 失败不得更新缓存，得到 %+v", got)
 	}
-	if got := mem.ListABACPolicyRecords(abacPersistTenant); len(got) != 0 {
+	if got := mem.ListABACPolicyRecords(context.Background(), abacPersistTenant); len(got) != 0 {
 		t.Fatalf("store 失败不得落库，得到 %+v", got)
 	}
 	if allowed, _, _ := s.evaluateABAC(abacPersistTenant, "alice", "vm:42", "read", ""); allowed {

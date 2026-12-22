@@ -122,7 +122,7 @@ func (s *Server) leaderLeaseLoop(ctx context.Context) {
 	if s.store == nil {
 		return
 	}
-	if s.store.RenewLeadership(leaseTTL) {
+	if s.store.RenewLeadership(ctx, leaseTTL) {
 		logx.Info(ctx, "leader 租约已获取", "ttl", leaseTTL.String())
 	}
 	ticker := time.NewTicker(leaseInterval)
@@ -132,7 +132,7 @@ func (s *Server) leaderLeaseLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !s.store.RenewLeadership(leaseTTL) && s.metrics != nil {
+			if !s.store.RenewLeadership(ctx, leaseTTL) && s.metrics != nil {
 				s.metrics.IncLeaderLeaseFailure() // 续租失败（被抢/过期），审计缺口：选主失败原先只在日志不可见
 			}
 		}
@@ -176,7 +176,7 @@ func (s *Server) haCurrentInstance() haInstanceInfo {
 		}
 	} else {
 		// 回退：使用 store.IsLeader()（单副本/开发模式）
-		isLeader = s.store.IsLeader()
+		isLeader = s.store.IsLeader(context.Background())
 	}
 	// 2026-11-23 审计 §2.F：把选主结论推到 /metrics，使「门控判据与选主脱节」可见。
 	if s.metrics != nil {

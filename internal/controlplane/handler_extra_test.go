@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -533,8 +534,10 @@ type notLeaderMockStore struct {
 	store.Store
 }
 
-func (m *notLeaderMockStore) IsLeader() bool                         { return false }
-func (m *notLeaderMockStore) RenewLeadership(ttl time.Duration) bool { return false }
+func (m *notLeaderMockStore) IsLeader(ctx context.Context) bool { return false }
+func (m *notLeaderMockStore) RenewLeadership(ctx context.Context, ttl time.Duration) bool {
+	return false
+}
 
 // =============================================================================
 // handleAutoProvision（自动纳管触发）

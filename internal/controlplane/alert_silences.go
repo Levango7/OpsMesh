@@ -34,7 +34,7 @@ func (s *Server) listAlertSilences(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	silences := s.store.ListSilences(actx.TenantID)
+	silences := s.store.ListSilences(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, silences)
 }
 
@@ -54,7 +54,7 @@ func (s *Server) createAlertSilence(w http.ResponseWriter, r *http.Request) {
 	}
 	sr.TenantID = actx.TenantID
 	sr.CreatedBy = actx.UserID
-	created := s.store.CreateSilence(&sr)
+	created := s.store.CreateSilence(r.Context(), &sr)
 	// 同步注入 alertengine.Silencer（使评估循环立即应用新静默规则）
 	if created != nil {
 		_ = s.alertSilencer.AddRule(&alertengine.SilenceRule{
@@ -98,7 +98,7 @@ func (s *Server) deleteAlertSilence(w http.ResponseWriter, r *http.Request, id s
 	if _, ok := s.requireProd(w, r, "alert:write"); !ok {
 		return
 	}
-	if !s.store.DeleteSilence(id, actx.TenantID) {
+	if !s.store.DeleteSilence(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "silence not found or tenant mismatch"})
 		return
 	}

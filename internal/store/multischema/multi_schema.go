@@ -759,28 +759,28 @@ func (m *MultiSchemaStore) LatestResolution(alertID, tenantID string) (*proto.Al
 // ============================================================================
 
 // GetQuota 返回租户配额配置：直接用 tenantID 路由。
-func (m *MultiSchemaStore) GetQuota(tenantID string) (*QuotaConfig, error) {
+func (m *MultiSchemaStore) GetQuota(ctx context.Context, tenantID string) (*QuotaConfig, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, nil
 	}
-	return s.GetQuota(tenantID)
+	return s.GetQuota(ctx, tenantID)
 }
 
 // SetQuota 设置或更新租户配额：直接用 tenantID 路由。
-func (m *MultiSchemaStore) SetQuota(tenantID string, cfg *QuotaConfig) error {
+func (m *MultiSchemaStore) SetQuota(ctx context.Context, tenantID string, cfg *QuotaConfig) error {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return err
 	}
-	return s.SetQuota(tenantID, cfg)
+	return s.SetQuota(ctx, tenantID, cfg)
 }
 
 // ListQuotas 返回所有租户的配额配置：遍历所有 schema。
-func (m *MultiSchemaStore) ListQuotas() ([]*QuotaConfig, error) {
+func (m *MultiSchemaStore) ListQuotas(ctx context.Context) ([]*QuotaConfig, error) {
 	out := make([]*QuotaConfig, 0)
 	for _, ns := range m.namedStores() {
-		cfgs, err := ns.store.ListQuotas()
+		cfgs, err := ns.store.ListQuotas(ctx)
 		if err != nil {
 			continue
 		}
@@ -968,12 +968,12 @@ func (m *MultiSchemaStore) ArchiveAuditLog(retainDays, batch int) (int, error) {
 // ============================================================================
 
 // Provision 签发 install token：直接用 tenantID 路由，成功后填充 device 反查索引。
-func (m *MultiSchemaStore) Provision(deviceID, host, tenantID string) (token, bootstrap string, err error) {
+func (m *MultiSchemaStore) Provision(ctx context.Context, deviceID, host, tenantID string) (token, bootstrap string, err error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return "", "", err
 	}
-	tok, boot, e := s.Provision(deviceID, host, tenantID)
+	tok, boot, e := s.Provision(ctx, deviceID, host, tenantID)
 	if e == nil {
 		m.setDeviceTenant(deviceID, tenantID)
 	}
@@ -981,19 +981,19 @@ func (m *MultiSchemaStore) Provision(deviceID, host, tenantID string) (token, bo
 }
 
 // IssueToken 生成 install token：直接用 tenantID 路由。
-func (m *MultiSchemaStore) IssueToken(deviceID, tenantID string, ttl time.Duration) (token string, err error) {
+func (m *MultiSchemaStore) IssueToken(ctx context.Context, deviceID, tenantID string, ttl time.Duration) (token string, err error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return "", err
 	}
-	return s.IssueToken(deviceID, tenantID, ttl)
+	return s.IssueToken(ctx, deviceID, tenantID, ttl)
 }
 
 // ConsumeToken 校验并消费 token：遍历所有 schema 尝试，任一成功即返回。
 // token 是全局唯一的（HMAC 签名含 nonce），只会在一个 schema 上成功。
-func (m *MultiSchemaStore) ConsumeToken(token string) (deviceID, tenantID string, ok bool) {
+func (m *MultiSchemaStore) ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool) {
 	for _, s := range m.allStores() {
-		if d, t, found := s.ConsumeToken(token); found {
+		if d, t, found := s.ConsumeToken(ctx, token); found {
 			return d, t, true
 		}
 	}
@@ -1001,10 +1001,10 @@ func (m *MultiSchemaStore) ConsumeToken(token string) (deviceID, tenantID string
 }
 
 // CleanupTokens 清理过期 token：遍历所有 schema 求和（leader 周期执行）。
-func (m *MultiSchemaStore) CleanupTokens(batch int) int {
+func (m *MultiSchemaStore) CleanupTokens(ctx context.Context, batch int) int {
 	total := 0
 	for _, s := range m.allStores() {
-		total += s.CleanupTokens(batch)
+		total += s.CleanupTokens(ctx, batch)
 	}
 	return total
 }
@@ -1016,10 +1016,10 @@ func (m *MultiSchemaStore) CleanupTokens(batch int) int {
 // RenewLeadership 在所有 schema 上续租，任一为主即为主。
 // leader 周期任务（ReclaimStaleTasks/FireDueSchedules/RetireStaleDevices/CleanupTokens）
 // 遍历所有 schema 执行，故任一 schema 为主即可推动所有 schema 的周期任务。
-func (m *MultiSchemaStore) RenewLeadership(ttl time.Duration) bool {
+func (m *MultiSchemaStore) RenewLeadership(ctx context.Context, ttl time.Duration) bool {
 	anyLeader := false
 	for _, s := range m.allStores() {
-		if s.RenewLeadership(ttl) {
+		if s.RenewLeadership(ctx, ttl) {
 			anyLeader = true
 		}
 	}
@@ -1027,9 +1027,9 @@ func (m *MultiSchemaStore) RenewLeadership(ttl time.Duration) bool {
 }
 
 // IsLeader 返回是否任一 schema 持有领导租约。
-func (m *MultiSchemaStore) IsLeader() bool {
+func (m *MultiSchemaStore) IsLeader(ctx context.Context) bool {
 	for _, s := range m.allStores() {
-		if s.IsLeader() {
+		if s.IsLeader(ctx) {
 			return true
 		}
 	}
@@ -1215,12 +1215,12 @@ func (m *MultiSchemaStore) DeleteRole(id string) bool {
 }
 
 // ListPermissions 返回全部预定义权限（路由到全局 store）。
-func (m *MultiSchemaStore) ListPermissions() []*Permission {
+func (m *MultiSchemaStore) ListPermissions(ctx context.Context) []*Permission {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListPermissions()
+	return s.ListPermissions(ctx)
 }
 
 // ============================================================================
@@ -1228,39 +1228,39 @@ func (m *MultiSchemaStore) ListPermissions() []*Permission {
 // ============================================================================
 
 // ListK8sClusters 返回 K8s 集群配置（路由到全局 store；tenantID 过滤）。
-func (m *MultiSchemaStore) ListK8sClusters(tenantID string) []*K8sCluster {
+func (m *MultiSchemaStore) ListK8sClusters(ctx context.Context, tenantID string) []*K8sCluster {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListK8sClusters(tenantID)
+	return s.ListK8sClusters(ctx, tenantID)
 }
 
 // GetK8sCluster 按 ID 返回单个集群配置（路由到全局 store）。
-func (m *MultiSchemaStore) GetK8sCluster(id string) *K8sCluster {
+func (m *MultiSchemaStore) GetK8sCluster(ctx context.Context, id string) *K8sCluster {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetK8sCluster(id)
+	return s.GetK8sCluster(ctx, id)
 }
 
 // SaveK8sCluster 创建或更新集群配置（路由到全局 store），返回持久化错误。
-func (m *MultiSchemaStore) SaveK8sCluster(c *K8sCluster) error {
+func (m *MultiSchemaStore) SaveK8sCluster(ctx context.Context, c *K8sCluster) error {
 	s, err := m.globalStore()
 	if err != nil {
 		return err
 	}
-	return s.SaveK8sCluster(c)
+	return s.SaveK8sCluster(ctx, c)
 }
 
 // DeleteK8sCluster 删除集群配置（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteK8sCluster(id string) bool {
+func (m *MultiSchemaStore) DeleteK8sCluster(ctx context.Context, id string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteK8sCluster(id)
+	return s.DeleteK8sCluster(ctx, id)
 }
 
 // ============================================================================
@@ -1533,39 +1533,39 @@ func (m *MultiSchemaStore) CleanupRefreshTokens() int {
 // ============================================================================
 
 // CreateSilence 创建静默规则（路由到全局 store）。
-func (m *MultiSchemaStore) CreateSilence(sr *SilenceRule) *SilenceRule {
+func (m *MultiSchemaStore) CreateSilence(ctx context.Context, sr *SilenceRule) *SilenceRule {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.CreateSilence(sr)
+	return s.CreateSilence(ctx, sr)
 }
 
 // DeleteSilence 删除静默规则（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteSilence(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteSilence(ctx context.Context, id, tenantID string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteSilence(id, tenantID)
+	return s.DeleteSilence(ctx, id, tenantID)
 }
 
 // ListSilences 返回静默规则（路由到全局 store）。
-func (m *MultiSchemaStore) ListSilences(tenantID string) []*SilenceRule {
+func (m *MultiSchemaStore) ListSilences(ctx context.Context, tenantID string) []*SilenceRule {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListSilences(tenantID)
+	return s.ListSilences(ctx, tenantID)
 }
 
 // GetSilence 按 ID 返回单个静默规则（M2 持久化补全；路由到全局 store）。
-func (m *MultiSchemaStore) GetSilence(id string) *SilenceRule {
+func (m *MultiSchemaStore) GetSilence(ctx context.Context, id string) *SilenceRule {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetSilence(id)
+	return s.GetSilence(ctx, id)
 }
 
 // CreateNotifyChannel 创建通知渠道（路由到全局 store）。

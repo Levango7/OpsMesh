@@ -29,11 +29,11 @@ func scanABACPolicyRecord(row rowScanner) (model.ABACPolicyRecord, error) {
 
 // ListABACPolicyRecords 返回策略记录：tenantID 为空返回全部租户。
 // 确定性排序：tenant_id 升序，再按 id 升序（与控制面刷新比对口径一致）。
-func (s *SQLStore) ListABACPolicyRecords(tenantID string) []model.ABACPolicyRecord {
+func (s *SQLStore) ListABACPolicyRecords(ctx context.Context, tenantID string) []model.ABACPolicyRecord {
 	if s.db == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	query := "SELECT " + abacPolicyColumns + " FROM `abac_policies`"
 	args := make([]interface{}, 0, 1)
@@ -65,11 +65,11 @@ func (s *SQLStore) ListABACPolicyRecords(tenantID string) []model.ABACPolicyReco
 
 // UpsertABACPolicyRecord 按 (TenantID, ID) 幂等写穿。已存在则 version+1，否则 version=1。
 // 返回落库后的记录与是否成功；失败（DB 不可用/执行失败/回读失败）返回 false。
-func (s *SQLStore) UpsertABACPolicyRecord(p model.ABACPolicyRecord) (model.ABACPolicyRecord, bool) {
+func (s *SQLStore) UpsertABACPolicyRecord(ctx context.Context, p model.ABACPolicyRecord) (model.ABACPolicyRecord, bool) {
 	if p.ID == "" || s.db == nil {
 		return p, false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	if p.CreatedAt.IsZero() {
@@ -94,11 +94,11 @@ func (s *SQLStore) UpsertABACPolicyRecord(p model.ABACPolicyRecord) (model.ABACP
 }
 
 // DeleteABACPolicyRecord 按 (tenantID, id) 删除。返回是否删除成功（不存在返回 false）。
-func (s *SQLStore) DeleteABACPolicyRecord(tenantID, id string) bool {
+func (s *SQLStore) DeleteABACPolicyRecord(ctx context.Context, tenantID, id string) bool {
 	if s.db == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM `abac_policies` WHERE `tenant_id`=? AND `id`=?", tenantID, id)

@@ -17,8 +17,8 @@ import (
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
 
-func (s *SQLStore) Provision(deviceID, host, tenantID string) (token, bootstrap string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Provision(ctx context.Context, deviceID, host, tenantID string) (token, bootstrap string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// 安全（F15）：payload 用 | 分隔，deviceID/tenantID 含 | 导致解析歧义，直接拒绝。
 	if strings.Contains(deviceID, "|") || strings.Contains(tenantID, "|") {
@@ -76,8 +76,8 @@ func (s *SQLStore) issueToken(ctx context.Context, deviceID, tenantID string, tt
 
 // IssueToken 生成并登记一个一次性 install token。
 
-func (s *SQLStore) IssueToken(deviceID, tenantID string, ttl time.Duration) (token string, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) IssueToken(ctx context.Context, deviceID, tenantID string, ttl time.Duration) (token string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if deviceID == "" {
 		return "", fmt.Errorf("deviceID required")
@@ -89,8 +89,8 @@ func (s *SQLStore) IssueToken(deviceID, tenantID string, ttl time.Duration) (tok
 // 安全：原子条件 UPDATE（consumed=0 AND 未过期）+ RowsAffected==1 判定，
 // 消除 check-then-act TOCTOU 竞态，多副本并发下同一 token 只会被消费一次。
 
-func (s *SQLStore) ConsumeToken(token string) (deviceID, tenantID string, ok bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// 安全（F8）：先验 HMAC 签名（防 DB 写权限伪造），签名不对直接拒绝。
 	if !storekit.VerifyTokenMAC(s.secret, token) {
@@ -126,8 +126,8 @@ func (s *SQLStore) ConsumeToken(token string) (deviceID, tenantID string, ok boo
 
 // Alerts 返回活跃告警（M7）；tenantID 非空时按租户过滤。
 
-func (s *SQLStore) CleanupTokens(batch int) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) CleanupTokens(ctx context.Context, batch int) int {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `DELETE FROM install_tokens WHERE expires_at < ?`
 	var args []interface{}
@@ -143,7 +143,7 @@ func (s *SQLStore) CleanupTokens(batch int) int {
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		logx.Error(context.Background(), "store: CleanupTokens RowsAffected 错误", rowsErr)
+		logx.Error(ctx, "store: CleanupTokens RowsAffected 错误", rowsErr)
 		return 0
 	}
 	return int(n)

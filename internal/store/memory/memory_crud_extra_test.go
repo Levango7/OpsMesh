@@ -14,6 +14,7 @@ package memory
 // 排序类断言一律预填 CreatedAt/StartedAt，避免同刻时间戳导致顺序不稳定。
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -521,11 +522,11 @@ func TestMemoryStore_Invoices_CreateGetList(t *testing.T) {
 
 func TestMemoryStore_ComplianceReports_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.SaveReport("t1", nil); got != nil {
+	if got := m.SaveReport(context.Background(), "t1", nil); got != nil {
 		t.Fatalf("SaveReport(nil) = %+v, want nil", got)
 	}
 
-	r := m.SaveReport("t1", &ComplianceReport{DeviceID: "dev-1", Score: 95,
+	r := m.SaveReport(context.Background(), "t1", &ComplianceReport{DeviceID: "dev-1", Score: 95,
 		Results: []ComplianceResult{{RuleID: "cis-1.1", Passed: true}}})
 	if r.ID == "" || !strings.HasPrefix(r.ID, "compliance-") {
 		t.Fatalf("auto ID = %q, want compliance- prefix", r.ID)
@@ -536,30 +537,30 @@ func TestMemoryStore_ComplianceReports_CRUD(t *testing.T) {
 
 	// Results 深拷贝隔离。
 	r.Results[0].RuleID = "MUTATED"
-	g, ok := m.GetReport("t1", r.ID)
+	g, ok := m.GetReport(context.Background(), "t1", r.ID)
 	if !ok || g.Results[0].RuleID != "cis-1.1" {
 		t.Fatal("Results deep copy broken")
 	}
-	if _, ok := m.GetReport("t2", r.ID); ok {
+	if _, ok := m.GetReport(context.Background(), "t2", r.ID); ok {
 		t.Fatal("cross-tenant get should fail")
 	}
-	if _, ok := m.GetReport("t1", "nope"); ok {
+	if _, ok := m.GetReport(context.Background(), "t1", "nope"); ok {
 		t.Fatal("unknown report get should fail")
 	}
 
-	m.SaveReport("t1", &ComplianceReport{DeviceID: "dev-2", Score: 80, CreatedAt: time.Now().Add(-time.Hour)})
-	lst := m.ListReports("t1")
+	m.SaveReport(context.Background(), "t1", &ComplianceReport{DeviceID: "dev-2", Score: 80, CreatedAt: time.Now().Add(-time.Hour)})
+	lst := m.ListReports(context.Background(), "t1")
 	if len(lst) != 2 {
 		t.Fatalf("reports = %d, want 2", len(lst))
 	}
 	if lst[0].DeviceID != "dev-1" { // 降序：最新在前
 		t.Fatalf("desc order broken: first=%s", lst[0].DeviceID)
 	}
-	if got := m.ListReports("t9"); len(got) != 0 {
+	if got := m.ListReports(context.Background(), "t9"); len(got) != 0 {
 		t.Fatalf("reports(t9) = %d, want 0", len(got))
 	}
 
-	if m.DeleteReport("t2", r.ID) || !m.DeleteReport("t1", r.ID) || m.DeleteReport("t1", r.ID) {
+	if m.DeleteReport(context.Background(), "t2", r.ID) || !m.DeleteReport(context.Background(), "t1", r.ID) || m.DeleteReport(context.Background(), "t1", r.ID) {
 		t.Fatal("delete semantics broken")
 	}
 }

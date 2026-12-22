@@ -8,6 +8,7 @@
 package memory
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 func taskRecordKey(kind, id string) string { return kind + "|" + id }
 
 // SaveTaskRecord 幂等 upsert（按 tenantID + kind + id）。新建填 CreatedAt，已存在保留原创建时间。
-func (m *MemoryStore) SaveTaskRecord(rec *model.TaskRecord) error {
+func (m *MemoryStore) SaveTaskRecord(ctx context.Context, rec *model.TaskRecord) error {
 	if rec == nil || rec.TenantID == "" || rec.Kind == "" || rec.ID == "" {
 		return nil // 无主键可持久化即静默忽略（上游已校验，这里兜底不 panic）
 	}
@@ -41,14 +42,14 @@ func (m *MemoryStore) SaveTaskRecord(rec *model.TaskRecord) error {
 }
 
 // GetTaskRecord 按租户 + kind + ID 取单条（不存在返回 nil，深拷贝）。
-func (m *MemoryStore) GetTaskRecord(tenantID, kind, id string) *model.TaskRecord {
+func (m *MemoryStore) GetTaskRecord(ctx context.Context, tenantID, kind, id string) *model.TaskRecord {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return model.CloneTaskRecord(m.taskRecords[tenantID][taskRecordKey(kind, id)])
 }
 
 // ListTaskRecords 返回指定 kind 的全部记录（跨租户），深拷贝。
-func (m *MemoryStore) ListTaskRecords(kind string) ([]*model.TaskRecord, error) {
+func (m *MemoryStore) ListTaskRecords(ctx context.Context, kind string) ([]*model.TaskRecord, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	prefix := kind + "|"

@@ -36,11 +36,11 @@ func scanTaskRecord(row rowScanner) *TaskRecord {
 }
 
 // SaveTaskRecord 幂等 upsert（按 tenant_id + kind + id）。
-func (s *SQLStore) SaveTaskRecord(rec *TaskRecord) error {
+func (s *SQLStore) SaveTaskRecord(ctx context.Context, rec *TaskRecord) error {
 	if rec == nil || rec.TenantID == "" || rec.Kind == "" || rec.ID == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if rec.CreatedAt.IsZero() {
 		rec.CreatedAt = time.Now().UTC()
@@ -65,8 +65,8 @@ func (s *SQLStore) SaveTaskRecord(rec *TaskRecord) error {
 }
 
 // GetTaskRecord 按租户 + kind + ID 取单条（不存在/载荷不可用返回 nil）。
-func (s *SQLStore) GetTaskRecord(tenantID, kind, id string) *TaskRecord {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SQLStore) GetTaskRecord(ctx context.Context, tenantID, kind, id string) *TaskRecord {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		"SELECT "+taskRecordColumns+" FROM task_records WHERE tenant_id=? AND kind=? AND id=?",
@@ -75,8 +75,8 @@ func (s *SQLStore) GetTaskRecord(tenantID, kind, id string) *TaskRecord {
 }
 
 // ListTaskRecords 返回指定 kind 的全部记录（跨租户）。
-func (s *SQLStore) ListTaskRecords(kind string) ([]*TaskRecord, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SQLStore) ListTaskRecords(ctx context.Context, kind string) ([]*TaskRecord, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		"SELECT "+taskRecordColumns+" FROM task_records WHERE kind=?",

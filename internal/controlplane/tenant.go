@@ -252,9 +252,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 K8sCluster。
-	for _, c := range s.store.ListK8sClusters(id) {
+	for _, c := range s.store.ListK8sClusters(r.Context(), id) {
 		if c != nil {
-			s.store.DeleteK8sCluster(c.ID)
+			s.store.DeleteK8sCluster(r.Context(), c.ID)
 		}
 	}
 
@@ -271,9 +271,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 Silence。
-	for _, sil := range s.store.ListSilences(id) {
+	for _, sil := range s.store.ListSilences(r.Context(), id) {
 		if sil != nil {
-			s.store.DeleteSilence(sil.ID, id)
+			s.store.DeleteSilence(r.Context(), sil.ID, id)
 		}
 	}
 
@@ -290,9 +290,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 GatewayRoute。
-	for _, gr := range s.store.ListGatewayRoutes(id) {
+	for _, gr := range s.store.ListGatewayRoutes(r.Context(), id) {
 		if gr != nil {
-			s.store.DeleteGatewayRoute(id, gr.ID)
+			s.store.DeleteGatewayRoute(r.Context(), id, gr.ID)
 		}
 	}
 
@@ -332,9 +332,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 ComplianceReport。
-	for _, rep := range s.store.ListReports(id) {
+	for _, rep := range s.store.ListReports(r.Context(), id) {
 		if rep != nil {
-			s.store.DeleteReport(id, rep.ID)
+			s.store.DeleteReport(r.Context(), id, rep.ID)
 		}
 	}
 

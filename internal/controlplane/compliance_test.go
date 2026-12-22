@@ -16,6 +16,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -157,7 +158,7 @@ func TestHandleListComplianceReports_AfterScan(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 先直接写一条报告到 store。
-	s.store.SaveReport("default", &store.ComplianceReport{
+	s.store.SaveReport(context.Background(), "default", &store.ComplianceReport{
 		DeviceID: "dev-002",
 		Score:    80,
 	})
@@ -186,7 +187,7 @@ func TestHandleGetComplianceReport(t *testing.T) {
 	s := newComplianceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	saved := s.store.SaveReport("default", &store.ComplianceReport{
+	saved := s.store.SaveReport(context.Background(), "default", &store.ComplianceReport{
 		DeviceID: "dev-003",
 		Score:    90,
 	})

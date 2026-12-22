@@ -378,7 +378,7 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE leader_lease SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)`); err != nil {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
-	s.RenewLeadership(time.Minute)
+	s.RenewLeadership(context.Background(), time.Minute)
 	if n := s.ReclaimStaleTasks(maxAge); n != 1 {
 		t.Fatalf("第一次 ReclaimStaleTasks = %d, want 1", n)
 	}
@@ -398,7 +398,7 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE leader_lease SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)`); err != nil {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
-	s.RenewLeadership(time.Minute)
+	s.RenewLeadership(context.Background(), time.Minute)
 	if n := s.ReclaimStaleTasks(maxAge); n != 1 {
 		t.Fatalf("第二次 ReclaimStaleTasks = %d, want 1", n)
 	}
@@ -451,7 +451,7 @@ func TestReclaimStaleTasks_HeadroomStaysPending_MySQL(t *testing.T) {
 	if _, err := s.db.Exec(`UPDATE leader_lease SET expires_at = DATE_SUB(UTC_TIMESTAMP(), INTERVAL 1 HOUR)`); err != nil {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
-	s.RenewLeadership(time.Minute)
+	s.RenewLeadership(context.Background(), time.Minute)
 	if n := s.ReclaimStaleTasks(60); n != 1 {
 		t.Fatalf("ReclaimStaleTasks = %d, want 1", n)
 	}

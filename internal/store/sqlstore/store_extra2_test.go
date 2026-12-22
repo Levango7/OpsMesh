@@ -16,6 +16,7 @@
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -39,7 +40,7 @@ func (errRowScanner) Scan(dest ...interface{}) error { return errors.New("scan e
 // TestSQLStore_IsLeader_DefaultFalse 验证新构造的 SQLStore IsLeader 返回 false。
 func TestSQLStore_IsLeader_DefaultFalse(t *testing.T) {
 	s := newSQLStoreForTest()
-	if s.IsLeader() {
+	if s.IsLeader(context.Background()) {
 		t.Fatal("新构造的 SQLStore IsLeader 应返回 false")
 	}
 }
@@ -51,7 +52,7 @@ func TestSQLStore_IsLeader_ExpiredLease(t *testing.T) {
 	s.isLeader = true
 	s.leaseUntil = time.Now().Add(-time.Hour) // 已过期
 	s.mu.Unlock()
-	if s.IsLeader() {
+	if s.IsLeader(context.Background()) {
 		t.Fatal("租约过期应返回 false")
 	}
 }
@@ -63,7 +64,7 @@ func TestSQLStore_IsLeader_ValidLease(t *testing.T) {
 	s.isLeader = true
 	s.leaseUntil = time.Now().Add(time.Hour) // 未过期
 	s.mu.Unlock()
-	if !s.IsLeader() {
+	if !s.IsLeader(context.Background()) {
 		t.Fatal("有效租约应返回 true")
 	}
 }
@@ -75,7 +76,7 @@ func TestSQLStore_IsLeader_NotLeader(t *testing.T) {
 	s.isLeader = false
 	s.leaseUntil = time.Now().Add(time.Hour) // 未过期但不是 leader
 	s.mu.Unlock()
-	if s.IsLeader() {
+	if s.IsLeader(context.Background()) {
 		t.Fatal("isLeader=false 应返回 false")
 	}
 }
@@ -191,10 +192,10 @@ func TestSQLStore_SaveLogs_AgentLogs_Basic(t *testing.T) {
 		LogName: "syslog",
 		Lines:   []proto.LogLine{{Level: "INFO", Message: "hello"}},
 	}
-	if err := s.SaveLogs("t1", report); err != nil {
+	if err := s.SaveLogs(context.Background(), "t1", report); err != nil {
 		t.Fatalf("SaveLogs 失败: %v", err)
 	}
-	got := s.AgentLogs("t1", "", "")
+	got := s.AgentLogs(context.Background(), "t1", "", "")
 	if len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("AgentLogs = %+v, want 1 条 t1", got)
 	}
@@ -203,7 +204,7 @@ func TestSQLStore_SaveLogs_AgentLogs_Basic(t *testing.T) {
 // TestSQLStore_SaveLogs_Nil 验证 nil report 返回 nil。
 func TestSQLStore_SaveLogs_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveLogs("t1", nil); err != nil {
+	if err := s.SaveLogs(context.Background(), "t1", nil); err != nil {
 		t.Fatalf("SaveLogs nil 应返回 nil, got %v", err)
 	}
 }
@@ -211,23 +212,23 @@ func TestSQLStore_SaveLogs_Nil(t *testing.T) {
 // TestSQLStore_AgentLogs_Filter 验证各种过滤。
 func TestSQLStore_AgentLogs_Filter(t *testing.T) {
 	s := newSQLStoreForTest()
-	s.SaveLogs("t1", &proto.LogReport{AgentID: "a1", LogName: "syslog"})
-	s.SaveLogs("t1", &proto.LogReport{AgentID: "a2", LogName: "app.log"})
-	s.SaveLogs("t2", &proto.LogReport{AgentID: "a1", LogName: "syslog"})
+	s.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "a1", LogName: "syslog"})
+	s.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "a2", LogName: "app.log"})
+	s.SaveLogs(context.Background(), "t2", &proto.LogReport{AgentID: "a1", LogName: "syslog"})
 
-	if got := s.AgentLogs("", "", ""); len(got) != 3 {
+	if got := s.AgentLogs(context.Background(), "", "", ""); len(got) != 3 {
 		t.Fatalf("AgentLogs 全量 = %d, want 3", len(got))
 	}
-	if got := s.AgentLogs("t1", "", ""); len(got) != 2 {
+	if got := s.AgentLogs(context.Background(), "t1", "", ""); len(got) != 2 {
 		t.Fatalf("AgentLogs(t1) = %d, want 2", len(got))
 	}
-	if got := s.AgentLogs("t1", "a1", ""); len(got) != 1 {
+	if got := s.AgentLogs(context.Background(), "t1", "a1", ""); len(got) != 1 {
 		t.Fatalf("AgentLogs(t1,a1) = %d, want 1", len(got))
 	}
-	if got := s.AgentLogs("t1", "a1", "syslog"); len(got) != 1 {
+	if got := s.AgentLogs(context.Background(), "t1", "a1", "syslog"); len(got) != 1 {
 		t.Fatalf("AgentLogs(t1,a1,syslog) = %d, want 1", len(got))
 	}
-	if got := s.AgentLogs("t1", "a1", "no-exist"); len(got) != 0 {
+	if got := s.AgentLogs(context.Background(), "t1", "a1", "no-exist"); len(got) != 0 {
 		t.Fatalf("AgentLogs(t1,a1,no-exist) = %d, want 0", len(got))
 	}
 }
@@ -235,16 +236,16 @@ func TestSQLStore_AgentLogs_Filter(t *testing.T) {
 // TestSQLStore_AgentLogs_DeepCopy 验证返回深拷贝。
 func TestSQLStore_AgentLogs_DeepCopy(t *testing.T) {
 	s := newSQLStoreForTest()
-	s.SaveLogs("t1", &proto.LogReport{
+	s.SaveLogs(context.Background(), "t1", &proto.LogReport{
 		AgentID: "a1",
 		Lines:   []proto.LogLine{{Level: "INFO", Message: "hello"}},
 	})
-	got := s.AgentLogs("t1", "", "")
+	got := s.AgentLogs(context.Background(), "t1", "", "")
 	if len(got) != 1 || len(got[0].Lines) != 1 {
 		t.Fatalf("AgentLogs = %+v", got)
 	}
 	got[0].Lines[0].Message = "modified"
-	got2 := s.AgentLogs("t1", "", "")
+	got2 := s.AgentLogs(context.Background(), "t1", "", "")
 	if got2[0].Lines[0].Message != "hello" {
 		t.Fatal("深拷贝失效：外部修改污染了内部")
 	}
@@ -267,10 +268,10 @@ func TestSQLStore_cacheAgent_NilRdb(t *testing.T) {
 // TestSQLStore_Provision_InvalidChar 验证 Provision 含 | 字符返回错误（不触达 db）。
 func TestSQLStore_Provision_InvalidChar(t *testing.T) {
 	s := newSQLStoreForTest()
-	if _, _, err := s.Provision("dev|x", "host", "t1"); err == nil {
+	if _, _, err := s.Provision(context.Background(), "dev|x", "host", "t1"); err == nil {
 		t.Fatal("Provision 含 | 的 deviceID 应返回错误")
 	}
-	if _, _, err := s.Provision("dev1", "host", "t|1"); err == nil {
+	if _, _, err := s.Provision(context.Background(), "dev1", "host", "t|1"); err == nil {
 		t.Fatal("Provision 含 | 的 tenantID 应返回错误")
 	}
 }

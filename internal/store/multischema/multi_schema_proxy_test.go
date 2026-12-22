@@ -8,6 +8,7 @@
 package multischema
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -82,7 +83,7 @@ func TestMultiSchemaStore_GlobalProxy_RBAC(t *testing.T) {
 	}
 
 	// Permission
-	if perms := m.ListPermissions(); len(perms) == 0 {
+	if perms := m.ListPermissions(context.Background()); len(perms) == 0 {
 		t.Fatal("ListPermissions 代理失败")
 	}
 }
@@ -92,16 +93,16 @@ func TestMultiSchemaStore_GlobalProxy_K8s(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	c := &K8sCluster{Name: "proxy-cluster", Server: "https://1.2.3.4:6443", Kubeconfig: "cfg", Status: "online"}
-	if err := m.SaveK8sCluster(c); err != nil {
+	if err := m.SaveK8sCluster(context.Background(), c); err != nil {
 		t.Fatalf("SaveK8sCluster 代理失败: %v", err)
 	}
-	if got := m.GetK8sCluster(c.ID); got == nil || got.Name != "proxy-cluster" {
+	if got := m.GetK8sCluster(context.Background(), c.ID); got == nil || got.Name != "proxy-cluster" {
 		t.Fatalf("GetK8sCluster 代理失败: %+v", got)
 	}
-	if list := m.ListK8sClusters(""); len(list) != 1 {
+	if list := m.ListK8sClusters(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListK8sClusters = %d, want 1", len(list))
 	}
-	if !m.DeleteK8sCluster(c.ID) {
+	if !m.DeleteK8sCluster(context.Background(), c.ID) {
 		t.Fatal("DeleteK8sCluster 代理失败")
 	}
 }
@@ -173,17 +174,17 @@ func TestMultiSchemaStore_GlobalProxy_AlertGov(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// Silence
-	s := m.CreateSilence(&SilenceRule{Reason: "proxy-silence", MatchLabels: map[string]string{"severity": "critical"}})
+	s := m.CreateSilence(context.Background(), &SilenceRule{Reason: "proxy-silence", MatchLabels: map[string]string{"severity": "critical"}})
 	if s == nil || s.ID == "" {
 		t.Fatal("CreateSilence 代理失败")
 	}
-	if got := m.GetSilence(s.ID); got == nil || got.Reason != "proxy-silence" {
+	if got := m.GetSilence(context.Background(), s.ID); got == nil || got.Reason != "proxy-silence" {
 		t.Fatalf("GetSilence 代理失败: %+v", got)
 	}
-	if list := m.ListSilences(""); len(list) != 1 {
+	if list := m.ListSilences(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListSilences = %d, want 1", len(list))
 	}
-	if !m.DeleteSilence(s.ID, "") {
+	if !m.DeleteSilence(context.Background(), s.ID, "") {
 		t.Fatal("DeleteSilence 代理失败")
 	}
 
@@ -232,10 +233,10 @@ func TestMultiSchemaStore_GlobalProxy_AgentLogs(t *testing.T) {
 		AgentID: "agent-1", LogName: "/var/log/syslog",
 		Lines: []proto.LogLine{{Message: "line1"}},
 	}
-	if err := m.SaveLogs("t1", report); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", report); err != nil {
 		t.Fatalf("SaveLogs 代理失败: %v", err)
 	}
-	got := m.AgentLogs("t1", "", "")
+	got := m.AgentLogs(context.Background(), "t1", "", "")
 	if len(got) != 1 {
 		t.Fatalf("AgentLogs = %d, want 1", len(got))
 	}
@@ -243,7 +244,7 @@ func TestMultiSchemaStore_GlobalProxy_AgentLogs(t *testing.T) {
 		t.Fatalf("TenantID = %q, want t1", got[0].TenantID)
 	}
 	// nil 入参
-	if err := m.SaveLogs("t1", nil); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", nil); err != nil {
 		t.Fatal("SaveLogs(nil) 应返回 nil")
 	}
 }
@@ -292,18 +293,18 @@ func TestMultiSchemaStore_TenantProxy_Quota(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	cfg := &QuotaConfig{MaxDevices: 100, MaxTasks: 50}
-	if err := m.SetQuota("t1", cfg); err != nil {
+	if err := m.SetQuota(context.Background(), "t1", cfg); err != nil {
 		t.Fatalf("SetQuota 代理失败: %v", err)
 	}
-	got, err := m.GetQuota("t1")
+	got, err := m.GetQuota(context.Background(), "t1")
 	if err != nil || got == nil || got.MaxDevices != 100 {
 		t.Fatalf("GetQuota 代理失败: (%+v, %v)", got, err)
 	}
 	// 空租户
-	if got, _ := m.GetQuota(""); got != nil {
+	if got, _ := m.GetQuota(context.Background(), ""); got != nil {
 		t.Fatal("GetQuota(\"\") 应返回 nil")
 	}
-	if err := m.SetQuota("", cfg); err == nil {
+	if err := m.SetQuota(context.Background(), "", cfg); err == nil {
 		t.Fatal("SetQuota(\"\") 应报错")
 	}
 }

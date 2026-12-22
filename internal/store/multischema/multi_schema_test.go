@@ -11,6 +11,7 @@
 package multischema
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -451,7 +452,7 @@ func TestMultiSchemaStore_TokenRouting(t *testing.T) {
 	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1"})
 
 	// tenant A 签发 token。
-	tok, err := m.IssueToken("dev-a", "tA", 15*time.Minute)
+	tok, err := m.IssueToken(context.Background(), "dev-a", "tA", 15*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken 失败: %v", err)
 	}
@@ -460,7 +461,7 @@ func TestMultiSchemaStore_TokenRouting(t *testing.T) {
 	}
 
 	// ConsumeToken 遍历所有 schema，在 tenant A 的 schema 上成功。
-	deviceID, tenantID, ok := m.ConsumeToken(tok)
+	deviceID, tenantID, ok := m.ConsumeToken(context.Background(), tok)
 	if !ok {
 		t.Error("ConsumeToken 应成功（token 在 tenant A 的 schema 上）")
 	}
@@ -469,7 +470,7 @@ func TestMultiSchemaStore_TokenRouting(t *testing.T) {
 	}
 
 	// 重复消费应失败（一次性 token）。
-	if _, _, ok := m.ConsumeToken(tok); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), tok); ok {
 		t.Error("ConsumeToken 重复消费应失败（一次性 token）")
 	}
 }
@@ -482,7 +483,7 @@ func TestMultiSchemaStore_LeaderElection(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// 无 schema 时不是 leader。
-	if m.IsLeader() {
+	if m.IsLeader(context.Background()) {
 		t.Error("IsLeader() 无 schema 时应返回 false")
 	}
 
@@ -490,19 +491,19 @@ func TestMultiSchemaStore_LeaderElection(t *testing.T) {
 	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 
 	// MemoryStore 恒为 leader，续租成功。
-	if !m.RenewLeadership(15 * time.Second) {
+	if !m.RenewLeadership(context.Background(), 15*time.Second) {
 		t.Error("RenewLeadership 应返回 true（MemoryStore 恒为 leader）")
 	}
-	if !m.IsLeader() {
+	if !m.IsLeader(context.Background()) {
 		t.Error("IsLeader() 应返回 true（任一 schema 为主）")
 	}
 
 	// 创建第二个 schema，仍是 leader。
 	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
-	if !m.RenewLeadership(15 * time.Second) {
+	if !m.RenewLeadership(context.Background(), 15*time.Second) {
 		t.Error("RenewLeadership 应返回 true（两个 schema 都为主）")
 	}
-	if !m.IsLeader() {
+	if !m.IsLeader(context.Background()) {
 		t.Error("IsLeader() 应返回 true")
 	}
 }
@@ -726,10 +727,10 @@ func TestMultiSchemaStore_CleanupTokens(t *testing.T) {
 	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-b", Segment: "seg-1", TenantID: "tB", IP: "10.0.0.2"})
 
 	// 两个 tenant 各签发一个已过期 token（ttl=1ns）。
-	if _, err := m.IssueToken("dev-a", "tA", 1*time.Nanosecond); err != nil {
+	if _, err := m.IssueToken(context.Background(), "dev-a", "tA", 1*time.Nanosecond); err != nil {
 		t.Fatalf("IssueToken(tA) 失败: %v", err)
 	}
-	if _, err := m.IssueToken("dev-b", "tB", 1*time.Nanosecond); err != nil {
+	if _, err := m.IssueToken(context.Background(), "dev-b", "tB", 1*time.Nanosecond); err != nil {
 		t.Fatalf("IssueToken(tB) 失败: %v", err)
 	}
 
@@ -737,7 +738,7 @@ func TestMultiSchemaStore_CleanupTokens(t *testing.T) {
 	time.Sleep(2 * time.Nanosecond)
 
 	// CleanupTokens 跨租户聚合，应清理 2 个过期 token。
-	cleaned := m.CleanupTokens(0)
+	cleaned := m.CleanupTokens(context.Background(), 0)
 	if cleaned != 2 {
 		t.Errorf("CleanupTokens() = %d, want 2（跨租户聚合）", cleaned)
 	}
@@ -753,7 +754,7 @@ func TestMultiSchemaStore_ProvisionRouting(t *testing.T) {
 	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-cand", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1", State: "discovered"})
 
 	// Provision 签发 token。
-	tok, _, err := m.Provision("dev-cand", "10.0.0.1", "tA")
+	tok, _, err := m.Provision(context.Background(), "dev-cand", "10.0.0.1", "tA")
 	if err != nil {
 		t.Fatalf("Provision 失败: %v", err)
 	}

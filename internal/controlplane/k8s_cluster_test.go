@@ -17,6 +17,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +79,7 @@ func TestHandleListK8sClusters_AfterCreate(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 先直接写一条集群到 store（绕过 handler，避免 clusterMgr 干扰）
-	s.store.SaveK8sCluster(&store.K8sCluster{
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{
 		ID:         "cluster-list-1",
 		Name:       "list-test",
 		Server:     "https://1.2.3.4:6443",
@@ -166,7 +167,7 @@ func TestHandleCreateK8sCluster(t *testing.T) {
 	}
 
 	// 确认集群已持久化到 store
-	got := s.store.GetK8sCluster(c.ID)
+	got := s.store.GetK8sCluster(context.Background(), c.ID)
 	if got == nil {
 		t.Fatal("GetK8sCluster returned nil after create")
 	}
@@ -258,7 +259,7 @@ func TestHandleDeleteK8sCluster(t *testing.T) {
 	s := newK8sTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.SaveK8sCluster(&store.K8sCluster{
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{
 		ID:         "cluster-del",
 		Name:       "to-be-deleted",
 		Kubeconfig: "cfg",
@@ -274,7 +275,7 @@ func TestHandleDeleteK8sCluster(t *testing.T) {
 		t.Fatalf("status=%d, want 204; body=%s", w.Code, w.Body.String())
 	}
 	// 确认已从 store 移除
-	if s.store.GetK8sCluster("cluster-del") != nil {
+	if s.store.GetK8sCluster(context.Background(), "cluster-del") != nil {
 		t.Fatal("cluster still exists after delete")
 	}
 }
@@ -296,7 +297,7 @@ func TestHandleDeleteK8sCluster_NotFound(t *testing.T) {
 // TestHandleDeleteK8sCluster_NoAuth 验证无 Authorization 头返回 401。
 func TestHandleDeleteK8sCluster_NoAuth(t *testing.T) {
 	s := newK8sTestServer()
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c", Name: "c", Kubeconfig: "k"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c", Name: "c", Kubeconfig: "k"})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/k8s/clusters/c", nil)
 	w := httptest.NewRecorder()
@@ -349,14 +350,14 @@ func TestHandleK8sCluster_KubeconfigMasked(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 集群 A：非空 kubeconfig → 脱敏
-	s.store.SaveK8sCluster(&store.K8sCluster{
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{
 		ID:         "c-mask",
 		Name:       "masked",
 		Kubeconfig: "secret-content",
 		Status:     "online",
 	})
 	// 集群 B：空 kubeconfig → 保持空串
-	s.store.SaveK8sCluster(&store.K8sCluster{
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{
 		ID:         "c-empty",
 		Name:       "empty",
 		Kubeconfig: "",

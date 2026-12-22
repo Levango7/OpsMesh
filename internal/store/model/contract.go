@@ -194,14 +194,14 @@ type TokenStore interface {
 	// Provision 自动纳管闭环：为「已发现候选设备」发放一次性、限时的 install token
 	// （HMAC 签名，密钥来自 store 构造时注入的 ProvisionSecret），返回 token 与 bootstrap 提示；
 	// 同时把候选设备标记 provisioning（推送中）。deviceID 不存在或已纳管时返回错误。
-	Provision(deviceID, host, tenantID string) (token, bootstrap string, err error)
+	Provision(ctx context.Context, deviceID, host, tenantID string) (token, bootstrap string, err error)
 	// IssueToken 生成并登记一个一次性 install token（HMAC(deviceID|tenantID|expiry|nonce)，ttl 为有效期。
-	IssueToken(deviceID, tenantID string, ttl time.Duration) (token string, err error)
+	IssueToken(ctx context.Context, deviceID, tenantID string, ttl time.Duration) (token string, err error)
 	// ConsumeToken 校验并消费 token：限时、未用过才返回设备与租户并置 consumed；否则返回 ok=false。
-	ConsumeToken(token string) (deviceID, tenantID string, ok bool)
+	ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool)
 	// CleanupTokens 清理过期/已消费的 install token（F9 无界增长防护）。
 	// batch 为单次最大清理数（<=0 时不限制）。返回清理数。仅 leader 周期执行。
-	CleanupTokens(batch int) int
+	CleanupTokens(ctx context.Context, batch int) int
 }
 
 // LeaderStore 真 HA 领导者选举领域：续租、查询本实例是否为主。
@@ -212,9 +212,9 @@ type TokenStore interface {
 // SQLStore 经 leader_lease 表原子抢占/续租实现分布式选主。
 type LeaderStore interface {
 	// RenewLeadership 尝试抢占或续租领导租约，返回本实例当前是否持有租约（即是否为 leader）。
-	RenewLeadership(ttl time.Duration) bool
+	RenewLeadership(ctx context.Context, ttl time.Duration) bool
 	// IsLeader 返回本实例当前是否自认为 leader（租约未过期）。
-	IsLeader() bool
+	IsLeader(ctx context.Context) bool
 }
 
 // UserStore 用户领域：注册、查询、创建、更新、删除。
@@ -256,7 +256,7 @@ type RoleStore interface {
 // PermissionStore 权限领域：预定义权限列表（只读）。
 type PermissionStore interface {
 	// ListPermissions 返回全部预定义权限（按组分类）。
-	ListPermissions() []*Permission
+	ListPermissions(ctx context.Context) []*Permission
 }
 
 // K8sClusterStore K8s 集群配置管理领域（Phase 3）：CRUD。
@@ -265,14 +265,14 @@ type PermissionStore interface {
 // Kubeconfig 为敏感内容，调用方（API 层）负责脱敏后再返回前端。
 type K8sClusterStore interface {
 	// ListK8sClusters 返回 K8s 集群配置（按创建时间升序）；tenantID 非空时仅返回同租户集群（租户隔离）。
-	ListK8sClusters(tenantID string) []*K8sCluster
+	ListK8sClusters(ctx context.Context, tenantID string) []*K8sCluster
 	// GetK8sCluster 按 ID 返回单个集群配置（不存在返回 nil）。
-	GetK8sCluster(id string) *K8sCluster
+	GetK8sCluster(ctx context.Context, id string) *K8sCluster
 	// SaveK8sCluster 创建或更新集群配置（按 ID 幂等），返回持久化错误。
 	// ID 为空时由 store 分配随机 ID；CreatedAt/UpdatedAt 为空时填当前时间。
-	SaveK8sCluster(*K8sCluster) error
+	SaveK8sCluster(ctx context.Context, c *K8sCluster) error
 	// DeleteK8sCluster 删除集群配置，返回是否删除成功（不存在返回 false）。
-	DeleteK8sCluster(id string) bool
+	DeleteK8sCluster(ctx context.Context, id string) bool
 }
 
 // TemplateStore OS/中间件部署模板领域：CRUD。
@@ -347,13 +347,13 @@ type RefreshTokenStore interface {
 type SilenceStore interface {
 	// CreateSilence 创建静默规则。ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-	CreateSilence(*SilenceRule) *SilenceRule
+	CreateSilence(ctx context.Context, sr *SilenceRule) *SilenceRule
 	// DeleteSilence 删除静默规则，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteSilence(id, tenantID string) bool
+	DeleteSilence(ctx context.Context, id, tenantID string) bool
 	// ListSilences 返回静默规则；tenantID 非空时按租户过滤。
-	ListSilences(tenantID string) []*SilenceRule
+	ListSilences(ctx context.Context, tenantID string) []*SilenceRule
 	// GetSilence 按 ID 返回单个静默规则（M2 持久化补全；不存在返回 nil）。
-	GetSilence(id string) *SilenceRule
+	GetSilence(ctx context.Context, id string) *SilenceRule
 }
 
 // NotifyChannelStore 通知渠道领域（M2 集成）：CRUD。
@@ -405,11 +405,11 @@ type NotifyTemplateStore interface {
 type AgentLogStore interface {
 	// SaveLogs 把 agent 上报的日志批次落库。tenantID 为 agent 归属租户（由控制面回填，agent 不可伪造）；
 	// report 为上报批次（AgentID/LogName/Lines 等）。report 为 nil 时直接返回。
-	SaveLogs(tenantID string, report *proto.LogReport) error
+	SaveLogs(ctx context.Context, tenantID string, report *proto.LogReport) error
 	// AgentLogs 查询已落库的 agent 日志；tenantID 非空时按租户过滤，
 	// agentID 非空时按 agent 过滤，logName 非空时按日志标识过滤。
 	// 供 HTTP API GET /api/v1/agent-logs 检索。返回深拷贝避免外部并发修改。
-	AgentLogs(tenantID, agentID, logName string) []proto.LogReport
+	AgentLogs(ctx context.Context, tenantID, agentID, logName string) []proto.LogReport
 }
 
 // QuotaStore 配额配置存储（多租户资源配额）。
@@ -423,11 +423,11 @@ type AgentLogStore interface {
 // 结合 QuotaStore 读取配额 + DeviceStore/TaskStore/AlertStore 读取当前用量做比较。
 type QuotaStore interface {
 	// GetQuota 返回租户配额配置（不存在返回 nil，由调用方回退默认配额）。
-	GetQuota(tenantID string) (*QuotaConfig, error)
+	GetQuota(ctx context.Context, tenantID string) (*QuotaConfig, error)
 	// SetQuota 设置或更新租户配额（按 tenantID 幂等 upsert）。返回持久化错误。
-	SetQuota(tenantID string, cfg *QuotaConfig) error
+	SetQuota(ctx context.Context, tenantID string, cfg *QuotaConfig) error
 	// ListQuotas 返回所有租户的配额配置（管理端用，跨租户视图）。
-	ListQuotas() ([]*QuotaConfig, error)
+	ListQuotas(ctx context.Context) ([]*QuotaConfig, error)
 }
 
 // ServiceDiscoveryStore 服务发现领域：注册/反注册/实例查询/心跳/过期清理。
@@ -455,13 +455,13 @@ type ServiceDiscoveryStore interface {
 // 与 gatewayState 的关系：store 是**事实源**，进程内 gatewayState 是按租户的缓存。
 type GatewayRouteStore interface {
 	// ListGatewayRoutes 返回指定租户的全部路由规则（按 ID 升序，稳定输出）。
-	ListGatewayRoutes(tenantID string) []*GatewayRoute
+	ListGatewayRoutes(ctx context.Context, tenantID string) []*GatewayRoute
 	// GetGatewayRoute 按租户 + ID 取单条（不存在返回 nil）。
-	GetGatewayRoute(tenantID, id string) *GatewayRoute
+	GetGatewayRoute(ctx context.Context, tenantID, id string) *GatewayRoute
 	// SaveGatewayRoute 幂等 upsert 路由规则。返回持久化错误（调用方据此返 5xx 而不是假成功）。
-	SaveGatewayRoute(rule *GatewayRoute) error
+	SaveGatewayRoute(ctx context.Context, rule *GatewayRoute) error
 	// DeleteGatewayRoute 按租户 + ID 删除。返回是否删除成功。
-	DeleteGatewayRoute(tenantID, id string) bool
+	DeleteGatewayRoute(ctx context.Context, tenantID, id string) bool
 }
 
 // TaskRecordStore 批量/灰度记录的持久化（TD-60 task 域 R6：重启不丢批次视图）。
@@ -470,12 +470,12 @@ type GatewayRouteStore interface {
 // 故不提供 List（内容整段进 Payload 的设计取舍见 model/task_record.go 头注释）。
 type TaskRecordStore interface {
 	// GetTaskRecord 按租户 + kind + ID 取单条（不存在/载荷解不出均返回 nil）。
-	GetTaskRecord(tenantID, kind, id string) *TaskRecord
+	GetTaskRecord(ctx context.Context, tenantID, kind, id string) *TaskRecord
 	// SaveTaskRecord 幂等 upsert。返回持久化错误（调用方据此告警，不假成功）。
-	SaveTaskRecord(rec *TaskRecord) error
+	SaveTaskRecord(ctx context.Context, rec *TaskRecord) error
 	// ListTaskRecords 返回指定 kind 的全部记录（跨租户），供控制面重启恢复内存索引。
 	// 不存在该 kind 时返回空切片、nil error。
-	ListTaskRecords(kind string) ([]*TaskRecord, error)
+	ListTaskRecords(ctx context.Context, kind string) ([]*TaskRecord, error)
 }
 
 // ABACPolicyStore ABAC 策略持久化（批次47：策略镜像重启不丢 + 多副本一致）。
@@ -486,13 +486,13 @@ type TaskRecordStore interface {
 type ABACPolicyStore interface {
 	// ListABACPolicyRecords 返回策略记录：tenantID=="" 返回全部租户；
 	// 排序确定性（tenant_id, id 升序），供启动装载与周期刷新做稳定比对。
-	ListABACPolicyRecords(tenantID string) []ABACPolicyRecord
+	ListABACPolicyRecords(ctx context.Context, tenantID string) []ABACPolicyRecord
 	// UpsertABACPolicyRecord 按 (TenantID, ID) 幂等写穿：已存在则 version+1（CreatedAt 保留），
 	// 不存在则 version=1。返回落库后的记录（含真实 Version/CreatedAt/UpdatedAt）与是否成功。
 	// bool=false 表示后端失败，调用方不得把策略当作已持久化（也不得更新缓存）。
-	UpsertABACPolicyRecord(p ABACPolicyRecord) (ABACPolicyRecord, bool)
+	UpsertABACPolicyRecord(ctx context.Context, p ABACPolicyRecord) (ABACPolicyRecord, bool)
 	// DeleteABACPolicyRecord 按 (tenantID, id) 删除。返回是否删除成功（不存在返回 false）。
-	DeleteABACPolicyRecord(tenantID, id string) bool
+	DeleteABACPolicyRecord(ctx context.Context, tenantID, id string) bool
 }
 
 // ABACDecisionStore ABAC 决策审计日志持久化（M3：agent 决策回传）。
@@ -503,13 +503,13 @@ type ABACPolicyStore interface {
 type ABACDecisionStore interface {
 	// AppendABACDecisionLogs 批量追加决策日志，返回实际接收条数。
 	// 实现须对整批负责：返回 error 时调用方按未持久化处理（内存后端无 I/O 恒成功）。
-	AppendABACDecisionLogs(logs []ABACDecisionLog) (int, error)
+	AppendABACDecisionLogs(ctx context.Context, logs []ABACDecisionLog) (int, error)
 	// ListABACDecisionLogs 返回决策日志：tenantID=="" 返回全部租户；
 	// 按 ReceivedAt 倒序（最新在前），limit 上限 1000（<=0 时按 1000 处理）。
-	ListABACDecisionLogs(tenantID string, limit int) []ABACDecisionLog
+	ListABACDecisionLogs(ctx context.Context, tenantID string, limit int) []ABACDecisionLog
 	// DeleteABACDecisionLogsBefore 删除 ReceivedAt 早于 cutoff 的记录（保留期清理），
 	// 返回删除条数。
-	DeleteABACDecisionLogsBefore(cutoff time.Time) (int, error)
+	DeleteABACDecisionLogsBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // ConfigStore 配置中心领域：Get/Set/Delete/List + 版本历史 + 发布。
@@ -611,13 +611,13 @@ type ArgoCDStore interface {
 type ComplianceStore interface {
 	// SaveReport 保存合规报告（ID 为空时由 store 分配随机 ID）。
 	// TenantID 为空时归一为 default。返回持久化后的报告（含分配的 ID）。
-	SaveReport(tenantID string, r *ComplianceReport) *ComplianceReport
+	SaveReport(ctx context.Context, tenantID string, r *ComplianceReport) *ComplianceReport
 	// GetReport 按 (tenantID, id) 返回单个合规报告（不存在返回 (nil, false)）。
-	GetReport(tenantID, id string) (*ComplianceReport, bool)
+	GetReport(ctx context.Context, tenantID, id string) (*ComplianceReport, bool)
 	// ListReports 返回指定租户的全部合规报告（按创建时间降序）。
-	ListReports(tenantID string) []*ComplianceReport
+	ListReports(ctx context.Context, tenantID string) []*ComplianceReport
 	// DeleteReport 删除合规报告，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteReport(tenantID, id string) bool
+	DeleteReport(ctx context.Context, tenantID, id string) bool
 }
 
 // BackupStore P3 灾备备份领域：CRUD。

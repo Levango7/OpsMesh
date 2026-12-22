@@ -7,20 +7,23 @@
 
 package multischema
 
-import "sort"
+import (
+	"context"
+	"sort"
+)
 
 // ListABACPolicyRecords 列出策略记录：tenantID 非空时只查对应租户 schema。
-func (m *MultiSchemaStore) ListABACPolicyRecords(tenantID string) []ABACPolicyRecord {
+func (m *MultiSchemaStore) ListABACPolicyRecords(ctx context.Context, tenantID string) []ABACPolicyRecord {
 	if tenantID != "" {
 		s, err := m.storeFor(tenantID)
 		if err != nil {
 			return nil
 		}
-		return s.ListABACPolicyRecords(tenantID)
+		return s.ListABACPolicyRecords(ctx, tenantID)
 	}
 	var out []ABACPolicyRecord
 	for _, s := range m.allStores() {
-		out = append(out, s.ListABACPolicyRecords("")...)
+		out = append(out, s.ListABACPolicyRecords(ctx, "")...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].TenantID != out[j].TenantID {
@@ -32,7 +35,7 @@ func (m *MultiSchemaStore) ListABACPolicyRecords(tenantID string) []ABACPolicyRe
 }
 
 // UpsertABACPolicyRecord 按记录 TenantID 路由后写穿。
-func (m *MultiSchemaStore) UpsertABACPolicyRecord(p ABACPolicyRecord) (ABACPolicyRecord, bool) {
+func (m *MultiSchemaStore) UpsertABACPolicyRecord(ctx context.Context, p ABACPolicyRecord) (ABACPolicyRecord, bool) {
 	if p.TenantID == "" {
 		return p, false
 	}
@@ -40,11 +43,11 @@ func (m *MultiSchemaStore) UpsertABACPolicyRecord(p ABACPolicyRecord) (ABACPolic
 	if err != nil {
 		return p, false
 	}
-	return s.UpsertABACPolicyRecord(p)
+	return s.UpsertABACPolicyRecord(ctx, p)
 }
 
 // DeleteABACPolicyRecord 按租户路由后删除。
-func (m *MultiSchemaStore) DeleteABACPolicyRecord(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteABACPolicyRecord(ctx context.Context, tenantID, id string) bool {
 	if tenantID == "" {
 		return false
 	}
@@ -52,5 +55,5 @@ func (m *MultiSchemaStore) DeleteABACPolicyRecord(tenantID, id string) bool {
 	if err != nil {
 		return false
 	}
-	return s.DeleteABACPolicyRecord(tenantID, id)
+	return s.DeleteABACPolicyRecord(ctx, tenantID, id)
 }

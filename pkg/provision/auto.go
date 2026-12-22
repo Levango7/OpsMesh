@@ -47,7 +47,7 @@ const SweepTimeout = 800 * time.Millisecond
 // 参数：deviceID="dev-<ip>"，ip=存活 IP，cidr=扫描网段，tenantID=租户标识。
 type DeviceDeps struct {
 	UpsertDevice func(deviceID, ip, cidr, tenantID string)
-	Provision    func(deviceID, host, tenantID string) (token, bootstrap string, err error)
+	Provision    func(ctx context.Context, deviceID, host, tenantID string) (token, bootstrap string, err error)
 }
 
 // Summary 自动纳管编排结果汇总。
@@ -126,7 +126,7 @@ func AutoProvision(ctx context.Context, deps DeviceDeps, cfg Config, cidrs []str
 			sum.Registered++
 			mu.Unlock()
 
-			token, _, err := deps.Provision(devID, ip, tenantID)
+			token, _, err := deps.Provision(ctx, devID, ip, tenantID)
 			if err != nil {
 				mu.Lock()
 				sum.Failures = append(sum.Failures, fmt.Sprintf("provision %s: %v", ip, err))

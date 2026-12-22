@@ -2,6 +2,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -11,7 +12,7 @@ import (
 
 // CreateSilence 创建静默规则：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-func (m *MemoryStore) CreateSilence(s *SilenceRule) *SilenceRule {
+func (m *MemoryStore) CreateSilence(ctx context.Context, s *SilenceRule) *SilenceRule {
 	if s == nil {
 		return nil
 	}
@@ -46,7 +47,7 @@ func (m *MemoryStore) CreateSilence(s *SilenceRule) *SilenceRule {
 }
 
 // DeleteSilence 删除静默规则，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteSilence(id, tenantID string) bool {
+func (m *MemoryStore) DeleteSilence(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.silences[id]
@@ -62,7 +63,7 @@ func (m *MemoryStore) DeleteSilence(id, tenantID string) bool {
 
 // GetSilence 按 ID 返回单个静默规则（M2 持久化补全；不存在返回 nil）。
 // 返回深拷贝（含 MatchLabels）避免外部并发修改破坏内部状态。
-func (m *MemoryStore) GetSilence(id string) *SilenceRule {
+func (m *MemoryStore) GetSilence(ctx context.Context, id string) *SilenceRule {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.silences[id]
@@ -80,7 +81,7 @@ func (m *MemoryStore) GetSilence(id string) *SilenceRule {
 }
 
 // ListSilences 返回静默规则；tenantID 非空时按租户过滤。按创建时间升序返回深拷贝。
-func (m *MemoryStore) ListSilences(tenantID string) []*SilenceRule {
+func (m *MemoryStore) ListSilences(ctx context.Context, tenantID string) []*SilenceRule {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*SilenceRule, 0, len(m.silences))

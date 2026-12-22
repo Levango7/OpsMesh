@@ -137,7 +137,7 @@ func (s *Server) handleAgentABACDecisions(w http.ResponseWriter, r *http.Request
 
 	accepted := 0
 	if len(logs) > 0 {
-		n, err := s.store.AppendABACDecisionLogs(logs)
+		n, err := s.store.AppendABACDecisionLogs(r.Context(), logs)
 		if err != nil {
 			logx.Error(r.Context(), "ABAC 决策审计落库失败", err,
 				"tenant", tenantID, "agentID", agentID, "decisions", len(logs))
@@ -260,7 +260,7 @@ func (s *Server) abacDecisionRetentionLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			cutoff := time.Now().UTC().Add(-retention)
-			n, err := s.store.DeleteABACDecisionLogsBefore(cutoff)
+			n, err := s.store.DeleteABACDecisionLogsBefore(ctx, cutoff)
 			if err != nil {
 				logx.Warn(ctx, "ABAC 决策审计保留期清理失败", "err", err, "cutoff", cutoff)
 				continue

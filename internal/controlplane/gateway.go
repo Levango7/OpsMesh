@@ -233,7 +233,7 @@ func (s *Server) handleCreateGatewayRoute(w http.ResponseWriter, r *http.Request
 	entry := newGatewayRouteEntry(&body)
 	// TD-66 P1：先落 store（事实源），失败即 5xx——不写"假成功"（重启后路由丢失
 	// 会让用户误以为配好了）。store 成功后再更新进程内缓存。
-	if err := s.store.SaveGatewayRoute(routeRuleToGateway(&body)); err != nil {
+	if err := s.store.SaveGatewayRoute(r.Context(), routeRuleToGateway(&body)); err != nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError,
 			map[string]string{"error": "persist gateway route failed: " + err.Error()})
 		return
@@ -355,7 +355,7 @@ func (s *Server) handleUpdateGatewayRoute(w http.ResponseWriter, r *http.Request
 	body.CreatedAt = entry.rule.CreatedAt
 	body.UpdatedAt = time.Now()
 	// TD-66 P1：先落 store 再更新缓存（与 create 同序——store 失败即 5xx，不留假成功）。
-	if err := s.store.SaveGatewayRoute(routeRuleToGateway(&body)); err != nil {
+	if err := s.store.SaveGatewayRoute(r.Context(), routeRuleToGateway(&body)); err != nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError,
 			map[string]string{"error": "persist gateway route failed: " + err.Error()})
 		return
@@ -397,7 +397,7 @@ func (s *Server) handleDeleteGatewayRoute(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// TD-66 P1：先删 store 再删缓存（与 create/update 同序，store 失败即 5xx）。
-	if !s.store.DeleteGatewayRoute(actx.TenantID, id) {
+	if !s.store.DeleteGatewayRoute(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusInternalServerError,
 			map[string]string{"error": "delete gateway route failed (store)"})
 		return
@@ -444,7 +444,7 @@ func (s *Server) handleGatewayRouteToggle(w http.ResponseWriter, r *http.Request
 	updated.Enabled = enable
 	updated.UpdatedAt = time.Now()
 	// TD-66 P1：启停也要落 store（否则重启后 gain 回到旧状态）。
-	if err := s.store.SaveGatewayRoute(routeRuleToGateway(&updated)); err != nil {
+	if err := s.store.SaveGatewayRoute(r.Context(), routeRuleToGateway(&updated)); err != nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError,
 			map[string]string{"error": "persist gateway route failed: " + err.Error()})
 		return

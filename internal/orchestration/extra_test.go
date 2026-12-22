@@ -117,18 +117,18 @@ func TestExtra_TaskRetryAndDeadLetter(t *testing.T) {
 // TestExtra_LeaseRenewal 验证 leader 选举租约续期：MemoryStore 恒为 leader，多次续租保持。
 func TestExtra_LeaseRenewal(t *testing.T) {
 	st := store.NewMemoryStore()
-	if !st.IsLeader() {
+	if !st.IsLeader(context.Background()) {
 		t.Fatal("IsLeader = false, want true")
 	}
-	if !st.RenewLeadership(10 * time.Second) {
+	if !st.RenewLeadership(context.Background(), 10*time.Second) {
 		t.Fatal("RenewLeadership = false, want true")
 	}
 	for i := 0; i < 3; i++ {
-		if !st.RenewLeadership(time.Minute) {
+		if !st.RenewLeadership(context.Background(), time.Minute) {
 			t.Fatalf("renew %d = false", i)
 		}
 	}
-	if !st.IsLeader() {
+	if !st.IsLeader(context.Background()) {
 		t.Fatal("after renew IsLeader = false")
 	}
 }

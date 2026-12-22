@@ -8,6 +8,7 @@
 package multischema
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -127,7 +128,7 @@ func TestMultiSchema_DeleteRole_FailFactory(t *testing.T) {
 // TestMultiSchema_ListPermissions_FailFactory 验证 ListPermissions 在工厂失败时返回 nil。
 func TestMultiSchema_ListPermissions_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if p := m.ListPermissions(); p != nil {
+	if p := m.ListPermissions(context.Background()); p != nil {
 		t.Fatal("ListPermissions 工厂失败应返回 nil")
 	}
 }
@@ -135,7 +136,7 @@ func TestMultiSchema_ListPermissions_FailFactory(t *testing.T) {
 // TestMultiSchema_ListK8sClusters_FailFactory 验证 ListK8sClusters 在工厂失败时返回 nil。
 func TestMultiSchema_ListK8sClusters_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if c := m.ListK8sClusters("t1"); c != nil {
+	if c := m.ListK8sClusters(context.Background(), "t1"); c != nil {
 		t.Fatal("ListK8sClusters 工厂失败应返回 nil")
 	}
 }
@@ -143,7 +144,7 @@ func TestMultiSchema_ListK8sClusters_FailFactory(t *testing.T) {
 // TestMultiSchema_GetK8sCluster_FailFactory 验证 GetK8sCluster 在工厂失败时返回 nil。
 func TestMultiSchema_GetK8sCluster_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if c := m.GetK8sCluster("k1"); c != nil {
+	if c := m.GetK8sCluster(context.Background(), "k1"); c != nil {
 		t.Fatal("GetK8sCluster 工厂失败应返回 nil")
 	}
 }
@@ -151,7 +152,7 @@ func TestMultiSchema_GetK8sCluster_FailFactory(t *testing.T) {
 // TestMultiSchema_SaveK8sCluster_FailFactory 验证 SaveK8sCluster 在工厂失败时返回错误。
 func TestMultiSchema_SaveK8sCluster_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if err := m.SaveK8sCluster(&K8sCluster{ID: "k1"}); err == nil {
+	if err := m.SaveK8sCluster(context.Background(), &K8sCluster{ID: "k1"}); err == nil {
 		t.Fatal("SaveK8sCluster 工厂失败应返回错误")
 	}
 }
@@ -159,7 +160,7 @@ func TestMultiSchema_SaveK8sCluster_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteK8sCluster_FailFactory 验证 DeleteK8sCluster 在工厂失败时返回 false。
 func TestMultiSchema_DeleteK8sCluster_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteK8sCluster("k1") {
+	if m.DeleteK8sCluster(context.Background(), "k1") {
 		t.Fatal("DeleteK8sCluster 工厂失败应返回 false")
 	}
 }
@@ -264,7 +265,7 @@ func TestMultiSchema_ConsumeRefreshToken_FailFactory(t *testing.T) {
 // TestMultiSchema_CreateSilence_FailFactory 验证 CreateSilence 在工厂失败时返回 nil。
 func TestMultiSchema_CreateSilence_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.CreateSilence(&SilenceRule{ID: "s1"}); r != nil {
+	if r := m.CreateSilence(context.Background(), &SilenceRule{ID: "s1"}); r != nil {
 		t.Fatal("CreateSilence 工厂失败应返回 nil")
 	}
 }
@@ -272,7 +273,7 @@ func TestMultiSchema_CreateSilence_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteSilence_FailFactory 验证 DeleteSilence 在工厂失败时返回 false。
 func TestMultiSchema_DeleteSilence_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteSilence("s1", "t1") {
+	if m.DeleteSilence(context.Background(), "s1", "t1") {
 		t.Fatal("DeleteSilence 工厂失败应返回 false")
 	}
 }
@@ -280,7 +281,7 @@ func TestMultiSchema_DeleteSilence_FailFactory(t *testing.T) {
 // TestMultiSchema_ListSilences_FailFactory 验证 ListSilences 在工厂失败时返回 nil。
 func TestMultiSchema_ListSilences_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListSilences("t1"); r != nil {
+	if r := m.ListSilences(context.Background(), "t1"); r != nil {
 		t.Fatal("ListSilences 工厂失败应返回 nil")
 	}
 }
@@ -288,7 +289,7 @@ func TestMultiSchema_ListSilences_FailFactory(t *testing.T) {
 // TestMultiSchema_GetSilence_FailFactory 验证 GetSilence 在工厂失败时返回 nil。
 func TestMultiSchema_GetSilence_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetSilence("s1"); r != nil {
+	if r := m.GetSilence(context.Background(), "s1"); r != nil {
 		t.Fatal("GetSilence 工厂失败应返回 nil")
 	}
 }
@@ -397,7 +398,7 @@ func TestMultiSchema_CreateTask_FailFactory(t *testing.T) {
 // TestMultiSchema_SaveLogs_FailFactory 验证 SaveLogs 在工厂失败时返回错误。
 func TestMultiSchema_SaveLogs_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if err := m.SaveLogs("t1", &proto.LogReport{AgentID: "a1"}); err == nil {
+	if err := m.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "a1"}); err == nil {
 		t.Fatal("SaveLogs 工厂失败应返回错误")
 	}
 }
@@ -405,7 +406,7 @@ func TestMultiSchema_SaveLogs_FailFactory(t *testing.T) {
 // TestMultiSchema_AgentLogs_FailFactory 验证 AgentLogs 在工厂失败时返回 nil。
 func TestMultiSchema_AgentLogs_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.AgentLogs("t1", "", ""); r != nil {
+	if r := m.AgentLogs(context.Background(), "t1", "", ""); r != nil {
 		t.Fatal("AgentLogs 工厂失败应返回 nil")
 	}
 }

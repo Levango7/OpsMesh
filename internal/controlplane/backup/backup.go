@@ -224,7 +224,7 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 	// 6. Users / Roles / Permissions：全量。
 	data.Users = st.ListUsers()
 	data.Roles = st.ListRoles()
-	data.Permissions = st.ListPermissions()
+	data.Permissions = st.ListPermissions(ctx)
 
 	// 7. Audits：仅 --include-audits 时导出（按时间窗过滤）。
 	if opts.IncludeAudits {

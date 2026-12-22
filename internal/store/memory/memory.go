@@ -1364,7 +1364,7 @@ func (m *MemoryStore) RetireDevice(id, tenantID string) bool {
 // （HMAC 签名，密钥来自 store 构造时注入的 ProvisionSecret），标记设备 provisioning，
 // 并返回 token 与 bootstrap 提示（curl|sh 经 token 安装 agent）。
 // deviceID 不存在时返回错误；device 已 managed 也允许重新签发（幂等重推）。
-func (m *MemoryStore) Provision(deviceID, host, tenantID string) (token, bootstrap string, err error) {
+func (m *MemoryStore) Provision(ctx context.Context, deviceID, host, tenantID string) (token, bootstrap string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// 安全（F15）：payload 用 | 分隔，deviceID/tenantID 含 | 导致解析歧义，直接拒绝。
@@ -1398,7 +1398,7 @@ func (m *MemoryStore) Provision(deviceID, host, tenantID string) (token, bootstr
 }
 
 // IssueToken 生成并登记一个一次性 install token（HMAC(deviceID|tenantID|expiry|nonce)，ttl 为有效期）。
-func (m *MemoryStore) IssueToken(deviceID, tenantID string, ttl time.Duration) (token string, err error) {
+func (m *MemoryStore) IssueToken(ctx context.Context, deviceID, tenantID string, ttl time.Duration) (token string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if deviceID == "" {
@@ -1409,7 +1409,7 @@ func (m *MemoryStore) IssueToken(deviceID, tenantID string, ttl time.Duration) (
 
 // ConsumeToken 校验并消费 token：限时、未用过才返回设备与租户并置 consumed；否则返回 ok=false。
 // 安全（F8）：先验 HMAC 签名（防 DB 写权限伪造），再按摘要查找，最后检查一次性+过期。
-func (m *MemoryStore) ConsumeToken(token string) (deviceID, tenantID string, ok bool) {
+func (m *MemoryStore) ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !storekit.VerifyTokenMAC(m.secret, token) {
@@ -1643,10 +1643,10 @@ func (m *MemoryStore) Agent(id string) *proto.AgentInfo {
 }
 
 // RenewLeadership MemoryStore 恒为 leader（单实例；config 已拒绝 memory+replicas>1 的多副本分裂）。
-func (m *MemoryStore) RenewLeadership(ttl time.Duration) bool { return true }
+func (m *MemoryStore) RenewLeadership(ctx context.Context, ttl time.Duration) bool { return true }
 
 // IsLeader MemoryStore 恒为 true。
-func (m *MemoryStore) IsLeader() bool { return true }
+func (m *MemoryStore) IsLeader(ctx context.Context) bool { return true }
 
 // CancelledTaskIDs 返回该 agent 当前 cancelled 状态的任务 ID（F3 取消信号下发用）。
 func (m *MemoryStore) CancelledTaskIDs(agentID string) []string {
@@ -1701,7 +1701,7 @@ func (m *MemoryStore) RetireStaleDevices(maxAge time.Duration) int {
 }
 
 // CleanupTokens 清理过期/已消费的 install token（F9 无界增长防护）。
-func (m *MemoryStore) CleanupTokens(batch int) int {
+func (m *MemoryStore) CleanupTokens(ctx context.Context, batch int) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()
@@ -2000,7 +2000,7 @@ func (m *MemoryStore) UpdateAlertRule(r *AlertRule) bool {
 
 // GetQuota 返回租户配额配置（未设置返回 nil + nil error，由调用方回退默认配额）。
 // 返回深拷贝避免外部并发修改破坏内部状态。
-func (m *MemoryStore) GetQuota(tenantID string) (*QuotaConfig, error) {
+func (m *MemoryStore) GetQuota(ctx context.Context, tenantID string) (*QuotaConfig, error) {
 	if tenantID == "" {
 		return nil, nil
 	}
@@ -2015,7 +2015,7 @@ func (m *MemoryStore) GetQuota(tenantID string) (*QuotaConfig, error) {
 }
 
 // ListQuotas 返回所有租户的配额配置（管理端用，跨租户视图）。
-func (m *MemoryStore) ListQuotas() ([]*QuotaConfig, error) {
+func (m *MemoryStore) ListQuotas(ctx context.Context) ([]*QuotaConfig, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*QuotaConfig, 0, len(m.quotaConfigs))
@@ -2028,7 +2028,7 @@ func (m *MemoryStore) ListQuotas() ([]*QuotaConfig, error) {
 }
 
 // SetQuota 设置或更新租户配额（按 tenantID 幂等 upsert）。cfg 为 nil 时删除。
-func (m *MemoryStore) SetQuota(tenantID string, cfg *QuotaConfig) error {
+func (m *MemoryStore) SetQuota(ctx context.Context, tenantID string, cfg *QuotaConfig) error {
 	if tenantID == "" {
 		return fmt.Errorf("tenantID must not be empty")
 	}

@@ -243,7 +243,7 @@ func (c *Collector) Run(ctx context.Context) {
 //
 // 非 leader 跳过（避免多副本重复写 CI）；MemoryStore 恒为 leader（单实例）。
 func (c *Collector) collectOnceIfLeader(ctx context.Context) {
-	if !c.store.IsLeader() {
+	if !c.store.IsLeader(ctx) {
 		return
 	}
 	collected, failed, err := c.CollectAll()

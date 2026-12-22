@@ -10,6 +10,7 @@
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestSQLStore_ConsumeRefreshToken_NilDB(t *testing.T) {
 // TestSQLStore_GetQuota_EmptyTenant 验证 GetQuota("") 返回 nil, nil。
 func TestSQLStore_GetQuota_EmptyTenant(t *testing.T) {
 	s := newSQLStoreForTest()
-	cfg, err := s.GetQuota("")
+	cfg, err := s.GetQuota(context.Background(), "")
 	if cfg != nil || err != nil {
 		t.Fatalf("GetQuota(\"\") 应返回 nil, nil, got %+v, %v", cfg, err)
 	}
@@ -83,7 +84,7 @@ func TestSQLStore_GetQuota_EmptyTenant(t *testing.T) {
 // TestSQLStore_GetQuota_NilDB 验证 GetQuota 在 db=nil 时返回 nil, nil。
 func TestSQLStore_GetQuota_NilDB(t *testing.T) {
 	s := newSQLStoreForTest()
-	cfg, err := s.GetQuota("t1")
+	cfg, err := s.GetQuota(context.Background(), "t1")
 	if cfg != nil || err != nil {
 		t.Fatalf("GetQuota db=nil 应返回 nil, nil, got %+v, %v", cfg, err)
 	}
@@ -92,7 +93,7 @@ func TestSQLStore_GetQuota_NilDB(t *testing.T) {
 // TestSQLStore_SetQuota_EmptyTenant 验证 SetQuota("") 返回错误。
 func TestSQLStore_SetQuota_EmptyTenant(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SetQuota("", &QuotaConfig{}); err == nil {
+	if err := s.SetQuota(context.Background(), "", &QuotaConfig{}); err == nil {
 		t.Fatal("SetQuota(\"\") 应返回错误")
 	}
 }
@@ -100,7 +101,7 @@ func TestSQLStore_SetQuota_EmptyTenant(t *testing.T) {
 // TestSQLStore_SetQuota_NilDB 验证 SetQuota 在 db=nil 时返回错误。
 func TestSQLStore_SetQuota_NilDB(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SetQuota("t1", &QuotaConfig{}); err == nil {
+	if err := s.SetQuota(context.Background(), "t1", &QuotaConfig{}); err == nil {
 		t.Fatal("SetQuota db=nil 应返回错误")
 	}
 }
@@ -108,7 +109,7 @@ func TestSQLStore_SetQuota_NilDB(t *testing.T) {
 // TestSQLStore_SetQuota_NilDB_NilCfg 验证 SetQuota 在 db=nil 且 cfg=nil 时返回错误。
 func TestSQLStore_SetQuota_NilDB_NilCfg(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SetQuota("t1", nil); err == nil {
+	if err := s.SetQuota(context.Background(), "t1", nil); err == nil {
 		t.Fatal("SetQuota db=nil cfg=nil 应返回错误")
 	}
 }
@@ -116,7 +117,7 @@ func TestSQLStore_SetQuota_NilDB_NilCfg(t *testing.T) {
 // TestSQLStore_SaveK8sCluster_Nil 验证 SaveK8sCluster(nil) 返回 nil。
 func TestSQLStore_SaveK8sCluster_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveK8sCluster(nil); err != nil {
+	if err := s.SaveK8sCluster(context.Background(), nil); err != nil {
 		t.Fatalf("SaveK8sCluster(nil) 应返回 nil, got %v", err)
 	}
 }
@@ -140,7 +141,7 @@ func TestSQLStore_SaveMiddlewareTemplate_Nil(t *testing.T) {
 // TestSQLStore_CreateSilence_Nil 验证 CreateSilence(nil) 返回 nil。
 func TestSQLStore_CreateSilence_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if r := s.CreateSilence(nil); r != nil {
+	if r := s.CreateSilence(context.Background(), nil); r != nil {
 		t.Fatal("CreateSilence(nil) 应返回 nil")
 	}
 }

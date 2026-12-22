@@ -17,6 +17,7 @@
 package memory
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -363,10 +364,10 @@ func TestMemoryStore_RetireDevice_TenantGuard(t *testing.T) {
 // TestMemoryStore_IssueToken_EmptyDeviceID 验证 IssueToken 空设备 ID 报错。
 func TestMemoryStore_IssueToken_EmptyDeviceID(t *testing.T) {
 	m := NewMemoryStore().WithSecret("test-secret")
-	if _, err := m.IssueToken("", "t1", 15*time.Minute); err == nil {
+	if _, err := m.IssueToken(context.Background(), "", "t1", 15*time.Minute); err == nil {
 		t.Fatal("IssueToken 空设备 ID 应报错")
 	}
-	tok, err := m.IssueToken("dev-1", "t1", 15*time.Minute)
+	tok, err := m.IssueToken(context.Background(), "dev-1", "t1", 15*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken err = %v", err)
 	}
@@ -378,20 +379,20 @@ func TestMemoryStore_IssueToken_EmptyDeviceID(t *testing.T) {
 // TestMemoryStore_ConsumeToken_Expired 验证 ConsumeToken 过期 token 返回 false。
 func TestMemoryStore_ConsumeToken_Expired(t *testing.T) {
 	m := NewMemoryStore().WithSecret("test-secret")
-	tok, err := m.IssueToken("dev-1", "t1", 1*time.Millisecond)
+	tok, err := m.IssueToken(context.Background(), "dev-1", "t1", 1*time.Millisecond)
 	if err != nil {
 		t.Fatalf("IssueToken err = %v", err)
 	}
 	time.Sleep(10 * time.Millisecond)
-	if _, _, ok := m.ConsumeToken(tok); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), tok); ok {
 		t.Fatal("过期 token 应返回 false")
 	}
 	// 篡改的 token（HMAC 校验失败）
-	if _, _, ok := m.ConsumeToken("fake.sig.payload"); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), "fake.sig.payload"); ok {
 		t.Fatal("篡改 token 应返回 false")
 	}
 	// 空 token
-	if _, _, ok := m.ConsumeToken(""); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), ""); ok {
 		t.Fatal("空 token 应返回 false")
 	}
 }
@@ -400,29 +401,29 @@ func TestMemoryStore_ConsumeToken_Expired(t *testing.T) {
 func TestMemoryStore_CleanupTokens(t *testing.T) {
 	m := NewMemoryStore().WithSecret("test-secret")
 	// 已消费的 token
-	tok1, _ := m.IssueToken("dev-1", "t1", 15*time.Minute)
-	m.ConsumeToken(tok1)
+	tok1, _ := m.IssueToken(context.Background(), "dev-1", "t1", 15*time.Minute)
+	m.ConsumeToken(context.Background(), tok1)
 	// 过期的 token
-	m.IssueToken("dev-2", "t1", 1*time.Millisecond)
+	m.IssueToken(context.Background(), "dev-2", "t1", 1*time.Millisecond)
 	time.Sleep(10 * time.Millisecond)
 	// 未过期未消费的 token
-	m.IssueToken("dev-3", "t1", 15*time.Minute)
+	m.IssueToken(context.Background(), "dev-3", "t1", 15*time.Minute)
 
 	// 清理全部（batch=0 表示不限制）
-	n := m.CleanupTokens(0)
+	n := m.CleanupTokens(context.Background(), 0)
 	if n != 2 {
 		t.Fatalf("CleanupTokens(0) = %d, want 2（已消费+过期）", n)
 	}
 	// 再次清理应为 0
-	if n := m.CleanupTokens(0); n != 0 {
+	if n := m.CleanupTokens(context.Background(), 0); n != 0 {
 		t.Fatalf("二次 CleanupTokens = %d, want 0", n)
 	}
 	// batch 限制
-	tok2, _ := m.IssueToken("dev-4", "t1", 15*time.Minute)
-	m.ConsumeToken(tok2)
-	tok3, _ := m.IssueToken("dev-5", "t1", 15*time.Minute)
-	m.ConsumeToken(tok3)
-	if n := m.CleanupTokens(1); n != 1 {
+	tok2, _ := m.IssueToken(context.Background(), "dev-4", "t1", 15*time.Minute)
+	m.ConsumeToken(context.Background(), tok2)
+	tok3, _ := m.IssueToken(context.Background(), "dev-5", "t1", 15*time.Minute)
+	m.ConsumeToken(context.Background(), tok3)
+	if n := m.CleanupTokens(context.Background(), 1); n != 1 {
 		t.Fatalf("CleanupTokens(1) = %d, want 1（batch 限制）", n)
 	}
 }
@@ -459,40 +460,40 @@ func TestMemoryStore_Audits_List(t *testing.T) {
 func TestMemoryStore_Quota_GetSet(t *testing.T) {
 	m := NewMemoryStore()
 	// 未设置返回 nil
-	got, err := m.GetQuota("t1")
+	got, err := m.GetQuota(context.Background(), "t1")
 	if err != nil || got != nil {
 		t.Fatalf("GetQuota 未设置 = (%+v, %v), want (nil, nil)", got, err)
 	}
 	// 空租户返回 nil
-	if got, _ := m.GetQuota(""); got != nil {
+	if got, _ := m.GetQuota(context.Background(), ""); got != nil {
 		t.Fatal("GetQuota(\"\") 应返回 nil")
 	}
 	// 设置配额
 	cfg := &QuotaConfig{MaxDevices: 100, MaxTasks: 500, MaxAlerts: 50}
-	if err := m.SetQuota("t1", cfg); err != nil {
+	if err := m.SetQuota(context.Background(), "t1", cfg); err != nil {
 		t.Fatalf("SetQuota err = %v", err)
 	}
-	got, _ = m.GetQuota("t1")
+	got, _ = m.GetQuota(context.Background(), "t1")
 	if got == nil || got.MaxDevices != 100 || got.MaxTasks != 500 {
 		t.Fatalf("GetQuota after set = %+v, want {100,500,50}", got)
 	}
 	// 深拷贝
 	got.MaxDevices = 999
-	if inner, _ := m.GetQuota("t1"); inner.MaxDevices != 100 {
+	if inner, _ := m.GetQuota(context.Background(), "t1"); inner.MaxDevices != 100 {
 		t.Fatal("GetQuota 未深拷贝")
 	}
 	// 更新
-	m.SetQuota("t1", &QuotaConfig{MaxDevices: 200})
-	if got, _ := m.GetQuota("t1"); got.MaxDevices != 200 || got.MaxTasks != 0 {
+	m.SetQuota(context.Background(), "t1", &QuotaConfig{MaxDevices: 200})
+	if got, _ := m.GetQuota(context.Background(), "t1"); got.MaxDevices != 200 || got.MaxTasks != 0 {
 		t.Fatalf("更新后 = %+v, want {200,0,0}", got)
 	}
 	// nil cfg 等价删除
-	m.SetQuota("t1", nil)
-	if got, _ := m.GetQuota("t1"); got != nil {
+	m.SetQuota(context.Background(), "t1", nil)
+	if got, _ := m.GetQuota(context.Background(), "t1"); got != nil {
 		t.Fatal("SetQuota nil 应删除配额")
 	}
 	// 空租户报错
-	if err := m.SetQuota("", cfg); err == nil {
+	if err := m.SetQuota(context.Background(), "", cfg); err == nil {
 		t.Fatal("SetQuota 空租户应报错")
 	}
 }
@@ -844,7 +845,7 @@ func TestMemoryStore_Role_DuplicateName(t *testing.T) {
 // TestMemoryStore_ListPermissions 验证 ListPermissions 返回预定义权限。
 func TestMemoryStore_ListPermissions(t *testing.T) {
 	m := NewMemoryStore()
-	perms := m.ListPermissions()
+	perms := m.ListPermissions(context.Background())
 	if len(perms) == 0 {
 		t.Fatal("ListPermissions 不应为空")
 	}
@@ -861,7 +862,7 @@ func TestMemoryStore_ListPermissions(t *testing.T) {
 	}
 	// 深拷贝
 	perms[0].Name = "MUTATED"
-	inner := m.ListPermissions()
+	inner := m.ListPermissions(context.Background())
 	if inner[0].Name == "MUTATED" {
 		t.Fatal("ListPermissions 未深拷贝")
 	}
@@ -1006,56 +1007,56 @@ func TestMemoryStore_MiddlewareTemplate_CRUD(t *testing.T) {
 func TestMemoryStore_Silence_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if m.CreateSilence(nil) != nil {
+	if m.CreateSilence(context.Background(), nil) != nil {
 		t.Fatal("CreateSilence(nil) 应返回 nil")
 	}
 	// 创建（ID 自动分配，TenantID 归一 default）
-	s1 := m.CreateSilence(&SilenceRule{MatchLabels: map[string]string{"severity": "critical"}, Reason: "维护", CreatedBy: "u1"})
+	s1 := m.CreateSilence(context.Background(), &SilenceRule{MatchLabels: map[string]string{"severity": "critical"}, Reason: "维护", CreatedBy: "u1"})
 	if s1 == nil || s1.ID == "" {
 		t.Fatal("CreateSilence 应分配 ID")
 	}
 	if s1.TenantID != "default" {
 		t.Fatalf("TenantID = %q, want default", s1.TenantID)
 	}
-	s2 := m.CreateSilence(&SilenceRule{ID: "sil-2", TenantID: "t1", Reason: "升级"})
+	s2 := m.CreateSilence(context.Background(), &SilenceRule{ID: "sil-2", TenantID: "t1", Reason: "升级"})
 
 	// Get 命中 + MatchLabels 深拷贝
-	got := m.GetSilence(s1.ID)
+	got := m.GetSilence(context.Background(), s1.ID)
 	if got == nil || got.Reason != "维护" {
 		t.Fatalf("GetSilence 命中失败: %+v", got)
 	}
 	got.MatchLabels["severity"] = "MUTATED"
-	if m.GetSilence(s1.ID).MatchLabels["severity"] != "critical" {
+	if m.GetSilence(context.Background(), s1.ID).MatchLabels["severity"] != "critical" {
 		t.Fatal("GetSilence 未深拷贝 MatchLabels")
 	}
 	// Get 未命中
-	if m.GetSilence("nope") != nil {
+	if m.GetSilence(context.Background(), "nope") != nil {
 		t.Fatal("GetSilence(nope) should be nil")
 	}
 
 	// List
-	if list := m.ListSilences(""); len(list) != 2 {
+	if list := m.ListSilences(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListSilences 全量 = %d, want 2", len(list))
 	}
-	if list := m.ListSilences("t1"); len(list) != 1 || list[0].ID != "sil-2" {
+	if list := m.ListSilences(context.Background(), "t1"); len(list) != 1 || list[0].ID != "sil-2" {
 		t.Fatalf("ListSilences(t1) = %+v, want sil-2", list)
 	}
 
 	// Delete + 租户校验
-	if m.DeleteSilence(s1.ID, "t1") {
+	if m.DeleteSilence(context.Background(), s1.ID, "t1") {
 		t.Fatal("DeleteSilence 跨租户应返回 false")
 	}
-	if !m.DeleteSilence(s1.ID, "default") {
+	if !m.DeleteSilence(context.Background(), s1.ID, "default") {
 		t.Fatal("DeleteSilence 同租户应返回 true")
 	}
-	if m.GetSilence(s1.ID) != nil {
+	if m.GetSilence(context.Background(), s1.ID) != nil {
 		t.Fatal("删除后应返回 nil")
 	}
 	// 空租户可删除
-	if !m.DeleteSilence(s2.ID, "") {
+	if !m.DeleteSilence(context.Background(), s2.ID, "") {
 		t.Fatal("DeleteSilence 空租户应可删除")
 	}
-	if m.DeleteSilence("nope", "") {
+	if m.DeleteSilence(context.Background(), "nope", "") {
 		t.Fatal("DeleteSilence 不存在应返回 false")
 	}
 }
@@ -1309,7 +1310,7 @@ func TestMemoryStore_RefreshToken_Consume(t *testing.T) {
 func TestMemoryStore_AgentLogs_SaveQuery(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if err := m.SaveLogs("t1", nil); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", nil); err != nil {
 		t.Fatal("SaveLogs(nil) 应返回 nil")
 	}
 	// 保存
@@ -1324,11 +1325,11 @@ func TestMemoryStore_AgentLogs_SaveQuery(t *testing.T) {
 			{Timestamp: time.Now(), Level: "ERROR", Message: "line2"},
 		},
 	}
-	if err := m.SaveLogs("t1", report); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", report); err != nil {
 		t.Fatalf("SaveLogs err = %v", err)
 	}
 	// 查询全部
-	got := m.AgentLogs("", "", "")
+	got := m.AgentLogs(context.Background(), "", "", "")
 	if len(got) != 1 {
 		t.Fatalf("AgentLogs 全量 = %d, want 1", len(got))
 	}
@@ -1341,36 +1342,36 @@ func TestMemoryStore_AgentLogs_SaveQuery(t *testing.T) {
 	}
 	// 深拷贝 Lines
 	got[0].Lines[0].Message = "MUTATED"
-	inner := m.AgentLogs("", "", "")
+	inner := m.AgentLogs(context.Background(), "", "", "")
 	if inner[0].Lines[0].Message != "line1" {
 		t.Fatal("AgentLogs 未深拷贝 Lines")
 	}
 
 	// 按租户过滤
-	if got := m.AgentLogs("t1", "", ""); len(got) != 1 {
+	if got := m.AgentLogs(context.Background(), "t1", "", ""); len(got) != 1 {
 		t.Fatalf("AgentLogs(t1) = %d, want 1", len(got))
 	}
-	if got := m.AgentLogs("t2", "", ""); len(got) != 0 {
+	if got := m.AgentLogs(context.Background(), "t2", "", ""); len(got) != 0 {
 		t.Fatalf("AgentLogs(t2) = %d, want 0", len(got))
 	}
 	// 按 agent 过滤
-	if got := m.AgentLogs("", "agent-1", ""); len(got) != 1 {
+	if got := m.AgentLogs(context.Background(), "", "agent-1", ""); len(got) != 1 {
 		t.Fatalf("AgentLogs(agent-1) = %d, want 1", len(got))
 	}
-	if got := m.AgentLogs("", "agent-nope", ""); len(got) != 0 {
+	if got := m.AgentLogs(context.Background(), "", "agent-nope", ""); len(got) != 0 {
 		t.Fatalf("AgentLogs(agent-nope) = %d, want 0", len(got))
 	}
 	// 按 logName 过滤
-	if got := m.AgentLogs("", "", "/var/log/syslog"); len(got) != 1 {
+	if got := m.AgentLogs(context.Background(), "", "", "/var/log/syslog"); len(got) != 1 {
 		t.Fatalf("AgentLogs(syslog) = %d, want 1", len(got))
 	}
-	if got := m.AgentLogs("", "", "/var/log/nope"); len(got) != 0 {
+	if got := m.AgentLogs(context.Background(), "", "", "/var/log/nope"); len(got) != 0 {
 		t.Fatalf("AgentLogs(nope) = %d, want 0", len(got))
 	}
 
 	// 多批次
-	m.SaveLogs("t1", &proto.LogReport{AgentID: "agent-1", LogName: "/var/log/app", Lines: []proto.LogLine{{Message: "app1"}}})
-	if got := m.AgentLogs("t1", "", ""); len(got) != 2 {
+	m.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "agent-1", LogName: "/var/log/app", Lines: []proto.LogLine{{Message: "app1"}}})
+	if got := m.AgentLogs(context.Background(), "t1", "", ""); len(got) != 2 {
 		t.Fatalf("多批次 AgentLogs = %d, want 2", len(got))
 	}
 }

@@ -9,6 +9,7 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 )
 
 // SaveGatewayRoute 幂等 upsert（按 tenantID+ID）。新建填 CreatedAt，已存在保留 CreatedAt、刷新 UpdatedAt。
-func (m *MemoryStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
+func (m *MemoryStore) SaveGatewayRoute(ctx context.Context, rule *model.GatewayRoute) error {
 	if rule == nil || rule.TenantID == "" || rule.ID == "" {
 		return nil // 无主键可持久化即静默忽略（上游 handler 已校验，这里兜底不 panic）
 	}
@@ -42,7 +43,7 @@ func (m *MemoryStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
 }
 
 // ListGatewayRoutes 返回该租户全部路由（ID 升序，深拷贝）。
-func (m *MemoryStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
+func (m *MemoryStore) ListGatewayRoutes(ctx context.Context, tenantID string) []*model.GatewayRoute {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	byID := m.gatewayRoutes[tenantID]
@@ -58,7 +59,7 @@ func (m *MemoryStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
 }
 
 // GetGatewayRoute 按租户 + ID 取单条（不存在返回 nil，深拷贝）。
-func (m *MemoryStore) GetGatewayRoute(tenantID, id string) *model.GatewayRoute {
+func (m *MemoryStore) GetGatewayRoute(ctx context.Context, tenantID, id string) *model.GatewayRoute {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	byID := m.gatewayRoutes[tenantID]
@@ -69,7 +70,7 @@ func (m *MemoryStore) GetGatewayRoute(tenantID, id string) *model.GatewayRoute {
 }
 
 // DeleteGatewayRoute 按租户 + ID 删除。返回是否删除成功。
-func (m *MemoryStore) DeleteGatewayRoute(tenantID, id string) bool {
+func (m *MemoryStore) DeleteGatewayRoute(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	byID := m.gatewayRoutes[tenantID]

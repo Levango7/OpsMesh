@@ -24,14 +24,14 @@ const (
 )
 
 // AppendABACDecisionLogs 批量追加决策日志（单事务，全成或全败），返回接收条数。
-func (s *SQLStore) AppendABACDecisionLogs(logs []model.ABACDecisionLog) (int, error) {
+func (s *SQLStore) AppendABACDecisionLogs(ctx context.Context, logs []model.ABACDecisionLog) (int, error) {
 	if len(logs) == 0 {
 		return 0, nil
 	}
 	if s.db == nil {
 		return 0, fmt.Errorf("database not available")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -79,14 +79,14 @@ func (s *SQLStore) AppendABACDecisionLogs(logs []model.ABACDecisionLog) (int, er
 
 // ListABACDecisionLogs 返回决策日志：tenantID 为空返回全部租户。
 // 按 received_at 倒序（最新在前），limit<=0 或超过 1000 时按 1000 处理。
-func (s *SQLStore) ListABACDecisionLogs(tenantID string, limit int) []model.ABACDecisionLog {
+func (s *SQLStore) ListABACDecisionLogs(ctx context.Context, tenantID string, limit int) []model.ABACDecisionLog {
 	if s.db == nil {
 		return nil
 	}
 	if limit <= 0 || limit > abacDecisionListCap {
 		limit = abacDecisionListCap
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	query := "SELECT `id`, `tenant_id`, `agent_id`, `request_id`, `bundle_id`, `policy_id`, `allowed`, `reason`, `mode`, `occurred_at`, `received_at` FROM `abac_decision_logs`"
 	args := make([]interface{}, 0, 2)
@@ -119,11 +119,11 @@ func (s *SQLStore) ListABACDecisionLogs(tenantID string, limit int) []model.ABAC
 }
 
 // DeleteABACDecisionLogsBefore 删除 received_at 早于 cutoff 的记录，返回删除条数。
-func (s *SQLStore) DeleteABACDecisionLogsBefore(cutoff time.Time) (int, error) {
+func (s *SQLStore) DeleteABACDecisionLogsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	if s.db == nil {
 		return 0, fmt.Errorf("database not available")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM `abac_decision_logs` WHERE `received_at` < ?", cutoff.UTC())

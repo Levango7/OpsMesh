@@ -4,6 +4,7 @@
 package memory
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -20,11 +21,11 @@ func TestSaveLogs_ReportCountBounded(t *testing.T) {
 			AgentID: "agent-1", LogName: fmt.Sprintf("log-%d", i),
 			Lines: []proto.LogLine{{Message: fmt.Sprintf("line-%d", i)}},
 		}
-		if err := m.SaveLogs("t1", rep); err != nil {
+		if err := m.SaveLogs(context.Background(), "t1", rep); err != nil {
 			t.Fatalf("SaveLogs 失败: %v", err)
 		}
 	}
-	got := m.AgentLogs("t1", "agent-1", "")
+	got := m.AgentLogs(context.Background(), "t1", "agent-1", "")
 	if len(got) != storekit.MaxAgentLogReports {
 		t.Fatalf("批次数应被裁剪到 %d，实际 %d", storekit.MaxAgentLogReports, len(got))
 	}
@@ -48,11 +49,11 @@ func TestSaveLogs_LineCountBounded(t *testing.T) {
 		for j := range lines {
 			lines[j] = proto.LogLine{Message: "x"}
 		}
-		if err := m.SaveLogs("t1", &proto.LogReport{AgentID: "a", LogName: fmt.Sprintf("l-%d", i), Lines: lines}); err != nil {
+		if err := m.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "a", LogName: fmt.Sprintf("l-%d", i), Lines: lines}); err != nil {
 			t.Fatalf("SaveLogs 失败: %v", err)
 		}
 	}
-	got := m.AgentLogs("t1", "a", "")
+	got := m.AgentLogs(context.Background(), "t1", "a", "")
 	lines := 0
 	for _, r := range got {
 		lines += len(r.Lines)
@@ -73,10 +74,10 @@ func TestSaveLogs_LineCountBounded(t *testing.T) {
 func TestSaveLogs_SingleOversizedReportKept(t *testing.T) {
 	m := NewMemoryStore()
 	lines := make([]proto.LogLine, storekit.MaxAgentLogLines+5000)
-	if err := m.SaveLogs("t1", &proto.LogReport{AgentID: "a", LogName: "big", Lines: lines}); err != nil {
+	if err := m.SaveLogs(context.Background(), "t1", &proto.LogReport{AgentID: "a", LogName: "big", Lines: lines}); err != nil {
 		t.Fatalf("SaveLogs 失败: %v", err)
 	}
-	got := m.AgentLogs("t1", "a", "")
+	got := m.AgentLogs(context.Background(), "t1", "a", "")
 	if len(got) != 1 || got[0].LogName != "big" {
 		t.Fatalf("超大单批次应被保留，实际 %d 条", len(got))
 	}

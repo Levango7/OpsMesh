@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -66,7 +67,7 @@ func TestHandleTestK8sCluster_TenantMismatch_Extra(t *testing.T) {
 	s := newK8sClusterTestServer()
 	auth := loginAsAdmin(t, s)
 	// 保存一个 default 租户的集群
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/k8s/clusters/c1/test", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "other")
@@ -83,7 +84,7 @@ func TestHandleTestK8sCluster_Offline_Extra(t *testing.T) {
 	s := newK8sClusterTestServer()
 	auth := loginAsAdmin(t, s)
 	// 保存一个集群，kubeconfig 为空（TestCluster 会失败）
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown", Kubeconfig: "invalid"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown", Kubeconfig: "invalid"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/k8s/clusters/c1/test", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -99,7 +100,7 @@ func TestHandleTestK8sCluster_NilClusterMgr_Extra(t *testing.T) {
 	s := newK8sClusterTestServer()
 	s.clusterMgr = nil
 	auth := loginAsAdmin(t, s)
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "unknown"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/k8s/clusters/c1/test", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")

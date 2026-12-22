@@ -6,13 +6,14 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 )
 
 // ListABACPolicyRecords 返回策略记录：tenantID 为空返回全部租户。
 // 确定性排序：tenant_id 升序，再按 id 升序。
-func (m *MemoryStore) ListABACPolicyRecords(tenantID string) []ABACPolicyRecord {
+func (m *MemoryStore) ListABACPolicyRecords(ctx context.Context, tenantID string) []ABACPolicyRecord {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]ABACPolicyRecord, 0)
@@ -44,7 +45,7 @@ func (m *MemoryStore) ListABACPolicyRecords(tenantID string) []ABACPolicyRecord 
 
 // UpsertABACPolicyRecord 按 (TenantID, ID) 幂等写入：已存在则 version+1 并保留 CreatedAt，
 // 不存在则 version=1。返回落库后的记录（含真实版本与时间戳）与是否成功。
-func (m *MemoryStore) UpsertABACPolicyRecord(p ABACPolicyRecord) (ABACPolicyRecord, bool) {
+func (m *MemoryStore) UpsertABACPolicyRecord(ctx context.Context, p ABACPolicyRecord) (ABACPolicyRecord, bool) {
 	if p.ID == "" {
 		return p, false
 	}
@@ -74,7 +75,7 @@ func (m *MemoryStore) UpsertABACPolicyRecord(p ABACPolicyRecord) (ABACPolicyReco
 }
 
 // DeleteABACPolicyRecord 按 (tenantID, id) 删除。不存在返回 false。
-func (m *MemoryStore) DeleteABACPolicyRecord(tenantID, id string) bool {
+func (m *MemoryStore) DeleteABACPolicyRecord(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	policies, ok := m.abacPolicies[tenantID]

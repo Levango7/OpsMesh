@@ -13,6 +13,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -275,7 +276,7 @@ func (m *MemoryStore) DeleteRole(id string) bool {
 
 // ListPermissions 返回全部预定义权限（按组分类；深拷贝）。
 // permissions 为只读列表，初始化时填充，运行期不修改。
-func (m *MemoryStore) ListPermissions() []*Permission {
+func (m *MemoryStore) ListPermissions(ctx context.Context) []*Permission {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Permission, len(m.permissions))

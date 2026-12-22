@@ -73,7 +73,7 @@ func (s *Server) loadTenantRoutesLocked(gw *gatewayState, tenantID string) error
 	if gw.loaded[tenantID] {
 		return nil
 	}
-	rules := s.store.ListGatewayRoutes(tenantID)
+	rules := s.store.ListGatewayRoutes(context.Background(), tenantID)
 	gw.routes[tenantID] = buildGatewayRouteEntries(gw.routes[tenantID], rules)
 	gw.sigs[tenantID] = gatewayRoutesSignature(rules)
 	gw.loaded[tenantID] = true
@@ -210,7 +210,7 @@ func (s *Server) refreshGatewayRoutes(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		rules := s.store.ListGatewayRoutes(tenant)
+		rules := s.store.ListGatewayRoutes(ctx, tenant)
 		sig := gatewayRoutesSignature(rules)
 
 		gw.mu.Lock()

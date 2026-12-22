@@ -119,7 +119,7 @@ func (s *Server) evaluateABAC(tenantID, subject, resource, actionAttr, contextJS
 func (s *Server) addABACPolicy(p abacPolicy) error {
 	var version int64
 	if s.store != nil {
-		stored, ok := s.store.UpsertABACPolicyRecord(model.ABACPolicyRecord{
+		stored, ok := s.store.UpsertABACPolicyRecord(context.Background(), model.ABACPolicyRecord{
 			TenantID: p.TenantID,
 			ID:       p.ID,
 			Subject:  p.Subject,
@@ -167,14 +167,14 @@ func (s *Server) removeABACPolicy(id string) error {
 	s.abacMu.RUnlock()
 	if s.store != nil {
 		if tenantID == "" {
-			for _, rec := range s.store.ListABACPolicyRecords("") {
+			for _, rec := range s.store.ListABACPolicyRecords(context.Background(), "") {
 				if rec.ID == id {
 					tenantID = rec.TenantID
 					break
 				}
 			}
 		}
-		s.store.DeleteABACPolicyRecord(tenantID, id)
+		s.store.DeleteABACPolicyRecord(context.Background(), tenantID, id)
 	}
 	s.abacMu.Lock()
 	defer s.abacMu.Unlock()

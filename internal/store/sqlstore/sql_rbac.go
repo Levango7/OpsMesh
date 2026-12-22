@@ -331,8 +331,8 @@ func (s *SQLStore) DeleteRole(id string) bool {
 // ============================================================================
 
 // ListPermissions 返回全部预定义权限（按组/名排序）。
-func (s *SQLStore) ListPermissions() []*Permission {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListPermissions(ctx context.Context) []*Permission {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, description, group_name FROM permissions ORDER BY group_name, name`)
 	if err != nil {
 		return nil
@@ -351,7 +351,7 @@ func (s *SQLStore) ListPermissions() []*Permission {
 		out = append(out, &p)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListPermissions 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListPermissions 遍历失败: %v", err)
 	}
 	return out
 }

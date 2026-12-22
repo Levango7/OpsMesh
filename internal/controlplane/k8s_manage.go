@@ -73,7 +73,7 @@ func (s *Server) handleK8sResourceRouting(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// 租户隔离：校验集群归属当前租户，防跨租户操作集群资源（不泄露存在性）。
-	if c := s.store.GetK8sCluster(clusterID); c == nil || c.TenantID != actx.TenantID {
+	if c := s.store.GetK8sCluster(r.Context(), clusterID); c == nil || c.TenantID != actx.TenantID {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "cluster not found"})
 		return
 	}

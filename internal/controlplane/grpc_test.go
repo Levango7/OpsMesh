@@ -291,7 +291,7 @@ func TestGRPCRegister_ConsumesToken(t *testing.T) {
 		IP: "10.0.0.5", State: "discovered", Managed: false,
 	})
 	// 签发 install token（不走 gRPC，直接调 store）
-	tok, _, err := st.Provision("dev-candidate", "10.0.0.5", "t1")
+	tok, _, err := st.Provision(context.Background(), "dev-candidate", "10.0.0.5", "t1")
 	if err != nil {
 		t.Fatalf("Provision err = %v", err)
 	}

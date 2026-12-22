@@ -20,6 +20,7 @@
 package controlplane
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -88,7 +89,7 @@ func (q *QuotaManager) SetQuota(tenantID string, cfg *store.QuotaConfig) error {
 	if tenantID == "" {
 		return fmt.Errorf("tenantID must not be empty")
 	}
-	return q.store.SetQuota(tenantID, cfg)
+	return q.store.SetQuota(context.Background(), tenantID, cfg)
 }
 
 // GetQuota 获取租户配额（未设置时回退到默认配额）。
@@ -100,7 +101,7 @@ func (q *QuotaManager) GetQuota(tenantID string) *store.QuotaConfig {
 	if tenantID == "" {
 		return q.defaultQuota
 	}
-	cfg, err := q.store.GetQuota(tenantID)
+	cfg, err := q.store.GetQuota(context.Background(), tenantID)
 	if err != nil || cfg == nil {
 		// 未设置或查询失败：回退到默认配额。
 		return q.defaultQuota
@@ -289,7 +290,7 @@ func (s *Server) listQuotas(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "admin required for cross-tenant quota listing"})
 		return
 	}
-	quotas, err := s.store.ListQuotas()
+	quotas, err := s.store.ListQuotas(r.Context())
 	if err != nil {
 		writeInternalError(r.Context(), w, "quota.listQuotas", err)
 		return

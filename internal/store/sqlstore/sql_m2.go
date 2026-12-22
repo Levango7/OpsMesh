@@ -71,7 +71,7 @@ const silenceColumns = `id, tenant_id, match_labels, starts_at, ends_at, created
 
 // CreateSilence 创建静默规则：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-func (s *SQLStore) CreateSilence(sr *SilenceRule) *SilenceRule {
+func (s *SQLStore) CreateSilence(ctx context.Context, sr *SilenceRule) *SilenceRule {
 	if sr == nil {
 		return nil
 	}
@@ -85,7 +85,7 @@ func (s *SQLStore) CreateSilence(sr *SilenceRule) *SilenceRule {
 		sr.CreatedAt = time.Now().UTC()
 	}
 	matchLabels, _ := json.Marshal(sr.MatchLabels)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"alert_silences",
@@ -112,16 +112,16 @@ func (s *SQLStore) CreateSilence(sr *SilenceRule) *SilenceRule {
 }
 
 // GetSilence 按 ID 返回单个静默规则（不存在返回 nil）。
-func (s *SQLStore) GetSilence(id string) *SilenceRule {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetSilence(ctx context.Context, id string) *SilenceRule {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+silenceColumns+` FROM alert_silences WHERE id=?`, id)
 	return scanSilence(row)
 }
 
 // DeleteSilence 删除静默规则，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteSilence(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteSilence(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `DELETE FROM alert_silences WHERE id=?`
 	var args []interface{}
@@ -143,8 +143,8 @@ func (s *SQLStore) DeleteSilence(id, tenantID string) bool {
 }
 
 // ListSilences 返回静默规则；tenantID 非空时按租户过滤。按创建时间升序返回。
-func (s *SQLStore) ListSilences(tenantID string) []*SilenceRule {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListSilences(ctx context.Context, tenantID string) []*SilenceRule {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + silenceColumns + ` FROM alert_silences`
 	var args []interface{}

@@ -7,13 +7,14 @@
 package multischema
 
 import (
+	"context"
 	"sort"
 	"time"
 )
 
 // AppendABACDecisionLogs 按 TenantID 分组路由后批量写入，返回成功写入条数。
 // 某租户写入失败时返回此前已成功的条数与错误，调用方按未完全持久化处理。
-func (m *MultiSchemaStore) AppendABACDecisionLogs(logs []ABACDecisionLog) (int, error) {
+func (m *MultiSchemaStore) AppendABACDecisionLogs(ctx context.Context, logs []ABACDecisionLog) (int, error) {
 	if len(logs) == 0 {
 		return 0, nil
 	}
@@ -34,7 +35,7 @@ func (m *MultiSchemaStore) AppendABACDecisionLogs(logs []ABACDecisionLog) (int, 
 		if err != nil {
 			return accepted, err
 		}
-		n, err := s.AppendABACDecisionLogs(grouped[tenantID])
+		n, err := s.AppendABACDecisionLogs(ctx, grouped[tenantID])
 		accepted += n
 		if err != nil {
 			return accepted, err
@@ -44,7 +45,7 @@ func (m *MultiSchemaStore) AppendABACDecisionLogs(logs []ABACDecisionLog) (int, 
 }
 
 // ListABACDecisionLogs 返回决策日志：tenantID 非空时只查对应租户 schema。
-func (m *MultiSchemaStore) ListABACDecisionLogs(tenantID string, limit int) []ABACDecisionLog {
+func (m *MultiSchemaStore) ListABACDecisionLogs(ctx context.Context, tenantID string, limit int) []ABACDecisionLog {
 	if limit <= 0 || limit > 1000 {
 		limit = 1000
 	}
@@ -53,11 +54,11 @@ func (m *MultiSchemaStore) ListABACDecisionLogs(tenantID string, limit int) []AB
 		if err != nil {
 			return nil
 		}
-		return s.ListABACDecisionLogs(tenantID, limit)
+		return s.ListABACDecisionLogs(ctx, tenantID, limit)
 	}
 	out := make([]ABACDecisionLog, 0)
 	for _, s := range m.allStores() {
-		out = append(out, s.ListABACDecisionLogs("", limit)...)
+		out = append(out, s.ListABACDecisionLogs(ctx, "", limit)...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].ReceivedAt.Equal(out[j].ReceivedAt) {
@@ -76,11 +77,11 @@ func (m *MultiSchemaStore) ListABACDecisionLogs(tenantID string, limit int) []AB
 
 // DeleteABACDecisionLogsBefore 在每个已创建的租户 schema 上执行保留期清理，
 // 返回累计删除条数；任一 schema 失败时返回已删除条数与首个错误。
-func (m *MultiSchemaStore) DeleteABACDecisionLogsBefore(cutoff time.Time) (int, error) {
+func (m *MultiSchemaStore) DeleteABACDecisionLogsBefore(ctx context.Context, cutoff time.Time) (int, error) {
 	total := 0
 	var firstErr error
 	for _, s := range m.allStores() {
-		n, err := s.DeleteABACDecisionLogsBefore(cutoff)
+		n, err := s.DeleteABACDecisionLogsBefore(ctx, cutoff)
 		total += n
 		if err != nil && firstErr == nil {
 			firstErr = err

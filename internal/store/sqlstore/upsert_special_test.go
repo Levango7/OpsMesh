@@ -77,7 +77,7 @@ func TestPostgresRenewLeadership(t *testing.T) {
 	ttl := 10 * time.Second
 
 	s.instanceID = instA
-	if !s.RenewLeadership(ttl) {
+	if !s.RenewLeadership(context.Background(), ttl) {
 		t.Fatal("首次 RenewLeadership 应抢占成功(true)")
 	}
 	var holder string
@@ -95,7 +95,7 @@ func TestPostgresRenewLeadership(t *testing.T) {
 	}
 
 	time.Sleep(50 * time.Millisecond)
-	if !s.RenewLeadership(ttl) {
+	if !s.RenewLeadership(context.Background(), ttl) {
 		t.Fatal("同实例第二次 RenewLeadership 应续租成功(true)")
 	}
 	var holder2 string
@@ -114,7 +114,7 @@ func TestPostgresRenewLeadership(t *testing.T) {
 
 	// 活跃租约被他人拒绝：不接管，holder/expires_at/updated_at 保持旧值。
 	s.instanceID = instB
-	if s.RenewLeadership(ttl) {
+	if s.RenewLeadership(context.Background(), ttl) {
 		t.Fatal("活跃租约被他人抢占应返回 false")
 	}
 	var holder3 string
@@ -299,7 +299,7 @@ func TestRenewLeadershipConcurrentClaim(t *testing.T) {
 
 		// 1) 表为空时插入并持租。
 		s.instanceID = "renew-seq-a"
-		if !s.RenewLeadership(ttl) {
+		if !s.RenewLeadership(context.Background(), ttl) {
 			t.Fatal("空表首次 RenewLeadership 应抢占成功(true)")
 		}
 		if holder, valid := readLeaseHolder(t, s); !valid || holder != "renew-seq-a" {
@@ -308,7 +308,7 @@ func TestRenewLeadershipConcurrentClaim(t *testing.T) {
 
 		// 2) 本实例未过期续租。
 		exp1, _ := readLeaseExpires(t, s)
-		if !s.RenewLeadership(ttl) {
+		if !s.RenewLeadership(context.Background(), ttl) {
 			t.Fatal("本实例续租应返回 true")
 		}
 		exp2, _ := readLeaseExpires(t, s)
@@ -323,7 +323,7 @@ func TestRenewLeadershipConcurrentClaim(t *testing.T) {
 
 		// 3) 其他实例未过期不能抢占。
 		s.instanceID = "renew-seq-b"
-		if s.RenewLeadership(ttl) {
+		if s.RenewLeadership(context.Background(), ttl) {
 			t.Fatal("活跃租约被他人抢占应返回 false")
 		}
 		if holder, _ := readLeaseHolder(t, s); holder != "renew-seq-a" {
@@ -333,7 +333,7 @@ func TestRenewLeadershipConcurrentClaim(t *testing.T) {
 		// 4) 预置过期租约可抢占。
 		resetExpiredLease(t, s, d)
 		s.instanceID = "renew-seq-c"
-		if !s.RenewLeadership(ttl) {
+		if !s.RenewLeadership(context.Background(), ttl) {
 			t.Fatal("过期租约应可被抢占(true)")
 		}
 		if holder, _ := readLeaseHolder(t, s); holder != "renew-seq-c" {
@@ -345,7 +345,7 @@ func TestRenewLeadershipConcurrentClaim(t *testing.T) {
 			`UPDATE leader_lease SET holder=NULL, expires_at=NULL, updated_at=NULL WHERE id=1`)); err != nil {
 			t.Fatalf("置空租约失败: %v", err)
 		}
-		if s.RenewLeadership(ttl) {
+		if s.RenewLeadership(context.Background(), ttl) {
 			t.Fatal("NULL 租约不应被误判为本实例持有")
 		}
 		if holder, valid := readLeaseHolder(t, s); valid {
@@ -382,7 +382,7 @@ func runConcurrentLeadershipRounds(t *testing.T, dialect string, newStores func(
 			go func(i int, st *SQLStore) {
 				defer wg.Done()
 				<-start
-				results[i] = st.RenewLeadership(ttl)
+				results[i] = st.RenewLeadership(context.Background(), ttl)
 			}(i, st)
 		}
 		close(start)

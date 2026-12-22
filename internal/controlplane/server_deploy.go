@@ -20,7 +20,7 @@ func (s *Server) deployReconcileLoop(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		leader := s.store.IsLeader()
+		leader := s.store.IsLeader(ctx)
 		s.recordLeaderGate("deploy", leader)
 		if leader {
 			s.deployHandler.ReconcileAll(ctx, "")
@@ -45,7 +45,7 @@ func (s *Server) workflowScheduleLoop(ctx context.Context) {
 			return
 		case <-ticker.C:
 		}
-		leader := s.store.IsLeader()
+		leader := s.store.IsLeader(ctx)
 		s.recordLeaderGate("workflow", leader)
 		if !leader {
 			continue

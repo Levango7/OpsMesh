@@ -75,7 +75,7 @@ func marshalComplianceResults(results []ComplianceResult) []byte {
 //   - CreatedAt 零值填 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）；
 //   - 无 updated_at（报告不可改，重新扫描生成新 ID）。
-func (s *SQLStore) SaveReport(tenantID string, r *ComplianceReport) *ComplianceReport {
+func (s *SQLStore) SaveReport(ctx context.Context, tenantID string, r *ComplianceReport) *ComplianceReport {
 	if r == nil {
 		return nil
 	}
@@ -98,17 +98,17 @@ func (s *SQLStore) SaveReport(tenantID string, r *ComplianceReport) *ComplianceR
 		[]string{"id"},
 		[]string{"device_id", "results", "score"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		r.ID, r.TenantID, r.DeviceID, resultsJSON, r.Score, r.CreatedAt); err != nil {
-		storefail.Record("[store] SaveReport 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
+		storefail.RecordCtx(ctx, "[store] SaveReport 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
 		return nil
 	}
 	return r
 }
 
 // GetReport 按 (tenantID, id) 返回单个合规报告。不存在返回 (nil, false)。
-func (s *SQLStore) GetReport(tenantID, id string) (*ComplianceReport, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetReport(ctx context.Context, tenantID, id string) (*ComplianceReport, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT `+complianceReportColumns+` FROM compliance_reports WHERE id=? AND tenant_id=?`, id, tenantID)
 	r := scanComplianceReport(row)
 	if r == nil {
@@ -118,11 +118,11 @@ func (s *SQLStore) GetReport(tenantID, id string) (*ComplianceReport, bool) {
 }
 
 // ListReports 返回指定租户的全部合规报告（按 created_at DESC）。
-func (s *SQLStore) ListReports(tenantID string) []*ComplianceReport {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListReports(ctx context.Context, tenantID string) []*ComplianceReport {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+complianceReportColumns+` FROM compliance_reports WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListReports 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListReports 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*ComplianceReport{}
 	}
 	defer rows.Close()
@@ -133,22 +133,22 @@ func (s *SQLStore) ListReports(tenantID string) []*ComplianceReport {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListReports 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListReports 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteReport 删除合规报告，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteReport(tenantID, id string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeleteReport(ctx context.Context, tenantID, id string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM compliance_reports WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteReport 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteReport 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteReport RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteReport RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0

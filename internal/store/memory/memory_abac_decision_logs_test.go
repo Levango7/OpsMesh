@@ -3,6 +3,7 @@
 package memory
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -17,12 +18,12 @@ func TestMemoryABACDecisionLogs_AppendListTenantIsolation(t *testing.T) {
 		{TenantID: "t2", AgentID: "a2", RequestID: "r2", Mode: "device", ReceivedAt: base.Add(-2 * time.Hour)},
 		{TenantID: "t1", AgentID: "a1", RequestID: "r3", Mode: "device-offline", ReceivedAt: base.Add(-1 * time.Hour)},
 	}
-	n, err := m.AppendABACDecisionLogs(logs)
+	n, err := m.AppendABACDecisionLogs(context.Background(), logs)
 	if err != nil || n != 3 {
 		t.Fatalf("append n=%d err=%v, want 3/nil", n, err)
 	}
 
-	t1 := m.ListABACDecisionLogs("t1", 10)
+	t1 := m.ListABACDecisionLogs(context.Background(), "t1", 10)
 	if len(t1) != 2 {
 		t.Fatalf("t1 logs=%d, want 2", len(t1))
 	}
@@ -34,10 +35,10 @@ func TestMemoryABACDecisionLogs_AppendListTenantIsolation(t *testing.T) {
 			t.Fatalf("tenant isolation leaked %q", l.TenantID)
 		}
 	}
-	if got := m.ListABACDecisionLogs("t1", 1); len(got) != 1 || got[0].RequestID != "r3" {
+	if got := m.ListABACDecisionLogs(context.Background(), "t1", 1); len(got) != 1 || got[0].RequestID != "r3" {
 		t.Fatalf("limit=1 got %+v", got)
 	}
-	if all := m.ListABACDecisionLogs("", 2); len(all) != 2 || all[0].RequestID != "r3" || all[1].RequestID != "r2" {
+	if all := m.ListABACDecisionLogs(context.Background(), "", 2); len(all) != 2 || all[0].RequestID != "r3" || all[1].RequestID != "r2" {
 		t.Fatalf("platform top2=%+v", all)
 	}
 }
@@ -51,17 +52,17 @@ func TestMemoryABACDecisionLogs_DeleteBefore(t *testing.T) {
 		{TenantID: "t1", AgentID: "a1", RequestID: "edge", ReceivedAt: now.Add(-30 * 24 * time.Hour)},
 		{TenantID: "t2", AgentID: "a2", RequestID: "new", ReceivedAt: now.Add(-1 * time.Hour)},
 	}
-	if _, err := m.AppendABACDecisionLogs(logs); err != nil {
+	if _, err := m.AppendABACDecisionLogs(context.Background(), logs); err != nil {
 		t.Fatalf("append: %v", err)
 	}
-	deleted, err := m.DeleteABACDecisionLogsBefore(now.Add(-30 * 24 * time.Hour))
+	deleted, err := m.DeleteABACDecisionLogsBefore(context.Background(), now.Add(-30*24*time.Hour))
 	if err != nil {
 		t.Fatalf("delete before: %v", err)
 	}
 	if deleted != 1 {
 		t.Fatalf("deleted=%d, want 1 (strictly before cutoff)", deleted)
 	}
-	left := m.ListABACDecisionLogs("", 10)
+	left := m.ListABACDecisionLogs(context.Background(), "", 10)
 	if len(left) != 2 {
 		t.Fatalf("left=%d, want 2", len(left))
 	}
@@ -70,7 +71,7 @@ func TestMemoryABACDecisionLogs_DeleteBefore(t *testing.T) {
 			t.Fatal("old log survived retention delete")
 		}
 	}
-	if n, err := m.DeleteABACDecisionLogsBefore(now); err != nil || n != 2 {
+	if n, err := m.DeleteABACDecisionLogsBefore(context.Background(), now); err != nil || n != 2 {
 		t.Fatalf("second delete n=%d err=%v, want 2/nil", n, err)
 	}
 }
@@ -89,7 +90,7 @@ func TestMemoryABACDecisionLogs_PerTenantCap(t *testing.T) {
 			ReceivedAt: base.Add(time.Duration(i) * time.Millisecond),
 		})
 	}
-	n, err := m.AppendABACDecisionLogs(logs)
+	n, err := m.AppendABACDecisionLogs(context.Background(), logs)
 	if err != nil || n != len(logs) {
 		t.Fatalf("append n=%d err=%v, want %d/nil", n, err, len(logs))
 	}
@@ -125,7 +126,7 @@ func TestMemoryABACDecisionLogs_GlobalCap(t *testing.T) {
 			})
 			total++
 		}
-		if _, err := m.AppendABACDecisionLogs(logs); err != nil {
+		if _, err := m.AppendABACDecisionLogs(context.Background(), logs); err != nil {
 			t.Fatalf("append tenant %d: %v", tenant, err)
 		}
 	}
@@ -142,7 +143,7 @@ func TestMemoryABACDecisionLogs_GlobalCap(t *testing.T) {
 	if oldestID != int64(total-ABACDecisionLogsGlobalCap) {
 		t.Fatalf("oldest retained ID=%d, want %d", oldestID, total-ABACDecisionLogsGlobalCap)
 	}
-	if got := m.ListABACDecisionLogs("", 0); len(got) != ABACDecisionLogsListCap {
+	if got := m.ListABACDecisionLogs(context.Background(), "", 0); len(got) != ABACDecisionLogsListCap {
 		t.Fatalf("list cap=%d, want %d", len(got), ABACDecisionLogsListCap)
 	}
 }

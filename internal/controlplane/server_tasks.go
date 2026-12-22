@@ -329,7 +329,7 @@ func (s *Server) scheduleLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			leader := s.store.IsLeader()
+			leader := s.store.IsLeader(ctx)
 			s.recordLeaderGate("schedule", leader)
 			if !leader {
 				continue // 非 leader 不派生，避免多副本重复派生定时实例
@@ -359,7 +359,7 @@ func (s *Server) archiveLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			leader := s.store.IsLeader()
+			leader := s.store.IsLeader(ctx)
 			s.recordLeaderGate("archive", leader)
 			if !leader {
 				continue
@@ -368,7 +368,7 @@ func (s *Server) archiveLoop(ctx context.Context) {
 			if n > 0 {
 				logx.Info(ctx, "离线设备自动归档", "archived", n)
 			}
-			if tc := s.store.CleanupTokens(1000); tc > 0 {
+			if tc := s.store.CleanupTokens(ctx, 1000); tc > 0 {
 				logx.Info(ctx, "过期 install token 清理", "cleaned", tc)
 			}
 		}
@@ -388,7 +388,7 @@ func (s *Server) auditMaintenanceLoop(ctx context.Context) {
 	case <-time.After(10 * time.Second):
 	}
 	for {
-		leader := s.store.IsLeader()
+		leader := s.store.IsLeader(ctx)
 		s.recordLeaderGate("audit", leader)
 		if leader {
 			s.runAuditMaintenance(ctx)
@@ -438,7 +438,7 @@ func (s *Server) reclaimLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			leader := s.store.IsLeader()
+			leader := s.store.IsLeader(ctx)
 			s.recordLeaderGate("reclaim", leader)
 			if !leader {
 				continue // 非 leader 不回收，避免多副本重复复位 running 任务
@@ -1032,7 +1032,7 @@ func (s *Server) monitorTaskTimeouts(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			leader := s.store.IsLeader()
+			leader := s.store.IsLeader(ctx)
 			s.recordLeaderGate("timeout", leader)
 			if !leader {
 				continue

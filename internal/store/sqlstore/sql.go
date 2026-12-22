@@ -1041,11 +1041,11 @@ func nullTime(t time.Time) interface{} {
 
 // Register 注册 agent：upsert agents + 插 devices + 预置示例 task，并写 Redis 缓存。
 
-func (s *SQLStore) RenewLeadership(ttl time.Duration) bool {
+func (s *SQLStore) RenewLeadership(ctx context.Context, ttl time.Duration) bool {
 	if ttl <= 0 {
 		ttl = 15 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	exp := now.Add(ttl)
@@ -1086,7 +1086,7 @@ func (s *SQLStore) RenewLeadership(ttl time.Duration) bool {
 
 // IsLeader 返回本实例当前是否自认为 leader（租约未过期）。
 
-func (s *SQLStore) IsLeader() bool {
+func (s *SQLStore) IsLeader(ctx context.Context) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.isLeader && s.leaseUntil.After(time.Now().UTC())

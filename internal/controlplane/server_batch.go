@@ -114,7 +114,7 @@ func (s *Server) saveBatchToTaskRecord(batch *batchTask) error {
 		TenantID: batch.TenantID,
 		Payload:  payload,
 	}
-	return s.store.SaveTaskRecord(rec)
+	return s.store.SaveTaskRecord(context.Background(), rec)
 }
 
 // saveCanaryToTaskRecord 把灰度记录整段 JSON 序列化后写穿到 TaskRecord（kind="canary"）。
@@ -132,7 +132,7 @@ func (s *Server) saveCanaryToTaskRecord(canary *canaryRelease) error {
 		TenantID: canary.TenantID,
 		Payload:  payload,
 	}
-	return s.store.SaveTaskRecord(rec)
+	return s.store.SaveTaskRecord(context.Background(), rec)
 }
 
 // loadAllTaskRecords 把所有 kind 为 batch/canary 的 TaskRecord 读回并重塑入内存索引。
@@ -142,7 +142,7 @@ func (s *Server) loadAllTaskRecords() error {
 		return nil
 	}
 	for _, kind := range []string{taskRecordKindBatch, taskRecordKindCanary} {
-		recs, err := s.store.ListTaskRecords(kind)
+		recs, err := s.store.ListTaskRecords(context.Background(), kind)
 		if err != nil {
 			return err
 		}

@@ -10,6 +10,7 @@
 package memory
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestMemoryStore_K8sClusterCRUD(t *testing.T) {
 	s := NewMemoryStore()
 
 	// 1. 初始列表为空
-	clusters := s.ListK8sClusters("")
+	clusters := s.ListK8sClusters(context.Background(), "")
 	if len(clusters) != 0 {
 		t.Fatalf("expected empty list, got %d", len(clusters))
 	}
@@ -36,41 +37,41 @@ func TestMemoryStore_K8sClusterCRUD(t *testing.T) {
 		CreatedAt:  time.Now(),
 		UpdatedAt:  time.Now(),
 	}
-	s.SaveK8sCluster(c1)
+	s.SaveK8sCluster(context.Background(), c1)
 
 	// 3. 列表有 1 个
-	clusters = s.ListK8sClusters("")
+	clusters = s.ListK8sClusters(context.Background(), "")
 	if len(clusters) != 1 {
 		t.Fatalf("expected 1 cluster, got %d", len(clusters))
 	}
 
 	// 4. GetK8sCluster 命中
-	got := s.GetK8sCluster("cluster-1")
+	got := s.GetK8sCluster(context.Background(), "cluster-1")
 	if got == nil || got.Name != "test-cluster" {
 		t.Fatalf("GetK8sCluster failed: %+v", got)
 	}
 
 	// 5. 更新集群（按 ID 幂等）
 	c1.Status = "offline"
-	s.SaveK8sCluster(c1)
-	got = s.GetK8sCluster("cluster-1")
+	s.SaveK8sCluster(context.Background(), c1)
+	got = s.GetK8sCluster(context.Background(), "cluster-1")
 	if got.Status != "offline" {
 		t.Fatalf("update failed: status=%q, want offline", got.Status)
 	}
 
 	// 6. 删除集群
-	if !s.DeleteK8sCluster("cluster-1") {
+	if !s.DeleteK8sCluster(context.Background(), "cluster-1") {
 		t.Fatalf("delete failed")
 	}
 
 	// 7. 删除后列表为空
-	clusters = s.ListK8sClusters("")
+	clusters = s.ListK8sClusters(context.Background(), "")
 	if len(clusters) != 0 {
 		t.Fatalf("expected empty after delete, got %d", len(clusters))
 	}
 
 	// 8. 删除不存在的返回 false
-	if s.DeleteK8sCluster("nonexistent") {
+	if s.DeleteK8sCluster(context.Background(), "nonexistent") {
 		t.Fatalf("delete nonexistent should return false")
 	}
 }
@@ -80,7 +81,7 @@ func TestMemoryStore_K8sClusterMultiple(t *testing.T) {
 	s := NewMemoryStore()
 
 	for i := 0; i < 5; i++ {
-		s.SaveK8sCluster(&K8sCluster{
+		s.SaveK8sCluster(context.Background(), &K8sCluster{
 			ID:         fmt.Sprintf("cluster-%d", i),
 			Name:       fmt.Sprintf("cluster-%d", i),
 			Server:     "https://example.com",
@@ -89,7 +90,7 @@ func TestMemoryStore_K8sClusterMultiple(t *testing.T) {
 		})
 	}
 
-	clusters := s.ListK8sClusters("")
+	clusters := s.ListK8sClusters(context.Background(), "")
 	if len(clusters) != 5 {
 		t.Fatalf("expected 5 clusters, got %d", len(clusters))
 	}
@@ -103,11 +104,11 @@ func TestMemoryStore_K8sClusterAutoID(t *testing.T) {
 		Server:     "https://example.com",
 		Kubeconfig: "config",
 	}
-	s.SaveK8sCluster(c)
+	s.SaveK8sCluster(context.Background(), c)
 	if c.ID == "" {
 		t.Fatal("expected server-assigned ID, got empty")
 	}
-	got := s.GetK8sCluster(c.ID)
+	got := s.GetK8sCluster(context.Background(), c.ID)
 	if got == nil {
 		t.Fatalf("GetK8sCluster(%q) = nil, want non-nil", c.ID)
 	}
@@ -123,9 +124,9 @@ func TestMemoryStore_K8sClusterDefaults(t *testing.T) {
 		Kubeconfig: "config",
 		// CreatedAt / Status 留空
 	}
-	s.SaveK8sCluster(c)
+	s.SaveK8sCluster(context.Background(), c)
 
-	got := s.GetK8sCluster("cluster-defaults")
+	got := s.GetK8sCluster(context.Background(), "cluster-defaults")
 	if got == nil {
 		t.Fatal("GetK8sCluster = nil")
 	}
@@ -143,7 +144,7 @@ func TestMemoryStore_K8sClusterDefaults(t *testing.T) {
 // TestMemoryStore_K8sClusterNotFound 验证 GetK8sCluster 对不存在的 ID 返回 nil。
 func TestMemoryStore_K8sClusterNotFound(t *testing.T) {
 	s := NewMemoryStore()
-	if got := s.GetK8sCluster("no-such-cluster"); got != nil {
+	if got := s.GetK8sCluster(context.Background(), "no-such-cluster"); got != nil {
 		t.Fatalf("GetK8sCluster(nonexistent) = %+v, want nil", got)
 	}
 }
@@ -152,7 +153,7 @@ func TestMemoryStore_K8sClusterNotFound(t *testing.T) {
 // 修改返回值不影响 store 内部状态。
 func TestMemoryStore_K8sClusterDeepCopy(t *testing.T) {
 	s := NewMemoryStore()
-	s.SaveK8sCluster(&K8sCluster{
+	s.SaveK8sCluster(context.Background(), &K8sCluster{
 		ID:         "cluster-dc",
 		Name:       "original",
 		Kubeconfig: "secret-config",
@@ -160,10 +161,10 @@ func TestMemoryStore_K8sClusterDeepCopy(t *testing.T) {
 	})
 
 	// GetK8sCluster 深拷贝
-	got := s.GetK8sCluster("cluster-dc")
+	got := s.GetK8sCluster(context.Background(), "cluster-dc")
 	got.Name = "MUTATED"
 	got.Kubeconfig = "LEAKED"
-	inner := s.GetK8sCluster("cluster-dc")
+	inner := s.GetK8sCluster(context.Background(), "cluster-dc")
 	if inner.Name != "original" {
 		t.Fatalf("GetK8sCluster not deep-copied: Name=%q, want original", inner.Name)
 	}
@@ -172,12 +173,12 @@ func TestMemoryStore_K8sClusterDeepCopy(t *testing.T) {
 	}
 
 	// ListK8sClusters 深拷贝
-	list := s.ListK8sClusters("")
+	list := s.ListK8sClusters(context.Background(), "")
 	if len(list) != 1 {
 		t.Fatalf("list len = %d, want 1", len(list))
 	}
 	list[0].Status = "MUTATED"
-	list2 := s.ListK8sClusters("")
+	list2 := s.ListK8sClusters(context.Background(), "")
 	if list2[0].Status != "online" {
 		t.Fatalf("ListK8sClusters not deep-copied: Status=%q, want online", list2[0].Status)
 	}
@@ -187,8 +188,8 @@ func TestMemoryStore_K8sClusterDeepCopy(t *testing.T) {
 func TestMemoryStore_K8sClusterSaveNil(t *testing.T) {
 	s := NewMemoryStore()
 	// 不应 panic
-	s.SaveK8sCluster(nil)
-	if len(s.ListK8sClusters("")) != 0 {
+	s.SaveK8sCluster(context.Background(), nil)
+	if len(s.ListK8sClusters(context.Background(), "")) != 0 {
 		t.Fatal("SaveK8sCluster(nil) should not add any cluster")
 	}
 }
@@ -198,11 +199,11 @@ func TestMemoryStore_K8sClusterListOrder(t *testing.T) {
 	s := NewMemoryStore()
 	base := time.Now()
 	// 故意乱序插入：c2 最早，c1 居中，c3 最晚
-	s.SaveK8sCluster(&K8sCluster{ID: "c2", Name: "c2", CreatedAt: base.Add(-time.Hour)})
-	s.SaveK8sCluster(&K8sCluster{ID: "c1", Name: "c1", CreatedAt: base.Add(-2 * time.Hour)})
-	s.SaveK8sCluster(&K8sCluster{ID: "c3", Name: "c3", CreatedAt: base})
+	s.SaveK8sCluster(context.Background(), &K8sCluster{ID: "c2", Name: "c2", CreatedAt: base.Add(-time.Hour)})
+	s.SaveK8sCluster(context.Background(), &K8sCluster{ID: "c1", Name: "c1", CreatedAt: base.Add(-2 * time.Hour)})
+	s.SaveK8sCluster(context.Background(), &K8sCluster{ID: "c3", Name: "c3", CreatedAt: base})
 
-	list := s.ListK8sClusters("")
+	list := s.ListK8sClusters(context.Background(), "")
 	if len(list) != 3 {
 		t.Fatalf("list len = %d, want 3", len(list))
 	}

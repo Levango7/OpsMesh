@@ -39,7 +39,7 @@ func TestGatewayReloadWiresCircuitBreaker(t *testing.T) {
 	backend, hits := failBackend(t)
 	st := store.NewMemoryStore()
 	// 直接落 store，模拟「重启后缓存为空、首个 /gw/ 请求触发按需加载」。
-	if err := st.SaveGatewayRoute(&store.GatewayRoute{
+	if err := st.SaveGatewayRoute(context.Background(), &store.GatewayRoute{
 		ID: "r-reload", TenantID: "default", Name: "reload",
 		PathPrefix: "/api/reload/", TargetBackend: backend.URL,
 		Methods: []string{"GET"}, Enabled: true,

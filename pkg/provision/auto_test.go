@@ -14,7 +14,9 @@ import (
 func noopDeps() DeviceDeps {
 	return DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tenantID string) {},
-		Provision:    func(deviceID, host, tenantID string) (string, string, error) { return "tok", "", nil },
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
+			return "tok", "", nil
+		},
 	}
 }
 
@@ -83,7 +85,9 @@ func TestAutoProvision_NilUpsertDevice(t *testing.T) {
 	cfg := Config{AdvertiseAddr: "https://opsmesh.example.com:8443"}
 	deps := DeviceDeps{
 		UpsertDevice: nil,
-		Provision:    func(deviceID, host, tenantID string) (string, string, error) { return "tok", "", nil },
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
+			return "tok", "", nil
+		},
 	}
 	_, err := AutoProvision(context.Background(), deps, cfg, []string{"192.0.2.0/30"}, "t1")
 	if err == nil {
@@ -226,7 +230,7 @@ func TestAutoProvision_DeviceRegistration(t *testing.T) {
 			defer mu.Unlock()
 			upserted = append(upserted, struct{ DeviceID, IP, CIDR, TenantID string }{deviceID, ip, cidr, tenantID})
 		},
-		Provision: func(deviceID, host, tenantID string) (string, string, error) {
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
 			return "tok-" + deviceID, "", nil
 		},
 	}
@@ -277,7 +281,7 @@ func TestAutoProvision_ProvisionFailure(t *testing.T) {
 
 	deps := DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tenantID string) {},
-		Provision: func(deviceID, host, tenantID string) (string, string, error) {
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
 			return "", "", fmt.Errorf("token signing failed")
 		},
 	}
@@ -419,7 +423,7 @@ func TestAutoProvision_EmptyTenantID(t *testing.T) {
 			defer mu.Unlock()
 			upserted = append(upserted, struct{ DeviceID, IP, CIDR, TenantID string }{deviceID, ip, cidr, tenantID})
 		},
-		Provision: func(deviceID, host, tenantID string) (string, string, error) {
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
 			return "tok", "", nil
 		},
 	}
@@ -465,7 +469,7 @@ func TestAutoProvision_MultipleAliveHosts(t *testing.T) {
 			defer mu.Unlock()
 			upserted[ip] = struct{ DeviceID, IP, CIDR, TenantID string }{deviceID, ip, cidr, tenantID}
 		},
-		Provision: func(deviceID, host, tenantID string) (string, string, error) {
+		Provision: func(ctx context.Context, deviceID, host, tenantID string) (string, string, error) {
 			return "tok", "", nil
 		},
 	}

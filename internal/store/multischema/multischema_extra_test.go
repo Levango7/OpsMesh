@@ -3,6 +3,7 @@
 package multischema
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -239,13 +240,13 @@ func TestMultiSchemaStore_EmptyAggregations(t *testing.T) {
 	if n := m.RetireStaleDevices(time.Minute); n != 0 {
 		t.Fatalf("RetireStaleDevices 空 = %d, want 0", n)
 	}
-	if n := m.CleanupTokens(10); n != 0 {
+	if n := m.CleanupTokens(context.Background(), 10); n != 0 {
 		t.Fatalf("CleanupTokens 空 = %d, want 0", n)
 	}
-	if m.IsLeader() {
+	if m.IsLeader(context.Background()) {
 		t.Fatal("IsLeader 空应返回 false")
 	}
-	if m.RenewLeadership(time.Minute) {
+	if m.RenewLeadership(context.Background(), time.Minute) {
 		t.Fatal("RenewLeadership 空应返回 false")
 	}
 }
@@ -284,7 +285,7 @@ func TestMultiSchemaStore_ConsumeToken_Empty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if _, _, ok := m.ConsumeToken("tok"); ok {
+	if _, _, ok := m.ConsumeToken(context.Background(), "tok"); ok {
 		t.Fatal("ConsumeToken 空应返回 false")
 	}
 }
@@ -379,10 +380,10 @@ func TestMultiSchemaStore_Quota_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if cfg, err := m.GetQuota(""); cfg != nil || err != nil {
+	if cfg, err := m.GetQuota(context.Background(), ""); cfg != nil || err != nil {
 		t.Fatalf("GetQuota 空租户应返回 (nil,nil), got (%+v,%v)", cfg, err)
 	}
-	if err := m.SetQuota("", &QuotaConfig{}); err == nil {
+	if err := m.SetQuota(context.Background(), "", &QuotaConfig{}); err == nil {
 		t.Fatal("SetQuota 空租户应返回错误")
 	}
 }
@@ -454,10 +455,10 @@ func TestMultiSchemaStore_Provision_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if _, _, err := m.Provision("d1", "host", ""); err == nil {
+	if _, _, err := m.Provision(context.Background(), "d1", "host", ""); err == nil {
 		t.Fatal("Provision 空租户应返回错误")
 	}
-	if _, err := m.IssueToken("d1", "", time.Minute); err == nil {
+	if _, err := m.IssueToken(context.Background(), "d1", "", time.Minute); err == nil {
 		t.Fatal("IssueToken 空租户应返回错误")
 	}
 }

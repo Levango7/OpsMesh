@@ -53,11 +53,11 @@ const gatewayRouteColumns = `id, tenant_id, name, path_prefix, target_backend,
 	methods, rate_limit_per_sec, timeout_ms, enabled, created_at, updated_at`
 
 // SaveGatewayRoute 幂等 upsert 路由规则（按 tenant_id+id）。返回持久化错误。
-func (s *SQLStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
+func (s *SQLStore) SaveGatewayRoute(ctx context.Context, rule *model.GatewayRoute) error {
 	if rule == nil || rule.TenantID == "" || rule.ID == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	if rule.CreatedAt.IsZero() {
@@ -89,8 +89,8 @@ func (s *SQLStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
 }
 
 // ListGatewayRoutes 返回指定租户的全部路由（按 ID 升序）。
-func (s *SQLStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SQLStore) ListGatewayRoutes(ctx context.Context, tenantID string) []*model.GatewayRoute {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		"SELECT "+gatewayRouteColumns+" FROM gateway_routes WHERE tenant_id=? ORDER BY id ASC",
@@ -113,8 +113,8 @@ func (s *SQLStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
 }
 
 // GetGatewayRoute 按租户 + ID 取单条（不存在返回 nil）。
-func (s *SQLStore) GetGatewayRoute(tenantID, id string) *model.GatewayRoute {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SQLStore) GetGatewayRoute(ctx context.Context, tenantID, id string) *model.GatewayRoute {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		"SELECT "+gatewayRouteColumns+" FROM gateway_routes WHERE tenant_id=? AND id=?", tenantID, id)
@@ -122,8 +122,8 @@ func (s *SQLStore) GetGatewayRoute(tenantID, id string) *model.GatewayRoute {
 }
 
 // DeleteGatewayRoute 按租户 + ID 删除。返回是否删除成功。
-func (s *SQLStore) DeleteGatewayRoute(tenantID, id string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+func (s *SQLStore) DeleteGatewayRoute(ctx context.Context, tenantID, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM gateway_routes WHERE tenant_id=? AND id=?", tenantID, id)

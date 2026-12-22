@@ -216,7 +216,7 @@ func (s *Server) autoProvisionLoop(ctx context.Context) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		leader := s.store.IsLeader()
+		leader := s.store.IsLeader(ctx)
 		s.recordLeaderGate("autoprovision", leader)
 		if leader && s.cfg.SegmentCIDR != "" {
 			// SSRF 防护：后台循环同样校验 CIDR 白名单。

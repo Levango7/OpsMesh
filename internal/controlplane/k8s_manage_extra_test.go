@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -506,7 +507,7 @@ func TestK8sResourceRouting_UnknownResource(t *testing.T) {
 	s := newK8sManageAuthTestServer()
 	s.clusterMgr = k8s.NewClusterManager()
 	// 先保存一个集群到 store
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "online"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "default", Name: "test", Status: "online"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/k8s/clusters/c1/unknown", nil)
 	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()

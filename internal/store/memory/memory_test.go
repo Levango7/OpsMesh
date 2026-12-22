@@ -26,13 +26,13 @@ func TestMemoryStore_RegisterAssignsID(t *testing.T) {
 // RenewLeadership 任意 ttl 均返回 true，IsLeader 恒 true。
 func TestMemoryStore_LeaderAlwaysTrue(t *testing.T) {
 	m := NewMemoryStore()
-	if !m.RenewLeadership(0) {
+	if !m.RenewLeadership(context.Background(), 0) {
 		t.Fatal("MemoryStore.RenewLeadership(0) = false, want true")
 	}
-	if !m.RenewLeadership(15 * time.Second) {
+	if !m.RenewLeadership(context.Background(), 15*time.Second) {
 		t.Fatal("MemoryStore.RenewLeadership(15s) = false, want true")
 	}
-	if !m.IsLeader() {
+	if !m.IsLeader(context.Background()) {
 		t.Fatal("MemoryStore.IsLeader() = false, want true")
 	}
 }
@@ -490,7 +490,7 @@ func TestMemoryStore_Provision(t *testing.T) {
 		DeviceID: "dev-test-1", Segment: "default", TenantID: "t1",
 		IP: "10.0.0.1", AgentID: "", State: "discovered", Managed: false,
 	})
-	tok, boot, err := m.Provision("dev-test-1", "10.0.0.1", "t1")
+	tok, boot, err := m.Provision(context.Background(), "dev-test-1", "10.0.0.1", "t1")
 	if err != nil {
 		t.Fatalf("Provision err = %v", err)
 	}
@@ -509,7 +509,7 @@ func TestMemoryStore_Provision(t *testing.T) {
 		t.Fatalf("device state = %q, want provisioning", dev.State)
 	}
 	// 不存在的设备应报错
-	if _, _, err2 := m.Provision("dev-nonexistent", "", ""); err2 == nil {
+	if _, _, err2 := m.Provision(context.Background(), "dev-nonexistent", "", ""); err2 == nil {
 		t.Fatal("expected error for nonexistent device")
 	}
 }
@@ -521,12 +521,12 @@ func TestMemoryStore_ConsumeToken_OneTime(t *testing.T) {
 		DeviceID: "dev-consume", Segment: "default", TenantID: "t1",
 		IP: "10.0.0.2", State: "discovered", Managed: false,
 	})
-	tok, _, err := m.Provision("dev-consume", "10.0.0.2", "t1")
+	tok, _, err := m.Provision(context.Background(), "dev-consume", "10.0.0.2", "t1")
 	if err != nil {
 		t.Fatalf("Provision err = %v", err)
 	}
 	// 首次消费：应当成功，返回设备与租户
-	devID, tenID, ok := m.ConsumeToken(tok)
+	devID, tenID, ok := m.ConsumeToken(context.Background(), tok)
 	if !ok {
 		t.Fatal("ConsumeToken first call = false, want true")
 	}
@@ -534,11 +534,11 @@ func TestMemoryStore_ConsumeToken_OneTime(t *testing.T) {
 		t.Fatalf("ConsumeToken = (%q, %q), want (dev-consume, t1)", devID, tenID)
 	}
 	// 二次消费：应当失败（已 consumed）
-	if _, _, ok2 := m.ConsumeToken(tok); ok2 {
+	if _, _, ok2 := m.ConsumeToken(context.Background(), tok); ok2 {
 		t.Fatal("ConsumeToken second call = true, want false")
 	}
 	// 不存在的 token
-	if _, _, ok3 := m.ConsumeToken("fake-token"); ok3 {
+	if _, _, ok3 := m.ConsumeToken(context.Background(), "fake-token"); ok3 {
 		t.Fatal("ConsumeToken fake = true, want false")
 	}
 }

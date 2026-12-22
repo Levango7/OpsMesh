@@ -39,7 +39,7 @@ func scanK8sCluster(row rowScanner) *K8sCluster {
 }
 
 // ListK8sClusters 返回 K8s 集群配置（按创建时间升序）；tenantID 非空时仅返回同租户集群（租户隔离）。
-func (s *SQLStore) ListK8sClusters(tenantID string) []*K8sCluster {
+func (s *SQLStore) ListK8sClusters(ctx context.Context, tenantID string) []*K8sCluster {
 	q :=
 		`
 SELECT id, tenant_id, name, server, kubeconfig, status, created_at, updated_at FROM k8s_clusters
@@ -56,7 +56,7 @@ SELECT id, tenant_id, name, server, kubeconfig, status, created_at, updated_at F
 		`
  ORDER BY created_at ASC
 `
-	rows, err := s.db.QueryContext(context.Background(), q, args...)
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil
 	}
@@ -68,14 +68,14 @@ SELECT id, tenant_id, name, server, kubeconfig, status, created_at, updated_at F
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListK8sClusters 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListK8sClusters 遍历失败: %v", err)
 	}
 	return out
 }
 
 // GetK8sCluster 按 ID 返回单个集群配置（不存在返回 nil）。
-func (s *SQLStore) GetK8sCluster(id string) *K8sCluster {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetK8sCluster(ctx context.Context, id string) *K8sCluster {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, tenant_id, name, server, kubeconfig, status, created_at, updated_at FROM k8s_clusters WHERE id=?`, id)
 	return scanK8sCluster(row)
 }
@@ -87,7 +87,7 @@ func (s *SQLStore) GetK8sCluster(id string) *K8sCluster {
 //   - CreatedAt 为空时填当前时间；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - Status 为空时默认 "unknown"。
-func (s *SQLStore) SaveK8sCluster(c *K8sCluster) error {
+func (s *SQLStore) SaveK8sCluster(ctx context.Context, c *K8sCluster) error {
 	if c == nil {
 		return nil
 	}
@@ -115,18 +115,18 @@ func (s *SQLStore) SaveK8sCluster(c *K8sCluster) error {
 		[]string{"id"},
 		[]string{"name", "server", "kubeconfig", "status", "updated_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		c.ID, c.TenantID, c.Name, c.Server, c.Kubeconfig, c.Status, c.CreatedAt, c.UpdatedAt); err != nil {
 		// ：DB 持久化失败上抛错误（调用方据此返回非 2xx，不再假装成功）。
-		storefail.Record("k8s: SaveK8sCluster 失败: %v", err)
+		storefail.RecordCtx(ctx, "k8s: SaveK8sCluster 失败: %v", err)
 		return fmt.Errorf("k8s: save cluster: %w", err)
 	}
 	return nil
 }
 
 // DeleteK8sCluster 删除集群配置，返回是否删除成功（不存在返回 false）。
-func (s *SQLStore) DeleteK8sCluster(id string) bool {
-	res, err := s.db.ExecContext(context.Background(), `DELETE FROM k8s_clusters WHERE id=?`, id)
+func (s *SQLStore) DeleteK8sCluster(ctx context.Context, id string) bool {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM k8s_clusters WHERE id=?`, id)
 	if err != nil {
 		return false
 	}

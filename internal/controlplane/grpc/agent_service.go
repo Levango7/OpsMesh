@@ -81,7 +81,7 @@ func NewStoreAgentServiceWithHooks(s store.Store, preClaim func(ctx context.Cont
 // Token 领域
 
 func (a *storeAgentService) ConsumeToken(token string) (deviceID, tenantID string, ok bool) {
-	return a.store.ConsumeToken(token)
+	return a.store.ConsumeToken(context.Background(), token)
 }
 
 // Agent/Device 领域
@@ -159,5 +159,5 @@ func (a *storeAgentService) Audit(event *proto.AuditEvent) {
 // Log 领域
 
 func (a *storeAgentService) SaveLogs(tenantID string, report *proto.LogReport) error {
-	return a.store.SaveLogs(tenantID, report)
+	return a.store.SaveLogs(context.Background(), tenantID, report)
 }

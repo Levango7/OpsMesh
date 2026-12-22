@@ -1,5 +1,7 @@
 package multischema
 
+import "context"
+
 // multi_schema_p3.go MultiSchemaStore 对 Phase 3 两个新接口（ComplianceStore / BackupStore）的委托实现。
 //
 // MultiSchemaStore 按 tenantID 路由到 per-tenant Store（SQLStore 或测试 mock），
@@ -15,7 +17,7 @@ package multischema
 // ============================================================================
 
 // SaveReport 保存合规报告：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) SaveReport(tenantID string, r *ComplianceReport) *ComplianceReport {
+func (m *MultiSchemaStore) SaveReport(ctx context.Context, tenantID string, r *ComplianceReport) *ComplianceReport {
 	if r == nil {
 		return nil
 	}
@@ -26,34 +28,34 @@ func (m *MultiSchemaStore) SaveReport(tenantID string, r *ComplianceReport) *Com
 	if err != nil {
 		return nil
 	}
-	return s.SaveReport(tenantID, r)
+	return s.SaveReport(ctx, tenantID, r)
 }
 
 // GetReport 按 (tenantID, id) 返回单个合规报告：用 tenantID 路由。
-func (m *MultiSchemaStore) GetReport(tenantID, id string) (*ComplianceReport, bool) {
+func (m *MultiSchemaStore) GetReport(ctx context.Context, tenantID, id string) (*ComplianceReport, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetReport(tenantID, id)
+	return s.GetReport(ctx, tenantID, id)
 }
 
 // ListReports 返回指定租户的全部合规报告：用 tenantID 路由。
-func (m *MultiSchemaStore) ListReports(tenantID string) []*ComplianceReport {
+func (m *MultiSchemaStore) ListReports(ctx context.Context, tenantID string) []*ComplianceReport {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListReports(tenantID)
+	return s.ListReports(ctx, tenantID)
 }
 
 // DeleteReport 删除合规报告：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteReport(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteReport(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteReport(tenantID, id)
+	return s.DeleteReport(ctx, tenantID, id)
 }
 
 // ============================================================================

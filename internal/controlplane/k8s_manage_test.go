@@ -11,6 +11,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -115,7 +116,7 @@ func TestHandleK8sResourceRouting_ClusterNotFound(t *testing.T) {
 func TestHandleK8sResourceRouting_TenantMismatch(t *testing.T) {
 	s := newK8sManageTestServer()
 	// 集群属于 t1 租户，但请求头声明 t2。
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "t1", Name: "test"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "t1", Name: "test"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/k8s/clusters/c1/namespaces", nil)
 	req.Header.Set("X-Tenant-ID", "t2")
 	rec := httptest.NewRecorder()
@@ -128,7 +129,7 @@ func TestHandleK8sResourceRouting_TenantMismatch(t *testing.T) {
 func TestHandleK8sResourceRouting_NotConnected(t *testing.T) {
 	s := newK8sManageTestServer()
 	// 集群在 store 中但未连接（clusterMgr 为空 manager）。
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "c1", TenantID: "default", Name: "test"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "c1", TenantID: "default", Name: "test"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/k8s/clusters/c1/namespaces", nil)
 	req.Header.Set("X-Tenant-ID", "default")
 	rec := httptest.NewRecorder()

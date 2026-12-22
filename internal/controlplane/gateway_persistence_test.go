@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -135,30 +136,30 @@ func TestGatewayRouteUpdatePersists(t *testing.T) {
 // TestGatewayRoutesTenantIsolatedInStore 两租户的路由互不可见（persistence 层的隔离键）。
 func TestGatewayRoutesTenantIsolatedInStore(t *testing.T) {
 	st := store.NewMemoryStore()
-	if err := st.SaveGatewayRoute(&store.GatewayRoute{
+	if err := st.SaveGatewayRoute(context.Background(), &store.GatewayRoute{
 		ID: "r-a", TenantID: "tenant-a", Name: "a", PathPrefix: "/a/", TargetBackend: "http://127.0.0.1:9",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(st.ListGatewayRoutes("tenant-a")); got != 1 {
+	if got := len(st.ListGatewayRoutes(context.Background(), "tenant-a")); got != 1 {
 		t.Fatalf("tenant-a 应看到 1 条, got=%d", got)
 	}
-	if got := len(st.ListGatewayRoutes("tenant-b")); got != 0 {
+	if got := len(st.ListGatewayRoutes(context.Background(), "tenant-b")); got != 0 {
 		t.Fatalf("tenant-b 应看到 0 条（隔离）, got=%d", got)
 	}
-	if st.GetGatewayRoute("tenant-b", "r-a") != nil {
+	if st.GetGatewayRoute(context.Background(), "tenant-b", "r-a") != nil {
 		t.Error("跨租户 Get 不应命中")
 	}
 	// upsert 幂等：同 (tenant,id) 再保存仍是 1 条
-	if err := st.SaveGatewayRoute(&store.GatewayRoute{
+	if err := st.SaveGatewayRoute(context.Background(), &store.GatewayRoute{
 		ID: "r-a", TenantID: "tenant-a", Name: "a2", PathPrefix: "/a2/", TargetBackend: "http://127.0.0.1:10",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(st.ListGatewayRoutes("tenant-a")); got != 1 {
+	if got := len(st.ListGatewayRoutes(context.Background(), "tenant-a")); got != 1 {
 		t.Fatalf("upsert 后应仍 1 条, got=%d", got)
 	}
-	if got := st.GetGatewayRoute("tenant-a", "r-a"); got == nil || got.Name != "a2" {
+	if got := st.GetGatewayRoute(context.Background(), "tenant-a", "r-a"); got == nil || got.Name != "a2" {
 		t.Fatalf("upsert 未更新字段: %+v", got)
 	}
 }

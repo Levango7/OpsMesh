@@ -12,6 +12,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -326,7 +327,7 @@ func TestABACChain_PolicyCreateDenyEffectPersistsAndEvaluates(t *testing.T) {
 		t.Fatalf("镜像应携带 effect=deny，得到 %+v", list)
 	}
 
-	recs := s.store.ListABACPolicyRecords(abacTenantA)
+	recs := s.store.ListABACPolicyRecords(context.Background(), abacTenantA)
 	if len(recs) != 1 || recs[0].Effect != "deny" {
 		t.Fatalf("store 应持久化 effect=deny，得到 %+v", recs)
 	}
@@ -384,7 +385,7 @@ func TestABACChain_PolicyCreateEffectDefaultAndInvalid(t *testing.T) {
 		t.Fatalf("缺省 effect 应为 allow，得到 %+v", list)
 	}
 
-	before := s.store.ListABACPolicyRecords(abacTenantA)
+	before := s.store.ListABACPolicyRecords(context.Background(), abacTenantA)
 	rec := abacChainCall(h, admin, abacTenantA, abacPolicyCreateBodyWithEffect("abac-dev-a", "audit"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("未知 effect 应 400，得到 %d body=%s", rec.Code, rec.Body.String())
@@ -392,7 +393,7 @@ func TestABACChain_PolicyCreateEffectDefaultAndInvalid(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "allow or deny") {
 		t.Fatalf("400 消息应说明允许值，得到 %s", rec.Body.String())
 	}
-	after := s.store.ListABACPolicyRecords(abacTenantA)
+	after := s.store.ListABACPolicyRecords(context.Background(), abacTenantA)
 	if len(after) != len(before) || after[0].Effect != before[0].Effect {
 		t.Fatalf("非法 effect 不得改变持久层：before=%+v after=%+v", before, after)
 	}

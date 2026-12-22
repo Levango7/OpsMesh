@@ -58,7 +58,7 @@ func (s *SQLStore) checkLeaderFence(ctx context.Context, op string) bool {
 		storefail.RecordCtx(ctx, "[store] %s fencing 检查失败: %v", op, err)
 		return false
 	}
-	if !fenced && s.IsLeader() {
+	if !fenced && s.IsLeader(ctx) {
 		storefail.RecordCtx(ctx, "[store] %s fencing 失败：自认 leader 但租约不匹配/过期，主动放弃 leader", op)
 		s.mu.Lock()
 		s.isLeader = false

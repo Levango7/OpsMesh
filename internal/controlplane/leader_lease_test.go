@@ -23,7 +23,7 @@ type leaseFakeStore struct {
 	renewCalls int
 }
 
-func (f *leaseFakeStore) RenewLeadership(ttl time.Duration) bool {
+func (f *leaseFakeStore) RenewLeadership(ctx context.Context, ttl time.Duration) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renewCalls++
@@ -31,7 +31,7 @@ func (f *leaseFakeStore) RenewLeadership(ttl time.Duration) bool {
 	return true
 }
 
-func (f *leaseFakeStore) IsLeader() bool {
+func (f *leaseFakeStore) IsLeader(ctx context.Context) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.leader
@@ -48,7 +48,7 @@ func (f *leaseFakeStore) renewCount() int {
 func TestLeaderLeaseLoopAcquiresLease(t *testing.T) {
 	fs := &leaseFakeStore{MemoryStore: store.NewMemoryStore()}
 	s := &Server{store: fs}
-	if s.store.IsLeader() {
+	if s.store.IsLeader(context.Background()) {
 		t.Fatal("前置条件不成立：fake store 初始应为非 leader")
 	}
 
@@ -61,7 +61,7 @@ func TestLeaderLeaseLoopAcquiresLease(t *testing.T) {
 	}()
 
 	deadline := time.After(2 * time.Second)
-	for !fs.IsLeader() {
+	for !fs.IsLeader(ctx) {
 		select {
 		case <-deadline:
 			t.Fatal("leaderLeaseLoop 启动后未调用 RenewLeadership：SQL 模式下 IsLeader() 恒为 false，leader 门控循环静默不跑")

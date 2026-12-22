@@ -87,7 +87,7 @@ func (s *Server) loadTaskRecord(kind, tenantID, id string, out any) bool {
 	if s.store == nil {
 		return false
 	}
-	rec := s.store.GetTaskRecord(tenantID, kind, id)
+	rec := s.store.GetTaskRecord(context.Background(), tenantID, kind, id)
 	if rec == nil || len(rec.Payload) == 0 {
 		return false
 	}

@@ -501,7 +501,7 @@ func TestPollCancels_CrossTenantDenied(t *testing.T) {
 // 租户以 token 为权威（忽略 agent 自报值），并把 agent 落到 token 指向的设备上。
 func TestRegister_WithValidInstallToken(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	token, err := st.IssueToken("dev-1", "t1", 10*time.Minute)
+	token, err := st.IssueToken(context.Background(), "dev-1", "t1", 10*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken: %v", err)
 	}

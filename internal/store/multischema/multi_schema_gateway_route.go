@@ -6,26 +6,28 @@
 
 package multischema
 
+import "context"
+
 // ListGatewayRoutes 列出指定租户的路由规则（按租户路由到对应后端）。
-func (m *MultiSchemaStore) ListGatewayRoutes(tenantID string) []*GatewayRoute {
+func (m *MultiSchemaStore) ListGatewayRoutes(ctx context.Context, tenantID string) []*GatewayRoute {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListGatewayRoutes(tenantID)
+	return s.ListGatewayRoutes(ctx, tenantID)
 }
 
 // GetGatewayRoute 按租户 + ID 取单条。
-func (m *MultiSchemaStore) GetGatewayRoute(tenantID, id string) *GatewayRoute {
+func (m *MultiSchemaStore) GetGatewayRoute(ctx context.Context, tenantID, id string) *GatewayRoute {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.GetGatewayRoute(tenantID, id)
+	return s.GetGatewayRoute(ctx, tenantID, id)
 }
 
 // SaveGatewayRoute 幂等 upsert（用规则的 TenantID 路由）。
-func (m *MultiSchemaStore) SaveGatewayRoute(rule *GatewayRoute) error {
+func (m *MultiSchemaStore) SaveGatewayRoute(ctx context.Context, rule *GatewayRoute) error {
 	if rule == nil {
 		return nil
 	}
@@ -36,14 +38,14 @@ func (m *MultiSchemaStore) SaveGatewayRoute(rule *GatewayRoute) error {
 	if err != nil {
 		return err
 	}
-	return s.SaveGatewayRoute(rule)
+	return s.SaveGatewayRoute(ctx, rule)
 }
 
 // DeleteGatewayRoute 按租户 + ID 删除（用租户路由）。
-func (m *MultiSchemaStore) DeleteGatewayRoute(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteGatewayRoute(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteGatewayRoute(tenantID, id)
+	return s.DeleteGatewayRoute(ctx, tenantID, id)
 }

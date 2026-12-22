@@ -387,7 +387,7 @@ func (s *Server) handleReadyz(w http.ResponseWriter, r *http.Request) {
 	// 单副本语义恒 true（与 server.go 初始化存根的语义一致）。
 	// RPC 失败 fail-closed（503）：选主结论不可确认时不应接写流量。
 	// electorClient 为 nil（防御，正常不会发生）时回落本地租约判据（向后兼容）。
-	leader := s.store.IsLeader()
+	leader := s.store.IsLeader(r.Context())
 	if s.electorClient != nil {
 		ok, _, err := s.electorClient.IsLeader(ctx)
 		if err != nil {

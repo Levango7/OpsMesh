@@ -145,7 +145,7 @@ func (s *Server) handleListK8sClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 租户隔离：仅返回当前租户的集群。
-	clusters := s.store.ListK8sClusters(actx.TenantID)
+	clusters := s.store.ListK8sClusters(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"clusters": maskK8sClusters(clusters)})
 }
 
@@ -197,7 +197,7 @@ func (s *Server) handleCreateK8sCluster(w http.ResponseWriter, r *http.Request) 
 		Status:     "unknown",
 	}
 	// 持久化失败直接返回 500，不再假装保存成功。
-	if err := s.store.SaveK8sCluster(c); err != nil {
+	if err := s.store.SaveK8sCluster(r.Context(), c); err != nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "save cluster failed"})
 		return
 	}
@@ -210,7 +210,7 @@ func (s *Server) handleCreateK8sCluster(w http.ResponseWriter, r *http.Request) 
 			c.Status = "online"
 		}
 		// 状态回写：c.Kubeconfig 已是加密值，直接存 store。
-		if err := s.store.SaveK8sCluster(c); err != nil {
+		if err := s.store.SaveK8sCluster(r.Context(), c); err != nil {
 			logx.Error(r.Context(), "K8s 集群状态回写失败", err, "clusterID", c.ID)
 		}
 	}
@@ -286,13 +286,13 @@ func (s *Server) handleDeleteK8sCluster(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	existing := s.store.GetK8sCluster(id)
+	existing := s.store.GetK8sCluster(r.Context(), id)
 	// 租户隔离：集群不存在或归属其他租户时按 not found 拒绝（不泄露存在性）。
 	if existing == nil || existing.TenantID != actx.TenantID {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "cluster not found"})
 		return
 	}
-	if !s.store.DeleteK8sCluster(id) {
+	if !s.store.DeleteK8sCluster(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "cluster not found"})
 		return
 	}
@@ -331,7 +331,7 @@ func (s *Server) handleTestK8sCluster(w http.ResponseWriter, r *http.Request, id
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	existing := s.store.GetK8sCluster(id)
+	existing := s.store.GetK8sCluster(r.Context(), id)
 	// 租户隔离：集群不存在或归属其他租户时按 not found 拒绝。
 	if existing == nil || existing.TenantID != actx.TenantID {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "cluster not found"})
@@ -352,7 +352,7 @@ func (s *Server) handleTestK8sCluster(w http.ResponseWriter, r *http.Request, id
 	err = s.clusterMgr.TestCluster(id, plain)
 	if err != nil {
 		existing.Status = "offline"
-		_ = s.store.SaveK8sCluster(existing) // existing.Kubeconfig 仍为加密值，直接回写
+		_ = s.store.SaveK8sCluster(r.Context(), existing) // existing.Kubeconfig 仍为加密值，直接回写
 		// 原始错误可能泄漏 API Server 地址等内部信息，仅记日志，前端给通用文案。
 		logx.Error(r.Context(), "K8s 集群测试连接失败", err, "clusterID", id)
 		paginate.WriteJSON(w, http.StatusOK, map[string]string{
@@ -363,7 +363,7 @@ func (s *Server) handleTestK8sCluster(w http.ResponseWriter, r *http.Request, id
 	}
 	existing.Status = "online"
 	// 状态回写失败不阻断测试结论，仅记日志。
-	if err := s.store.SaveK8sCluster(existing); err != nil {
+	if err := s.store.SaveK8sCluster(r.Context(), existing); err != nil {
 		logx.Error(r.Context(), "K8s 集群状态回写失败", err, "clusterID", id)
 	}
 	paginate.WriteJSON(w, http.StatusOK, map[string]string{

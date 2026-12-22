@@ -306,7 +306,7 @@ func (s *Server) handleProvision(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
-	token, _, err := s.store.Provision(id, dev.IP, tenant)
+	token, _, err := s.store.Provision(r.Context(), id, dev.IP, tenant)
 	if err != nil {
 		// TOCTOU 窗口补偿：store 层可能返回"device not found"（设备在本 handler 前置校验
 		// 与 Provision 之间被删除）。安全：映射为 404 而非 500。

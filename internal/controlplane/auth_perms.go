@@ -25,5 +25,5 @@ func (s *Server) handlePermissions(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
 	}
-	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"permissions": s.store.ListPermissions()})
+	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"permissions": s.store.ListPermissions(r.Context())})
 }

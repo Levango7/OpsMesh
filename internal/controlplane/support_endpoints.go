@@ -520,7 +520,7 @@ func (s *Server) healthSnapshot(ctx context.Context) map[string]any {
 		out["checks"] = map[string]string{"store": "unavailable"}
 	}
 	if s.store != nil {
-		out["isLeader"] = s.store.IsLeader()
+		out["isLeader"] = s.store.IsLeader(ctx)
 	}
 	return out
 }

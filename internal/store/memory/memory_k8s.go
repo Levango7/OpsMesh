@@ -12,13 +12,14 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // ListK8sClusters 返回所有 K8s 集群配置（按创建时间升序；深拷贝）。
-func (m *MemoryStore) ListK8sClusters(tenantID string) []*K8sCluster {
+func (m *MemoryStore) ListK8sClusters(ctx context.Context, tenantID string) []*K8sCluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*K8sCluster, 0, len(m.k8sClusters))
@@ -43,7 +44,7 @@ func (m *MemoryStore) ListK8sClusters(tenantID string) []*K8sCluster {
 }
 
 // GetK8sCluster 按 ID 返回单个集群配置（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetK8sCluster(id string) *K8sCluster {
+func (m *MemoryStore) GetK8sCluster(ctx context.Context, id string) *K8sCluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.k8sClusters[id]
@@ -61,7 +62,7 @@ func (m *MemoryStore) GetK8sCluster(id string) *K8sCluster {
 //   - CreatedAt 为空时填当前时间（新建场景）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - Status 为空时默认 "unknown"。
-func (m *MemoryStore) SaveK8sCluster(c *K8sCluster) error {
+func (m *MemoryStore) SaveK8sCluster(ctx context.Context, c *K8sCluster) error {
 	if c == nil {
 		return nil
 	}
@@ -87,7 +88,7 @@ func (m *MemoryStore) SaveK8sCluster(c *K8sCluster) error {
 }
 
 // DeleteK8sCluster 删除集群配置，返回是否删除成功（不存在返回 false）。
-func (m *MemoryStore) DeleteK8sCluster(id string) bool {
+func (m *MemoryStore) DeleteK8sCluster(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.k8sClusters[id]; !ok {

@@ -201,7 +201,7 @@ func TestGRPCAgentIdentityBinding_TLS_EndToEnd(t *testing.T) {
 	defer cancel()
 
 	// 1) 一次性 install token 签发（自动纳管闭环入口）。
-	tok, err := st.IssueToken("dev-onb", "t1", 5*time.Minute)
+	tok, err := st.IssueToken(context.Background(), "dev-onb", "t1", 5*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken: %v", err)
 	}
@@ -322,7 +322,7 @@ func TestGRPCAgentSecretNotDeliveredOnPlaintext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	tok, err := st.IssueToken("dev-onb", "t1", 5*time.Minute)
+	tok, err := st.IssueToken(context.Background(), "dev-onb", "t1", 5*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestGRPCAgentRestartWithConsumedInstallToken(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	tok, err := st.IssueToken("dev-restart", "t1", 5*time.Minute)
+	tok, err := st.IssueToken(context.Background(), "dev-restart", "t1", 5*time.Minute)
 	if err != nil {
 		t.Fatalf("IssueToken: %v", err)
 	}

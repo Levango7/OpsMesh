@@ -13,6 +13,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -203,7 +204,7 @@ func TestCorruptRecordPayloadIsTreatedAsMissing(t *testing.T) {
 	st := memory.NewMemoryStore()
 	s := r6Server(t, st)
 	// 直接往 store 塞一条坏载荷（模拟：写侧版本漂移 / 存储被截断）
-	if err := st.SaveTaskRecord(&model.TaskRecord{
+	if err := st.SaveTaskRecord(context.Background(), &model.TaskRecord{
 		Kind: "batch", ID: "batch-corrupt", TenantID: "t1", Payload: []byte("{not-json"),
 	}); err != nil {
 		t.Fatalf("种坏载荷失败: %v", err)

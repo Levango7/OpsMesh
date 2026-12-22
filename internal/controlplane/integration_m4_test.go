@@ -21,6 +21,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -810,7 +811,7 @@ func TestIntegrationM4_K8sClusterTenantIsolation(t *testing.T) {
 	const tenant = "default" // admin JWT 中 tenant_id 恒为 default，X-Tenant-ID 必须一致（H1 交叉校验）
 
 	// 他租户 t-k8s-A 的集群：H1 后无法再用 HTTP 以他租户身份创建，改为 store 直接注入。
-	s.store.SaveK8sCluster(&store.K8sCluster{ID: "cluster-A", TenantID: "t-k8s-A", Name: "cluster-A", Status: "unknown"})
+	s.store.SaveK8sCluster(context.Background(), &store.K8sCluster{ID: "cluster-A", TenantID: "t-k8s-A", Name: "cluster-A", Status: "unknown"})
 
 	// admin 登录。
 	adminAuth := login(t, s, "admin", "admin123")
