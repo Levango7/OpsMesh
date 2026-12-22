@@ -25,6 +25,9 @@ func TestMemoryStoreUpdateDeviceRefusesRetiredDevice(t *testing.T) {
 	if got := m.Device("dev-1"); got == nil || !got.Retired || got.Name != "web-1" {
 		t.Fatalf("退役记录被更新覆盖: %+v", got)
 	}
+	if got := m.Device("dev-1"); got == nil || got.Status != "retired" {
+		t.Fatalf("退役后 status 应为 retired: %+v", got)
+	}
 	if listed := m.ListDevices("t1", "", "", 0); len(listed) != 0 {
 		t.Fatalf("已退役设备出现在活跃清单: %+v", listed)
 	}

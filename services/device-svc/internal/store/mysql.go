@@ -259,7 +259,7 @@ func (s *MySQLStore) UpdateDevice(d *models.Device) (*models.Device, bool) {
 
 // DeleteDevice soft-deletes a device by setting retired=true (aligns with controlplane handleRetireDevice).
 func (s *MySQLStore) DeleteDevice(id string) bool {
-	res, err := s.db.Exec("UPDATE devices SET retired = true WHERE id = ?", id)
+	res, err := s.db.Exec("UPDATE devices SET retired = true, status = 'retired' WHERE id = ?", id)
 	if err != nil {
 		return false
 	}

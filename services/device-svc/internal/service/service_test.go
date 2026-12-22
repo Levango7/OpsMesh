@@ -169,13 +169,17 @@ func TestDeleteDevice(t *testing.T) {
 	}
 
 	// 软删除后设备仍存在（对齐 controlplane handleRetireDevice 语义）。
-	// proto 层不暴露 retired 字段，故只验证 GetDevice 不返回 ErrDeviceNotFound。
+	// proto 层不暴露 retired 字段；退役语义通过 status="retired" 暴露
+	// （与 device.proto 的 status 取值注释及 REST 网关 {"status":"retired"} 一致）。
 	dev, err := svc.GetDevice(ctx, &devicev1.GetDeviceRequest{Id: created.Id})
 	if err != nil {
 		t.Fatalf("expected device to still exist after soft-delete, got error: %v", err)
 	}
 	if dev == nil || dev.Id != created.Id {
 		t.Fatalf("expected device %s after soft-delete, got %+v", created.Id, dev)
+	}
+	if dev.Status != "retired" {
+		t.Fatalf("软删除后 GetDevice.status=%q, want retired", dev.Status)
 	}
 }
 

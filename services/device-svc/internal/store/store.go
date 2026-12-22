@@ -201,6 +201,7 @@ func (m *MemoryStore) DeleteDevice(id string) bool {
 		return false
 	}
 	d.Retired = true
+	d.Status = "retired"
 	return true
 }
 
