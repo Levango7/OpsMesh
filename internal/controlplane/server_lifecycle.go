@@ -885,6 +885,7 @@ func (s *Server) registerBatchCanaryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/tasks/canary/{id}", s.handleCanaryRouting)                // GET 灰度状态 {id}
 	mux.HandleFunc("POST /api/v1/tasks/canary/{id}/advance", s.handleCanaryRouting)       // POST 灰度推进
 	mux.HandleFunc("POST /api/v1/tasks/canary/{id}/traffic-split", s.handleCanaryEnhance) // POST 流量分割
+	mux.HandleFunc("GET /api/v1/tasks/canary/{id}/traffic-split", s.handleCanaryEnhance)  // GET 查询当前分流比例（对齐 task-svc；此前只注册 POST 致 GET 落 405——td60-consistency P2 实测抓出）
 	mux.HandleFunc("GET /api/v1/tasks/canary/{id}/metrics", s.handleCanaryEnhance)        // GET 灰度指标
 }
 

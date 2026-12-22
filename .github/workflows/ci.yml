@@ -47,6 +47,22 @@ jobs:
           command -v "$PY" >/dev/null 2>&1 || PY=python
           "$PY" scripts/coord-gate.py
 
+  # TD-60 双轨一致性静态门禁（无 needs，与 coord-gate 同款理由：纯静态 grep 扫描、秒级，
+  # PR 首分钟即可拦住「新路由/新契约只在单轨出现」的分叉）。基线
+  # scripts/td60-consistency-baseline.json 收编已知差异（20 条）；**新增偏差判红**，
+  # 严重度由脚本按「路由存在性 + 分页信封 + 状态词表」计算。
+  td60-consistency:
+    name: TD-60 consistency gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+      - name: Run td60-consistency
+        run: |
+          PY=python3
+          command -v "$PY" >/dev/null 2>&1 || PY=python
+          "$PY" scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json
+
   # 部署脚本快检（无 needs，约 1 分钟）：CHANGELOG 归版账目 + 升级演练脚本契约。
   # 这些判据在 security job 的 validate-deploy-assets.sh §16/§25 已覆盖，但 security
   # needs build-test（~25–30 分钟）⇒ 判据红了要等半小时才看见。本 job 无 needs，把

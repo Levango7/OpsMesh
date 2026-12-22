@@ -48,15 +48,30 @@ func (s *Server) handleAuth2FAVerify(w http.ResponseWriter, r *http.Request) {
 
 // handleAuth2FAEnroll / handleAuth2FAActivate / handleAuth2FADisable：
 // 管理面（登录态）2FA 端点的名册转发 + 2xx 审计。
+// 方法守卫内联在 handler 边界（mux 注册为无方法前缀）：POST-only，与 auth-svc 侧
+// 同端点一致；也便于 td60-consistency 静态法推断出 POST（它只跟踪 handle* 调用，
+// 不深入 forward2FAWithAudit）。
 func (s *Server) handleAuth2FAEnroll(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		paginate.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
 	s.forward2FAWithAudit(w, r, "2fa/enroll", "user_2fa_enroll")
 }
 
 func (s *Server) handleAuth2FAActivate(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		paginate.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
 	s.forward2FAWithAudit(w, r, "2fa/activate", "user_2fa_activate")
 }
 
 func (s *Server) handleAuth2FADisable(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		paginate.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+		return
+	}
 	s.forward2FAWithAudit(w, r, "2fa/disable", "user_2fa_disable")
 }
 
