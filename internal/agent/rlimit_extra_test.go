@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/Levango7/OpsMesh/internal/config"
@@ -36,19 +37,23 @@ func TestSetRlimits_WithLimits(t *testing.T) {
 	// 地址空间——测试跑完后的覆盖率收尾（EmitTextual 需要新 mmap 4MB 堆区）
 	// 会直接 fatal error: runtime: out of memory。2026-11-18 CI 的 agent_OZ
 	// 批次连续崩在 coverage teardown 即因此（用例全 PASS，死时 RSS ~267MB）。
-	// 故非 0 限额改在子进程执行：父进程不受污染，子进程在限额生效后立即退出
-	// （不进入 testing 的覆盖率收尾）。
+	// 故非 0 限额改在子进程执行：父进程不受污染，子进程在限额生效后用
+	// syscall.Exit(0) 直接退出（不进入 testing / coverage 的退出收尾）。
+	//
+	// 注意：不能用 os.Exit(0)。Go 的覆盖率退出钩子（-coverprofile 会设置
+	// GOCOVERDIR / -test.gocoverdir）在 os.Exit 时会尝试写出 meta/counter 数据，
+	// 在 RLIMIT_AS 已被压到 512MB 的子进程里会分配失败并 fatal（runtime:
+	// cannot allocate memory），导致父进程看到 exit status 2 而误红。
+	// syscall.Exit 走 runtime 直接退出，不触发退出钩子。
 	if os.Getenv(rlimitSubprocessEnv) == "1" {
 		a := &Agent{cfg: &config.Config{MaxProcs: 4096, MaxFiles: 1024, MaxMemoryMB: 512}}
 		setRlimits(a)
 		fmt.Println("SETRLIMITS_OK")
-		os.Exit(0)
+		syscall.Exit(0)
 	}
 
-	// 显式关掉 -test.paniconexit0：子进程要合法地用 os.Exit(0) 跳过收尾。
 	cmd := exec.Command(os.Args[0],
 		"-test.run=^TestSetRlimits_WithLimits$",
-		"-test.paniconexit0=false",
 	)
 	cmd.Env = append(os.Environ(), rlimitSubprocessEnv+"=1")
 	out, err := cmd.CombinedOutput()
