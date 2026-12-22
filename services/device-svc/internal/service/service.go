@@ -132,7 +132,7 @@ func (s *Service) RunAutoProvision(ctx context.Context, cidrs []string, tenantID
 				Status:   "discovered",
 			})
 		},
-		Provision: func(deviceID, host, tntID string) (token string, bootstrap string, err error) {
+		Provision: func(ctx context.Context, deviceID, host, tntID string) (token string, bootstrap string, err error) {
 			token, err = s.provisionStore.IssueToken(deviceID, tntID, 15*time.Minute)
 			return
 		},

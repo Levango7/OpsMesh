@@ -10,6 +10,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -713,7 +714,7 @@ func (g *Gateway) handleProvisionAuto(w http.ResponseWriter, r *http.Request) {
 				Status:   "discovered",
 			})
 		},
-		Provision: func(deviceID, host, tntID string) (string, string, error) {
+		Provision: func(ctx context.Context, deviceID, host, tntID string) (string, string, error) {
 			tok, err := g.provisionStore.IssueToken(deviceID, tntID, 15*time.Minute)
 			return tok, "", err
 		},
