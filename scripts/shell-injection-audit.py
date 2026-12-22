@@ -179,7 +179,11 @@ FMT_LITERAL_RE = re.compile(r'fmt\.Sprintf\(\s*[`"]([^`"]*)[`"]')
 CONCAT_RE = re.compile(r"\+\s+[a-zA-Z_]\w*\s+\+")
 POWERSHELL_RE = re.compile(r"powershell", re.I)
 CMD_RE = re.compile(r"\breg\s|cmd /C|winget|choco|scoop|msiexec|sc\.exe", re.I)
-JSONISH_RE = re.compile(r"WriteJSON|\"error|StatusBadRequest|AutomationExecution\.Detail|detail\s*:=")
+# JSONISH_RE 还收纳一类「非 shell 文本构造」降噪项：
+#   sanitizeAuditDetail( —— 审计留痕文本（auditsafe.Detail，纯 AuditEvent.Detail 日志，
+#   不进任何脚本；见 alert_inhibit_candidates.go:251 / server_network.go:931 的
+#   AuditEvent.Detail 字段），属于误报而非 shell 注入面。
+JSONISH_RE = re.compile(r"WriteJSON|\"error|StatusBadRequest|AutomationExecution\.Detail|detail\s*:=|sanitizeAuditDetail\(")
 REQ_FIELD_RE = re.compile(r"\breq\.[A-Za-z_]\w*")
 
 # ---- 判据 D（derived_interp）：派生局部变量形态 ----
