@@ -106,7 +106,7 @@ func backoffWithJitter(cur, max time.Duration) time.Duration {
 	if span <= 0 {
 		return next
 	}
-	jitter := time.Duration(rand.Int64N(span*2+1)) - time.Duration(span)
+	jitter := time.Duration(rand.Int64N(span*2+1)) - time.Duration(span) // #nosec G404 -- reconnect backoff jitter only; not security-sensitive.
 	d := next + jitter
 	if d <= 0 {
 		return next
