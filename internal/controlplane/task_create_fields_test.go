@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,7 @@ import (
 // 必须原样进入任务存储，不能只在响应或执行阶段丢失。
 func TestHandleCreateTask_PreservesPathAndContent(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "t1"})
 	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	cases := []struct {
@@ -50,7 +51,7 @@ func TestHandleCreateTask_PreservesPathAndContent(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 				t.Fatal(err)
 			}
-			stored := st.TaskByID(created.TaskID)
+			stored := st.TaskByID(context.Background(), created.TaskID)
 			if stored == nil {
 				t.Fatal("创建后任务应可从存储读取")
 			}
@@ -68,7 +69,7 @@ func TestHandleCreateTask_PreservesPathAndContent(t *testing.T) {
 // 带 IdempotencyKey 时 path/content 同样不得丢失。
 func TestHandleCreateTask_IdempotencyPreservesPathContent(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "t1"})
 	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 	body, _ := json.Marshal(map[string]string{
 		"agentID": a.AgentID, "type": "file", "command": "",
@@ -86,7 +87,7 @@ func TestHandleCreateTask_IdempotencyPreservesPathContent(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	stored := st.TaskByID(created.TaskID)
+	stored := st.TaskByID(context.Background(), created.TaskID)
 	if stored == nil || stored.Path != "/tmp/opsmesh-idem.txt" || stored.Content != "idem-body" {
 		t.Fatalf("幂等创建丢失 path/content: %+v", stored)
 	}

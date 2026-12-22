@@ -78,7 +78,7 @@ func isResolutionRetryableLockError(err error) bool {
 	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "55P03")
 }
 
-func (s *SQLStore) RecordResolution(r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
+func (s *SQLStore) RecordResolution(ctx context.Context, r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
 	if r == nil {
 		return nil, fmt.Errorf("resolution is required")
 	}
@@ -92,7 +92,7 @@ func (s *SQLStore) RecordResolution(r *proto.AlertResolution) (*proto.Resolution
 	if err := cp.ValidateForWrite(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var receipt *proto.ResolutionReceipt
 	var err error
@@ -128,7 +128,7 @@ func (s *SQLStore) recordResolutionAttempt(ctx context.Context, cp *proto.AlertR
 		_ = tx.Rollback()
 		existing, readErr := s.resolutionByID(ctx, cp.TenantID, cp.ResolutionID)
 		if readErr == nil && existing.Resolution.ContentDigest == cp.ContentDigest && existing.Resolution.IdempotencyKey == cp.IdempotencyKey {
-			existing.Current = s.Resolution(cp.AlertID, cp.ChangeID, cp.TenantID)
+			existing.Current = s.Resolution(ctx, cp.AlertID, cp.ChangeID, cp.TenantID)
 			existing.Duplicate = true
 			return existing, nil
 		}
@@ -207,14 +207,14 @@ func (s *SQLStore) recordResolutionTx(ctx context.Context, tx *sql.Tx, cp *proto
 
 // Resolution returns the highest sequence without exposing another tenant's
 // receipts. Query errors fail closed to a nil result and are recorded.
-func (s *SQLStore) Resolution(alertID, changeID, tenantID string) *proto.AlertResolution {
+func (s *SQLStore) Resolution(ctx context.Context, alertID, changeID, tenantID string) *proto.AlertResolution {
 	if s.db == nil {
 		return nil
 	}
 	if tenantID == "" {
 		tenantID = DefaultTenantID
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	receipt, err := scanAlertResolution(s.db.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND change_id=? ORDER BY sequence DESC LIMIT 1`),
@@ -234,14 +234,14 @@ func (s *SQLStore) Resolution(alertID, changeID, tenantID string) *proto.AlertRe
 // sequence is only monotonic inside a Change, so cross-Change ordering uses
 // completed_at, then updated_at. A missing row is (nil, nil); query failures are
 // returned so the HTTP layer can fail closed.
-func (s *SQLStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+func (s *SQLStore) LatestResolution(ctx context.Context, alertID, tenantID string) (*proto.AlertResolution, error) {
 	if s.db == nil {
 		return nil, fmt.Errorf("database not available")
 	}
 	if tenantID == "" {
 		tenantID = DefaultTenantID
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	receipt, err := scanAlertResolution(s.db.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
 		s.dialect.ConvertPlaceholders(`SELECT payload, accepted, stale, created_at, updated_at FROM alert_resolutions WHERE tenant_id=? AND alert_id=? AND accepted=? ORDER BY completed_at DESC, updated_at DESC, sequence DESC LIMIT 1`),

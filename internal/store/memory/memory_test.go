@@ -13,7 +13,7 @@ import (
 
 func TestMemoryStore_RegisterAssignsID(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
 	if a.AgentID == "" {
 		t.Fatal("expected server-assigned agentID")
 	}
@@ -41,26 +41,26 @@ func TestMemoryStore_LeaderAlwaysTrue(t *testing.T) {
 // CancelledTaskIDs 仅返回该任务，未取消任务不出现。
 func TestMemoryStore_CancelledTaskIDs(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	t1, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo 1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	t1, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo 1"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	_, _ = m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo 2"})
+	_, _ = m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo 2"})
 
-	if got := m.CancelledTaskIDs(a.AgentID); len(got) != 0 {
+	if got := m.CancelledTaskIDs(context.Background(), a.AgentID); len(got) != 0 {
 		t.Fatalf("before cancel: %v, want empty", got)
 	}
-	if !m.CancelTask(t1.TaskID, "t1") {
+	if !m.CancelTask(context.Background(), t1.TaskID, "t1") {
 		t.Fatal("CancelTask(t1) = false")
 	}
-	got := m.CancelledTaskIDs(a.AgentID)
+	got := m.CancelledTaskIDs(context.Background(), a.AgentID)
 	if len(got) != 1 || got[0] != t1.TaskID {
 		t.Fatalf("after cancel: %v, want [%s]", got, t1.TaskID)
 	}
 	// 仅查询本 agent；其他 agent 不受影响
-	a2 := m.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
-	if got := m.CancelledTaskIDs(a2.AgentID); len(got) != 0 {
+	a2 := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
+	if got := m.CancelledTaskIDs(context.Background(), a2.AgentID); len(got) != 0 {
 		t.Fatalf("other agent CancelledTaskIDs = %v, want empty", got)
 	}
 }
@@ -70,54 +70,54 @@ func TestMemoryStore_CancelledTaskIDs(t *testing.T) {
 func TestMemoryStore_RetireStaleDevices(t *testing.T) {
 	m := NewMemoryStore()
 	// 在线 agent（心跳刚刚）
-	live := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Status: "online"})
+	live := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Status: "online"})
 	// 离线 agent（心跳已过去 2 小时）
-	dead := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Status: "online"})
-	m.Heartbeat(dead.AgentID, "offline", 1)
+	dead := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Status: "online"})
+	m.Heartbeat(context.Background(), dead.AgentID, "offline", 1)
 	m.mu.Lock()
 	m.agents[dead.AgentID].LastSeen = time.Now().Add(-2 * time.Hour)
 	m.mu.Unlock()
 
-	n := m.RetireStaleDevices(1 * time.Hour)
+	n := m.RetireStaleDevices(context.Background(), 1*time.Hour)
 	if n != 1 {
 		t.Fatalf("archived = %d, want 1 (仅离线 agent 的设备）", n)
 	}
 	// 离线设备已 retired
-	if dev := m.Device("dev-" + dead.AgentID); !dev.Retired {
+	if dev := m.Device(context.Background(), "dev-"+dead.AgentID); !dev.Retired {
 		t.Fatal("离线设备未被 retired")
 	}
 	// 在线设备仍在活跃清单
-	if dev := m.Device("dev-" + live.AgentID); dev.Retired {
+	if dev := m.Device(context.Background(), "dev-"+live.AgentID); dev.Retired {
 		t.Fatal("在线设备不应被归档")
 	}
 	// <=0 阈值关闭归档
-	if m.RetireStaleDevices(0) != 0 {
+	if m.RetireStaleDevices(context.Background(), 0) != 0 {
 		t.Fatal("maxAge<=0 应返回 0（关闭）")
 	}
 }
 
 func TestMemoryStore_TenantFilter_Agents(t *testing.T) {
 	m := NewMemoryStore()
-	m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t2"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t2"})
 
-	if got := m.Agents("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	if got := m.Agents(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("Agents(t1) = %+v, want exactly 1 with tenant t1", got)
 	}
-	if got := m.Agents("t2"); len(got) != 1 || got[0].TenantID != "t2" {
+	if got := m.Agents(context.Background(), "t2"); len(got) != 1 || got[0].TenantID != "t2" {
 		t.Fatalf("Agents(t2) = %+v, want exactly 1 with tenant t2", got)
 	}
-	if got := m.Agents(""); len(got) != 2 {
+	if got := m.Agents(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("Agents(\"\") = %d, want 2 (no filter)", len(got))
 	}
 }
 
 func TestMemoryStore_TenantFilter_Snapshot(t *testing.T) {
 	m := NewMemoryStore()
-	m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t2"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t2"})
 
-	snap := m.Snapshot("t1")
+	snap := m.Snapshot(context.Background(), "t1")
 	total := 0
 	for _, devs := range snap {
 		for _, d := range devs {
@@ -130,7 +130,7 @@ func TestMemoryStore_TenantFilter_Snapshot(t *testing.T) {
 	if total != 1 {
 		t.Fatalf("Snapshot(t1) device count = %d, want 1", total)
 	}
-	if total2 := countDevices(m.Snapshot("")); total2 != 2 {
+	if total2 := countDevices(m.Snapshot(context.Background(), "")); total2 != 2 {
 		t.Fatalf("Snapshot(\"\") device count = %d, want 2", total2)
 	}
 }
@@ -145,8 +145,8 @@ func countDevices(m map[string][]proto.DeviceInfo) int {
 
 func TestMemoryStore_PresetTask(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	ts := m.GetTasks(a.AgentID)
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	ts := m.GetTasks(context.Background(), a.AgentID)
 	if len(ts) != 1 {
 		t.Fatalf("preset tasks = %d, want 1", len(ts))
 	}
@@ -160,9 +160,9 @@ func TestMemoryStore_PresetTask(t *testing.T) {
 // 这是 dag.AllDepsDone + store.releaseDeps 端到端链路的唯一覆盖测试（dag_test.go 仅测纯函数）。
 func TestMemoryStore_DAGReleaseBlockedToPending(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
-	ta, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "step1"})
+	ta, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "step1"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestMemoryStore_DAGReleaseBlockedToPending(t *testing.T) {
 		t.Fatalf("task A status = %q, want pending", ta.Status)
 	}
 
-	tb, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell",
+	tb, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell",
 		Command: "step2", DependsOn: []string{ta.TaskID}})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
@@ -186,8 +186,8 @@ func TestMemoryStore_DAGReleaseBlockedToPending(t *testing.T) {
 	// A 完成 → B 应被自动释放为 pending（进入可下发队列）。
 	// 状态守卫：SubmitResult 仅接受 running 任务，须先领取。
 	// 防双跑：上报携带领取时颁发的 ClaimEpoch（与 internal/agent/agent.go execute() 同源）。
-	claimedA := m.ClaimTask(a.AgentID)
-	m.SubmitResult(&proto.TaskResult{TaskID: ta.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimedA.ClaimEpoch})
+	claimedA := m.ClaimTask(context.Background(), a.AgentID)
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: ta.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimedA.ClaimEpoch})
 	if ta.Status != "done" {
 		t.Fatalf("task A status = %q, want done", ta.Status)
 	}
@@ -198,13 +198,13 @@ func TestMemoryStore_DAGReleaseBlockedToPending(t *testing.T) {
 
 func TestMemoryStore_SubmitResult(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	ts := m.GetTasks(a.AgentID)
-	claimed := m.ClaimTask(a.AgentID) // 状态守卫：上报前须先领取（pending→running）
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	ts := m.GetTasks(context.Background(), a.AgentID)
+	claimed := m.ClaimTask(context.Background(), a.AgentID) // 状态守卫：上报前须先领取（pending→running）
 	// 防双跑：携带 ClaimEpoch（与 agent execute() 一致）。
-	m.SubmitResult(&proto.TaskResult{TaskID: ts[0].TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: ts[0].TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
 
-	for _, ds := range m.Snapshot("") {
+	for _, ds := range m.Snapshot(context.Background(), "") {
 		for _, d := range ds {
 			if d.AgentID == a.AgentID && d.TaskState != "done" {
 				t.Fatalf("device TaskState = %q, want done", d.TaskState)
@@ -216,13 +216,13 @@ func TestMemoryStore_SubmitResult(t *testing.T) {
 // TestMemoryStore_TaskLifecycle 验证 修复：SubmitResult 后任务不再被重复下发。
 func TestMemoryStore_TaskLifecycle(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	if got := m.GetTasks(a.AgentID); len(got) != 1 {
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	if got := m.GetTasks(context.Background(), a.AgentID); len(got) != 1 {
 		t.Fatalf("before submit: GetTasks = %d, want 1", len(got))
 	}
-	m.ClaimTask(a.AgentID) // 状态守卫：上报前须先领取
-	m.SubmitResult(&proto.TaskResult{TaskID: "task-" + a.AgentID + "-1", AgentID: a.AgentID, ExitCode: 0})
-	if got := m.GetTasks(a.AgentID); len(got) != 0 {
+	m.ClaimTask(context.Background(), a.AgentID) // 状态守卫：上报前须先领取
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: "task-" + a.AgentID + "-1", AgentID: a.AgentID, ExitCode: 0})
+	if got := m.GetTasks(context.Background(), a.AgentID); len(got) != 0 {
 		t.Fatalf("after submit: GetTasks = %d, want 0 (no re-run)", len(got))
 	}
 }
@@ -230,8 +230,8 @@ func TestMemoryStore_TaskLifecycle(t *testing.T) {
 // TestMemoryStore_CreateTask 验证 内部下发入口：分配 ID、status=pending、可被拉取。
 func TestMemoryStore_CreateTask(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	created, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo hi", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	created, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo hi", TenantID: "t1"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestMemoryStore_CreateTask(t *testing.T) {
 	if created.Status != "pending" {
 		t.Fatalf("Status = %q, want pending", created.Status)
 	}
-	if got := m.GetTasks(a.AgentID); len(got) != 2 { // 预置 1 + 下发 1
+	if got := m.GetTasks(context.Background(), a.AgentID); len(got) != 2 { // 预置 1 + 下发 1
 		t.Fatalf("GetTasks after CreateTask = %d, want 2", len(got))
 	}
 }
@@ -261,20 +261,20 @@ func TestMemoryStore_Audit(t *testing.T) {
 // TestMemoryStore_ClaimTask 验证 原子领取：首次领取翻转 running，二次返回 nil（不双领）。
 func TestMemoryStore_ClaimTask(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	got := m.ClaimTask(a.AgentID)
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	got := m.ClaimTask(context.Background(), a.AgentID)
 	if got == nil {
 		t.Fatal("first ClaimTask = nil, want task")
 	}
 	if got.Status != "running" {
 		t.Fatalf("claimed Status = %q, want running", got.Status)
 	}
-	if m.ClaimTask(a.AgentID) != nil {
+	if m.ClaimTask(context.Background(), a.AgentID) != nil {
 		t.Fatal("second ClaimTask should be nil (no double-claim)")
 	}
 	// 下发新 pending 任务后可被领取
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo hi", TenantID: "t1"})
-	if m.ClaimTask(a.AgentID) == nil {
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo hi", TenantID: "t1"})
+	if m.ClaimTask(context.Background(), a.AgentID) == nil {
 		t.Fatal("expected newly created pending task to be claimable")
 	}
 }
@@ -282,9 +282,9 @@ func TestMemoryStore_ClaimTask(t *testing.T) {
 // TestMemoryStore_UpsertDevice 验证 真实纳管：设备可写入并按 deviceID 幂等更新。
 func TestMemoryStore_UpsertDevice(t *testing.T) {
 	m := NewMemoryStore()
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-10.30.0.5", Segment: "seg-a", TenantID: "t1", IP: "10.30.0.5", AgentID: "agent-x", State: "online", TaskState: "idle"})
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-10.30.0.5", Segment: "seg-a", TenantID: "t1", IP: "10.30.0.5", AgentID: "agent-x", State: "online", TaskState: "done"})
-	snap := m.Snapshot("t1")
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-10.30.0.5", Segment: "seg-a", TenantID: "t1", IP: "10.30.0.5", AgentID: "agent-x", State: "online", TaskState: "idle"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-10.30.0.5", Segment: "seg-a", TenantID: "t1", IP: "10.30.0.5", AgentID: "agent-x", State: "online", TaskState: "done"})
+	snap := m.Snapshot(context.Background(), "t1")
 	n := 0
 	for _, devs := range snap {
 		for _, d := range devs {
@@ -302,12 +302,12 @@ func TestMemoryStore_UpsertDevice(t *testing.T) {
 // TestMemoryStore_PendingDepth 验证 队列深度：注册后=1，领取后=0。
 func TestMemoryStore_PendingDepth(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	if d := m.PendingDepth(); d != 1 {
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	if d := m.PendingDepth(context.Background()); d != 1 {
 		t.Fatalf("PendingDepth = %d, want 1", d)
 	}
-	m.ClaimTask(a.AgentID)
-	if d := m.PendingDepth(); d != 0 {
+	m.ClaimTask(context.Background(), a.AgentID)
+	if d := m.PendingDepth(context.Background()); d != 0 {
 		t.Fatalf("PendingDepth after claim = %d, want 0", d)
 	}
 }
@@ -325,35 +325,35 @@ func (b *recordingBus) Publish(_ context.Context, e events.Event) error {
 // TestMemoryStore_QueryMethods 验证功能补全：AllTasks / Device / Results 三个查询方法。
 func TestMemoryStore_QueryMethods(t *testing.T) {
 	m := NewMemoryStore().WithDemo(true)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	// 下发一条任务并上报结果，构造可查询的数据。
-	created, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	created, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// 状态守卫：上报前须先领取；ClaimTask 按创建顺序返回，先领走 demo 任务、再领到本条下发任务。
-	m.ClaimTask(a.AgentID)
-	m.ClaimTask(a.AgentID)
-	m.SubmitResult(&proto.TaskResult{TaskID: created.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi"})
+	m.ClaimTask(context.Background(), a.AgentID)
+	m.ClaimTask(context.Background(), a.AgentID)
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: created.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi"})
 
-	all := m.AllTasks("t1")
+	all := m.AllTasks(context.Background(), "t1")
 	if len(all) != 2 { // 预置 1 + 下发 1
 		t.Fatalf("AllTasks(t1) = %d, want 2", len(all))
 	}
-	if got := m.AllTasks("other-tenant"); len(got) != 0 {
+	if got := m.AllTasks(context.Background(), "other-tenant"); len(got) != 0 {
 		t.Fatalf("AllTasks(other) 应被租户隔离，得到 %d 条", len(got))
 	}
 
-	dev := m.Device("dev-" + a.AgentID)
+	dev := m.Device(context.Background(), "dev-"+a.AgentID)
 	if dev == nil || dev.AgentID != a.AgentID {
 		t.Fatalf("Device 查询失败: %+v", dev)
 	}
-	if m.Device("nope") != nil {
+	if m.Device(context.Background(), "nope") != nil {
 		t.Fatal("未知 deviceID 应返回 nil")
 	}
 
-	results := m.Results(a.AgentID)
+	results := m.Results(context.Background(), a.AgentID)
 	if len(results) != 1 || results[0].Stdout != "hi" {
 		t.Fatalf("Results 查询失败: %+v", results)
 	}
@@ -363,9 +363,9 @@ func TestMemoryStore_QueryMethods(t *testing.T) {
 // 返回副本被篡改不应影响内部存储，未知 id 必须返回 nil。
 func TestMemoryStore_Agent(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-x", TenantID: "t9"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-x", TenantID: "t9"})
 
-	got := m.Agent(a.AgentID)
+	got := m.Agent(context.Background(), a.AgentID)
 	if got == nil {
 		t.Fatalf("Agent(%q) 应为非 nil", a.AgentID)
 	}
@@ -375,12 +375,12 @@ func TestMemoryStore_Agent(t *testing.T) {
 
 	// 深拷贝隔离：修改返回值不影响内部。
 	got.Segment = "MUTATED"
-	inner := m.Agent(a.AgentID)
+	inner := m.Agent(context.Background(), a.AgentID)
 	if inner == nil || inner.Segment != "seg-x" {
 		t.Fatalf("Agent(id) 未做深拷贝：内部 Segment 被改成 %q", inner.Segment)
 	}
 
-	if m.Agent("no-such-id") != nil {
+	if m.Agent(context.Background(), "no-such-id") != nil {
 		t.Fatal("未知 id 的 Agent 应返回 nil")
 	}
 }
@@ -389,14 +389,14 @@ func TestMemoryStore_Agent(t *testing.T) {
 func TestMemoryStore_EventPublish(t *testing.T) {
 	bus := &recordingBus{}
 	m := NewMemoryStore().WithBus(bus)
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	created, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	created, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := m.ClaimTask(a.AgentID) // 状态守卫：上报前须先领取
+	claimed := m.ClaimTask(context.Background(), a.AgentID) // 状态守卫：上报前须先领取
 	// 防双跑：携带 ClaimEpoch（与 agent execute() 一致）。
-	m.SubmitResult(&proto.TaskResult{TaskID: created.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: created.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
 
 	actions := map[string]bool{}
 	for _, e := range bus.events {
@@ -413,13 +413,13 @@ func TestMemoryStore_EventPublish(t *testing.T) {
 // 心跳守卫：仅当 claimed_by 对应的 agent 也心跳超时时才回收，防止长任务被误回收双跑。
 func TestMemoryStore_ReclaimStaleTasks(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// 显式下发一条任务供领取（不依赖演示预置）。
 	// MaxRetries 给足裕量：本用例关心"回收后重新入队"，与 SubmitResult 一致
 	// （MaxRetries=0 时一次失败即死信，回收同样会计满预算）。
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi", MaxRetries: 3})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi", MaxRetries: 3})
 	// 领取使其变成 running（ClaimedAt=now，ClaimedBy=agentID）
-	got := m.ClaimTask(a.AgentID)
+	got := m.ClaimTask(context.Background(), a.AgentID)
 	if got == nil || got.Status != "running" {
 		t.Fatalf("claim = %+v, want running", got)
 	}
@@ -433,7 +433,7 @@ func TestMemoryStore_ReclaimStaleTasks(t *testing.T) {
 	ts[0].ClaimedAt = time.Now().Add(-time.Hour)
 	// LastSeen 保持为默认（注册时的 now），不修改
 	m.mu.Unlock()
-	if n := m.ReclaimStaleTasks(5 * time.Minute); n != 0 {
+	if n := m.ReclaimStaleTasks(context.Background(), 5*time.Minute); n != 0 {
 		t.Fatalf("healthy agent: ReclaimStaleTasks = %d, want 0 (heartbeat guard)", n)
 	}
 
@@ -444,16 +444,16 @@ func TestMemoryStore_ReclaimStaleTasks(t *testing.T) {
 		ag.LastSeen = time.Now().Add(-time.Hour)
 	}
 	m.mu.Unlock()
-	if n := m.ReclaimStaleTasks(5 * time.Minute); n != 1 {
+	if n := m.ReclaimStaleTasks(context.Background(), 5*time.Minute); n != 1 {
 		t.Fatalf("offline agent: ReclaimStaleTasks = %d, want 1", n)
 	}
-	if got := m.GetTasks(a.AgentID); len(got) != 1 || got[0].Status != "pending" {
+	if got := m.GetTasks(context.Background(), a.AgentID); len(got) != 1 || got[0].Status != "pending" {
 		t.Fatalf("after reclaim GetTasks=%+v, want 1 pending", got)
 	}
 
 	// 情况 3：重新领取后 ClaimedAt=now，agent 在线 —— 不回收
-	m.ClaimTask(a.AgentID)
-	if n := m.ReclaimStaleTasks(5 * time.Minute); n != 0 {
+	m.ClaimTask(context.Background(), a.AgentID)
+	if n := m.ReclaimStaleTasks(context.Background(), 5*time.Minute); n != 0 {
 		t.Fatalf("fresh claim reclaimed = %d, want 0", n)
 	}
 }
@@ -486,7 +486,7 @@ func TestMemoryStore_QueryAudits(t *testing.T) {
 // TestMemoryStore_Provision 自动纳管：签发一次性 install token，标记设备 provisioning。
 func TestMemoryStore_Provision(t *testing.T) {
 	m := NewMemoryStore().WithSecret("opsmesh-test-secret")
-	m.UpsertDevice(&proto.DeviceInfo{
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-test-1", Segment: "default", TenantID: "t1",
 		IP: "10.0.0.1", AgentID: "", State: "discovered", Managed: false,
 	})
@@ -505,7 +505,7 @@ func TestMemoryStore_Provision(t *testing.T) {
 		t.Fatalf("bootstrap missing --token=: %s", boot)
 	}
 	// 设备状态应变成 provisioning
-	if dev := m.Device("dev-test-1"); dev == nil || dev.State != "provisioning" {
+	if dev := m.Device(context.Background(), "dev-test-1"); dev == nil || dev.State != "provisioning" {
 		t.Fatalf("device state = %q, want provisioning", dev.State)
 	}
 	// 不存在的设备应报错
@@ -517,7 +517,7 @@ func TestMemoryStore_Provision(t *testing.T) {
 // TestMemoryStore_ConsumeToken_OneTime B1 token 一次性校验：首次 ok，二次 fail；过期 fail。
 func TestMemoryStore_ConsumeToken_OneTime(t *testing.T) {
 	m := NewMemoryStore().WithSecret("opsmesh-test-secret")
-	m.UpsertDevice(&proto.DeviceInfo{
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-consume", Segment: "default", TenantID: "t1",
 		IP: "10.0.0.2", State: "discovered", Managed: false,
 	})
@@ -547,12 +547,12 @@ func TestMemoryStore_ConsumeToken_OneTime(t *testing.T) {
 func TestMemoryStore_Register_Onboard(t *testing.T) {
 	m := NewMemoryStore()
 	// 创建候选设备
-	m.UpsertDevice(&proto.DeviceInfo{
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-candidate", Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.3", State: "discovered", Managed: false,
 	})
 	// Register 时携带 OnboardDeviceID → 应翻转该设备而非新建占位设备
-	a := m.Register(&proto.AgentInfo{
+	a := m.Register(context.Background(), &proto.AgentInfo{
 		AgentID: "agent-onboard-1", Hostname: "h1", Segment: "seg-a",
 		Addr: "10.0.0.3", TenantID: "t1",
 		OnboardDeviceID: "dev-candidate",
@@ -561,7 +561,7 @@ func TestMemoryStore_Register_Onboard(t *testing.T) {
 		t.Fatal("expected non-empty AgentID")
 	}
 	// 候选设备现在应该已纳管
-	dev := m.Device("dev-candidate")
+	dev := m.Device(context.Background(), "dev-candidate")
 	if dev == nil {
 		t.Fatal("dev-candidate not found")
 	}
@@ -575,7 +575,7 @@ func TestMemoryStore_Register_Onboard(t *testing.T) {
 		t.Fatalf("dev-candidate.AgentID = %q, want %q", dev.AgentID, a.AgentID)
 	}
 	// 不应新增占位设备 dev-<agentID>
-	if placeholder := m.Device("dev-" + a.AgentID); placeholder != nil {
+	if placeholder := m.Device(context.Background(), "dev-"+a.AgentID); placeholder != nil {
 		t.Fatalf("unexpected placeholder device dev-%s", a.AgentID)
 	}
 }
@@ -585,17 +585,17 @@ func TestMemoryStore_Register_Onboard(t *testing.T) {
 func TestMemoryStore_Register_Onboard_TenantMismatch(t *testing.T) {
 	m := NewMemoryStore()
 	// 租户 tB 的候选设备
-	m.UpsertDevice(&proto.DeviceInfo{
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-victim", Segment: "seg-a", TenantID: "tB",
 		IP: "10.0.0.9", State: "discovered", Managed: false,
 	})
 	// 租户 tA 的 agent 试图翻转 tB 的设备（绕过上层校验的场景）
-	a := m.Register(&proto.AgentInfo{
+	a := m.Register(context.Background(), &proto.AgentInfo{
 		AgentID: "agent-evil", Hostname: "h1", Segment: "seg-a",
 		Addr: "10.0.0.9", TenantID: "tA",
 		OnboardDeviceID: "dev-victim",
 	})
-	dev := m.Device("dev-victim")
+	dev := m.Device(context.Background(), "dev-victim")
 	if dev == nil {
 		t.Fatal("dev-victim not found")
 	}
@@ -615,7 +615,7 @@ func TestMemoryStore_Register_Onboard_TenantMismatch(t *testing.T) {
 func TestMemoryStore_DeviceMetrics(t *testing.T) {
 	m := NewMemoryStore()
 	// 初始无数据。
-	if got := m.DeviceMetrics("dev-1"); got != nil {
+	if got := m.DeviceMetrics(context.Background(), "dev-1"); got != nil {
 		t.Fatalf("DeviceMetrics(dev-1) = %+v, want nil", got)
 	}
 	metrics := &proto.DeviceMetrics{
@@ -627,8 +627,8 @@ func TestMemoryStore_DeviceMetrics(t *testing.T) {
 		Memory:      proto.MemMetrics{Total: 8192, Used: 2048, Available: 6144, Usage: 25.0},
 		CollectedAt: time.Now(),
 	}
-	m.StoreDeviceMetrics("dev-1", metrics)
-	got := m.DeviceMetrics("dev-1")
+	m.StoreDeviceMetrics(context.Background(), "dev-1", metrics)
+	got := m.DeviceMetrics(context.Background(), "dev-1")
 	if got == nil {
 		t.Fatal("DeviceMetrics(dev-1) = nil, want non-nil")
 	}
@@ -640,14 +640,14 @@ func TestMemoryStore_DeviceMetrics(t *testing.T) {
 	}
 	// 深拷贝：外部修改不应影响 store 内部缓存。
 	got.CPU.Cores = 999
-	if got2 := m.DeviceMetrics("dev-1"); got2.CPU.Cores != 4 {
+	if got2 := m.DeviceMetrics(context.Background(), "dev-1"); got2.CPU.Cores != 4 {
 		t.Fatalf("深拷贝失效：内部缓存被外部修改 cores=%d, want 4", got2.CPU.Cores)
 	}
 	// 安全：nil 入参与空 deviceID 不 panic。
-	m.StoreDeviceMetrics("", metrics)
-	m.StoreDeviceMetrics("dev-1", nil)
+	m.StoreDeviceMetrics(context.Background(), "", metrics)
+	m.StoreDeviceMetrics(context.Background(), "dev-1", nil)
 	// 上述空 deviceID 不应写入新键，dev-1 仍可读。
-	if got := m.DeviceMetrics("dev-1"); got == nil {
+	if got := m.DeviceMetrics(context.Background(), "dev-1"); got == nil {
 		t.Fatal("StoreDeviceMetrics(dev-1, nil) 误清了已有缓存")
 	}
 }
@@ -657,20 +657,20 @@ func TestMemoryStore_DeviceMetrics(t *testing.T) {
 func TestMemoryStore_DeviceMetricsHistory(t *testing.T) {
 	m := NewMemoryStore()
 	// 初始无数据。
-	if got := m.DeviceMetricsHistory("dev-1", time.Time{}); got != nil {
+	if got := m.DeviceMetricsHistory(context.Background(), "dev-1", time.Time{}); got != nil {
 		t.Fatalf("初始 DeviceMetricsHistory = %+v, want nil", got)
 	}
 	base := time.Now()
 	// 写入 3 条历史。
 	for i := 0; i < 3; i++ {
-		m.StoreDeviceMetrics("dev-1", &proto.DeviceMetrics{
+		m.StoreDeviceMetrics(context.Background(), "dev-1", &proto.DeviceMetrics{
 			DeviceID:    "dev-1",
 			CPU:         proto.CPUMetrics{Cores: i + 1, Usage: float64(i * 10)},
 			CollectedAt: base.Add(time.Duration(i) * time.Second),
 		})
 	}
 	// 查全部：3 条升序。
-	all := m.DeviceMetricsHistory("dev-1", time.Time{})
+	all := m.DeviceMetricsHistory(context.Background(), "dev-1", time.Time{})
 	if len(all) != 3 {
 		t.Fatalf("History 全量 = %d 条, want 3", len(all))
 	}
@@ -680,18 +680,18 @@ func TestMemoryStore_DeviceMetricsHistory(t *testing.T) {
 		}
 	}
 	// since 过滤：base+1s 之后应有 2 条（i=1,2）。
-	got := m.DeviceMetricsHistory("dev-1", base.Add(1*time.Second))
+	got := m.DeviceMetricsHistory(context.Background(), "dev-1", base.Add(1*time.Second))
 	if len(got) != 2 {
 		t.Fatalf("Since(base+1s) = %d 条, want 2", len(got))
 	}
 	// DeviceMetrics() 仍返回最新值（向后兼容）。
-	latest := m.DeviceMetrics("dev-1")
+	latest := m.DeviceMetrics(context.Background(), "dev-1")
 	if latest == nil || latest.CPU.Cores != 3 {
 		t.Fatalf("DeviceMetrics() Latest = %+v, want Cores=3", latest)
 	}
 	// 深拷贝：修改返回值不影响内部。
 	all[0].CPU.Cores = 999
-	if m.DeviceMetrics("dev-1").CPU.Cores != 3 {
+	if m.DeviceMetrics(context.Background(), "dev-1").CPU.Cores != 3 {
 		t.Fatal("深拷贝失效：外部修改污染了内部缓存")
 	}
 }
@@ -723,11 +723,11 @@ func TestMemoryStore_DeviceMetricsHistory_Overwrite(t *testing.T) {
 // TestMemoryStore_Register_FillsDeviceMeta 注册时上报 OS/Arch 应填充到 DeviceInfo。
 func TestMemoryStore_Register_FillsDeviceMeta(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{
+	a := m.Register(context.Background(), &proto.AgentInfo{
 		AgentID: "agent-meta", Hostname: "web-01", Segment: "seg-a",
 		OS: "linux", Arch: "amd64",
 	})
-	dev := m.Device("dev-" + a.AgentID)
+	dev := m.Device(context.Background(), "dev-"+a.AgentID)
 	if dev == nil {
 		t.Fatal("占位设备未创建")
 	}
@@ -746,11 +746,11 @@ func TestMemoryStore_Register_FillsDeviceMeta(t *testing.T) {
 // AgentSecret 可查到；不同 agent 密钥不同；复用已注册 agent 不重置密钥。
 func TestMemoryStore_AgentSecret(t *testing.T) {
 	m := NewMemoryStore()
-	a1 := m.Register(&proto.AgentInfo{AgentID: "agent-sec-1", Segment: "seg-a"})
-	a2 := m.Register(&proto.AgentInfo{AgentID: "agent-sec-2", Segment: "seg-a"})
+	a1 := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-sec-1", Segment: "seg-a"})
+	a2 := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-sec-2", Segment: "seg-a"})
 
-	s1 := m.AgentSecret(a1.AgentID)
-	s2 := m.AgentSecret(a2.AgentID)
+	s1 := m.AgentSecret(context.Background(), a1.AgentID)
+	s2 := m.AgentSecret(context.Background(), a2.AgentID)
 	if s1 == "" {
 		t.Fatal("agent-sec-1 should have non-empty secret")
 	}
@@ -765,13 +765,13 @@ func TestMemoryStore_AgentSecret(t *testing.T) {
 	}
 
 	// 未注册 agent 返回空串
-	if got := m.AgentSecret("agent-nonexistent"); got != "" {
+	if got := m.AgentSecret(context.Background(), "agent-nonexistent"); got != "" {
 		t.Fatalf("AgentSecret(nonexistent) = %q, want empty", got)
 	}
 
 	// 复用已注册 agent 不重置密钥
-	m.Register(&proto.AgentInfo{AgentID: "agent-sec-1", Segment: "seg-a"})
-	if got := m.AgentSecret(a1.AgentID); got != s1 {
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-sec-1", Segment: "seg-a"})
+	if got := m.AgentSecret(context.Background(), a1.AgentID); got != s1 {
 		t.Fatalf("re-register should not reset secret: got %q, want %q", got, s1)
 	}
 }
@@ -781,41 +781,41 @@ func TestMemoryStore_AgentSecret(t *testing.T) {
 // 防止 cancelled 被翻回 done、防止重复失败上报累计重试造成假死信。
 func TestMemoryStore_SubmitResult_StateGuard(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi", MaxRetries: 3})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi", MaxRetries: 3})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// 1) 未领取的 pending 任务收到迟到上报：忽略，不累计重试。
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
 	if tk.Status != "pending" || tk.RetryCount != 0 {
 		t.Fatalf("pending 任务应忽略上报: status=%q retryCount=%d", tk.Status, tk.RetryCount)
 	}
 
 	// 2) 领取后的正常上报被接受（失败→重试）。
-	claimed := m.ClaimTask(a.AgentID)
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed.ClaimEpoch})
+	claimed := m.ClaimTask(context.Background(), a.AgentID)
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed.ClaimEpoch})
 	if tk.Status != "pending" || tk.RetryCount != 1 {
 		t.Fatalf("running 任务失败上报应重试: status=%q retryCount=%d", tk.Status, tk.RetryCount)
 	}
 
 	// 3) 同一失败的重复上报（此时已复位 pending）：忽略，retryCount 保持 1。
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
 	if tk.RetryCount != 1 {
 		t.Fatalf("重复迟到上报不应累计重试, retryCount=%d", tk.RetryCount)
 	}
 
 	// 4) cancelled 不被迟到成功上报翻回 done。
-	m.ClaimTask(a.AgentID)
-	m.CancelTask(tk.TaskID, "")
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
+	m.ClaimTask(context.Background(), a.AgentID)
+	m.CancelTask(context.Background(), tk.TaskID, "")
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
 	if tk.Status != "cancelled" {
 		t.Fatalf("cancelled 任务不得被翻回, status=%q", tk.Status)
 	}
 
 	// 结果记录全部保留（守卫不影响 results 留痕）。
-	if rs := m.Results(a.AgentID); len(rs) != 4 {
+	if rs := m.Results(context.Background(), a.AgentID); len(rs) != 4 {
 		t.Fatalf("Results = %d, want 4（全部保留）", len(rs))
 	}
 }

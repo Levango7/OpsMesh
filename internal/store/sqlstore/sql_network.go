@@ -58,7 +58,7 @@ func scanNetworkDevice(row rowScanner) *NetworkDevice {
 
 // CreateNetworkDevice 创建网络设备（ID 为空时分配随机 ID）。
 // TenantID 为空时归一为 default。Status 空时默认 unknown。返回持久化后的设备（含分配的 ID）。
-func (s *SQLStore) CreateNetworkDevice(tenantID string, d *NetworkDevice) *NetworkDevice {
+func (s *SQLStore) CreateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) *NetworkDevice {
 	if d == nil {
 		return nil
 	}
@@ -95,7 +95,7 @@ func (s *SQLStore) CreateNetworkDevice(tenantID string, d *NetworkDevice) *Netwo
 }
 
 // GetNetworkDevice 按 (tenantID, id) 返回单个网络设备（不存在返回 (nil, false)）。
-func (s *SQLStore) GetNetworkDevice(tenantID, id string) (*NetworkDevice, bool) {
+func (s *SQLStore) GetNetworkDevice(ctx context.Context, tenantID, id string) (*NetworkDevice, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, name, type, vendor, model, ip, mask, mac, location,
 		         snmp_community, status, config, created_at, updated_at
@@ -108,7 +108,7 @@ func (s *SQLStore) GetNetworkDevice(tenantID, id string) (*NetworkDevice, bool) 
 }
 
 // ListNetworkDevices 返回指定租户的全部网络设备（按创建时间降序）。
-func (s *SQLStore) ListNetworkDevices(tenantID string) []*NetworkDevice {
+func (s *SQLStore) ListNetworkDevices(ctx context.Context, tenantID string) []*NetworkDevice {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, tenant_id, name, type, vendor, model, ip, mask, mac, location,
 		         snmp_community, status, config, created_at, updated_at
@@ -132,11 +132,11 @@ func (s *SQLStore) ListNetworkDevices(tenantID string) []*NetworkDevice {
 
 // UpdateNetworkDevice 更新网络设备（按 d.ID 定位，校验 tenantID 归属）。
 // 不存在或越权返回 (nil, false)。CreatedAt 保留原值，UpdatedAt 置 now。
-func (s *SQLStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
+func (s *SQLStore) UpdateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
 	if d == nil || d.ID == "" {
 		return nil, false
 	}
-	existing, ok := s.GetNetworkDevice(tenantID, d.ID)
+	existing, ok := s.GetNetworkDevice(ctx, tenantID, d.ID)
 	if !ok {
 		return nil, false
 	}
@@ -157,7 +157,7 @@ func (s *SQLStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*Netw
 }
 
 // DeleteNetworkDevice 删除网络设备，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteNetworkDevice(tenantID, id string) bool {
+func (s *SQLStore) DeleteNetworkDevice(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM network_devices WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -188,7 +188,7 @@ func scanNetworkMetrics(row rowScanner) *NetworkMetrics {
 
 // StoreNetworkMetrics 存储网络设备监控指标（追加写，按 deviceID 关联）。
 // Timestamp 零值填 now。TenantID 一并写入便于按租户统计。
-func (s *SQLStore) StoreNetworkMetrics(deviceID string, m *NetworkMetrics) {
+func (s *SQLStore) StoreNetworkMetrics(ctx context.Context, deviceID string, m *NetworkMetrics) {
 	if deviceID == "" || m == nil {
 		return
 	}
@@ -207,7 +207,7 @@ func (s *SQLStore) StoreNetworkMetrics(deviceID string, m *NetworkMetrics) {
 
 // GetNetworkMetrics 返回网络设备最近一次监控指标（按 timestamp DESC LIMIT 1）。
 // 不存在返回 nil。
-func (s *SQLStore) GetNetworkMetrics(deviceID string) *NetworkMetrics {
+func (s *SQLStore) GetNetworkMetrics(ctx context.Context, deviceID string) *NetworkMetrics {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT device_id, tenant_id, timestamp, cpu_usage, memory_usage, temperature, uptime
 		   FROM network_metrics WHERE device_id=? ORDER BY timestamp DESC LIMIT 1`, deviceID)
@@ -221,8 +221,8 @@ func (s *SQLStore) GetNetworkMetrics(deviceID string) *NetworkMetrics {
 // UpdateNetworkConfig 下发网络配置（仅更新 config + updated_at）。
 // 先 SELECT 校验存在 + 租户归属，再 UPDATE，返回更新后的设备。
 // 不存在或越权返回 (nil, false)。
-func (s *SQLStore) UpdateNetworkConfig(tenantID, id, config string) (*NetworkDevice, bool) {
-	existing, ok := s.GetNetworkDevice(tenantID, id)
+func (s *SQLStore) UpdateNetworkConfig(ctx context.Context, tenantID, id, config string) (*NetworkDevice, bool) {
+	existing, ok := s.GetNetworkDevice(ctx, tenantID, id)
 	if !ok {
 		return nil, false
 	}
@@ -239,7 +239,7 @@ func (s *SQLStore) UpdateNetworkConfig(tenantID, id, config string) (*NetworkDev
 }
 
 // QueryNetworkMetrics 查询指定租户最近时间窗口内的聚合指标均值。
-func (s *SQLStore) QueryNetworkMetrics(tenantID string, since time.Time) map[string]float64 {
+func (s *SQLStore) QueryNetworkMetrics(ctx context.Context, tenantID string, since time.Time) map[string]float64 {
 	if s.db == nil {
 		return map[string]float64{"cpu_usage": 0, "memory_usage": 0, "temperature": 0}
 	}

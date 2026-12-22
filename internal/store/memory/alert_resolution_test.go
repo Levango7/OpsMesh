@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -38,19 +39,19 @@ func testResolution(sequence int64) *proto.AlertResolution {
 func TestRecordResolutionPersistsCompletePayloadAndClones(t *testing.T) {
 	s := NewMemoryStore()
 	r := testResolution(1)
-	receipt, err := s.RecordResolution(r)
+	receipt, err := s.RecordResolution(context.Background(), r)
 	if err != nil || !receipt.Accepted || receipt.Stale || receipt.Duplicate {
 		t.Fatalf("record receipt=%+v err=%v", receipt, err)
 	}
 	receipt.Resolution.EvidenceRefs[0].Resource = "mutated"
 	receipt.Resolution.Verification.Checks[0].Observed = "mutated"
 	r.Summary = "caller mutation"
-	got := s.Resolution("a1", "c1", "t1")
+	got := s.Resolution(context.Background(), "a1", "c1", "t1")
 	if got == nil || got.EvidenceRefs[0].Resource != "metric://change/c1/lag" ||
 		got.Verification.Checks[0].Observed != "0" || got.Summary != "verified" || !got.LearningEligible {
 		t.Fatalf("storage alias or payload loss: %+v", got)
 	}
-	if other := s.Resolution("a1", "c1", "t2"); other != nil {
+	if other := s.Resolution(context.Background(), "a1", "c1", "t2"); other != nil {
 		t.Fatalf("cross-tenant read: %+v", other)
 	}
 }
@@ -58,11 +59,11 @@ func TestRecordResolutionPersistsCompletePayloadAndClones(t *testing.T) {
 func TestRecordResolutionIdempotencyAndConflicts(t *testing.T) {
 	s := NewMemoryStore()
 	r := testResolution(1)
-	first, err := s.RecordResolution(r)
+	first, err := s.RecordResolution(context.Background(), r)
 	if err != nil {
 		t.Fatal(err)
 	}
-	replay, err := s.RecordResolution(proto.CloneAlertResolution(r))
+	replay, err := s.RecordResolution(context.Background(), proto.CloneAlertResolution(r))
 	if err != nil || !replay.Duplicate || replay.Accepted != first.Accepted || replay.Stale != first.Stale {
 		t.Fatalf("unstable replay: first=%+v replay=%+v err=%v", first, replay, err)
 	}
@@ -71,7 +72,7 @@ func TestRecordResolutionIdempotencyAndConflicts(t *testing.T) {
 	if err := sameID.RefreshContentDigest(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordResolution(sameID); !errors.Is(err, proto.ErrResolutionConflict) {
+	if _, err := s.RecordResolution(context.Background(), sameID); !errors.Is(err, proto.ErrResolutionConflict) {
 		t.Fatalf("same resolution_id with new digest must conflict: %v", err)
 	}
 	sameKey := proto.CloneAlertResolution(r)
@@ -80,7 +81,7 @@ func TestRecordResolutionIdempotencyAndConflicts(t *testing.T) {
 	if err := sameKey.RefreshContentDigest(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordResolution(sameKey); !errors.Is(err, proto.ErrResolutionConflict) {
+	if _, err := s.RecordResolution(context.Background(), sameKey); !errors.Is(err, proto.ErrResolutionConflict) {
 		t.Fatalf("same idempotency_key with another ID must conflict: %v", err)
 	}
 }
@@ -88,18 +89,18 @@ func TestRecordResolutionIdempotencyAndConflicts(t *testing.T) {
 func TestRecordResolutionStaleDoesNotOverwriteAndReplayStaysStale(t *testing.T) {
 	s := NewMemoryStore()
 	newer := testResolution(2)
-	if _, err := s.RecordResolution(newer); err != nil {
+	if _, err := s.RecordResolution(context.Background(), newer); err != nil {
 		t.Fatal(err)
 	}
 	older := testResolution(1)
-	receipt, err := s.RecordResolution(older)
+	receipt, err := s.RecordResolution(context.Background(), older)
 	if err != nil || receipt.Accepted || !receipt.Stale || receipt.Current.Sequence != 2 {
 		t.Fatalf("stale receipt=%+v err=%v", receipt, err)
 	}
-	if got := s.Resolution("a1", "c1", "t1"); got.Sequence != 2 {
+	if got := s.Resolution(context.Background(), "a1", "c1", "t1"); got.Sequence != 2 {
 		t.Fatalf("stale overwrote current: %+v", got)
 	}
-	replay, err := s.RecordResolution(proto.CloneAlertResolution(older))
+	replay, err := s.RecordResolution(context.Background(), proto.CloneAlertResolution(older))
 	if err != nil || !replay.Duplicate || replay.Accepted || !replay.Stale || replay.Current.Sequence != 2 {
 		t.Fatalf("stale replay changed its original verdict: %+v err=%v", replay, err)
 	}
@@ -108,7 +109,7 @@ func TestRecordResolutionStaleDoesNotOverwriteAndReplayStaysStale(t *testing.T) 
 func TestRecordResolutionRejectsCompetingSequenceAndBadDigest(t *testing.T) {
 	s := NewMemoryStore()
 	first := testResolution(1)
-	if _, err := s.RecordResolution(first); err != nil {
+	if _, err := s.RecordResolution(context.Background(), first); err != nil {
 		t.Fatal(err)
 	}
 	competing := proto.CloneAlertResolution(first)
@@ -117,12 +118,12 @@ func TestRecordResolutionRejectsCompetingSequenceAndBadDigest(t *testing.T) {
 	if err := competing.RefreshContentDigest(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RecordResolution(competing); !errors.Is(err, proto.ErrResolutionConflict) {
+	if _, err := s.RecordResolution(context.Background(), competing); !errors.Is(err, proto.ErrResolutionConflict) {
 		t.Fatalf("same change+sequence must conflict: %v", err)
 	}
 	badDigest := testResolution(3)
 	badDigest.Summary = "not rehashed"
-	if _, err := s.RecordResolution(badDigest); err == nil {
+	if _, err := s.RecordResolution(context.Background(), badDigest); err == nil {
 		t.Fatal("digest mismatch must fail before storage")
 	}
 }
@@ -136,18 +137,18 @@ func TestLatestResolutionAcrossChangesAndTenants(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, r := range []*proto.AlertResolution{first, second} {
-		if _, err := s.RecordResolution(r); err != nil {
+		if _, err := s.RecordResolution(context.Background(), r); err != nil {
 			t.Fatal(err)
 		}
 	}
-	got, err := s.LatestResolution("a1", "t1")
+	got, err := s.LatestResolution(context.Background(), "a1", "t1")
 	if err != nil || got == nil || got.Sequence != 4 || got.ChangeID != "c2" {
 		t.Fatalf("latest=%+v err=%v", got, err)
 	}
-	if other, err := s.LatestResolution("a1", "t2"); err != nil || other != nil {
+	if other, err := s.LatestResolution(context.Background(), "a1", "t2"); err != nil || other != nil {
 		t.Fatalf("cross-tenant latest=%+v err=%v", other, err)
 	}
-	if missing, err := s.LatestResolution("missing", "t1"); err != nil || missing != nil {
+	if missing, err := s.LatestResolution(context.Background(), "missing", "t1"); err != nil || missing != nil {
 		t.Fatalf("missing latest=%+v err=%v", missing, err)
 	}
 }
@@ -163,7 +164,7 @@ func TestRecordResolutionConcurrentRetryHasSingleOriginal(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			receipt, err := s.RecordResolution(proto.CloneAlertResolution(r))
+			receipt, err := s.RecordResolution(context.Background(), proto.CloneAlertResolution(r))
 			if err != nil {
 				errs <- err
 				return

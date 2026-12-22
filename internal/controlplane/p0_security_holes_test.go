@@ -12,6 +12,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -38,7 +39,7 @@ const (
 func TestP0MiddlewareTemplateCrossTenant(t *testing.T) {
 	s := newMWTestServer()
 	const victimID = "victim-mw"
-	if err := s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{
+	if err := s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{
 		ID: victimID, TenantID: p0TenantB, Name: "victim", Type: "database", Version: "8.0",
 		Config: `{"id":"victim-mw","name":"victim","scripts":{"docker":{"deploy":"echo safe"}}}`,
 	}); err != nil {
@@ -47,7 +48,7 @@ func TestP0MiddlewareTemplateCrossTenant(t *testing.T) {
 	// 断言行未被改写（内容 + 归属）。
 	assertVictimMiddlewareIntact := func(t *testing.T) {
 		t.Helper()
-		got := s.store.GetMiddlewareTemplate(victimID)
+		got := s.store.GetMiddlewareTemplate(context.Background(), victimID)
 		if got == nil {
 			t.Fatalf("%s 被删除了（跨租户删除应被拒绝）", victimID)
 		}
@@ -135,7 +136,7 @@ func TestP0MiddlewareTemplateSameTenantStillWorks(t *testing.T) {
 // 那是 default 租户预置模板合法共享的机制，不能被 CRUD 的收紧一并关掉。
 func TestP0SharedMiddlewarePresetStillResolvable(t *testing.T) {
 	s := newMWTestServer()
-	if err := s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{
+	if err := s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{
 		ID: "mysql", TenantID: "default", Name: "MySQL", Type: "database", Version: "8.0",
 		Config: `{"id":"mysql","name":"MySQL","scripts":{"docker":{"deploy":"docker run mysql"}}}`,
 	}); err != nil {
@@ -162,7 +163,7 @@ func TestP0SharedMiddlewarePresetStillResolvable(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("跨租户改写共享预置模板 status=%d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetMiddlewareTemplate("mysql"); got == nil || strings.Contains(got.Config, "evil") {
+	if got := s.store.GetMiddlewareTemplate(context.Background(), "mysql"); got == nil || strings.Contains(got.Config, "evil") {
 		t.Fatalf("共享预置模板被改写：%+v", got)
 	}
 }
@@ -175,7 +176,7 @@ func TestP0SharedMiddlewarePresetStillResolvable(t *testing.T) {
 func TestP0OSTemplateCrossTenant(t *testing.T) {
 	s := newOSTestServer()
 	const victimID = "victim-os"
-	if err := s.store.SaveOSTemplate(&store.OSTemplate{
+	if err := s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{
 		ID: victimID, TenantID: p0TenantB, Name: "victim", OS: "all",
 		Config: `{"id":"victim-os","name":"victim","commands":"echo safe"}`,
 	}); err != nil {
@@ -183,7 +184,7 @@ func TestP0OSTemplateCrossTenant(t *testing.T) {
 	}
 	assertVictimOSIntact := func(t *testing.T) {
 		t.Helper()
-		got := s.store.GetOSTemplate(victimID)
+		got := s.store.GetOSTemplate(context.Background(), victimID)
 		if got == nil {
 			t.Fatalf("%s 被删除了（跨租户删除应被拒绝）", victimID)
 		}
@@ -233,7 +234,7 @@ func TestP0OSTemplateCrossTenant(t *testing.T) {
 // TestP0SharedOSTemplateStillResolvable 守护 OS 预置模板的共享解析能力（执行链路依赖）。
 func TestP0SharedOSTemplateStillResolvable(t *testing.T) {
 	s := newOSTestServer()
-	if err := s.store.SaveOSTemplate(&store.OSTemplate{
+	if err := s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{
 		ID: "kernel-tune", TenantID: "default", Name: "Kernel Tune", OS: "all",
 		Config: `{"id":"kernel-tune","name":"Kernel Tune","commands":"sysctl -w vm.swappiness=1"}`,
 	}); err != nil {
@@ -260,7 +261,7 @@ func TestP0SharedOSTemplateStillResolvable(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("跨租户改写共享预置模板 status=%d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetOSTemplate("kernel-tune"); got == nil || strings.Contains(got.Config, "evil") {
+	if got := s.store.GetOSTemplate(context.Background(), "kernel-tune"); got == nil || strings.Contains(got.Config, "evil") {
 		t.Fatalf("共享预置模板被改写：%+v", got)
 	}
 }

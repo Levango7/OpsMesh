@@ -32,7 +32,7 @@ func newMultiSchemaWithFailFactory() *MultiSchemaStore {
 // TestMultiSchema_GetUser_FailFactory 验证 GetUser 在工厂失败时返回 nil。
 func TestMultiSchema_GetUser_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if u := m.GetUser("u1"); u != nil {
+	if u := m.GetUser(context.Background(), "u1"); u != nil {
 		t.Fatal("GetUser 工厂失败应返回 nil")
 	}
 }
@@ -40,7 +40,7 @@ func TestMultiSchema_GetUser_FailFactory(t *testing.T) {
 // TestMultiSchema_GetUserByUsername_FailFactory 验证 GetUserByUsername 在工厂失败时返回 nil。
 func TestMultiSchema_GetUserByUsername_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if u := m.GetUserByUsername("admin"); u != nil {
+	if u := m.GetUserByUsername(context.Background(), "admin"); u != nil {
 		t.Fatal("GetUserByUsername 工厂失败应返回 nil")
 	}
 }
@@ -48,7 +48,7 @@ func TestMultiSchema_GetUserByUsername_FailFactory(t *testing.T) {
 // TestMultiSchema_ListUsers_FailFactory 验证 ListUsers 在工厂失败时返回 nil。
 func TestMultiSchema_ListUsers_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if u := m.ListUsers(); u != nil {
+	if u := m.ListUsers(context.Background()); u != nil {
 		t.Fatal("ListUsers 工厂失败应返回 nil")
 	}
 }
@@ -56,7 +56,7 @@ func TestMultiSchema_ListUsers_FailFactory(t *testing.T) {
 // TestMultiSchema_CreateUser_FailFactory 验证 CreateUser 在工厂失败时返回 nil。
 func TestMultiSchema_CreateUser_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if u := m.CreateUser(&User{ID: "u1"}); u != nil {
+	if u := m.CreateUser(context.Background(), &User{ID: "u1"}); u != nil {
 		t.Fatal("CreateUser 工厂失败应返回 nil")
 	}
 }
@@ -64,7 +64,7 @@ func TestMultiSchema_CreateUser_FailFactory(t *testing.T) {
 // TestMultiSchema_UpdateUser_FailFactory 验证 UpdateUser 在工厂失败时返回 false。
 func TestMultiSchema_UpdateUser_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.UpdateUser(&User{ID: "u1"}) {
+	if m.UpdateUser(context.Background(), &User{ID: "u1"}) {
 		t.Fatal("UpdateUser 工厂失败应返回 false")
 	}
 }
@@ -72,7 +72,7 @@ func TestMultiSchema_UpdateUser_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteUser_FailFactory 验证 DeleteUser 在工厂失败时返回 false。
 func TestMultiSchema_DeleteUser_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteUser("u1") {
+	if m.DeleteUser(context.Background(), "u1") {
 		t.Fatal("DeleteUser 工厂失败应返回 false")
 	}
 }
@@ -80,7 +80,7 @@ func TestMultiSchema_DeleteUser_FailFactory(t *testing.T) {
 // TestMultiSchema_ChangePassword_FailFactory 验证 ChangePassword 在工厂失败时返回 false。
 func TestMultiSchema_ChangePassword_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.ChangePassword("u1", "newhash") {
+	if m.ChangePassword(context.Background(), "u1", "newhash") {
 		t.Fatal("ChangePassword 工厂失败应返回 false")
 	}
 }
@@ -168,7 +168,7 @@ func TestMultiSchema_DeleteK8sCluster_FailFactory(t *testing.T) {
 // TestMultiSchema_SaveOSTemplate_FailFactory 验证 SaveOSTemplate 在工厂失败时返回错误。
 func TestMultiSchema_SaveOSTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if err := m.SaveOSTemplate(&OSTemplate{ID: "os1"}); err == nil {
+	if err := m.SaveOSTemplate(context.Background(), &OSTemplate{ID: "os1"}); err == nil {
 		t.Fatal("SaveOSTemplate 工厂失败应返回错误")
 	}
 }
@@ -176,7 +176,7 @@ func TestMultiSchema_SaveOSTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_ListOSTemplates_FailFactory 验证 ListOSTemplates 在工厂失败时返回 nil。
 func TestMultiSchema_ListOSTemplates_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListOSTemplates("t1"); r != nil {
+	if r := m.ListOSTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListOSTemplates 工厂失败应返回 nil")
 	}
 }
@@ -184,7 +184,7 @@ func TestMultiSchema_ListOSTemplates_FailFactory(t *testing.T) {
 // TestMultiSchema_GetOSTemplate_FailFactory 验证 GetOSTemplate 在工厂失败时返回 nil。
 func TestMultiSchema_GetOSTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetOSTemplate("os1"); r != nil {
+	if r := m.GetOSTemplate(context.Background(), "os1"); r != nil {
 		t.Fatal("GetOSTemplate 工厂失败应返回 nil")
 	}
 }
@@ -192,7 +192,7 @@ func TestMultiSchema_GetOSTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteOSTemplate_FailFactory 验证 DeleteOSTemplate 在工厂失败时返回 false。
 func TestMultiSchema_DeleteOSTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteOSTemplate("os1") {
+	if m.DeleteOSTemplate(context.Background(), "os1") {
 		t.Fatal("DeleteOSTemplate 工厂失败应返回 false")
 	}
 }
@@ -200,7 +200,7 @@ func TestMultiSchema_DeleteOSTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_SaveMiddlewareTemplate_FailFactory 验证 SaveMiddlewareTemplate 在工厂失败时返回错误。
 func TestMultiSchema_SaveMiddlewareTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if err := m.SaveMiddlewareTemplate(&MiddlewareTemplate{ID: "mw1"}); err == nil {
+	if err := m.SaveMiddlewareTemplate(context.Background(), &MiddlewareTemplate{ID: "mw1"}); err == nil {
 		t.Fatal("SaveMiddlewareTemplate 工厂失败应返回错误")
 	}
 }
@@ -208,7 +208,7 @@ func TestMultiSchema_SaveMiddlewareTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_ListMiddlewareTemplates_FailFactory 验证 ListMiddlewareTemplates 在工厂失败时返回 nil。
 func TestMultiSchema_ListMiddlewareTemplates_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListMiddlewareTemplates("t1"); r != nil {
+	if r := m.ListMiddlewareTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListMiddlewareTemplates 工厂失败应返回 nil")
 	}
 }
@@ -216,7 +216,7 @@ func TestMultiSchema_ListMiddlewareTemplates_FailFactory(t *testing.T) {
 // TestMultiSchema_GetMiddlewareTemplate_FailFactory 验证 GetMiddlewareTemplate 在工厂失败时返回 nil。
 func TestMultiSchema_GetMiddlewareTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetMiddlewareTemplate("mw1"); r != nil {
+	if r := m.GetMiddlewareTemplate(context.Background(), "mw1"); r != nil {
 		t.Fatal("GetMiddlewareTemplate 工厂失败应返回 nil")
 	}
 }
@@ -224,7 +224,7 @@ func TestMultiSchema_GetMiddlewareTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteMiddlewareTemplate_FailFactory 验证 DeleteMiddlewareTemplate 在工厂失败时返回 false。
 func TestMultiSchema_DeleteMiddlewareTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteMiddlewareTemplate("mw1") {
+	if m.DeleteMiddlewareTemplate(context.Background(), "mw1") {
 		t.Fatal("DeleteMiddlewareTemplate 工厂失败应返回 false")
 	}
 }
@@ -386,7 +386,7 @@ func TestMultiSchema_ListNotifyTemplates_FailFactory(t *testing.T) {
 func TestMultiSchema_CreateTask_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
 	tIn := &proto.Task{TaskID: "t1", AgentID: "a1", TenantID: "t1"}
-	tOut, err := m.CreateTask(tIn)
+	tOut, err := m.CreateTask(context.Background(), tIn)
 	if err == nil {
 		t.Fatal("CreateTask 工厂失败应返回错误（缺口 3：不得返回入参装作成功）")
 	}

@@ -24,7 +24,7 @@ import (
 // ============================================================================
 
 // GetUser 按 ID 返回单用户（深拷贝，避免外部修改破坏内部状态）。
-func (m *MemoryStore) GetUser(id string) *User {
+func (m *MemoryStore) GetUser(ctx context.Context, id string) *User {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	u, ok := m.users[id]
@@ -39,7 +39,7 @@ func (m *MemoryStore) GetUser(id string) *User {
 }
 
 // GetUserByUsername 按用户名返回单用户（登录用；O(1) 直查 usersByName 索引）。
-func (m *MemoryStore) GetUserByUsername(username string) *User {
+func (m *MemoryStore) GetUserByUsername(ctx context.Context, username string) *User {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	u, ok := m.usersByName[username]
@@ -54,7 +54,7 @@ func (m *MemoryStore) GetUserByUsername(username string) *User {
 }
 
 // ListUsers 返回全部用户（按创建时间升序；深拷贝）。
-func (m *MemoryStore) ListUsers() []*User {
+func (m *MemoryStore) ListUsers(ctx context.Context) []*User {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*User, 0, len(m.users))
@@ -79,7 +79,7 @@ func (m *MemoryStore) ListUsers() []*User {
 // CreateUser 创建用户。调用方须先 bcrypt 哈希密码填入 u.PasswordHash。
 // 用户名重复时返回 nil（调用方据此判断冲突）。
 // u.ID 为空时由 store 分配随机 ID；CreatedAt 为空时填当前时间。
-func (m *MemoryStore) CreateUser(u *User) *User {
+func (m *MemoryStore) CreateUser(ctx context.Context, u *User) *User {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if u == nil || u.Username == "" {
@@ -112,7 +112,7 @@ func (m *MemoryStore) CreateUser(u *User) *User {
 // UpdateUser 更新用户 email/roles/status（按 u.ID 定位）。不存在返回 false。
 // Username 与 PasswordHash 不可经此方法修改（避免误覆盖登录凭据）。
 // MustChangePassword 字段同步更新（安全债：管理员可经此标记重置用户改密义务）。
-func (m *MemoryStore) UpdateUser(u *User) bool {
+func (m *MemoryStore) UpdateUser(ctx context.Context, u *User) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if u == nil {
@@ -143,7 +143,7 @@ func (m *MemoryStore) UpdateUser(u *User) bool {
 // ChangePassword 改密（安全债）：写入新 bcrypt 哈希并清除 MustChangePassword 标记。
 // 与 UpdateUser 分离，避免误覆盖 PasswordHash；调用方须先 bcrypt 哈希新密码。
 // 用户不存在返回 false。
-func (m *MemoryStore) ChangePassword(userID, newPasswordHash string) bool {
+func (m *MemoryStore) ChangePassword(ctx context.Context, userID, newPasswordHash string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	existing, ok := m.users[userID]
@@ -157,7 +157,7 @@ func (m *MemoryStore) ChangePassword(userID, newPasswordHash string) bool {
 
 // DeleteUser 按 ID 删除用户。不存在返回 false。
 // 同时清理 usersByName 索引，避免删除后同名用户无法重新创建。
-func (m *MemoryStore) DeleteUser(id string) bool {
+func (m *MemoryStore) DeleteUser(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[id]

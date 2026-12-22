@@ -29,7 +29,7 @@ func TestRegister_WithoutTenantVisibleInDefault_NonDemo(t *testing.T) {
 		t.Fatalf("注册未返回 agentID: %+v", resp)
 	}
 
-	got := st.Agent(resp.AgentID)
+	got := st.Agent(context.Background(), resp.AgentID)
 	if got == nil {
 		t.Fatal("注册后 agent 未落库")
 	}
@@ -42,7 +42,7 @@ func TestRegister_WithoutTenantVisibleInDefault_NonDemo(t *testing.T) {
 
 	// 以控制面看板的眼睛复核：default 租户视图必须看得到它
 	visible := false
-	for _, a := range st.Agents("default") {
+	for _, a := range st.Agents(context.Background(), "default") {
 		if a.AgentID == resp.AgentID {
 			visible = true
 			break
@@ -60,7 +60,7 @@ func TestRegister_TenantFromGatewayStillWins(t *testing.T) {
 	if err != nil {
 		t.Fatalf("注册应成功: %v", err)
 	}
-	got := st.Agent(resp.AgentID)
+	got := st.Agent(context.Background(), resp.AgentID)
 	if got == nil {
 		t.Fatal("注册后 agent 未落库")
 	}

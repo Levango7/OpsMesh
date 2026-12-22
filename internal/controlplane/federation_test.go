@@ -48,7 +48,7 @@ func newPeerTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	st := store.NewMemoryStore()
 	// 预注册一台 agent，使 peer 有设备可查、有 agent 可下发。
-	st.Register(&proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent-1"})
+	st.Register(context.Background(), &proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent-1"})
 	srv := &Server{
 		store:       st,
 		cfg:         &config.Config{TaskMaxRetries: 3, TrustGatewayHeaders: true, Demo: true, FederationSecret: federationLegacyTestSecret},
@@ -128,7 +128,7 @@ func TestFederationManager_FederatedDevices(t *testing.T) {
 
 	localStore := store.NewMemoryStore()
 	// 本地也注册一台 agent，使 local 部分非空。
-	localStore.Register(&proto.AgentInfo{Segment: "local-seg", TenantID: "t1", Hostname: "local-agent"})
+	localStore.Register(context.Background(), &proto.AgentInfo{Segment: "local-seg", TenantID: "t1", Hostname: "local-agent"})
 
 	fed := NewFederationManager([]string{peer1.URL, peer2URL}, localStore, federationLegacyTestSecret, nil)
 	// 认证防御：传 t1 租户，peer 侧 demo 模式但 agent 属于 t1，需带 X-Tenant-ID 才能查到。
@@ -305,7 +305,7 @@ func TestHandleFederationDevices(t *testing.T) {
 	defer peer.Close()
 
 	localSt := store.NewMemoryStore()
-	localSt.Register(&proto.AgentInfo{Segment: "local-seg", TenantID: "t1", Hostname: "local-agent"})
+	localSt.Register(context.Background(), &proto.AgentInfo{Segment: "local-seg", TenantID: "t1", Hostname: "local-agent"})
 	s := &Server{
 		store: localSt,
 		cfg:   &config.Config{FederationPeers: []string{peer.URL}, TrustGatewayHeaders: true, Demo: true},
@@ -430,8 +430,8 @@ func TestVerifyFederationRequest_BodyTampering(t *testing.T) {
 func TestFederationInbound_TenantContext(t *testing.T) {
 	const secret = "fed-tenant-context-secret"
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{Segment: "seg-t1", TenantID: "t1", Hostname: "t1-host"})
-	st.Register(&proto.AgentInfo{Segment: "seg-t2", TenantID: "t2", Hostname: "t2-host"})
+	st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-t1", TenantID: "t1", Hostname: "t1-host"})
+	st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-t2", TenantID: "t2", Hostname: "t2-host"})
 	s := &Server{
 		store:       st,
 		cfg:         &config.Config{FederationSecret: secret},

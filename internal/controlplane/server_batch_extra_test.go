@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,7 +36,7 @@ func newBatchTestServer() *Server {
 
 func TestBatchExec_HappyWithAgent(t *testing.T) {
 	s := newBatchTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"deviceIDs":["` + a.AgentID + `"],"command":"echo hi","taskType":"shell"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/batch-exec", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -128,7 +129,7 @@ func TestBatchExec_MethodNotAllowed(t *testing.T) {
 
 func TestBatchStatus_Happy(t *testing.T) {
 	s := newBatchTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"deviceIDs":["` + a.AgentID + `"],"command":"echo hi"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/batch-exec", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -163,7 +164,7 @@ func TestBatchStatus_NotFound(t *testing.T) {
 
 func TestBatchStatus_TenantMismatch(t *testing.T) {
 	s := newBatchTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"deviceIDs":["` + a.AgentID + `"],"command":"echo hi"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/batch-exec", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -195,7 +196,7 @@ func TestBatchStatus_MethodNotAllowed(t *testing.T) {
 
 func TestBatchRouting_Happy(t *testing.T) {
 	s := newBatchTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"deviceIDs":["` + a.AgentID + `"],"command":"echo hi"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/batch-exec", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -231,7 +232,7 @@ func TestBatchRouting_EmptyID(t *testing.T) {
 
 func TestCanaryCreate_Percentage(t *testing.T) {
 	s := newBatchTestServer()
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"deviceIDs":["d1","d2","d3","d4"],"command":"echo hi","strategy":"percentage","percentage":50}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/canary", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")

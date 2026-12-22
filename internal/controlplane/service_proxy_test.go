@@ -14,6 +14,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -454,7 +455,7 @@ func TestDeviceProxyForwardWithTenantHeader(t *testing.T) {
 	if gotTenant != "default" {
 		t.Errorf("后端 X-Tenant-ID = %q, want default（loginAsAdmin JWT 租户应被注入转发）", gotTenant)
 	}
-	if want := s.store.GetUserByUsername("admin").ID; gotUser != want {
+	if want := s.store.GetUserByUsername(context.Background(), "admin").ID; gotUser != want {
 		t.Errorf("后端 X-User-Id = %q, want %q（loginAsAdmin JWT 用户应被注入转发）", gotUser, want)
 	}
 	if gotCookie != "" {
@@ -748,7 +749,7 @@ func TestProxyIdentityHeadersForAllDomains(t *testing.T) {
 
 	s := newServiceProxyTestServer()
 	auth := loginAsAdmin(t, s)
-	adminID := s.store.GetUserByUsername("admin").ID
+	adminID := s.store.GetUserByUsername(context.Background(), "admin").ID
 	if adminID == "" {
 		t.Fatal("内存库 admin 用户 ID 为空（测试前置不成立）")
 	}
@@ -821,7 +822,7 @@ func TestProxyIdentityUserForgeryRejected(t *testing.T) {
 func TestRequireTenantContextUserCrossCheck(t *testing.T) {
 	s := newServiceProxyTestServer()
 	auth := loginAsAdmin(t, s)
-	adminID := s.store.GetUserByUsername("admin").ID
+	adminID := s.store.GetUserByUsername(context.Background(), "admin").ID
 
 	cases := []struct {
 		name      string
@@ -901,7 +902,7 @@ func TestProxyIdentityHeadersCarryNonDefaultTenant(t *testing.T) {
 	t.Setenv("GPU_SVC_URL", backend.URL)
 
 	s := newServiceProxyTestServer()
-	u := s.store.CreateUser(&store.User{
+	u := s.store.CreateUser(context.Background(), &store.User{
 		ID: "u-acme-1", Username: "acme-user", TenantID: "t-acme",
 		Status: "active", RoleIDs: []string{"role-viewer"},
 	})

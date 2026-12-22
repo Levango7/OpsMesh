@@ -15,6 +15,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -106,7 +107,7 @@ func TestAuthProxyForwardsSessionCookie(t *testing.T) {
 	if gotTenant != "default" {
 		t.Errorf("后端 X-Tenant-ID = %q, want default（Cookie JWT 的租户应被注入转发）", gotTenant)
 	}
-	if want := s.store.GetUserByUsername("admin").ID; gotUser != want {
+	if want := s.store.GetUserByUsername(context.Background(), "admin").ID; gotUser != want {
 		t.Errorf("后端 X-User-Id = %q, want %q（Cookie JWT 的用户应被注入转发）", gotUser, want)
 	}
 }

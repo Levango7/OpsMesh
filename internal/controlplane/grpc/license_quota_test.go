@@ -13,6 +13,7 @@
 package grpc
 
 import (
+	"context"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -42,7 +43,7 @@ func quotaServer(t *testing.T, limit int, enforce bool) (*GrpcServerImpl, *store
 func TestRegister_DeviceQuotaExceeded_NewAgentRejected(t *testing.T) {
 	g, st := quotaServer(t, 1, true)
 	// 预置一台已纳管设备（占用满额）。
-	st.Register(&proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
 
 	_, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-new", TenantID: "t1", Segment: "seg"})
 	if err == nil {
@@ -58,7 +59,7 @@ func TestRegister_DeviceQuotaExceeded_NewAgentRejected(t *testing.T) {
 // 拦下即意味着"扩容到上限后所有 agent 重启即失联"。
 func TestRegister_DeviceQuotaExceeded_ReregisterAllowed(t *testing.T) {
 	g, st := quotaServer(t, 1, true)
-	st.Register(&proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
 
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("存量 agent 重注册不得被容量闸拒绝：%v", err)
@@ -68,7 +69,7 @@ func TestRegister_DeviceQuotaExceeded_ReregisterAllowed(t *testing.T) {
 // TestRegister_DeviceQuota_BelowLimitAllowed 确认闸门不误伤正常纳管。
 func TestRegister_DeviceQuota_BelowLimitAllowed(t *testing.T) {
 	g, st := quotaServer(t, 2, true)
-	st.Register(&proto.AgentInfo{AgentID: "a-1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-1", TenantID: "t1", Segment: "seg"})
 
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-2", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("未达上限时注册应放行：%v", err)
@@ -79,7 +80,7 @@ func TestRegister_DeviceQuota_BelowLimitAllowed(t *testing.T) {
 // --license-enforce-devices=false 时只观测不拦截。
 func TestRegister_DeviceQuota_NotEnforcedAllowsOverLimit(t *testing.T) {
 	g, st := quotaServer(t, 1, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
 
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-new", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("enforce=false 时超限注册应放行：%v", err)
@@ -89,7 +90,7 @@ func TestRegister_DeviceQuota_NotEnforcedAllowsOverLimit(t *testing.T) {
 // TestRegister_DeviceQuota_Unlimited 覆盖社区版/未写设备数的凭据。
 func TestRegister_DeviceQuota_Unlimited(t *testing.T) {
 	g, st := quotaServer(t, 0, true)
-	st.Register(&proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
 
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-new", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("不限容量时注册应放行：%v", err)
@@ -99,7 +100,7 @@ func TestRegister_DeviceQuota_Unlimited(t *testing.T) {
 // TestRegister_NoDeviceQuota_UnchangedBehavior 确认未接线容量闸时行为不变。
 func TestRegister_NoDeviceQuota_UnchangedBehavior(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-existing", TenantID: "t1", Segment: "seg"})
 
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a-new", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("未接线容量闸时注册应放行：%v", err)
@@ -129,7 +130,7 @@ func TestRegister_StampsEnvironment(t *testing.T) {
 	if _, err := g.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"}); err != nil {
 		t.Fatalf("注册应成功：%v", err)
 	}
-	devs := st.Snapshot("t1")["seg"]
+	devs := st.Snapshot(context.Background(), "t1")["seg"]
 	if len(devs) != 1 {
 		t.Fatalf("设备数 = %d, want 1", len(devs))
 	}
@@ -148,7 +149,7 @@ func TestRegister_IgnoresAgentReportedEnvironment(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("注册应成功：%v", err)
 	}
-	devs := st.Snapshot("t1")["seg"]
+	devs := st.Snapshot(context.Background(), "t1")["seg"]
 	if len(devs) != 1 || devs[0].Environment != "production" {
 		t.Fatalf("设备环境应被控制面覆盖为 production，got=%+v", devs)
 	}
@@ -159,7 +160,7 @@ func TestRegister_IgnoresAgentReportedEnvironment(t *testing.T) {
 func TestRegister_DeviceQuota_PerEnvironmentIsolation(t *testing.T) {
 	dr, drStore := envServer(t, "dr", 1)
 	// 灾备侧预置一台已纳管设备（占满额度）。
-	drStore.Register(&proto.AgentInfo{AgentID: "d-existing", TenantID: "t1", Segment: "seg", Environment: "dr"})
+	drStore.Register(context.Background(), &proto.AgentInfo{AgentID: "d-existing", TenantID: "t1", Segment: "seg", Environment: "dr"})
 
 	if _, err := dr.Register(tenantCtx("t1"), &proto.AgentInfo{AgentID: "d-new", TenantID: "t1", Segment: "seg"}); err == nil {
 		t.Fatal("灾备环境已满额时新注册必须被拒绝")

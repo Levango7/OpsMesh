@@ -254,7 +254,7 @@ func (s *Server) userFromToken(r *http.Request) (*store.User, error) {
 	if s.sessionStore != nil && s.sessionStore.IsBlacklisted(claims.JTI) {
 		return nil, errors.New("token has been revoked")
 	}
-	u := s.store.GetUser(claims.UserID)
+	u := s.store.GetUser(r.Context(), claims.UserID)
 	if u == nil && claims.Username != "" {
 		// TD-60 切流回落（2026-10-13 模拟用户团队演练批次 0 第 2 波实证出的**阻断级缺口**）：
 		// 名册用户在对侧（auth-svc）登录后，令牌 sub 是**对侧**的用户 id；而业务面
@@ -265,7 +265,7 @@ func (s *Server) userFromToken(r *http.Request) (*store.User, error) {
 		// 命中后用**本侧记录**（身份/权限/租户以本侧为准 ⇒ 权限面同时恢复，不依赖对侧 roles）。
 		// 安全性：签名已用共享密钥验过（上方 ParseHSJWT），username claim 不可伪造；命中后仍受
 		// 下方 status 校验与既有租户闸约束；sub 能在本侧解析时本分支不生效、行为完全不变。
-		if u2 := s.store.GetUserByUsername(claims.Username); u2 != nil {
+		if u2 := s.store.GetUserByUsername(r.Context(), claims.Username); u2 != nil {
 			// 日志不落令牌里的原值（沿用 F2 的 G706 处置口径"修法不落原值"），只记回落事件本身。
 			logx.Info(r.Context(), "controlplane: userFromToken 按用户名回落本侧身份（切流对侧签发令牌）", "localUser", u2.ID)
 			u = u2

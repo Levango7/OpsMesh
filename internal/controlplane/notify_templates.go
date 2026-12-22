@@ -155,7 +155,7 @@ func (s *Server) deleteNotifyTemplate(w http.ResponseWriter, r *http.Request, id
 //
 // 无指标数据（agent 未上报）时返回空切片（跳过该设备）。
 func (s *Server) evaluateAnomalyForDevice(deviceID string) []*alertengine.AlertEvent {
-	metrics := s.store.DeviceMetrics(deviceID)
+	metrics := s.store.DeviceMetrics(context.Background(), deviceID)
 	if metrics == nil {
 		return nil
 	}
@@ -211,7 +211,7 @@ func (s *Server) notifyAlertGroup(ctx context.Context, g *alertengine.AlertGroup
 	// 写入 store 使其在 /api/v1/alerts 列表可见，并经 notifyLoop 外发（deliverAlert）
 	for _, ev := range g.Events {
 		alert := alertEventToAlert(ev)
-		s.store.AddAlert(alert)
+		s.store.AddAlert(ctx, alert)
 		// 按规则选渠道（TD-92 第二批）：规则显式配了 NotifyChannels 时，把选择意图
 		// 按 AlertID 登记（deliverAlert 据此过滤 UI 渠道）。proto.Alert 没有 RuleID
 		// 字段，选择意图只能随告警 ID 走内存；空/未配 = 不过滤（送全部 enabled 渠道）。
@@ -241,7 +241,7 @@ func (s *Server) notifyAlertGroup(ctx context.Context, g *alertengine.AlertGroup
 			alertCtx := &aiops.AlertContext{
 				Alert: alert,
 			}
-			if dm := s.store.DeviceMetrics(ev.DeviceID); dm != nil {
+			if dm := s.store.DeviceMetrics(ctx, ev.DeviceID); dm != nil {
 				alertCtx.Metrics = &aiops.DeviceContext{
 					DeviceInfo: &proto.DeviceInfo{
 						DeviceID: dm.DeviceID,
@@ -369,7 +369,7 @@ func (s *Server) autoRemediateOnAlert(ctx context.Context, ruleID, deviceID stri
 
 	// 查找设备的 agentID 和 租户 ID（从所有 segment 中匹配 deviceID）。
 	var agentID, tenantID string
-	for _, devices := range s.store.Snapshot("") {
+	for _, devices := range s.store.Snapshot(ctx, "") {
 		for _, d := range devices {
 			if d.DeviceID == deviceID && d.AgentID != "" {
 				agentID = d.AgentID
@@ -407,7 +407,7 @@ func (s *Server) autoRemediateOnAlert(ctx context.Context, ruleID, deviceID stri
 		MaxRetries: 1,
 		CreatedAt:  time.Now(),
 	}
-	if _, err := s.store.CreateTask(task); err != nil {
+	if _, err := s.store.CreateTask(ctx, task); err != nil {
 		logx.Warn(ctx, "自动调优：下发任务失败", "deviceID", deviceID, "templateID", tplID, "error", err)
 		return
 	}

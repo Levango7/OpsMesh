@@ -200,7 +200,7 @@ func (s *Server) handleLakehouseMaintenance(w http.ResponseWriter, r *http.Reque
 			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "deviceID required"})
 			return
 		}
-		dev := s.store.Device(deviceID)
+		dev := s.store.Device(r.Context(), deviceID)
 		if dev != nil && dev.TenantID != "" && actx.TenantID != "" && dev.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
@@ -431,7 +431,7 @@ func (s *Server) handleLakehouseJobs(w http.ResponseWriter, r *http.Request) {
 			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "deviceID required"})
 			return
 		}
-		dev := s.store.Device(deviceID)
+		dev := s.store.Device(r.Context(), deviceID)
 		if dev != nil && dev.TenantID != "" && actx.TenantID != "" && dev.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return

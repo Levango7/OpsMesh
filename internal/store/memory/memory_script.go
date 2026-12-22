@@ -12,6 +12,7 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -26,7 +27,7 @@ import (
 //   - CreatedAt 为空时填当前时间；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - Language 为空时默认 "shell"。
-func (m *MemoryStore) CreateScript(tenantID string, s *Script) *Script {
+func (m *MemoryStore) CreateScript(ctx context.Context, tenantID string, s *Script) *Script {
 	if s == nil {
 		return nil
 	}
@@ -57,7 +58,7 @@ func (m *MemoryStore) CreateScript(tenantID string, s *Script) *Script {
 }
 
 // GetScript 按 (tenantID, id) 返回单个脚本（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (m *MemoryStore) GetScript(tenantID, id string) (*Script, bool) {
+func (m *MemoryStore) GetScript(ctx context.Context, tenantID, id string) (*Script, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	s, ok := m.scripts[id]
@@ -77,7 +78,7 @@ func (m *MemoryStore) GetScript(tenantID, id string) (*Script, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的脚本（深拷贝）。
-func (m *MemoryStore) UpdateScript(tenantID string, s *Script) (*Script, bool) {
+func (m *MemoryStore) UpdateScript(ctx context.Context, tenantID string, s *Script) (*Script, bool) {
 	if s == nil || s.ID == "" {
 		return nil, false
 	}
@@ -99,7 +100,7 @@ func (m *MemoryStore) UpdateScript(tenantID string, s *Script) (*Script, bool) {
 }
 
 // ListScripts 返回指定租户的全部脚本（按创建时间降序）。
-func (m *MemoryStore) ListScripts(tenantID string) []*Script {
+func (m *MemoryStore) ListScripts(ctx context.Context, tenantID string) []*Script {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Script, 0, len(m.scripts))
@@ -116,7 +117,7 @@ func (m *MemoryStore) ListScripts(tenantID string) []*Script {
 }
 
 // DeleteScript 删除脚本，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteScript(tenantID, id string) bool {
+func (m *MemoryStore) DeleteScript(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	existing, ok := m.scripts[id]
@@ -132,7 +133,7 @@ func (m *MemoryStore) DeleteScript(tenantID, id string) bool {
 
 // ListScriptExecutions 返回指定脚本的执行记录（按开始时间降序）。
 // 不存在或租户不匹配返回空 slice。
-func (m *MemoryStore) ListScriptExecutions(tenantID, scriptID string) []*ScriptExecution {
+func (m *MemoryStore) ListScriptExecutions(ctx context.Context, tenantID, scriptID string) []*ScriptExecution {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	// 校验脚本归属。
@@ -162,7 +163,7 @@ func (m *MemoryStore) ListScriptExecutions(tenantID, scriptID string) []*ScriptE
 // RecordScriptExecution 记录一条脚本执行记录（供 controlplane execute handler 调用）。
 // ID 为空时由 store 分配随机 ID；StartedAt 为零值时填当前时间。
 // 返回深拷贝的执行记录。
-func (m *MemoryStore) RecordScriptExecution(tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
+func (m *MemoryStore) RecordScriptExecution(ctx context.Context, tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
 	if tenantID == "" {
 		tenantID = "default"
 	}

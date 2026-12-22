@@ -182,7 +182,7 @@ func (s *Server) handleCanaryMetrics(w http.ResponseWriter, r *http.Request, id 
 	//（两者是同一份数据）⇒ 显式标 simulated:true + 说明字段，避免灰度决策
 	// 建立在"无差异的伪对比"上。真正的分组对比需按 canary 批次标签打点后再接。
 	since := time.Now().Add(-5 * time.Minute)
-	metrics := s.store.QueryNetworkMetrics(actx.TenantID, since)
+	metrics := s.store.QueryNetworkMetrics(r.Context(), actx.TenantID, since)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"canaryID":   id,
 		"baseline":   metrics,

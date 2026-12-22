@@ -63,8 +63,8 @@ func (s *Server) verifyAgentHMACRequest(w http.ResponseWriter, r *http.Request, 
 	if s.store == nil {
 		return unauthorized("agent store unavailable")
 	}
-	agent := s.store.Agent(agentID)
-	secret := s.store.AgentSecret(agentID)
+	agent := s.store.Agent(r.Context(), agentID)
+	secret := s.store.AgentSecret(r.Context(), agentID)
 	if agent == nil || secret == "" {
 		return unauthorized("unknown agent or missing secret")
 	}

@@ -39,7 +39,7 @@ import (
 func (s *Server) appMetricsCounts() metricscache.AppCounts {
 	return s.metricsCounts.Resolve(func() metricscache.AppCounts {
 		var c metricscache.AppCounts
-		for _, devs := range s.store.Snapshot("") {
+		for _, devs := range s.store.Snapshot(context.Background(), "") {
 			for _, d := range devs {
 				c.Devices++
 				// 只按显式状态计数：discovered（网段发现的候选）与 provisioning（推送中）
@@ -52,10 +52,10 @@ func (s *Server) appMetricsCounts() metricscache.AppCounts {
 				}
 			}
 		}
-		c.Tasks = len(s.store.AllTasks(""))
-		c.Alerts = len(s.store.Alerts(""))
+		c.Tasks = len(s.store.AllTasks(context.Background(), ""))
+		c.Alerts = len(s.store.Alerts(context.Background(), ""))
 		c.TicketsOpen = len(s.store.ListTickets(context.Background(), "", store.TicketFilter{Status: "open"}))
-		c.Agents = len(s.store.Agents(""))
+		c.Agents = len(s.store.Agents(context.Background(), ""))
 		return c
 	})
 }

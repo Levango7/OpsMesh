@@ -19,9 +19,9 @@ type Dispatcher interface {
 	// CreateTask 派发一个底层自动化任务（复用 M4 任务引擎）。
 	// 2026-10-12 缺口 3：返回 error——派发失败（租户库路由失败/INSERT 失败）必须
 	// 让部署执行方看到，而不是收下一个"其实没派"的 taskID。
-	CreateTask(t *proto.Task) (*proto.Task, error)
+	CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error)
 	// Device 查询目标设备（取 AgentID 以定位执行 agent）。
-	Device(id string) *proto.DeviceInfo
+	Device(ctx context.Context, id string) *proto.DeviceInfo
 	// TaskStates 批量查询底层任务状态（taskID -> status），供 reconcile 判定部署终态。
 	TaskStates(ids []string, tenantID string) map[string]string
 }
@@ -292,7 +292,7 @@ func (h *Handler) Execute(ctx context.Context, id int64, tenantID string) error 
 
 	taskIDs := make([]string, 0, len(targets))
 	for _, tid := range targets {
-		dev := h.disp.Device(tid)
+		dev := h.disp.Device(ctx, tid)
 		if dev == nil || dev.AgentID == "" {
 			continue // 目标无 agent（未纳管），跳过
 		}
@@ -305,7 +305,7 @@ func (h *Handler) Execute(ctx context.Context, id int64, tenantID string) error 
 			Path:     dt.Path,
 			Status:   "pending",
 		}
-		created, err := h.disp.CreateTask(t)
+		created, err := h.disp.CreateTask(ctx, t)
 		if err != nil {
 			return fmt.Errorf("deploy %d 派发任务到目标 %s 失败: %w", id, tid, err)
 		}
@@ -386,7 +386,7 @@ func (h *Handler) Promote(ctx context.Context, id int64, tenantID string) error 
 	}
 	taskIDs := SplitIDs(dt.TaskIDs) // 已有 canary 阶段任务
 	for _, tid := range remaining {
-		dev := h.disp.Device(tid)
+		dev := h.disp.Device(ctx, tid)
 		if dev == nil || dev.AgentID == "" {
 			continue
 		}
@@ -399,7 +399,7 @@ func (h *Handler) Promote(ctx context.Context, id int64, tenantID string) error 
 			Path:     dt.Path,
 			Status:   "pending",
 		}
-		created, err := h.disp.CreateTask(t)
+		created, err := h.disp.CreateTask(ctx, t)
 		if err != nil {
 			return fmt.Errorf("deploy %d promote 派发任务到目标 %s 失败: %w", id, tid, err)
 		}
@@ -601,7 +601,7 @@ func (h *Handler) AdvanceCanary(ctx context.Context, deployID int64, tenantID st
 	// 派发新增目标。
 	taskIDs := SplitIDs(dt.TaskIDs)
 	for _, tid := range added {
-		dev := h.disp.Device(tid)
+		dev := h.disp.Device(ctx, tid)
 		if dev == nil || dev.AgentID == "" {
 			continue
 		}
@@ -614,7 +614,7 @@ func (h *Handler) AdvanceCanary(ctx context.Context, deployID int64, tenantID st
 			Path:     dt.Path,
 			Status:   "pending",
 		}
-		created, err := h.disp.CreateTask(t)
+		created, err := h.disp.CreateTask(ctx, t)
 		if err != nil {
 			return fmt.Errorf("deploy %d advance 派发任务到目标 %s 失败: %w", deployID, tid, err)
 		}

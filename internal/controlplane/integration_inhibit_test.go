@@ -167,10 +167,10 @@ func TestInhibitIntegration_SuppressedAlertSkipsNotification(t *testing.T) {
 	}
 
 	// 模拟 evaluateAlertsOnce 中的抑制逻辑：被抑制的告警写入 store
-	s.store.AddAlert(alert)
+	s.store.AddAlert(context.Background(), alert)
 
 	// 验证告警已写入 store（被抑制的告警仍记录到 store）
-	alerts := s.store.Alerts("default")
+	alerts := s.store.Alerts(context.Background(), "default")
 	if len(alerts) == 0 {
 		t.Fatal("被抑制的告警应记录到 store")
 	}

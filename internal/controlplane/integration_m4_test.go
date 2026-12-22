@@ -105,7 +105,7 @@ func registerUser(t *testing.T, s *Server, username, password, email string) str
 // 返回 agentID。
 func registerAgent(t *testing.T, s *Server, tenantID, segment string) string {
 	t.Helper()
-	a := s.store.Register(&proto.AgentInfo{Segment: segment, TenantID: tenantID, Hostname: "host-" + tenantID})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: segment, TenantID: tenantID, Hostname: "host-" + tenantID})
 	if a == nil || a.AgentID == "" {
 		t.Fatalf("register agent failed for tenant=%s", tenantID)
 	}
@@ -326,11 +326,11 @@ func TestIntegrationM4_DeviceFullChain(t *testing.T) {
 	}
 
 	// 5. 模拟 agent 领取 + 上报结果。
-	claimed := s.store.ClaimTask(agentID)
+	claimed := s.store.ClaimTask(context.Background(), agentID)
 	if claimed == nil || claimed.TaskID != tk.TaskID {
 		t.Fatalf("ClaimTask 未领到刚下发的任务")
 	}
-	s.store.SubmitResult(&proto.TaskResult{
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID:   tk.TaskID,
 		AgentID:  agentID,
 		ExitCode: 0,
@@ -429,7 +429,7 @@ func TestIntegrationM4_AlertFullChain(t *testing.T) {
 
 	// 2. 模拟告警引擎产出告警（store 直接 AddAlert）。
 	alertID := "alert-integration-m4-1"
-	s.store.AddAlert(&proto.Alert{
+	s.store.AddAlert(context.Background(), &proto.Alert{
 		AlertID:   alertID,
 		TenantID:  tenant,
 		DeviceID:  "dev-alert-test",
@@ -466,7 +466,7 @@ func TestIntegrationM4_AlertFullChain(t *testing.T) {
 		t.Fatalf("ack alert = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	// 验证 store 中告警状态已翻为 acknowledged。
-	a := s.store.Alert(alertID)
+	a := s.store.Alert(context.Background(), alertID)
 	if a == nil || a.Status != proto.AlertStatusAcknowledged {
 		t.Fatalf("ack 后 alert.Status = %v, want acknowledged", a)
 	}
@@ -484,7 +484,7 @@ func TestIntegrationM4_AlertFullChain(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("silence alert = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	a = s.store.Alert(alertID)
+	a = s.store.Alert(context.Background(), alertID)
 	if a == nil || a.Status != proto.AlertStatusSilenced {
 		t.Fatalf("silence 后 alert.Status = %v, want silenced", a)
 	}
@@ -589,7 +589,7 @@ func TestIntegrationM4_TenantIsolation(t *testing.T) {
 
 	// 8. 租户 A 的告警，租户 B ack → 403。
 	alertID := "alert-iso-A"
-	s.store.AddAlert(&proto.Alert{
+	s.store.AddAlert(context.Background(), &proto.Alert{
 		AlertID:   alertID,
 		TenantID:  tenantA,
 		Severity:  "critical",

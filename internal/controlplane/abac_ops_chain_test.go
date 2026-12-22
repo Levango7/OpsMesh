@@ -58,18 +58,18 @@ func newABACChainServer(t *testing.T) (*Server, http.Handler) {
 		{"abac-viewer-a", "role-viewer", abacTenantA},
 		{"abac-admin-b", "role-admin", abacTenantB},
 	} {
-		if u := s.store.CreateUser(&store.User{
+		if u := s.store.CreateUser(context.Background(), &store.User{
 			ID: spec.id, Username: spec.id, PasswordHash: "unused-token-only",
 			Status: "active", RoleIDs: []string{spec.roleID}, TenantID: spec.tenant,
 		}); u == nil {
 			t.Fatalf("建测试用户 %s 失败", spec.id)
 		}
 	}
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "abac-dev-a", TenantID: abacTenantA, Hostname: "host-a",
 		OS: "linux", Arch: "amd64", State: "online", Managed: true,
 	})
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "abac-dev-b", TenantID: abacTenantB, Hostname: "host-b",
 		OS: "linux", Arch: "amd64", State: "online", Managed: true,
 	})
@@ -82,7 +82,7 @@ func newABACChainServer(t *testing.T) (*Server, http.Handler) {
 // abacChainToken 用服务端同一把 jwtSecret 签发，身份落在 store 的真实用户记录上。
 func abacChainToken(t *testing.T, s *Server, userID string) string {
 	t.Helper()
-	u := s.store.GetUser(userID)
+	u := s.store.GetUser(context.Background(), userID)
 	if u == nil {
 		t.Fatalf("用户 %s 不存在", userID)
 	}

@@ -173,7 +173,7 @@ func (s *Server) handleAutoProvision(w http.ResponseWriter, r *http.Request) {
 	}
 	sum, err := provision.AutoProvision(r.Context(), provision.DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
-			s.store.UpsertDevice(&proto.DeviceInfo{
+			s.store.UpsertDevice(r.Context(), &proto.DeviceInfo{
 				DeviceID:    deviceID,
 				IP:          ip,
 				Segment:     cidr,
@@ -229,7 +229,7 @@ func (s *Server) autoProvisionLoop(ctx context.Context) {
 				} else {
 					if _, err := provision.AutoProvision(ctx, provision.DeviceDeps{
 						UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
-							s.store.UpsertDevice(&proto.DeviceInfo{
+							s.store.UpsertDevice(ctx, &proto.DeviceInfo{
 								DeviceID:    deviceID,
 								IP:          ip,
 								Segment:     cidr,
@@ -255,7 +255,7 @@ func (s *Server) autoProvisionLoop(ctx context.Context) {
 			} else {
 				if _, err := provision.AutoProvision(ctx, provision.DeviceDeps{
 					UpsertDevice: func(deviceID, ip, cidr, tenantID string) {
-						s.store.UpsertDevice(&proto.DeviceInfo{
+						s.store.UpsertDevice(ctx, &proto.DeviceInfo{
 							DeviceID:    deviceID,
 							IP:          ip,
 							Segment:     cidr,

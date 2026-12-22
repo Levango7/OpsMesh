@@ -87,7 +87,7 @@ func deployAcceptanceMiddleware(t *testing.T, s *Server, agentID string) (int, m
 //   - 实例清单按复合键去重，只有 1 行；审计中有 2 条 deploy_middleware。
 func TestMiddlewareDeploy_RepeatedSameTuple(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 
 	code1, resp1 := deployAcceptanceMiddleware(t, s, a.AgentID)
 	if code1 != http.StatusCreated {
@@ -133,7 +133,7 @@ func TestMiddlewareDeploy_RepeatedSameTuple(t *testing.T) {
 //   - 清单始终 1 行（includeRemoved=1），默认视图 0 行，不重复计数。
 func TestMiddlewareUninstall_UnknownAndRepeated(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 
 	code, resp := deployAcceptanceMiddleware(t, s, a.AgentID)
 	if code != http.StatusCreated {
@@ -230,7 +230,7 @@ func createAcceptancePendingUser(t *testing.T, s *Server, id string) {
 		Status:       "pending",
 		RoleIDs:      []string{"role-viewer"},
 	}
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(context.Background(), u) == nil {
 		t.Fatalf("CreateUser(%s) failed", id)
 	}
 }
@@ -278,7 +278,7 @@ func TestUserLifecycle_RepeatedActionsIdempotency(t *testing.T) {
 	if rec := call(http.MethodDelete, "/api/v1/users/acc-delete-me"); rec.Code != http.StatusNotFound {
 		t.Fatalf("repeated delete = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetUser("acc-delete-me") != nil {
+	if s.store.GetUser(context.Background(), "acc-delete-me") != nil {
 		t.Fatal("deleted user still present in store")
 	}
 }

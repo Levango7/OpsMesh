@@ -22,6 +22,7 @@ package controlplane
 //   - 真实执行：通过 automationExecutor 接口执行动作（execute_task/send_notify/scale/restart/isolate）。
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -71,7 +72,7 @@ func (a *automationExecutor) ExecuteTask(tenantID, deviceID, command string, par
 		TenantID: tenantID,
 		Status:   "pending",
 	}
-	created, err := a.store.CreateTask(task)
+	created, err := a.store.CreateTask(context.Background(), task)
 	if err != nil {
 		return "", fmt.Errorf("create task for device %s: %w", deviceID, err)
 	}
@@ -121,7 +122,7 @@ func (a *automationExecutor) Scale(tenantID, service string, replicas int, param
 		TenantID: tenantID,
 		Status:   "pending",
 	}
-	created, err := a.store.CreateTask(task)
+	created, err := a.store.CreateTask(context.Background(), task)
 	if err != nil {
 		return "", fmt.Errorf("create scale task for service %s: %w", service, err)
 	}
@@ -143,7 +144,7 @@ func (a *automationExecutor) Restart(tenantID, target string, params map[string]
 		TenantID: tenantID,
 		Status:   "pending",
 	}
-	created, err := a.store.CreateTask(task)
+	created, err := a.store.CreateTask(context.Background(), task)
 	if err != nil {
 		return "", fmt.Errorf("create restart task for target %s: %w", target, err)
 	}
@@ -165,7 +166,7 @@ func (a *automationExecutor) Isolate(tenantID, deviceID string, params map[strin
 		TenantID: tenantID,
 		Status:   "pending",
 	}
-	created, err := a.store.CreateTask(task)
+	created, err := a.store.CreateTask(context.Background(), task)
 	if err != nil {
 		return "", fmt.Errorf("create isolate task for device %s: %w", deviceID, err)
 	}
@@ -206,7 +207,7 @@ func (s *Server) handleListAutomationRules(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	rules := s.store.ListAutomationRules(actx.TenantID)
+	rules := s.store.ListAutomationRules(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"rules": rules})
 }
 
@@ -235,7 +236,7 @@ func (s *Server) handleCreateAutomationRule(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	created := s.store.CreateAutomationRule(actx.TenantID, &body)
+	created := s.store.CreateAutomationRule(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create automation rule failed"})
 		return
@@ -305,7 +306,7 @@ func (s *Server) handleGetAutomationRule(w http.ResponseWriter, r *http.Request,
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	rule, ok := s.store.GetAutomationRule(actx.TenantID, id)
+	rule, ok := s.store.GetAutomationRule(r.Context(), actx.TenantID, id)
 	if !ok || rule == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
@@ -338,7 +339,7 @@ func (s *Server) handleUpdateAutomationRule(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	updated, ok := s.store.UpdateAutomationRule(actx.TenantID, &body)
+	updated, ok := s.store.UpdateAutomationRule(r.Context(), actx.TenantID, &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
@@ -364,7 +365,7 @@ func (s *Server) handleDeleteAutomationRule(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteAutomationRule(actx.TenantID, id) {
+	if !s.store.DeleteAutomationRule(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
 	}
@@ -393,7 +394,7 @@ func (s *Server) handleEnableAutomationRule(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	rule, ok := s.store.EnableAutomationRule(actx.TenantID, id)
+	rule, ok := s.store.EnableAutomationRule(r.Context(), actx.TenantID, id)
 	if !ok || rule == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
@@ -423,7 +424,7 @@ func (s *Server) handleDisableAutomationRule(w http.ResponseWriter, r *http.Requ
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	rule, ok := s.store.DisableAutomationRule(actx.TenantID, id)
+	rule, ok := s.store.DisableAutomationRule(r.Context(), actx.TenantID, id)
 	if !ok || rule == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
@@ -452,7 +453,7 @@ func (s *Server) handleTestAutomationRule(w http.ResponseWriter, r *http.Request
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	rule, ok := s.store.GetAutomationRule(actx.TenantID, id)
+	rule, ok := s.store.GetAutomationRule(r.Context(), actx.TenantID, id)
 	if !ok || rule == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "automation rule not found"})
 		return
@@ -469,7 +470,7 @@ func (s *Server) handleTestAutomationRule(w http.ResponseWriter, r *http.Request
 	} else {
 		storeExec.Detail = "dry run (no action executed): " + storeExec.Detail
 	}
-	s.store.CreateAutomationExecution(actx.TenantID, storeExec)
+	s.store.CreateAutomationExecution(r.Context(), actx.TenantID, storeExec)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"execution": storeExec,
 		"triggered": false,
@@ -494,7 +495,7 @@ func (s *Server) handleAutomationExecutions(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	executions := s.store.ListAutomationExecutions(actx.TenantID, 100)
+	executions := s.store.ListAutomationExecutions(r.Context(), actx.TenantID, 100)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"executions": executions})
 }
 
@@ -520,7 +521,7 @@ func (s *Server) handleAutomationExecutionRouting(w http.ResponseWriter, r *http
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "execution id required"})
 		return
 	}
-	exec, ok := s.store.GetAutomationExecution(actx.TenantID, id)
+	exec, ok := s.store.GetAutomationExecution(r.Context(), actx.TenantID, id)
 	if !ok || exec == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "execution not found"})
 		return

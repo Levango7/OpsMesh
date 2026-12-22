@@ -23,6 +23,7 @@
 package licensing
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -39,7 +40,7 @@ import (
 type DeviceSource interface {
 	// Snapshot 返回 segment -> 设备列表 的当前视图。
 	// tenantID 为空时返回全部租户；已退役设备（retired）不在其中。
-	Snapshot(tenantID string) map[string][]proto.DeviceInfo
+	Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo
 }
 
 // ErrDeviceLimitExceeded 表示已纳管设备数已达授权上限。
@@ -86,7 +87,7 @@ func CountManagedDevicesInEnvironment(src DeviceSource, environment string) int 
 		return 0
 	}
 	n := 0
-	for _, devs := range src.Snapshot("") {
+	for _, devs := range src.Snapshot(context.Background(), "") {
 		for i := range devs {
 			d := &devs[i]
 			if !d.Managed {

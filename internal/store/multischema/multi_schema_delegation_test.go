@@ -85,24 +85,24 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 	}
 
 	// ---- P0.3 密钥管理 ----
-	meta1 := m.SetSecret(&SecretItem{Key: "k1", Value: "${vault:test/k1}"}, ten)
+	meta1 := m.SetSecret(context.Background(), &SecretItem{Key: "k1", Value: "${vault:test/k1}"}, ten)
 	if meta1 == nil || meta1.Version != 1 {
 		t.Fatalf("SetSecret delegate = %+v", meta1)
 	}
-	meta2, err := m.RotateSecret(ten, "k1", "${vault:test/k1/v2}", "", "user-1")
+	meta2, err := m.RotateSecret(context.Background(), ten, "k1", "${vault:test/k1/v2}", "", "user-1")
 	if err != nil || meta2 == nil || meta2.Version != 2 {
 		t.Fatalf("RotateSecret delegate = %+v err=%v", meta2, err)
 	}
-	if item, ok := m.GetSecret(ten, "k1"); !ok || item.Value != "${vault:test/k1/v2}" {
+	if item, ok := m.GetSecret(context.Background(), ten, "k1"); !ok || item.Value != "${vault:test/k1/v2}" {
 		t.Fatalf("GetSecret delegate = (%+v,%v)", item, ok)
 	}
-	if lst := m.ListSecrets(ten); len(lst) != 1 {
+	if lst := m.ListSecrets(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListSecrets delegate = %d", len(lst))
 	}
-	if vs := m.SecretVersions(ten, "k1"); len(vs) != 2 {
+	if vs := m.SecretVersions(context.Background(), ten, "k1"); len(vs) != 2 {
 		t.Fatalf("SecretVersions delegate = %d, want 2", len(vs))
 	}
-	if !m.DeleteSecret(ten, "k1") || m.DeleteSecret(ten, "k1") {
+	if !m.DeleteSecret(context.Background(), ten, "k1") || m.DeleteSecret(context.Background(), ten, "k1") {
 		t.Fatal("DeleteSecret delegate broken")
 	}
 
@@ -146,55 +146,55 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 	}
 
 	// ---- P2 流量治理 ----
-	pol := m.CreatePolicy(ten, &TrafficPolicy{Name: "canary"})
+	pol := m.CreatePolicy(context.Background(), ten, &TrafficPolicy{Name: "canary"})
 	if pol == nil || pol.ID == "" || pol.Status != "inactive" {
 		t.Fatalf("CreatePolicy delegate = %+v", pol)
 	}
-	if g, ok := m.GetPolicy(ten, pol.ID); !ok || g.Name != "canary" {
+	if g, ok := m.GetPolicy(context.Background(), ten, pol.ID); !ok || g.Name != "canary" {
 		t.Fatalf("GetPolicy delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdatePolicy(ten, &TrafficPolicy{ID: pol.ID, MirrorPercent: 10}); !ok || u.MirrorPercent != 10 {
+	if u, ok := m.UpdatePolicy(context.Background(), ten, &TrafficPolicy{ID: pol.ID, MirrorPercent: 10}); !ok || u.MirrorPercent != 10 {
 		t.Fatalf("UpdatePolicy delegate = (%+v,%v)", u, ok)
 	}
-	if lst := m.ListPolicies(ten); len(lst) != 1 {
+	if lst := m.ListPolicies(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListPolicies delegate = %d", len(lst))
 	}
-	if en, ok := m.EnablePolicy(ten, pol.ID); !ok || en.Status != "active" {
+	if en, ok := m.EnablePolicy(context.Background(), ten, pol.ID); !ok || en.Status != "active" {
 		t.Fatalf("EnablePolicy delegate = (%+v,%v)", en, ok)
 	}
-	if dis, ok := m.DisablePolicy(ten, pol.ID); !ok || dis.Status != "inactive" {
+	if dis, ok := m.DisablePolicy(context.Background(), ten, pol.ID); !ok || dis.Status != "inactive" {
 		t.Fatalf("DisablePolicy delegate = (%+v,%v)", dis, ok)
 	}
-	if !m.DeletePolicy(ten, pol.ID) || m.DeletePolicy(ten, pol.ID) {
+	if !m.DeletePolicy(context.Background(), ten, pol.ID) || m.DeletePolicy(context.Background(), ten, pol.ID) {
 		t.Fatal("DeletePolicy delegate broken")
 	}
 
 	// ---- P2 流水线 ----
-	tpl := m.CreateTemplate(ten, &PipelineTemplate{Name: "build"})
+	tpl := m.CreateTemplate(context.Background(), ten, &PipelineTemplate{Name: "build"})
 	if tpl == nil || tpl.ID == "" {
 		t.Fatalf("CreateTemplate delegate = %+v", tpl)
 	}
-	if g, ok := m.GetTemplate(ten, tpl.ID); !ok || g.Name != "build" {
+	if g, ok := m.GetTemplate(context.Background(), ten, tpl.ID); !ok || g.Name != "build" {
 		t.Fatalf("GetTemplate delegate = (%+v,%v)", g, ok)
 	}
-	if lst := m.ListTemplates(ten); len(lst) != 1 {
+	if lst := m.ListTemplates(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListTemplates delegate = %d", len(lst))
 	}
-	run := m.CreateRun(ten, &PipelineRun{TemplateID: tpl.ID})
+	run := m.CreateRun(context.Background(), ten, &PipelineRun{TemplateID: tpl.ID})
 	if run == nil || run.ID == "" || run.Status != "pending" {
 		t.Fatalf("CreateRun delegate = %+v", run)
 	}
 	started := time.Now()
-	if u, ok := m.UpdateRun(ten, &PipelineRun{ID: run.ID, Status: "running", StartedAt: &started}); !ok || u.Status != "running" {
+	if u, ok := m.UpdateRun(context.Background(), ten, &PipelineRun{ID: run.ID, Status: "running", StartedAt: &started}); !ok || u.Status != "running" {
 		t.Fatalf("UpdateRun delegate = (%+v,%v)", u, ok)
 	}
-	if got := m.ListRuns(ten, tpl.ID); len(got) != 1 {
+	if got := m.ListRuns(context.Background(), ten, tpl.ID); len(got) != 1 {
 		t.Fatalf("ListRuns delegate = %d", len(got))
 	}
-	if _, ok := m.GetRun(ten, run.ID); !ok {
+	if _, ok := m.GetRun(context.Background(), ten, run.ID); !ok {
 		t.Fatal("GetRun delegate miss")
 	}
-	if !m.DeleteTemplate(ten, tpl.ID) || m.DeleteTemplate(ten, tpl.ID) {
+	if !m.DeleteTemplate(context.Background(), ten, tpl.ID) || m.DeleteTemplate(context.Background(), ten, tpl.ID) {
 		t.Fatal("DeleteTemplate delegate broken")
 	}
 
@@ -250,110 +250,110 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 	}
 
 	// ---- P4 网络设备 ----
-	nd := m.CreateNetworkDevice(ten, &NetworkDevice{Name: "sw-1"})
+	nd := m.CreateNetworkDevice(context.Background(), ten, &NetworkDevice{Name: "sw-1"})
 	if nd == nil || nd.ID == "" {
 		t.Fatalf("CreateNetworkDevice delegate = %+v", nd)
 	}
-	if g, ok := m.GetNetworkDevice(ten, nd.ID); !ok || g.Name != "sw-1" {
+	if g, ok := m.GetNetworkDevice(context.Background(), ten, nd.ID); !ok || g.Name != "sw-1" {
 		t.Fatalf("GetNetworkDevice delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateNetworkDevice(ten, &NetworkDevice{ID: nd.ID, Vendor: "huawei"}); !ok || u.Vendor != "huawei" {
+	if u, ok := m.UpdateNetworkDevice(context.Background(), ten, &NetworkDevice{ID: nd.ID, Vendor: "huawei"}); !ok || u.Vendor != "huawei" {
 		t.Fatalf("UpdateNetworkDevice delegate = (%+v,%v)", u, ok)
 	}
-	if c, ok := m.UpdateNetworkConfig(ten, nd.ID, "vlan 10"); !ok || c.Config != "vlan 10" {
+	if c, ok := m.UpdateNetworkConfig(context.Background(), ten, nd.ID, "vlan 10"); !ok || c.Config != "vlan 10" {
 		t.Fatalf("UpdateNetworkConfig delegate = (%+v,%v)", c, ok)
 	}
 	// metrics 按 deviceID 反查租户路由，须先登记 device→tenant 索引。
 	m.deviceTenant[nd.ID] = ten
-	m.StoreNetworkMetrics(nd.ID, &NetworkMetrics{CPUUsage: 5})
-	if metric := m.GetNetworkMetrics(nd.ID); metric == nil || metric.CPUUsage != 5 {
+	m.StoreNetworkMetrics(context.Background(), nd.ID, &NetworkMetrics{CPUUsage: 5})
+	if metric := m.GetNetworkMetrics(context.Background(), nd.ID); metric == nil || metric.CPUUsage != 5 {
 		t.Fatalf("GetNetworkMetrics delegate = %+v", metric)
 	}
-	if lst := m.ListNetworkDevices(ten); len(lst) != 1 {
+	if lst := m.ListNetworkDevices(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListNetworkDevices delegate = %d", len(lst))
 	}
-	if !m.DeleteNetworkDevice(ten, nd.ID) || m.DeleteNetworkDevice(ten, nd.ID) {
+	if !m.DeleteNetworkDevice(context.Background(), ten, nd.ID) || m.DeleteNetworkDevice(context.Background(), ten, nd.ID) {
 		t.Fatal("DeleteNetworkDevice delegate broken")
 	}
 
 	// ---- P4 自动化 ----
-	rule := m.CreateAutomationRule(ten, &AutomationRule{Name: "rule-a"})
+	rule := m.CreateAutomationRule(context.Background(), ten, &AutomationRule{Name: "rule-a"})
 	if rule == nil || rule.ID == "" {
 		t.Fatalf("CreateAutomationRule delegate = %+v", rule)
 	}
-	if g, ok := m.GetAutomationRule(ten, rule.ID); !ok || g.Name != "rule-a" {
+	if g, ok := m.GetAutomationRule(context.Background(), ten, rule.ID); !ok || g.Name != "rule-a" {
 		t.Fatalf("GetAutomationRule delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateAutomationRule(ten, &AutomationRule{ID: rule.ID, Description: "d"}); !ok {
+	if u, ok := m.UpdateAutomationRule(context.Background(), ten, &AutomationRule{ID: rule.ID, Description: "d"}); !ok {
 		t.Fatalf("UpdateAutomationRule delegate = (%+v,%v)", u, ok)
 	}
-	if en, ok := m.EnableAutomationRule(ten, rule.ID); !ok || !en.Enabled {
+	if en, ok := m.EnableAutomationRule(context.Background(), ten, rule.ID); !ok || !en.Enabled {
 		t.Fatalf("EnableAutomationRule delegate = (%+v,%v)", en, ok)
 	}
-	if dis, ok := m.DisableAutomationRule(ten, rule.ID); !ok || dis.Enabled {
+	if dis, ok := m.DisableAutomationRule(context.Background(), ten, rule.ID); !ok || dis.Enabled {
 		t.Fatalf("DisableAutomationRule delegate = (%+v,%v)", dis, ok)
 	}
-	if lst := m.ListAutomationRules(ten); len(lst) != 1 {
+	if lst := m.ListAutomationRules(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListAutomationRules delegate = %d", len(lst))
 	}
-	exec := m.CreateAutomationExecution(ten, &AutomationExecution{RuleID: rule.ID})
+	exec := m.CreateAutomationExecution(context.Background(), ten, &AutomationExecution{RuleID: rule.ID})
 	if exec == nil || exec.ID == "" || exec.Status != "pending" {
 		t.Fatalf("CreateAutomationExecution delegate = %+v", exec)
 	}
-	if g, ok := m.GetAutomationExecution(ten, exec.ID); !ok {
+	if g, ok := m.GetAutomationExecution(context.Background(), ten, exec.ID); !ok {
 		t.Fatalf("GetAutomationExecution delegate = (%+v,%v)", g, ok)
 	}
-	if lst := m.ListAutomationExecutions(ten, 0); len(lst) != 1 {
+	if lst := m.ListAutomationExecutions(context.Background(), ten, 0); len(lst) != 1 {
 		t.Fatalf("ListAutomationExecutions delegate = %d", len(lst))
 	}
-	if !m.DeleteAutomationRule(ten, rule.ID) || m.DeleteAutomationRule(ten, rule.ID) {
+	if !m.DeleteAutomationRule(context.Background(), ten, rule.ID) || m.DeleteAutomationRule(context.Background(), ten, rule.ID) {
 		t.Fatal("DeleteAutomationRule delegate broken")
 	}
 
 	// ---- P5 Webhook ----
-	wh := m.CreateWebhook(ten, &Webhook{Name: "hook-1", URL: "https://hooks/x"})
+	wh := m.CreateWebhook(context.Background(), ten, &Webhook{Name: "hook-1", URL: "https://hooks/x"})
 	if wh == nil || wh.ID == "" {
 		t.Fatalf("CreateWebhook delegate = %+v", wh)
 	}
-	if g, ok := m.GetWebhook(ten, wh.ID); !ok || g.Name != "hook-1" {
+	if g, ok := m.GetWebhook(context.Background(), ten, wh.ID); !ok || g.Name != "hook-1" {
 		t.Fatalf("GetWebhook delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateWebhook(ten, &Webhook{ID: wh.ID, Enabled: true}); !ok || !u.Enabled {
+	if u, ok := m.UpdateWebhook(context.Background(), ten, &Webhook{ID: wh.ID, Enabled: true}); !ok || !u.Enabled {
 		t.Fatalf("UpdateWebhook delegate = (%+v,%v)", u, ok)
 	}
-	m.RecordWebhookDelivery(ten, wh.ID, "e", "{}", 200, "ok", "")
-	if lst := m.ListWebhookDeliveries(ten, wh.ID); len(lst) != 1 {
+	m.RecordWebhookDelivery(context.Background(), ten, wh.ID, "e", "{}", 200, "ok", "")
+	if lst := m.ListWebhookDeliveries(context.Background(), ten, wh.ID); len(lst) != 1 {
 		t.Fatalf("ListWebhookDeliveries delegate = %d", len(lst))
 	}
-	if lst := m.ListWebhooks(ten); len(lst) != 1 {
+	if lst := m.ListWebhooks(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListWebhooks delegate = %d", len(lst))
 	}
-	if !m.DeleteWebhook(ten, wh.ID) || m.DeleteWebhook(ten, wh.ID) {
+	if !m.DeleteWebhook(context.Background(), ten, wh.ID) || m.DeleteWebhook(context.Background(), ten, wh.ID) {
 		t.Fatal("DeleteWebhook delegate broken")
 	}
 
 	// ---- P5 脚本 ----
-	sc := m.CreateScript(ten, &Script{Name: "cleanup"})
+	sc := m.CreateScript(context.Background(), ten, &Script{Name: "cleanup"})
 	if sc == nil || sc.ID == "" || !sc.Enabled {
 		t.Fatalf("CreateScript delegate = %+v（默认 Enabled=true）", sc)
 	}
-	if g, ok := m.GetScript(ten, sc.ID); !ok || g.Name != "cleanup" {
+	if g, ok := m.GetScript(context.Background(), ten, sc.ID); !ok || g.Name != "cleanup" {
 		t.Fatalf("GetScript delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateScript(ten, &Script{ID: sc.ID, TimeoutSec: 60}); !ok || u.TimeoutSec != 60 {
+	if u, ok := m.UpdateScript(context.Background(), ten, &Script{ID: sc.ID, TimeoutSec: 60}); !ok || u.TimeoutSec != 60 {
 		t.Fatalf("UpdateScript delegate = (%+v,%v)", u, ok)
 	}
 	fin := time.Now()
-	if rec := m.RecordScriptExecution(ten, sc.ID, "dev-1", "succeeded", "out", "", time.Time{}, &fin); rec == nil || rec.ID == "" {
+	if rec := m.RecordScriptExecution(context.Background(), ten, sc.ID, "dev-1", "succeeded", "out", "", time.Time{}, &fin); rec == nil || rec.ID == "" {
 		t.Fatalf("RecordScriptExecution delegate = %+v", rec)
 	}
-	if lst := m.ListScriptExecutions(ten, sc.ID); len(lst) != 1 {
+	if lst := m.ListScriptExecutions(context.Background(), ten, sc.ID); len(lst) != 1 {
 		t.Fatalf("ListScriptExecutions delegate = %d", len(lst))
 	}
-	if lst := m.ListScripts(ten); len(lst) != 1 {
+	if lst := m.ListScripts(context.Background(), ten); len(lst) != 1 {
 		t.Fatalf("ListScripts delegate = %d", len(lst))
 	}
-	if !m.DeleteScript(ten, sc.ID) || m.DeleteScript(ten, sc.ID) {
+	if !m.DeleteScript(context.Background(), ten, sc.ID) || m.DeleteScript(context.Background(), ten, sc.ID) {
 		t.Fatal("DeleteScript delegate broken")
 	}
 
@@ -398,48 +398,48 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 		t.Fatalf("UpdatePlugin delegate = (%+v,%v)", u, ok)
 	}
 
-	plan := m.CreateBillingPlan(&SubscriptionPlan{Name: "pro"})
+	plan := m.CreateBillingPlan(context.Background(), &SubscriptionPlan{Name: "pro"})
 	if plan == nil || plan.ID == "" {
 		t.Fatalf("CreateBillingPlan delegate = %+v", plan)
 	}
-	if g, ok := m.GetBillingPlan(plan.ID); !ok || g.Name != "pro" {
+	if g, ok := m.GetBillingPlan(context.Background(), plan.ID); !ok || g.Name != "pro" {
 		t.Fatalf("GetBillingPlan delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateBillingPlan(&SubscriptionPlan{ID: plan.ID, Price: 100}); !ok || u.Price != 100 {
+	if u, ok := m.UpdateBillingPlan(context.Background(), &SubscriptionPlan{ID: plan.ID, Price: 100}); !ok || u.Price != 100 {
 		t.Fatalf("UpdateBillingPlan delegate = (%+v,%v)", u, ok)
 	}
-	sub := m.CreateSubscription(&Subscription{TenantID: ten, PlanID: plan.ID})
+	sub := m.CreateSubscription(context.Background(), &Subscription{TenantID: ten, PlanID: plan.ID})
 	if sub == nil || sub.ID == "" || sub.Status != "active" {
 		t.Fatalf("CreateSubscription delegate = %+v", sub)
 	}
-	if g, ok := m.GetSubscription(sub.ID); !ok || g.PlanID != plan.ID {
+	if g, ok := m.GetSubscription(context.Background(), sub.ID); !ok || g.PlanID != plan.ID {
 		t.Fatalf("GetSubscription delegate = (%+v,%v)", g, ok)
 	}
-	if u, ok := m.UpdateSubscription(&Subscription{ID: sub.ID, TenantID: ten, Status: "canceled"}); !ok || u.Status != "canceled" {
+	if u, ok := m.UpdateSubscription(context.Background(), &Subscription{ID: sub.ID, TenantID: ten, Status: "canceled"}); !ok || u.Status != "canceled" {
 		t.Fatalf("UpdateSubscription delegate = (%+v,%v)", u, ok)
 	}
-	inv := m.CreateInvoice(&Invoice{TenantID: ten, Amount: 100})
+	inv := m.CreateInvoice(context.Background(), &Invoice{TenantID: ten, Amount: 100})
 	if inv == nil || inv.ID == "" || inv.Status != "pending" {
 		t.Fatalf("CreateInvoice delegate = %+v", inv)
 	}
-	if g, ok := m.GetInvoice(inv.ID); !ok || g.Amount != 100 {
+	if g, ok := m.GetInvoice(context.Background(), inv.ID); !ok || g.Amount != 100 {
 		t.Fatalf("GetInvoice delegate = (%+v,%v)", g, ok)
 	}
 
 	// ---- 空租户聚合分支：第二租户写入后 List*("") 遍历全部 store ----
 	tenb := "tenantb"
 	m.CreateAPIKey(context.Background(), tenb, &APIKey{Name: "other"}) // 触发第二个 schema 创建
-	m.CreateInvoice(&Invoice{TenantID: tenb})
+	m.CreateInvoice(context.Background(), &Invoice{TenantID: tenb})
 	if got := m.ListAPIKeys(context.Background(), ""); len(got) < 1 {
 		t.Fatalf("ListAPIKeys(\"\") aggregate = %d, want >=1", len(got))
 	}
-	if got := m.ListInvoices(""); len(got) < 2 {
+	if got := m.ListInvoices(context.Background(), ""); len(got) < 2 {
 		t.Fatalf("ListInvoices(\"\") aggregate = %d, want >=2", len(got))
 	}
 	if got := m.ListPlugins(context.Background()); len(got) != 1 {
 		t.Fatalf("ListPlugins aggregate = %d, want 1", len(got))
 	}
-	if got := m.ListBillingPlans(); len(got) != 1 {
+	if got := m.ListBillingPlans(context.Background()); len(got) != 1 {
 		t.Fatalf("ListBillingPlans aggregate = %d, want 1", len(got))
 	}
 	if got := m.ListTenants(context.Background()); len(got) < 1 {
@@ -447,13 +447,13 @@ func TestMultiSchemaStore_DelegationP03ToP6(t *testing.T) {
 	}
 
 	// ---- P6 删除路径（放最后，避免影响前面的聚合断言）----
-	if !m.DeleteSubscription(sub.ID, "tenanta") || m.DeleteSubscription(sub.ID, "tenanta") {
+	if !m.DeleteSubscription(context.Background(), sub.ID, "tenanta") || m.DeleteSubscription(context.Background(), sub.ID, "tenanta") {
 		t.Fatal("DeleteSubscription delegate broken")
 	}
 	if !m.DeletePlugin(context.Background(), plg.ID, "default") || m.DeletePlugin(context.Background(), plg.ID, "default") {
 		t.Fatal("DeletePlugin delegate broken")
 	}
-	if !m.DeleteBillingPlan(plan.ID) || m.DeleteBillingPlan(plan.ID) {
+	if !m.DeleteBillingPlan(context.Background(), plan.ID) || m.DeleteBillingPlan(context.Background(), plan.ID) {
 		t.Fatal("DeleteBillingPlan delegate broken")
 	}
 	if !m.DeleteTenant(context.Background(), ten) || m.DeleteTenant(context.Background(), ten) {

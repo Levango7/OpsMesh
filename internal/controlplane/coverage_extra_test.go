@@ -58,7 +58,7 @@ func TestSignFederationRequest_WithSecret(t *testing.T) {
 	secret := "fed-sign-test-secret"
 	// peer 侧：真实 Server + FederationSecret，验签放行。
 	peerSt := store.NewMemoryStore()
-	peerSt.Register(&proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent"})
+	peerSt.Register(context.Background(), &proto.AgentInfo{Segment: "peer-seg", TenantID: "t1", Hostname: "peer-agent"})
 	peerSrv := &Server{
 		store:       peerSt,
 		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, FederationSecret: secret, TrustGatewayHeaders: true},
@@ -1014,7 +1014,7 @@ func TestHandleCanaryStatus_TenantMismatch(t *testing.T) {
 // TestReportLogs_Happy 验证日志上报 happy path。
 func TestReportLogs_Happy(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: false}
 
 	req := &grpcx.ReportLogsReq{
@@ -1065,7 +1065,7 @@ func TestReportLogs_EmptyAgentID(t *testing.T) {
 // TestReportLogs_WithLogHandler 验证带 logstore.Handler 时日志转发到后端。
 func TestReportLogs_WithLogHandler(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "agent-2", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-2", Segment: "seg-a", TenantID: "t1"})
 	ls := logstore.NewHandler(logstore.NewMemory(100))
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: false, Logs: ls}
 
@@ -1208,7 +1208,7 @@ func TestHandleAlerts_Pagination(t *testing.T) {
 	st := store.NewMemoryStore()
 	// 添加 3 条告警。
 	for i := 0; i < 3; i++ {
-		st.AddAlert(&proto.Alert{AlertID: "a" + string(rune('0'+i)), TenantID: "t1", Severity: "warning"})
+		st.AddAlert(context.Background(), &proto.Alert{AlertID: "a" + string(rune('0'+i)), TenantID: "t1", Severity: "warning"})
 	}
 	s := &Server{store: st, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts?page=1&pageSize=2", nil)
@@ -1223,7 +1223,7 @@ func TestHandleAlerts_Pagination(t *testing.T) {
 // TestListAlertRules_Pagination 验证告警规则分页路径。
 func TestListAlertRules_Pagination(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.CreateAlertRule(&store.AlertRule{ID: "r1", TenantID: "t1", Metric: "cpu", Op: ">", Threshold: 90, Enabled: true})
+	st.CreateAlertRule(context.Background(), &store.AlertRule{ID: "r1", TenantID: "t1", Metric: "cpu", Op: ">", Threshold: 90, Enabled: true})
 	s := &Server{store: st, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}, requireAuth: false}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alert-rules?page=1&pageSize=10", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -1310,7 +1310,7 @@ func TestCheckAgentTenant_RequireAuthNoTenant(t *testing.T) {
 // TestCheckAgentTenant_RequireAuthCrossTenant 验证 requireAuth=true 且跨租户返回错误。
 func TestCheckAgentTenant_RequireAuthCrossTenant(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: true}
 	// 构造带 t2 租户的 incoming context。
 	md := metadata.Pairs("x-tenant-id", "t2")
@@ -1324,7 +1324,7 @@ func TestCheckAgentTenant_RequireAuthCrossTenant(t *testing.T) {
 // TestCheckAgentTenant_RequireAuthSameTenant 验证 requireAuth=true 且同租户放行。
 func TestCheckAgentTenant_RequireAuthSameTenant(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: true}
 	md := metadata.Pairs("x-tenant-id", "t1")
 	ctx := metadata.NewIncomingContext(context.Background(), md)
@@ -1349,7 +1349,7 @@ func TestCheckAgentTenant_RequireAuthAgentNotExist(t *testing.T) {
 // 若不放行则心跳/领任务/上报全 401（真机实测缺陷）。归属租户取自注册时盖章的库内记录。
 func TestCheckAgentTenant_AgentBindingFallback(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "seg-a", TenantID: "t1"})
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: true}
 	// 无 incoming metadata（agent 直连的常态）。
 	if err := srvImpl.CheckAgentTenant(context.Background(), "a1"); err != nil {
@@ -1362,7 +1362,7 @@ func TestCheckAgentTenant_AgentBindingFallback(t *testing.T) {
 func TestCheckAgentTenant_AgentBindingEmptyTenantStillRefused(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
 	// 已注册但归属租户为空（旧数据/无网关降级入库）。
-	st.Register(&proto.AgentInfo{AgentID: "a-empty", Segment: "seg-a"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-empty", Segment: "seg-a"})
 	srvImpl := &grpcserver.GrpcServerImpl{Store: st, RequireAuth: true}
 	if err := srvImpl.CheckAgentTenant(context.Background(), "a-empty"); err == nil {
 		t.Fatal("库内归属为空且无租户元数据：应维持拒绝，得到 nil")
@@ -1462,7 +1462,7 @@ func TestHandleNetworkDiagnose_AgentNotFound(t *testing.T) {
 
 func TestHandleNetworkDiagnose_Happy(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"agentId":"%s","tool":"ping","target":"127.0.0.1"}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1482,7 +1482,7 @@ func TestHandleNetworkDiagnose_Happy(t *testing.T) {
 
 func TestHandleNetworkDiagnose_TracerouteHappy(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"agentId":"%s","tool":"traceroute","target":"127.0.0.1"}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1495,7 +1495,7 @@ func TestHandleNetworkDiagnose_TracerouteHappy(t *testing.T) {
 
 func TestHandleNetworkDiagnose_NslookupHappy(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default", OS: "windows"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default", OS: "windows"})
 	body := fmt.Sprintf(`{"agentId":"%s","tool":"nslookup","target":"localhost"}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1508,7 +1508,7 @@ func TestHandleNetworkDiagnose_NslookupHappy(t *testing.T) {
 
 func TestHandleNetworkDiagnose_CurlHappy(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"agentId":"%s","tool":"curl","target":"http://127.0.0.1:8080"}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1521,7 +1521,7 @@ func TestHandleNetworkDiagnose_CurlHappy(t *testing.T) {
 
 func TestHandleNetworkDiagnose_TcpingWithPort(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"agentId":"%s","tool":"tcping","target":"127.0.0.1","options":{"port":8080}}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/diagnose", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1538,13 +1538,13 @@ func TestHandleNetworkDiagnose_TcpingWithPort(t *testing.T) {
 
 func TestHandleNetworkDiagnoseResult_Happy(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
-	task, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: proto.TaskTypeShell, Command: "ping -c 1 127.0.0.1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	task, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "default", Type: proto.TaskTypeShell, Command: "ping -c 1 127.0.0.1"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	s.store.ClaimTask(a.AgentID)
-	s.store.SubmitResult(&proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "1 packets"})
+	s.store.ClaimTask(context.Background(), a.AgentID)
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "1 packets"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/network/diagnose/"+task.TaskID, nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1593,7 +1593,7 @@ func TestHandleNetworkDiagnoseResult_MethodNotAllowed(t *testing.T) {
 
 func TestHandleNetworkConnectivity_HappyPath(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"sourceAgentId":"%s","targets":[{"ip":"127.0.0.1"},{"ip":"192.168.1.1","port":80}]}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/connectivity", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1606,7 +1606,7 @@ func TestHandleNetworkConnectivity_HappyPath(t *testing.T) {
 
 func TestHandleNetworkConnectivity_TargetWithEmptyIP(t *testing.T) {
 	s := newTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := fmt.Sprintf(`{"sourceAgentId":"%s","targets":[{"ip":""},{"ip":"127.0.0.1"}]}`, a.AgentID)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/network/connectivity", strings.NewReader(body))
 	req.Header.Set("X-Tenant-ID", "default")
@@ -1623,9 +1623,9 @@ func TestHandleNetworkConnectivity_TargetWithEmptyIP(t *testing.T) {
 
 func TestProbeNetworkTopology_WithOnlineDevices(t *testing.T) {
 	s := newTestServer()
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// 提交设备指标使设备在线
-	s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+	s.store.StoreDeviceMetrics(context.Background(), "dev-seg-a-1", &proto.DeviceMetrics{
 		DeviceID: "dev-seg-a-1",
 		CPU:      proto.CPUMetrics{Usage: 50.0},
 		Memory:   proto.MemMetrics{Usage: 60.0},
@@ -1785,8 +1785,8 @@ func TestHandleSecretsTest_TokenFromEnv(t *testing.T) {
 func TestEvaluateAnomalyForDevice_WithMetrics(t *testing.T) {
 	s := newAlertsTestServer()
 	s.anomalyEngine = alertengine.NewAnomalyEngine()
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	s.store.StoreDeviceMetrics(context.Background(), "dev-seg-a-1", &proto.DeviceMetrics{
 		DeviceID: "dev-seg-a-1",
 		CPU:      proto.CPUMetrics{Usage: 99.0},
 		Memory:   proto.MemMetrics{Usage: 98.0},
@@ -1813,7 +1813,7 @@ func TestEvaluateAnomalyForDevice_MessageContainsExplanation(t *testing.T) {
 		Severity:   "critical",
 		TenantID:   "default",
 	})
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	// 基线：cpu_usage 50/50.5 交替 50 次（stdDev=0.25，非零）。
 	for i := 0; i < 50; i++ {
@@ -1821,7 +1821,7 @@ func TestEvaluateAnomalyForDevice_MessageContainsExplanation(t *testing.T) {
 		if i%2 == 1 {
 			cpu = 50.5
 		}
-		s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+		s.store.StoreDeviceMetrics(context.Background(), "dev-seg-a-1", &proto.DeviceMetrics{
 			DeviceID: "dev-seg-a-1",
 			CPU:      proto.CPUMetrics{Usage: cpu},
 			Memory:   proto.MemMetrics{Usage: 60.0},
@@ -1830,7 +1830,7 @@ func TestEvaluateAnomalyForDevice_MessageContainsExplanation(t *testing.T) {
 	}
 
 	// 飙升：cpu_usage -> 100，触发异常。
-	s.store.StoreDeviceMetrics("dev-seg-a-1", &proto.DeviceMetrics{
+	s.store.StoreDeviceMetrics(context.Background(), "dev-seg-a-1", &proto.DeviceMetrics{
 		DeviceID: "dev-seg-a-1",
 		CPU:      proto.CPUMetrics{Usage: 100.0},
 		Memory:   proto.MemMetrics{Usage: 60.0},
@@ -1985,7 +1985,7 @@ func TestRateLimitMiddleware_HealthEndpointBypass(t *testing.T) {
 func TestStoreDispatcher_CreateTaskCov(t *testing.T) {
 	st := store.NewMemoryStore()
 	d := &factory.StoreDispatcher{Store: st}
-	task, err := d.CreateTask(&proto.Task{AgentID: "a1", Type: proto.TaskTypeShell, Command: "echo hi"})
+	task, err := d.CreateTask(context.Background(), &proto.Task{AgentID: "a1", Type: proto.TaskTypeShell, Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -1996,9 +1996,9 @@ func TestStoreDispatcher_CreateTaskCov(t *testing.T) {
 
 func TestStoreDispatcher_DeviceCov(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	d := &factory.StoreDispatcher{Store: st}
-	dev := d.Device("dev-" + a.AgentID)
+	dev := d.Device(context.Background(), "dev-"+a.AgentID)
 	if dev == nil {
 		t.Fatal("Device returned nil")
 	}
@@ -2006,8 +2006,8 @@ func TestStoreDispatcher_DeviceCov(t *testing.T) {
 
 func TestStoreDispatcher_TaskStates(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	task, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	task, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

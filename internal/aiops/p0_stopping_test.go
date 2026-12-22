@@ -78,7 +78,7 @@ func TestP0_01_AutoExecuteIsRejected(t *testing.T) {
 		t.Fatalf("错误未包装 ErrAutoExecuteRemoved：%v", err)
 	}
 	// 关键：拒绝的同时**不能**留下任何任务。
-	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+	if tasks := st.GetTasks(context.Background(), "a1"); len(tasks) != 0 {
 		t.Fatalf("被拒绝的请求不得留下任务，实际 %d 条", len(tasks))
 	}
 }
@@ -94,7 +94,7 @@ func TestP0_01_PreCheckCreatesNoTask(t *testing.T) {
 	if len(results) != 1 || results[0].Status != "proposed" {
 		t.Fatalf("预检结果异常：%+v", results)
 	}
-	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+	if tasks := st.GetTasks(context.Background(), "a1"); len(tasks) != 0 {
 		t.Fatalf("预检不得创建任务，实际 %d 条", len(tasks))
 	}
 }
@@ -113,10 +113,10 @@ func TestP0_01_ProposalIsNotATask(t *testing.T) {
 	if res.Proposal.RoutingContext.Route != proto.ProposalRouteOpsMeshLocal {
 		t.Fatalf("低危提案路由 = %q", res.Proposal.RoutingContext.Route)
 	}
-	if len(res.Proposal.TargetScope.Targets) != 1 || len(st.GetTasks("a1")) != 0 {
-		t.Fatalf("AI 提案不得创建任务：targets=%d tasks=%d", len(res.Proposal.TargetScope.Targets), len(st.GetTasks("a1")))
+	if len(res.Proposal.TargetScope.Targets) != 1 || len(st.GetTasks(context.Background(), "a1")) != 0 {
+		t.Fatalf("AI 提案不得创建任务：targets=%d tasks=%d", len(res.Proposal.TargetScope.Targets), len(st.GetTasks(context.Background(), "a1")))
 	}
-	if claimed := st.ClaimTask("a1"); claimed != nil {
+	if claimed := st.ClaimTask(context.Background(), "a1"); claimed != nil {
 		t.Fatalf("AI 提案不得被 agent 领取，实际领到了 %+v", claimed)
 	}
 }
@@ -145,7 +145,7 @@ func TestP0_02_DangerousCommandsNeverEnterTasks(t *testing.T) {
 	if res.Proposal == nil || strings.Contains(res.Proposal.ProposedChange.WorkflowDraft, "rm -rf") {
 		t.Fatal("危险命令不得进入 workflow_draft")
 	}
-	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+	if tasks := st.GetTasks(context.Background(), "a1"); len(tasks) != 0 {
 		t.Fatalf("危险命令不得创建任务：%d", len(tasks))
 	}
 }
@@ -266,7 +266,7 @@ func TestP0_04_HandlerRejectsAutoExecuteWithStableCode(t *testing.T) {
 	if resp["replacedBy"] != "POST /api/v1/aiops/propose" {
 		t.Fatalf("未给出替代路径：%v", resp["replacedBy"])
 	}
-	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+	if tasks := st.GetTasks(context.Background(), "a1"); len(tasks) != 0 {
 		t.Fatalf("被拒绝的请求不得留下任务，实际 %d 条", len(tasks))
 	}
 }
@@ -295,7 +295,7 @@ func TestP0_04_RemediateRejectsAutoExecuteConstraint(t *testing.T) {
 	if llm.callCount != 0 {
 		t.Fatalf("LLM calls=%d, want 0 when autoExecute constraint is rejected", llm.callCount)
 	}
-	if tasks := st.AllTasks(""); len(tasks) != 0 {
+	if tasks := st.AllTasks(context.Background(), ""); len(tasks) != 0 {
 		t.Fatalf("被拒绝的请求不得留下任务，实际 %d 条", len(tasks))
 	}
 }
@@ -327,7 +327,7 @@ func TestP0_01_ProposeEndpointReturnsChangeProposal(t *testing.T) {
 	if _, hasTasks := resp["tasks"]; hasTasks {
 		t.Fatalf("响应不得包含任务数组：%v", resp)
 	}
-	if claimed := st.ClaimTask("a1"); claimed != nil {
+	if claimed := st.ClaimTask(context.Background(), "a1"); claimed != nil {
 		t.Fatalf("提案不得被 agent 领取，实际领到了 %+v", claimed)
 	}
 }
@@ -357,7 +357,7 @@ func TestP0_01_ProposeEndpointIgnoresBodyTenant(t *testing.T) {
 	if result.Proposal.TenantID != "tenant-a" {
 		t.Fatalf("请求体租户覆盖可信头：got %q", result.Proposal.TenantID)
 	}
-	if tasks := st.AllTasks(""); len(tasks) != 0 {
+	if tasks := st.AllTasks(context.Background(), ""); len(tasks) != 0 {
 		t.Fatalf("ChangeProposal 不得创建任务：%d", len(tasks))
 	}
 }

@@ -6,6 +6,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
@@ -15,45 +16,45 @@ import (
 // 换租户拒 / 空租户降级拒 / 同租户幂等放行 / 空→非空首次绑定放行。
 func TestMemoryStore_RegisterRejectsCrossTenantRebind(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.Register(&proto.AgentInfo{AgentID: "agent-x", Segment: "s1", TenantID: "t-owner"}); got == nil {
+	if got := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", Segment: "s1", TenantID: "t-owner"}); got == nil {
 		t.Fatal("首次注册应成功")
 	}
-	secret := m.AgentSecret("agent-x")
+	secret := m.AgentSecret(context.Background(), "agent-x")
 	if secret == "" {
 		t.Fatal("首次注册应生成 per-agent 密钥")
 	}
 
 	// 1) 换租户重注册 → 拒绝，且原租户/密钥不变。
-	if got := m.Register(&proto.AgentInfo{AgentID: "agent-x", Segment: "s1", TenantID: "t-attacker"}); got != nil {
+	if got := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", Segment: "s1", TenantID: "t-attacker"}); got != nil {
 		t.Fatalf("跨租户重注册应被拒绝，得到 %+v", got)
 	}
-	if a := m.Agent("agent-x"); a == nil || a.TenantID != "t-owner" {
+	if a := m.Agent(context.Background(), "agent-x"); a == nil || a.TenantID != "t-owner" {
 		t.Fatalf("agent 租户被改写：%+v", a)
 	}
-	if got := m.AgentSecret("agent-x"); got != secret {
+	if got := m.AgentSecret(context.Background(), "agent-x"); got != secret {
 		t.Fatalf("密钥被重置：%q != %q", got, secret)
 	}
 
 	// 2) 空租户重注册（把租户清空以绕过隔离）→ 同样拒绝。
-	if got := m.Register(&proto.AgentInfo{AgentID: "agent-x", Segment: "s1"}); got != nil {
+	if got := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", Segment: "s1"}); got != nil {
 		t.Fatalf("以空租户重注册应被拒绝，得到 %+v", got)
 	}
-	if a := m.Agent("agent-x"); a == nil || a.TenantID != "t-owner" {
+	if a := m.Agent(context.Background(), "agent-x"); a == nil || a.TenantID != "t-owner" {
 		t.Fatalf("agent 租户被清空：%+v", a)
 	}
 
 	// 3) 同租户重注册 → 幂等放行（agent 重启/升级场景）。
-	if got := m.Register(&proto.AgentInfo{AgentID: "agent-x", Segment: "s2", TenantID: "t-owner"}); got == nil {
+	if got := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", Segment: "s2", TenantID: "t-owner"}); got == nil {
 		t.Fatal("同租户重注册应放行")
 	}
 
 	// 4) 既有租户为空 → 允许首次绑定租户（历史无租户数据迁移路径）。
 	m2 := NewMemoryStore()
-	m2.Register(&proto.AgentInfo{AgentID: "agent-y", Segment: "s1"})
-	if got := m2.Register(&proto.AgentInfo{AgentID: "agent-y", Segment: "s1", TenantID: "t-new"}); got == nil {
+	m2.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-y", Segment: "s1"})
+	if got := m2.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-y", Segment: "s1", TenantID: "t-new"}); got == nil {
 		t.Fatal("空租户 → 非空租户应放行（首次归属）")
 	}
-	if a := m2.Agent("agent-y"); a == nil || a.TenantID != "t-new" {
+	if a := m2.Agent(context.Background(), "agent-y"); a == nil || a.TenantID != "t-new" {
 		t.Fatalf("首次归属未生效：%+v", a)
 	}
 }

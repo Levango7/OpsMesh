@@ -125,8 +125,8 @@ func TestAuditEvents_PlatformTenantQueryMatchesAudits(t *testing.T) {
 
 	// 非平台（给一个 t1 租户的令牌）+ 试 tenant=t2 ⇒ 仍只有 t1（自称参数被忽略）。
 	// 与平台用例的差别只在令牌租户——证明分支条件是租户、不是端点。
-	if st.GetUser("u-t1") == nil {
-		st.CreateUser(&store.User{ID: "u-t1", Username: "u-t1", TenantID: "t1", RoleIDs: []string{"role-admin"}, Status: "active"})
+	if st.GetUser(context.Background(), "u-t1") == nil {
+		st.CreateUser(context.Background(), &store.User{ID: "u-t1", Username: "u-t1", TenantID: "t1", RoleIDs: []string{"role-admin"}, Status: "active"})
 	}
 	t1tok, err := authctx.SignJWT(authctx.JWTClaims{
 		UserID: "u-t1", Username: "u-t1", TenantID: "t1",

@@ -134,8 +134,8 @@ func signTaskRequest(ctx context.Context, secret, identity string, req any) cont
 // 签名、租户、preClaim、完整字段和结果事件必须在 taskv1 新链路上保持一致。
 func TestTaskServiceControlPlaneSignedLifecycle(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "agent-1", TenantID: "default"})
-	secret := st.AgentSecret("agent-1")
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", TenantID: "default"})
+	secret := st.AgentSecret(context.Background(), "agent-1")
 	publisher := &taskEventRecorder{}
 	preClaims := 0
 	legacy := &GrpcServerImpl{
@@ -153,7 +153,7 @@ func TestTaskServiceControlPlaneSignedLifecycle(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	created, err := st.CreateTask(&proto.Task{
+	created, err := st.CreateTask(context.Background(), &proto.Task{
 		TaskID: "signed-task", AgentID: "agent-1", TenantID: "default", Type: "shell",
 		Command: "echo signed", Priority: 7, IdempotencyKey: "request-1",
 		StatusMachine: "pending", ScriptBody: "printf signed",
@@ -176,7 +176,7 @@ func TestTaskServiceControlPlaneSignedLifecycle(t *testing.T) {
 	if _, err := client.ReportResult(signTaskRequest(ctx, secret, "agent-1", reportReq), reportReq); err != nil {
 		t.Fatalf("signed ReportResult: %v", err)
 	}
-	if got := st.TaskByID(created.TaskID); got == nil || got.Status != "done" {
+	if got := st.TaskByID(context.Background(), created.TaskID); got == nil || got.Status != "done" {
 		t.Fatalf("签名上报后任务未完成: %+v", got)
 	}
 	if preClaims != 1 {
@@ -190,7 +190,7 @@ func TestTaskServiceControlPlaneSignedLifecycle(t *testing.T) {
 
 func TestTaskServiceControlPlaneRejectsUnsignedRequests(t *testing.T) {
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "agent-1", TenantID: "default"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", TenantID: "default"})
 	legacy := &GrpcServerImpl{Store: st, RequireAuth: true, RequireSignature: true}
 	client, cleanup := newTaskGRPCTestClientWithImpl(t, &TaskServiceImpl{Store: st, Agent: legacy})
 	defer cleanup()
@@ -202,17 +202,17 @@ func TestTaskServiceControlPlaneRejectsUnsignedRequests(t *testing.T) {
 	if _, err := client.CreateTask(ctx, createReq); status.Code(err) != codes.Unimplemented {
 		t.Fatalf("内嵌管理请求必须返回 Unimplemented: err=%v code=%s", err, status.Code(err))
 	}
-	if got := st.TaskByID("must-not-create"); got != nil {
+	if got := st.TaskByID(context.Background(), "must-not-create"); got != nil {
 		t.Fatalf("未签名请求不得落库: %+v", got)
 	}
-	if _, err := st.CreateTask(&proto.Task{TaskID: "pending-task", AgentID: "agent-1", TenantID: "default", Command: "echo ok"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "pending-task", AgentID: "agent-1", TenantID: "default", Command: "echo ok"}); err != nil {
 		t.Fatal(err)
 	}
 	claimReq := &taskv1.ClaimTaskRequest{AgentId: "agent-1"}
 	if _, err := client.ClaimTask(ctx, claimReq); status.Code(err) != codes.Unauthenticated {
 		t.Fatalf("未签名领取必须拒绝: err=%v code=%s", err, status.Code(err))
 	}
-	if got := st.TaskByID("pending-task"); got == nil || got.Status != "pending" {
+	if got := st.TaskByID(context.Background(), "pending-task"); got == nil || got.Status != "pending" {
 		t.Fatalf("未签名领取不得改变状态: %+v", got)
 	}
 }

@@ -132,7 +132,7 @@ func TestOutboxEndpointEnqueueAndList(t *testing.T) {
 	if other.Code != http.StatusOK || !strings.Contains(other.Body.String(), `"count":0`) {
 		t.Fatalf("cross-tenant list status=%d body=%s", other.Code, other.Body.String())
 	}
-	if tasks := st.AllTasks(""); len(tasks) != 0 {
+	if tasks := st.AllTasks(context.Background(), ""); len(tasks) != 0 {
 		t.Fatalf("outbox created %d executable tasks", len(tasks))
 	}
 }

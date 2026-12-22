@@ -137,7 +137,7 @@ func marshalRunParams(params map[string]string) []byte {
 //   - ID 为空时由 model.RandPipelineID() 分配；
 //   - CreatedAt 零值填 now；UpdatedAt 始终刷新为 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）。
-func (s *SQLStore) CreateTemplate(tenantID string, t *PipelineTemplate) *PipelineTemplate {
+func (s *SQLStore) CreateTemplate(ctx context.Context, tenantID string, t *PipelineTemplate) *PipelineTemplate {
 	if t == nil {
 		return nil
 	}
@@ -170,7 +170,7 @@ func (s *SQLStore) CreateTemplate(tenantID string, t *PipelineTemplate) *Pipelin
 }
 
 // GetTemplate 按 (tenantID, id) 返回单个模板。不存在返回 (nil, false)。
-func (s *SQLStore) GetTemplate(tenantID, id string) (*PipelineTemplate, bool) {
+func (s *SQLStore) GetTemplate(ctx context.Context, tenantID, id string) (*PipelineTemplate, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT `+pipelineTemplateColumns+` FROM pipeline_templates WHERE id=? AND tenant_id=?`, id, tenantID)
 	t := scanPipelineTemplate(row)
@@ -181,7 +181,7 @@ func (s *SQLStore) GetTemplate(tenantID, id string) (*PipelineTemplate, bool) {
 }
 
 // ListTemplates 返回指定租户的全部模板（按 created_at DESC）。
-func (s *SQLStore) ListTemplates(tenantID string) []*PipelineTemplate {
+func (s *SQLStore) ListTemplates(ctx context.Context, tenantID string) []*PipelineTemplate {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT `+pipelineTemplateColumns+` FROM pipeline_templates WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
@@ -202,7 +202,7 @@ func (s *SQLStore) ListTemplates(tenantID string) []*PipelineTemplate {
 }
 
 // DeleteTemplate 删除模板，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteTemplate(tenantID, id string) bool {
+func (s *SQLStore) DeleteTemplate(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM pipeline_templates WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -224,7 +224,7 @@ func (s *SQLStore) DeleteTemplate(tenantID, id string) bool {
 //   - ID 为空时由 model.RandRunID() 分配；
 //   - Status 空 → pending；CreatedAt 零值填 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）。
-func (s *SQLStore) CreateRun(tenantID string, r *PipelineRun) *PipelineRun {
+func (s *SQLStore) CreateRun(ctx context.Context, tenantID string, r *PipelineRun) *PipelineRun {
 	if r == nil {
 		return nil
 	}
@@ -267,7 +267,7 @@ func (s *SQLStore) CreateRun(tenantID string, r *PipelineRun) *PipelineRun {
 }
 
 // GetRun 按 (tenantID, id) 返回单条运行记录。不存在返回 (nil, false)。
-func (s *SQLStore) GetRun(tenantID, id string) (*PipelineRun, bool) {
+func (s *SQLStore) GetRun(ctx context.Context, tenantID, id string) (*PipelineRun, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT `+pipelineRunColumns+` FROM pipeline_runs WHERE id=? AND tenant_id=?`, id, tenantID)
 	r := scanPipelineRun(row)
@@ -280,7 +280,7 @@ func (s *SQLStore) GetRun(tenantID, id string) (*PipelineRun, bool) {
 // ListRuns 返回运行记录列表（按 tenant_id + 可选 template_id 过滤，created_at DESC）。
 //
 // templateID != "" 时加 AND template_id=?；空时返回该租户全部 Run。
-func (s *SQLStore) ListRuns(tenantID string, templateID string) []*PipelineRun {
+func (s *SQLStore) ListRuns(ctx context.Context, tenantID string, templateID string) []*PipelineRun {
 	q := `SELECT ` + pipelineRunColumns + ` FROM pipeline_runs WHERE tenant_id=?`
 	args := []interface{}{tenantID}
 	if templateID != "" {
@@ -314,11 +314,11 @@ func (s *SQLStore) ListRuns(tenantID string, templateID string) []*PipelineRun {
 //   - CreatedAt 保留原值；
 //   - TemplateID/TemplateName 入参为空时保留原值（运行记录创建后不可改关联模板）；
 //   - StartedAt/FinishedAt 入参为 nil 时保留原值。
-func (s *SQLStore) UpdateRun(tenantID string, r *PipelineRun) (*PipelineRun, bool) {
+func (s *SQLStore) UpdateRun(ctx context.Context, tenantID string, r *PipelineRun) (*PipelineRun, bool) {
 	if r == nil || r.ID == "" {
 		return nil, false
 	}
-	existing, ok := s.GetRun(tenantID, r.ID)
+	existing, ok := s.GetRun(ctx, tenantID, r.ID)
 	if !ok {
 		return nil, false
 	}

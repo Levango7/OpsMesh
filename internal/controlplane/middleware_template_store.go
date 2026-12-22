@@ -142,7 +142,7 @@ func middlewareTemplateFromStore(st *store.MiddlewareTemplate) *MiddlewareTempla
 func (s *Server) seedPresetMiddlewareTemplates() {
 	for i := range presets.MiddlewareTemplates {
 		tpl := &presets.MiddlewareTemplates[i]
-		if existing := s.store.GetMiddlewareTemplate(tpl.ID); existing != nil {
+		if existing := s.store.GetMiddlewareTemplate(context.Background(), tpl.ID); existing != nil {
 			// 已存在：如果旧模板没有 versions 字段但预置模板有，则合并 versions
 			//（保留用户对 name/description/params/scripts 的其他修改）
 			if existing.Config != "" {
@@ -152,7 +152,7 @@ func (s *Server) seedPresetMiddlewareTemplates() {
 						t.Versions = tpl.Versions
 						if cfg, err := json.Marshal(t); err == nil {
 							existing.Config = string(cfg)
-							if err := s.store.SaveMiddlewareTemplate(existing); err != nil {
+							if err := s.store.SaveMiddlewareTemplate(context.Background(), existing); err != nil {
 								logx.Warn(context.Background(), "controlplane: seed 合并 versions 失败", "templateID", tpl.ID, "err", err)
 							}
 						}
@@ -162,7 +162,7 @@ func (s *Server) seedPresetMiddlewareTemplates() {
 			continue // 已存在（用户可能已在线修改），不覆盖其他字段
 		}
 		st := middlewareTemplateToStore(tpl, "default")
-		if err := s.store.SaveMiddlewareTemplate(st); err != nil {
+		if err := s.store.SaveMiddlewareTemplate(context.Background(), st); err != nil {
 			logx.Warn(context.Background(), "controlplane: seed 预置中间件模板失败", "templateID", tpl.ID, "err", err)
 		}
 	}
@@ -172,9 +172,9 @@ func (s *Server) seedPresetMiddlewareTemplates() {
 // 合并当前租户的模板与 default 租户的预置模板（按 ID 去重）；
 // store 完全为空时回退到内存常量 presets.MiddlewareTemplates（向后兼容）。
 func (s *Server) listMiddlewareTemplatesFromStore(tenantID string) []MiddlewareTemplate {
-	stored := s.store.ListMiddlewareTemplates(tenantID)
+	stored := s.store.ListMiddlewareTemplates(context.Background(), tenantID)
 	if tenantID != "" && tenantID != "default" {
-		stored = append(stored, s.store.ListMiddlewareTemplates("default")...)
+		stored = append(stored, s.store.ListMiddlewareTemplates(context.Background(), "default")...)
 	}
 	if len(stored) == 0 {
 		// 回退到内存常量（store 未初始化或为空）。
@@ -204,7 +204,7 @@ func (s *Server) listMiddlewareTemplatesFromStore(tenantID string) []MiddlewareT
 // （middleware_instances.go）都靠它解析共享预置模板，故此处**不得**加租户闸。
 // 面向租户隔离的 CRUD 路径请用 getMiddlewareTemplateScoped。
 func (s *Server) getMiddlewareTemplateByID(id string) *MiddlewareTemplate {
-	if st := s.store.GetMiddlewareTemplate(id); st != nil {
+	if st := s.store.GetMiddlewareTemplate(context.Background(), id); st != nil {
 		return middlewareTemplateFromStore(st)
 	}
 	// 回退到预置模板（store 未 seed 或为空）。
@@ -217,7 +217,7 @@ func (s *Server) getMiddlewareTemplateByID(id string) *MiddlewareTemplate {
 // 属他租户的行与不存在的行返回同一个结果（nil），调用方据此回 404，
 // 不泄露"该 ID 是否存在"（防跨租户枚举）。
 func (s *Server) getMiddlewareTemplateScoped(tenantID, id string) *MiddlewareTemplate {
-	if t := s.store.GetMiddlewareTemplate(id); t != nil {
+	if t := s.store.GetMiddlewareTemplate(context.Background(), id); t != nil {
 		if t.TenantID != tenantID {
 			return nil
 		}

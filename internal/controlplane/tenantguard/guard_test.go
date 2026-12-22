@@ -1,6 +1,7 @@
 package tenantguard
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -49,7 +50,7 @@ func TestTenantOrDefault(t *testing.T) {
 
 func TestTenantAgentIn(t *testing.T) {
 	st := store.NewMemoryStore()
-	if a := st.Register(&proto.AgentInfo{AgentID: "agent-x", TenantID: "team-a", Segment: "seg"}); a == nil {
+	if a := st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", TenantID: "team-a", Segment: "seg"}); a == nil {
 		t.Fatal("Register 返回 nil")
 	}
 

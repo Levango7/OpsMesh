@@ -10,6 +10,7 @@ package controlplane
 //  4. 存量设备不被破坏（闸门只拦新增）。
 
 import (
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"testing"
@@ -110,8 +111,8 @@ func TestNewDeviceQuota_EnvironmentIsolation(t *testing.T) {
 	st := enterpriseStateWithQuotas(t, 100, map[string]int{"production": 2, "dr": 1})
 	s := newTestServer()
 	// 一台生产设备 + 一台灾备设备。
-	s.store.Register(&proto.AgentInfo{AgentID: "p1", TenantID: "t1", Segment: "seg", Environment: "production"})
-	s.store.Register(&proto.AgentInfo{AgentID: "d1", TenantID: "t1", Segment: "seg", Environment: "dr"})
+	s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "p1", TenantID: "t1", Segment: "seg", Environment: "production"})
+	s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "d1", TenantID: "t1", Segment: "seg", Environment: "dr"})
 
 	drQuota := newDeviceQuota(&config.Config{LicenseEnforceDevices: true, Environment: "dr"}, st, s.store)
 	if err := drQuota.Admit(); err == nil {
@@ -170,7 +171,7 @@ func TestNewDeviceQuota_EnforceFlagFromConfig(t *testing.T) {
 		t.Fatal("--license-enforce-devices=false 时不得强制")
 	}
 	// 造一台已纳管设备，把用量顶到上限之上。
-	s.store.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 	q2 := newDeviceQuota(&config.Config{LicenseEnforceDevices: true}, enterpriseStateWithDevices(t, 1), s.store)
 	if err := q2.Admit(); err == nil {
 		t.Fatal("强制模式下超限必须被拒绝")
@@ -182,9 +183,9 @@ func TestNewDeviceQuota_EnforceFlagFromConfig(t *testing.T) {
 // 就能吃光配额，而那 1 万台一台都没纳管。
 func TestDeviceQuota_CountsOnlyManagedDevices(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "cand-1", Segment: "seg", Managed: false, State: "discovered"})
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "cand-2", Segment: "seg", Managed: false, State: "discovered"})
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "cand-1", Segment: "seg", Managed: false, State: "discovered"})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "cand-2", Segment: "seg", Managed: false, State: "discovered"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 
 	q := newDeviceQuota(&config.Config{LicenseEnforceDevices: true}, enterpriseStateWithDevices(t, 10), st)
 	if got := q.Used(); got != 1 {
@@ -196,14 +197,14 @@ func TestDeviceQuota_CountsOnlyManagedDevices(t *testing.T) {
 // 闸门只拦新增，不做破坏性锁死（否则扩容到上限后所有 agent 重启即失联）。
 func TestDeviceQuota_ExistingDevicesKeepWorkingAfterLimitReached(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 
 	q := newDeviceQuota(&config.Config{LicenseEnforceDevices: true}, enterpriseStateWithDevices(t, 1), st)
 	if err := q.Admit(); err == nil {
 		t.Fatal("容量已满时新增纳管必须被拒绝")
 	}
 	// 存量设备仍可查（未被锁死）。
-	if got := len(st.Snapshot("t1")["seg"]); got != 1 {
+	if got := len(st.Snapshot(context.Background(), "t1")["seg"]); got != 1 {
 		t.Fatalf("存量设备数 = %d, want 1（超限不得破坏存量）", got)
 	}
 }

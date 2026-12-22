@@ -10,6 +10,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,7 @@ func createTenantAdmin(t *testing.T, s *Server, tenantID string) string {
 		Status:       "active",
 		RoleIDs:      []string{"role-admin"},
 	}
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(context.Background(), u) == nil {
 		t.Fatalf("CreateUser(tenant=%s) failed", tenantID)
 	}
 	return loginAsUser(t, s, u.Username, "Tenant123")
@@ -114,7 +115,7 @@ func TestCreateUser_PlatformAdminAssignsTenant(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create user = %d, want 201; body=%s", rec.Code, rec.Body.String())
 	}
-	created := s.store.GetUserByUsername("acme-ops")
+	created := s.store.GetUserByUsername(context.Background(), "acme-ops")
 	if created == nil || created.TenantID != "acme" {
 		t.Fatalf("用户租户未落库: %+v", created)
 	}
@@ -145,7 +146,7 @@ func TestCreateUser_TenantAdminCannotCrossAssign(t *testing.T) {
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("跨租户创建 status=%d, want 403; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetUserByUsername("victim-user") != nil {
+	if s.store.GetUserByUsername(context.Background(), "victim-user") != nil {
 		t.Fatal("拒绝路径不得创建用户")
 	}
 }

@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ func (m *MemoryStore) receiptWithLatestLocked(receipt *proto.ResolutionReceipt, 
 // RecordResolution stores every distinct receipt while exposing only the
 // highest sequence as current. The persisted acceptance decision is stable on
 // idempotent retries, so a late retry cannot rewrite the original response.
-func (m *MemoryStore) RecordResolution(r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
+func (m *MemoryStore) RecordResolution(ctx context.Context, r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
 	cp := proto.CloneAlertResolution(r)
 	if cp == nil {
 		return nil, fmt.Errorf("resolution is required")
@@ -90,7 +91,7 @@ func (m *MemoryStore) RecordResolution(r *proto.AlertResolution) (*proto.Resolut
 }
 
 // Resolution returns the highest sequence for the tenant+alert+change tuple.
-func (m *MemoryStore) Resolution(alertID, changeID, tenantID string) *proto.AlertResolution {
+func (m *MemoryStore) Resolution(ctx context.Context, alertID, changeID, tenantID string) *proto.AlertResolution {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return proto.CloneAlertResolution(m.latestResolutionLocked(resolutionChangeKey(tenantID, alertID, changeID)))
@@ -101,7 +102,7 @@ func (m *MemoryStore) Resolution(alertID, changeID, tenantID string) *proto.Aler
 // so cross-Change ordering uses completed_at (updated_at as tie-break). The
 // memory store keeps only one current entry per Change, so the scan stays
 // proportional to the number of changed proposals for the alert.
-func (m *MemoryStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+func (m *MemoryStore) LatestResolution(ctx context.Context, alertID, tenantID string) (*proto.AlertResolution, error) {
 	if tenantID == "" {
 		tenantID = DefaultTenantID
 	}

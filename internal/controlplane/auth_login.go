@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -76,7 +77,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 用户名重复校验。
-	if existing := s.store.GetUserByUsername(body.Username); existing != nil {
+	if existing := s.store.GetUserByUsername(r.Context(), body.Username); existing != nil {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "username already exists"})
 		return
 	}
@@ -110,7 +111,7 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		RoleIDs:      []string{"role-viewer"}, // 注册用户默认 viewer 角色
 	}
 	// 注：store.CreateUser 内部也会校验用户名唯一性（兜底），此处提前检查以提供更友好的错误消息。
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(r.Context(), u) == nil {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "username already exists"})
 		return
 	}
@@ -372,7 +373,7 @@ func (s *Server) lookupUserByName(username string) (*store.User, error) {
 	if lu, ok := s.store.(userLookupErr); ok {
 		return lu.GetUserByUsernameErr(username)
 	}
-	return s.store.GetUserByUsername(username), nil
+	return s.store.GetUserByUsername(context.Background(), username), nil
 }
 
 // lookupUserByID 同上（按 ID 维度）。
@@ -380,7 +381,7 @@ func (s *Server) lookupUserByID(id string) (*store.User, error) {
 	if lu, ok := s.store.(userLookupErr); ok {
 		return lu.GetUserErr(id)
 	}
-	return s.store.GetUser(id), nil
+	return s.store.GetUser(context.Background(), id), nil
 }
 
 // authUserWithPerms 返回用户的**浅拷贝**并填入角色展开后的有效权限（供响应体使用）。//
@@ -497,7 +498,7 @@ func (s *Server) handleAuthChangePassword(w http.ResponseWriter, r *http.Request
 			paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired change password token"})
 			return
 		}
-		user := s.store.GetUser(userID)
+		user := s.store.GetUser(r.Context(), userID)
 		if user == nil {
 			paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid or expired change password token"})
 			return
@@ -541,7 +542,7 @@ func (s *Server) handleAuthChangePassword(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// 落库：写入新哈希并清除 must_change_password 标记。
-	if !s.store.ChangePassword(u.ID, newHash) {
+	if !s.store.ChangePassword(r.Context(), u.ID, newHash) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}

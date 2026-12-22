@@ -13,6 +13,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -88,7 +89,7 @@ func TestCreateUser_MustChangePasswordPassthrough(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 				t.Fatalf("解析响应: %v", err)
 			}
-			u := s.store.GetUser(out.ID)
+			u := s.store.GetUser(context.Background(), out.ID)
 			if u == nil {
 				t.Fatalf("建号后库内查不到：%s", rec.Body.String())
 			}
@@ -128,7 +129,7 @@ func TestCreateUser_ResponseIsStoredObject(t *testing.T) {
 		t.Errorf("permissions 为空——建号响应应按 authUserWithPerms 展开（此前 null）")
 	}
 	// 与库内一致（回读而非另造）。
-	if u := s.store.GetUser(out.ID); u == nil || u.CreatedAt.IsZero() {
+	if u := s.store.GetUser(context.Background(), out.ID); u == nil || u.CreatedAt.IsZero() {
 		t.Errorf("库内对象 createdAt 异常（回读口径失效）")
 	}
 }
@@ -150,7 +151,7 @@ func TestUpdateUser_UnknownFieldsRejected(t *testing.T) {
 		t.Errorf("400 响应应点名未知键与认可集，实得 %s", rec.Body.String())
 	}
 	// 库内确实没被动（拒绝发生在写库之前）。
-	if u := s.store.GetUser(uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-viewer" {
+	if u := s.store.GetUser(context.Background(), uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-viewer" {
 		t.Errorf("400 后库内角色不该被动，实得 %v", u.RoleIDs)
 	}
 
@@ -159,7 +160,7 @@ func TestUpdateUser_UnknownFieldsRejected(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("role_ids 更新：status=%d want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if u := s.store.GetUser(uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-operator" {
+	if u := s.store.GetUser(context.Background(), uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-operator" {
 		t.Fatalf("role_ids 应生效为 role-operator，实得 %v", u.RoleIDs)
 	}
 
@@ -168,7 +169,7 @@ func TestUpdateUser_UnknownFieldsRejected(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("roleIDs 别名：status=%d want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if u := s.store.GetUser(uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-admin" {
+	if u := s.store.GetUser(context.Background(), uid); u == nil || len(u.RoleIDs) != 1 || u.RoleIDs[0] != "role-admin" {
 		t.Fatalf("roleIDs 别名应生效为 role-admin，实得 %v", u.RoleIDs)
 	}
 

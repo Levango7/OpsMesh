@@ -1,6 +1,7 @@
 package factory
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -154,7 +155,7 @@ func TestStoreDispatcher_CreateTask(t *testing.T) {
 	d := &StoreDispatcher{Store: st}
 
 	task := &proto.Task{TaskID: "task-disp-1", TenantID: "default", Status: "running"}
-	created, err := d.CreateTask(task)
+	created, err := d.CreateTask(context.Background(), task)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

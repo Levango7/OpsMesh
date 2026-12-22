@@ -205,7 +205,7 @@ func (m *MultiSchemaStore) DeletePlugin(ctx context.Context, id, tenantID string
 // ============================================================================
 
 // CreateBillingPlan 创建订阅计划：计划为全局资源，用 default 租户 store。
-func (m *MultiSchemaStore) CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPlan {
+func (m *MultiSchemaStore) CreateBillingPlan(ctx context.Context, plan *SubscriptionPlan) *SubscriptionPlan {
 	if plan == nil {
 		return nil
 	}
@@ -213,29 +213,29 @@ func (m *MultiSchemaStore) CreateBillingPlan(plan *SubscriptionPlan) *Subscripti
 	if err != nil {
 		return nil
 	}
-	return s.CreateBillingPlan(plan)
+	return s.CreateBillingPlan(ctx, plan)
 }
 
 // GetBillingPlan 按 ID 返回单个订阅计划：用 default 租户 store。
-func (m *MultiSchemaStore) GetBillingPlan(id string) (*SubscriptionPlan, bool) {
+func (m *MultiSchemaStore) GetBillingPlan(ctx context.Context, id string) (*SubscriptionPlan, bool) {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return nil, false
 	}
-	return s.GetBillingPlan(id)
+	return s.GetBillingPlan(ctx, id)
 }
 
 // ListBillingPlans 返回全部订阅计划：用 default 租户 store。
-func (m *MultiSchemaStore) ListBillingPlans() []*SubscriptionPlan {
+func (m *MultiSchemaStore) ListBillingPlans(ctx context.Context) []*SubscriptionPlan {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return nil
 	}
-	return s.ListBillingPlans()
+	return s.ListBillingPlans(ctx)
 }
 
 // UpdateBillingPlan 更新订阅计划：用 default 租户 store。
-func (m *MultiSchemaStore) UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
+func (m *MultiSchemaStore) UpdateBillingPlan(ctx context.Context, plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
 	if plan == nil {
 		return nil, false
 	}
@@ -243,20 +243,20 @@ func (m *MultiSchemaStore) UpdateBillingPlan(plan *SubscriptionPlan) (*Subscript
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateBillingPlan(plan)
+	return s.UpdateBillingPlan(ctx, plan)
 }
 
 // DeleteBillingPlan 按 ID 删除订阅计划：用 default 租户 store。
-func (m *MultiSchemaStore) DeleteBillingPlan(id string) bool {
+func (m *MultiSchemaStore) DeleteBillingPlan(ctx context.Context, id string) bool {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return false
 	}
-	return s.DeleteBillingPlan(id)
+	return s.DeleteBillingPlan(ctx, id)
 }
 
 // CreateSubscription 创建订阅：用 sub.TenantID 路由。
-func (m *MultiSchemaStore) CreateSubscription(sub *Subscription) *Subscription {
+func (m *MultiSchemaStore) CreateSubscription(ctx context.Context, sub *Subscription) *Subscription {
 	if sub == nil {
 		return nil
 	}
@@ -268,13 +268,13 @@ func (m *MultiSchemaStore) CreateSubscription(sub *Subscription) *Subscription {
 	if err != nil {
 		return nil
 	}
-	return s.CreateSubscription(sub)
+	return s.CreateSubscription(ctx, sub)
 }
 
 // GetSubscription 按 ID 返回单个订阅：遍历全部租户 store 查找。
-func (m *MultiSchemaStore) GetSubscription(id string) (*Subscription, bool) {
+func (m *MultiSchemaStore) GetSubscription(ctx context.Context, id string) (*Subscription, bool) {
 	for _, s := range m.allStores() {
-		if sub, ok := s.GetSubscription(id); ok {
+		if sub, ok := s.GetSubscription(ctx, id); ok {
 			return sub, true
 		}
 	}
@@ -285,24 +285,24 @@ func (m *MultiSchemaStore) GetSubscription(id string) (*Subscription, bool) {
 // M5：tenantID 为空串时遍历全部租户 store 聚合（统一"空串=跨租户聚合"语义，
 // 照抄 ListAPIKeys("") 既有模式），避免空串走 storeFor("") 返回 errEmptyTenant 导致 nil。
 // 仅 admin 聚合视图使用（billing:read 为 admin-only）。
-func (m *MultiSchemaStore) ListSubscriptions(tenantID string) []*Subscription {
+func (m *MultiSchemaStore) ListSubscriptions(ctx context.Context, tenantID string) []*Subscription {
 	if tenantID != "" {
 		s, err := m.storeFor(tenantID)
 		if err != nil {
 			return nil
 		}
-		return s.ListSubscriptions(tenantID)
+		return s.ListSubscriptions(ctx, tenantID)
 	}
 	// 空串=全部租户聚合。
 	out := make([]*Subscription, 0)
 	for _, s := range m.allStores() {
-		out = append(out, s.ListSubscriptions("")...)
+		out = append(out, s.ListSubscriptions(ctx, "")...)
 	}
 	return out
 }
 
 // UpdateSubscription 更新订阅：用 sub.TenantID 路由。
-func (m *MultiSchemaStore) UpdateSubscription(sub *Subscription) (*Subscription, bool) {
+func (m *MultiSchemaStore) UpdateSubscription(ctx context.Context, sub *Subscription) (*Subscription, bool) {
 	if sub == nil {
 		return nil, false
 	}
@@ -310,13 +310,13 @@ func (m *MultiSchemaStore) UpdateSubscription(sub *Subscription) (*Subscription,
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateSubscription(sub)
+	return s.UpdateSubscription(ctx, sub)
 }
 
 // DeleteSubscription 按 ID 删除订阅：遍历全部租户 store，按 tenantID 校验归属。
-func (m *MultiSchemaStore) DeleteSubscription(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteSubscription(ctx context.Context, id, tenantID string) bool {
 	for _, s := range m.allStores() {
-		if s.DeleteSubscription(id, tenantID) {
+		if s.DeleteSubscription(ctx, id, tenantID) {
 			return true
 		}
 	}
@@ -324,7 +324,7 @@ func (m *MultiSchemaStore) DeleteSubscription(id, tenantID string) bool {
 }
 
 // CreateInvoice 创建账单：用 inv.TenantID 路由。
-func (m *MultiSchemaStore) CreateInvoice(inv *Invoice) *Invoice {
+func (m *MultiSchemaStore) CreateInvoice(ctx context.Context, inv *Invoice) *Invoice {
 	if inv == nil {
 		return nil
 	}
@@ -336,13 +336,13 @@ func (m *MultiSchemaStore) CreateInvoice(inv *Invoice) *Invoice {
 	if err != nil {
 		return nil
 	}
-	return s.CreateInvoice(inv)
+	return s.CreateInvoice(ctx, inv)
 }
 
 // GetInvoice 按 ID 返回单个账单：遍历全部租户 store 查找。
-func (m *MultiSchemaStore) GetInvoice(id string) (*Invoice, bool) {
+func (m *MultiSchemaStore) GetInvoice(ctx context.Context, id string) (*Invoice, bool) {
 	for _, s := range m.allStores() {
-		if inv, ok := s.GetInvoice(id); ok {
+		if inv, ok := s.GetInvoice(ctx, id); ok {
 			return inv, true
 		}
 	}
@@ -352,26 +352,26 @@ func (m *MultiSchemaStore) GetInvoice(id string) (*Invoice, bool) {
 // ListInvoices 返回指定租户的全部账单：用 tenantID 路由。
 // M5：tenantID 为空串时遍历全部租户 store 聚合（统一"空串=跨租户聚合"语义，
 // 照抄 ListAPIKeys("") 既有模式）。仅 admin 聚合视图使用。
-func (m *MultiSchemaStore) ListInvoices(tenantID string) []*Invoice {
+func (m *MultiSchemaStore) ListInvoices(ctx context.Context, tenantID string) []*Invoice {
 	if tenantID != "" {
 		s, err := m.storeFor(tenantID)
 		if err != nil {
 			return nil
 		}
-		return s.ListInvoices(tenantID)
+		return s.ListInvoices(ctx, tenantID)
 	}
 	// 空串=全部租户聚合。
 	out := make([]*Invoice, 0)
 	for _, s := range m.allStores() {
-		out = append(out, s.ListInvoices("")...)
+		out = append(out, s.ListInvoices(ctx, "")...)
 	}
 	return out
 }
 
 // DeleteInvoice 按 ID 删除账单：遍历全部租户 store，按 tenantID 校验归属。
-func (m *MultiSchemaStore) DeleteInvoice(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteInvoice(ctx context.Context, id, tenantID string) bool {
 	for _, s := range m.allStores() {
-		if s.DeleteInvoice(id, tenantID) {
+		if s.DeleteInvoice(ctx, id, tenantID) {
 			return true
 		}
 	}

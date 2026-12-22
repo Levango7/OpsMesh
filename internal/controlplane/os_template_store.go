@@ -3,6 +3,8 @@
 package controlplane
 
 import (
+	"context"
+
 	"github.com/Levango7/OpsMesh/internal/controlplane/presets"
 	"github.com/Levango7/OpsMesh/internal/store"
 )
@@ -26,9 +28,9 @@ func osTemplateFromStore(st *store.OSTemplate) *OSTemplate { return presets.From
 // store 完全为空时回退到内存常量 osTemplates（向后兼容）。
 func (s *Server) listOSTemplatesFromStore(tenantID string) []OSTemplate {
 	// 取当前租户模板 + default 租户预置模板（合并去重）。
-	stored := s.store.ListOSTemplates(tenantID)
+	stored := s.store.ListOSTemplates(context.Background(), tenantID)
 	if tenantID != "" && tenantID != "default" {
-		stored = append(stored, s.store.ListOSTemplates("default")...)
+		stored = append(stored, s.store.ListOSTemplates(context.Background(), "default")...)
 	}
 	if len(stored) == 0 {
 		// 回退到内存常量（store 未初始化或为空）。
@@ -57,7 +59,7 @@ func (s *Server) listOSTemplatesFromStore(tenantID string) []OSTemplate {
 // （handleExecuteOSTemplate）靠它解析共享预置模板，故此处**不得**加租户闸。
 // 面向租户隔离的 CRUD 路径请用 getOSTemplateScoped。
 func (s *Server) getOSTemplateByID(id string) *OSTemplate {
-	if st := s.store.GetOSTemplate(id); st != nil {
+	if st := s.store.GetOSTemplate(context.Background(), id); st != nil {
 		return osTemplateFromStore(st)
 	}
 	// 回退到预置模板（store 未 seed 或为空）。
@@ -70,7 +72,7 @@ func (s *Server) getOSTemplateByID(id string) *OSTemplate {
 // 属他租户的行与不存在的行返回同一个结果（nil），调用方据此回 404，
 // 不泄露"该 ID 是否存在"（防跨租户枚举）。
 func (s *Server) getOSTemplateScoped(tenantID, id string) *OSTemplate {
-	if t := s.store.GetOSTemplate(id); t != nil {
+	if t := s.store.GetOSTemplate(context.Background(), id); t != nil {
 		if t.TenantID != tenantID {
 			return nil
 		}

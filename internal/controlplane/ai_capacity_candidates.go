@@ -84,7 +84,7 @@ func (s *Server) aiCandidateDeviceInputs(w http.ResponseWriter, r *http.Request,
 	if _, ok := s.requireProd(w, r, "device:read"); !ok {
 		return nil
 	}
-	dev := s.store.Device(device)
+	dev := s.store.Device(r.Context(), device)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return nil
@@ -103,7 +103,7 @@ func (s *Server) aiCandidateDeviceInputs(w http.ResponseWriter, r *http.Request,
 		})
 		return nil
 	}
-	return s.store.DeviceMetricsHistory(device, since)
+	return s.store.DeviceMetricsHistory(r.Context(), device, since)
 }
 
 // capacityMetricExtractor 返回指标名 → DeviceMetrics 抽取器：

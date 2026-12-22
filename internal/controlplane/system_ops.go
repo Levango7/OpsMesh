@@ -20,6 +20,7 @@
 package controlplane
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -59,7 +60,7 @@ func (s *Server) handleDeviceSystemInfo(w http.ResponseWriter, r *http.Request, 
 	if _, ok := s.requireProd(w, r, "device:read"); !ok {
 		return
 	}
-	dev := s.store.Device(id)
+	dev := s.store.Device(r.Context(), id)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
@@ -68,7 +69,7 @@ func (s *Server) handleDeviceSystemInfo(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
-	metrics := s.store.DeviceMetrics(id)
+	metrics := s.store.DeviceMetrics(r.Context(), id)
 	if metrics == nil || metrics.System == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{
 			"error": "no system inventory yet (agent may not have reported; first collection within 5min)",
@@ -355,7 +356,7 @@ func (s *Server) handleListFirewallRules(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	// 从设备监控指标中读取防火墙规则（MVP agent 即设备，deviceID=agentID）。
-	metrics := s.store.DeviceMetrics(agentID)
+	metrics := s.store.DeviceMetrics(r.Context(), agentID)
 	if metrics == nil || metrics.System == nil {
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 			"agentID":     agentID,
@@ -550,5 +551,5 @@ func (s *Server) createSystemTask(tenantID, agentID, script, action string, appr
 	if len(approvalRequired) > 0 && approvalRequired[0] {
 		task.ApprovalRequired = true
 	}
-	return s.store.CreateTask(task)
+	return s.store.CreateTask(context.Background(), task)
 }

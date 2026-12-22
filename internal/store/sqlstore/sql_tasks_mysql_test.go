@@ -12,6 +12,7 @@
 package sqlstore
 
 import (
+	"context"
 	"os"
 	"testing"
 
@@ -38,7 +39,7 @@ func TestTasksReadPaths_MySQL(t *testing.T) {
 	defer cleanup()
 
 	// 写入两类任务：pending（GetTasks 应返回）与 done（GetTasks 不应返回）。
-	created, err := s.CreateTask(&proto.Task{
+	created, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-arity-1", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "echo hi", Path: "/tmp", Status: "pending",
 	})
@@ -48,13 +49,13 @@ func TestTasksReadPaths_MySQL(t *testing.T) {
 	if created == nil || created.TaskID != "task-arity-1" {
 		t.Fatalf("CreateTask 应返回已写任务；got=%+v", created)
 	}
-	s.CreateTask(&proto.Task{
+	s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-arity-2", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "echo done", Status: "done",
 	})
 
 	// 1. GetTasks（修前：SELECT 8 列 vs 9 目标 ⇒ 恒返回空;修后应返回 pending 的那条）。
-	tasks := s.GetTasks(agentID)
+	tasks := s.GetTasks(context.Background(), agentID)
 	if len(tasks) != 1 {
 		t.Fatalf("GetTasks 应返回 1 条 pending 任务；got=%d（0 条即列数错位缺陷复发形态）", len(tasks))
 	}
@@ -71,7 +72,7 @@ func TestTasksReadPaths_MySQL(t *testing.T) {
 
 	// 2. AllTasks（同一 helper 的第二个调用方）。
 	var found bool
-	for _, tk := range s.AllTasks(tenantID) {
+	for _, tk := range s.AllTasks(context.Background(), tenantID) {
 		if tk.TaskID == "task-arity-1" {
 			found = true
 			if tk.TenantID != tenantID {
@@ -84,7 +85,7 @@ func TestTasksReadPaths_MySQL(t *testing.T) {
 	}
 
 	// 3. TaskByID（第三个调用方）。
-	one := s.TaskByID("task-arity-1")
+	one := s.TaskByID(context.Background(), "task-arity-1")
 	if one == nil {
 		t.Fatal("TaskByID 应返回已写入的任务")
 	}

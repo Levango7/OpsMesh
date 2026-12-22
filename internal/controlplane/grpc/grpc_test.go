@@ -114,7 +114,7 @@ func reportLogsReq(n int) *grpcx.ReportLogsReq {
 func newReportLogsServer(t *testing.T, ls logstore.LogStore) *GrpcServerImpl {
 	t.Helper()
 	st := store.NewMemoryStore().WithDemo(true)
-	st.Register(&proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
 	return &GrpcServerImpl{Store: st, RequireAuth: false, Logs: logstore.NewHandler(ls)}
 }
 

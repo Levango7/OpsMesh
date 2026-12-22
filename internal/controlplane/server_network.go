@@ -21,6 +21,7 @@
 package controlplane
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -205,7 +206,7 @@ func (s *Server) handleNetworkTopologyCache(w http.ResponseWriter, r *http.Reque
 //   - 未完成的不阻塞，下次刷新时补齐。
 func (s *Server) probeNetworkTopology(tenant string) (*NetworkTopology, error) {
 	// 收集所有在线设备（按租户过滤）。
-	snap := s.store.Snapshot(tenant)
+	snap := s.store.Snapshot(context.Background(), tenant)
 	var nodes []NetworkNode
 	var onlineDevs []proto.DeviceInfo
 	for _, devs := range snap {
@@ -278,7 +279,7 @@ func (s *Server) probeEdges(tenant string, devs []proto.DeviceInfo) []NetworkEdg
 			if err != nil {
 				continue
 			}
-			task, err := s.store.CreateTask(&proto.Task{
+			task, err := s.store.CreateTask(context.Background(), &proto.Task{
 				AgentID:    source.AgentID,
 				TenantID:   tenant,
 				Type:       proto.TaskTypeShell,
@@ -307,7 +308,7 @@ func (s *Server) probeEdges(tenant string, devs []proto.DeviceInfo) []NetworkEdg
 		}
 		// 轮询任务结果直到 deadline。
 		for time.Now().Before(deadline) {
-			res := s.store.TaskResult(job.taskID)
+			res := s.store.TaskResult(context.Background(), job.taskID)
 			if res != nil {
 				// 解析 ping 输出。
 				latency, loss, alive := parsePingOutput(res.Stdout, res.ExitCode, source.OS)
@@ -547,7 +548,7 @@ func (s *Server) handleNetworkDiagnose(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 下发 shell task。
-	task, err := s.store.CreateTask(&proto.Task{
+	task, err := s.store.CreateTask(r.Context(), &proto.Task{
 		AgentID:    req.AgentID,
 		TenantID:   tenant,
 		Type:       proto.TaskTypeShell,
@@ -609,10 +610,10 @@ func (s *Server) handleNetworkDiagnoseResult(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	// 查询任务结果。
-	res := s.store.TaskResult(taskID)
+	res := s.store.TaskResult(r.Context(), taskID)
 	if res == nil {
 		// 任务可能仍在执行中，返回 pending 状态。
-		t := s.store.TaskByID(taskID)
+		t := s.store.TaskByID(r.Context(), taskID)
 		if t == nil {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
@@ -630,7 +631,7 @@ func (s *Server) handleNetworkDiagnoseResult(w http.ResponseWriter, r *http.Requ
 	}
 	// 租户归属校验。
 	if actx.TenantID != "" {
-		t := s.store.TaskByID(taskID)
+		t := s.store.TaskByID(r.Context(), taskID)
 		if t == nil || t.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
@@ -880,7 +881,7 @@ func (s *Server) handleNetworkConnectivity(w http.ResponseWriter, r *http.Reques
 		if err := validateCommand(cmd); err != nil {
 			continue
 		}
-		task, err := s.store.CreateTask(&proto.Task{
+		task, err := s.store.CreateTask(r.Context(), &proto.Task{
 			AgentID:    req.SourceAgentID,
 			TenantID:   tenant,
 			Type:       proto.TaskTypeShell,
@@ -904,7 +905,7 @@ func (s *Server) handleNetworkConnectivity(w http.ResponseWriter, r *http.Reques
 		tgt := req.Targets[job.targetIdx]
 		result := connectivityResult{Target: tgt.IP, Alive: false, LatencyMs: -1}
 		for time.Now().Before(deadline) {
-			res := s.store.TaskResult(job.taskID)
+			res := s.store.TaskResult(r.Context(), job.taskID)
 			if res != nil {
 				if job.isPing {
 					latency, _, alive := parsePingOutput(res.Stdout, res.ExitCode, agent.OS)

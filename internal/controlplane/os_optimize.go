@@ -37,11 +37,11 @@ var osTemplates = append(presets.OSTemplatesCore, presets.OSTemplatesExt...)
 func (s *Server) seedPresetOSTemplates() {
 	for i := range osTemplates {
 		tpl := &osTemplates[i]
-		if existing := s.store.GetOSTemplate(tpl.ID); existing != nil {
+		if existing := s.store.GetOSTemplate(context.Background(), tpl.ID); existing != nil {
 			continue // 已存在（用户可能已在线修改），不覆盖
 		}
 		st := osTemplateToStore(tpl, "default")
-		if err := s.store.SaveOSTemplate(st); err != nil {
+		if err := s.store.SaveOSTemplate(context.Background(), st); err != nil {
 			logx.Warn(context.Background(), "controlplane: seed 预置 OS 模板失败", err, "templateID", tpl.ID)
 		}
 	}

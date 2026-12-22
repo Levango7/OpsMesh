@@ -12,6 +12,7 @@ package controlplane
 // TestAuthzDeniedLeavesAuditTrail 覆盖（本文件不动它）。
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +29,7 @@ import (
 // actor；actor=JWT 存储 ID，用户名另置 actor_name=，自称值降级为 claimed_user= 证据。
 func TestAuthzDenied_NeverTrustsSelfClaimedActor(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{AgentID: "dev-x", TenantID: "t1", Status: "online", Segment: "seg-a"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "dev-x", TenantID: "t1", Status: "online", Segment: "seg-a"})
 	secret := []byte("test-jwt-secret-for-authz-forgery-32b!")
 	s := &Server{
 		store:       st,

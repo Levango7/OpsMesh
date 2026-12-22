@@ -203,14 +203,14 @@ func TestSQLStore_P03Secret(t *testing.T) {
 	const refDBPassV2 = "${vault:test/app/db/password/v2}"
 
 	// 1. SetSecret → GetSecret → 验证值一致
-	meta1 := s.SetSecret(&SecretItem{Key: "app/db/password", Value: refDBPass, KeyType: "passphrase"}, "tenant-A")
+	meta1 := s.SetSecret(context.Background(), &SecretItem{Key: "app/db/password", Value: refDBPass, KeyType: "passphrase"}, "tenant-A")
 	if meta1 == nil {
 		t.Fatal("SetSecret 返回 nil")
 	}
 	if meta1.Version != 1 {
 		t.Fatalf("首次写入版本应为 1；got=%d", meta1.Version)
 	}
-	got, ok := s.GetSecret("tenant-A", "app/db/password")
+	got, ok := s.GetSecret(context.Background(), "tenant-A", "app/db/password")
 	if !ok || got == nil {
 		t.Fatal("GetSecret 应返回已写入的密钥")
 	}
@@ -219,7 +219,7 @@ func TestSQLStore_P03Secret(t *testing.T) {
 	}
 
 	// 2. RotateSecret → 验证版本递增 + KeyType 保留
-	meta2, err := s.RotateSecret("tenant-A", "app/db/password", refDBPassV2, "", "user-1")
+	meta2, err := s.RotateSecret(context.Background(), "tenant-A", "app/db/password", refDBPassV2, "", "user-1")
 	if err != nil || meta2 == nil {
 		t.Fatalf("RotateSecret 返回 nil err=%v", err)
 	}
@@ -229,20 +229,20 @@ func TestSQLStore_P03Secret(t *testing.T) {
 	if meta2.KeyType != "passphrase" {
 		t.Fatalf("轮换应保留 KeyType=passphrase；got=%q", meta2.KeyType)
 	}
-	got2, _ := s.GetSecret("tenant-A", "app/db/password")
+	got2, _ := s.GetSecret(context.Background(), "tenant-A", "app/db/password")
 	if got2.Value != refDBPassV2 {
 		t.Fatalf("轮换后值应为 %s；got=%q", refDBPassV2, got2.Value)
 	}
 
 	// 3. ListSecrets → 验证列表
-	s.SetSecret(&SecretItem{Key: "app/api/token", Value: "${vault:test/app/api/token}", KeyType: "hmac"}, "tenant-A")
-	list := s.ListSecrets("tenant-A")
+	s.SetSecret(context.Background(), &SecretItem{Key: "app/api/token", Value: "${vault:test/app/api/token}", KeyType: "hmac"}, "tenant-A")
+	list := s.ListSecrets(context.Background(), "tenant-A")
 	if len(list) != 2 {
 		t.Fatalf("ListSecrets 应返回 2 个密钥；got=%d", len(list))
 	}
 
 	// 4. SecretVersions → 验证版本历史（按 version 升序）
-	versions := s.SecretVersions("tenant-A", "app/db/password")
+	versions := s.SecretVersions(context.Background(), "tenant-A", "app/db/password")
 	if len(versions) != 2 {
 		t.Fatalf("SecretVersions 应返回 2 个版本；got=%d", len(versions))
 	}
@@ -251,19 +251,19 @@ func TestSQLStore_P03Secret(t *testing.T) {
 	}
 
 	// 5. DeleteSecret → 验证删除成功
-	if !s.DeleteSecret("tenant-A", "app/db/password") {
+	if !s.DeleteSecret(context.Background(), "tenant-A", "app/db/password") {
 		t.Fatal("DeleteSecret 应返回 true")
 	}
-	if _, ok := s.GetSecret("tenant-A", "app/db/password"); ok {
+	if _, ok := s.GetSecret(context.Background(), "tenant-A", "app/db/password"); ok {
 		t.Fatal("删除后 GetSecret 应返回 false")
 	}
 
 	// 6. 租户隔离：tenant-A 的 secret 对 tenant-B 不可见
-	s.SetSecret(&SecretItem{Key: "isolated/key", Value: "${vault:test/isolated/key}", KeyType: "passphrase"}, "tenant-A")
-	if _, ok := s.GetSecret("tenant-B", "isolated/key"); ok {
+	s.SetSecret(context.Background(), &SecretItem{Key: "isolated/key", Value: "${vault:test/isolated/key}", KeyType: "passphrase"}, "tenant-A")
+	if _, ok := s.GetSecret(context.Background(), "tenant-B", "isolated/key"); ok {
 		t.Fatal("tenant-A 的密钥不应对 tenant-B 可见")
 	}
-	if listB := s.ListSecrets("tenant-B"); len(listB) != 0 {
+	if listB := s.ListSecrets(context.Background(), "tenant-B"); len(listB) != 0 {
 		t.Fatalf("tenant-B 不应看到 tenant-A 的密钥；got=%d", len(listB))
 	}
 }

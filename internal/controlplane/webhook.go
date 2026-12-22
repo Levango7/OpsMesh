@@ -72,7 +72,7 @@ func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	webhooks := s.store.ListWebhooks(actx.TenantID)
+	webhooks := s.store.ListWebhooks(r.Context(), actx.TenantID)
 	// 分页（opt-in，向后兼容）：不传 page/pageSize 保持 {"webhooks":[…]}；
 	// 任一存在则返回统一信封，按自然 ID 升序保证跨页顺序稳定。
 	page, pageSize, paged, err := paginate.ParsePaginationOptIn(r.URL.Query())
@@ -127,7 +127,7 @@ func (s *Server) handleCreateWebhook(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid webhook url: " + err.Error()})
 		return
 	}
-	created := s.store.CreateWebhook(actx.TenantID, &body)
+	created := s.store.CreateWebhook(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create webhook failed"})
 		return
@@ -193,7 +193,7 @@ func (s *Server) handleGetWebhook(w http.ResponseWriter, r *http.Request, id str
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	wh, ok := s.store.GetWebhook(actx.TenantID, id)
+	wh, ok := s.store.GetWebhook(r.Context(), actx.TenantID, id)
 	if !ok || wh == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "webhook not found"})
 		return
@@ -231,7 +231,7 @@ func (s *Server) handleUpdateWebhook(w http.ResponseWriter, r *http.Request, id 
 		}
 	}
 	body.ID = id
-	updated, ok := s.store.UpdateWebhook(actx.TenantID, &body)
+	updated, ok := s.store.UpdateWebhook(r.Context(), actx.TenantID, &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "webhook not found"})
 		return
@@ -256,7 +256,7 @@ func (s *Server) handleDeleteWebhook(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteWebhook(actx.TenantID, id) {
+	if !s.store.DeleteWebhook(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "webhook not found"})
 		return
 	}
@@ -281,7 +281,7 @@ func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request, id st
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	wh, ok := s.store.GetWebhook(actx.TenantID, id)
+	wh, ok := s.store.GetWebhook(r.Context(), actx.TenantID, id)
 	if !ok || wh == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "webhook not found"})
 		return
@@ -301,7 +301,7 @@ func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request, id st
 	statusCode, respBody, err := deliverWebhook(wh.URL, event, payload, allowPrivate)
 	if err != nil {
 		// 投递失败：记录失败状态。
-		delivery := s.store.RecordWebhookDelivery(actx.TenantID, id, event, payload, 0, err.Error(), err.Error())
+		delivery := s.store.RecordWebhookDelivery(r.Context(), actx.TenantID, id, event, payload, 0, err.Error(), err.Error())
 		_ = caller
 		_ = delivery
 		paginate.WriteJSON(w, http.StatusBadGateway, map[string]interface{}{
@@ -313,7 +313,7 @@ func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request, id st
 	}
 
 	// 投递成功：记录真实响应。
-	delivery := s.store.RecordWebhookDelivery(actx.TenantID, id, event, payload, statusCode, respBody, "")
+	delivery := s.store.RecordWebhookDelivery(r.Context(), actx.TenantID, id, event, payload, statusCode, respBody, "")
 	_ = caller
 	if delivery == nil {
 		paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
@@ -376,6 +376,6 @@ func (s *Server) handleWebhookDeliveries(w http.ResponseWriter, r *http.Request,
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	deliveries := s.store.ListWebhookDeliveries(actx.TenantID, id)
+	deliveries := s.store.ListWebhookDeliveries(r.Context(), actx.TenantID, id)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"deliveries": deliveries})
 }

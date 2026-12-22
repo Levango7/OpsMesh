@@ -9,6 +9,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,7 +28,7 @@ func createUserForWriteTest(t *testing.T, s *Server, id, username, tenantID, sta
 		ID: id, Username: username, TenantID: tenantID,
 		PasswordHash: hash, Status: status, RoleIDs: []string{"role-viewer"},
 	}
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(context.Background(), u) == nil {
 		t.Fatalf("CreateUser(%s) failed", id)
 	}
 	return u
@@ -45,7 +46,7 @@ func TestUserWriteHandlers_CrossTenantReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant approve = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetUser(target.ID); got == nil || got.Status != "pending" {
+	if got := s.store.GetUser(context.Background(), target.ID); got == nil || got.Status != "pending" {
 		t.Fatalf("cross-tenant approve 不得改变状态: %+v", got)
 	}
 
@@ -56,7 +57,7 @@ func TestUserWriteHandlers_CrossTenantReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant reject = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetUser(target.ID); got == nil || got.Status != "pending" {
+	if got := s.store.GetUser(context.Background(), target.ID); got == nil || got.Status != "pending" {
 		t.Fatalf("cross-tenant reject 不得改变状态: %+v", got)
 	}
 
@@ -69,7 +70,7 @@ func TestUserWriteHandlers_CrossTenantReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant update = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetUser(target.ID); got == nil || got.Email == "attacker@example.com" {
+	if got := s.store.GetUser(context.Background(), target.ID); got == nil || got.Email == "attacker@example.com" {
 		t.Fatalf("cross-tenant update 不得改写目标: %+v", got)
 	}
 
@@ -80,7 +81,7 @@ func TestUserWriteHandlers_CrossTenantReturns404(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("cross-tenant delete = %d, want 404; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetUser(target.ID) == nil {
+	if s.store.GetUser(context.Background(), target.ID) == nil {
 		t.Fatal("cross-tenant delete 不得删除目标")
 	}
 }
@@ -96,7 +97,7 @@ func TestUserWriteHandlers_SameTenantStillWorks(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("same-tenant approve = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetUser(target.ID); got == nil || got.Status != "active" {
+	if got := s.store.GetUser(context.Background(), target.ID); got == nil || got.Status != "active" {
 		t.Fatalf("same-tenant approve 未生效: %+v", got)
 	}
 
@@ -108,7 +109,7 @@ func TestUserWriteHandlers_SameTenantStillWorks(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("same-tenant update = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.GetUser(target.ID); got == nil || got.Email != "ops@acme.example" {
+	if got := s.store.GetUser(context.Background(), target.ID); got == nil || got.Email != "ops@acme.example" {
 		t.Fatalf("same-tenant update 未生效: %+v", got)
 	}
 
@@ -118,7 +119,7 @@ func TestUserWriteHandlers_SameTenantStillWorks(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("same-tenant delete = %d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetUser(target.ID) != nil {
+	if s.store.GetUser(context.Background(), target.ID) != nil {
 		t.Fatal("same-tenant delete 未生效")
 	}
 }

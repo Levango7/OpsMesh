@@ -181,7 +181,7 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 	}
 
 	// 1. 设备：全量（Snapshot 返回 segment -> []DeviceInfo，按 segment 排序展平）。
-	snap := st.Snapshot("")
+	snap := st.Snapshot(ctx, "")
 	devices := make([]proto.DeviceInfo, 0, len(snap)*2)
 	segs := make([]string, 0, len(snap))
 	for s := range snap {
@@ -194,11 +194,11 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 	data.Devices = devices
 
 	// 2. Agents：全量。
-	data.Agents = st.Agents("")
+	data.Agents = st.Agents(ctx, "")
 
 	// 3. Tasks：按时间窗过滤（最近 N 天）。
 	taskSince := now.AddDate(0, 0, -opts.TaskWindowDays)
-	allTasks := st.AllTasks("")
+	allTasks := st.AllTasks(ctx, "")
 	tasks := make([]*proto.Task, 0, len(allTasks))
 	for _, t := range allTasks {
 		if t.CreatedAt.IsZero() || !t.CreatedAt.Before(taskSince) {
@@ -209,7 +209,7 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 
 	// 4. Alerts：按时间窗过滤（最近 N 天）。
 	alertSince := now.AddDate(0, 0, -opts.AlertWindowDays)
-	allAlerts := st.Alerts("")
+	allAlerts := st.Alerts(ctx, "")
 	alerts := make([]*proto.Alert, 0, len(allAlerts))
 	for _, a := range allAlerts {
 		if a.CreatedAt.IsZero() || !a.CreatedAt.Before(alertSince) {
@@ -219,10 +219,10 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 	data.Alerts = alerts
 
 	// 5. AlertRules：全量。
-	data.AlertRules = st.ListAlertRules("")
+	data.AlertRules = st.ListAlertRules(ctx, "")
 
 	// 6. Users / Roles / Permissions：全量。
-	data.Users = st.ListUsers()
+	data.Users = st.ListUsers(ctx)
 	data.Roles = st.ListRoles(ctx)
 	data.Permissions = st.ListPermissions(ctx)
 
@@ -346,13 +346,13 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	// 1. Devices：UpsertDevice 幂等。
 	for _, d := range data.Devices {
 		dc := d // 取副本避免取地址遍历变量复用
-		st.UpsertDevice(&dc)
+		st.UpsertDevice(ctx, &dc)
 		res.Devices++
 	}
 
 	// 2. Agents：Register 幂等（已存在则跳过，overwrite 时 Heartbeat 更新状态）。
 	for _, a := range data.Agents {
-		existing := st.Agent(a.AgentID)
+		existing := st.Agent(ctx, a.AgentID)
 		if existing != nil && !opts.Overwrite {
 			res.Skipped++
 			continue
@@ -360,9 +360,9 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 		ac := *a
 		if existing != nil {
 			// overwrite：用 Heartbeat 更新在线状态/负载（保留原 secret，不重置）。
-			st.Heartbeat(a.AgentID, a.Status, a.Load)
+			st.Heartbeat(ctx, a.AgentID, a.Status, a.Load)
 		} else {
-			st.Register(&ac)
+			st.Register(ctx, &ac)
 		}
 		res.Agents++
 	}
@@ -370,13 +370,13 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	// 3. Tasks：CreateTask（保留原 TaskID；已存在且非 overwrite 时跳过）。
 	for _, t := range data.Tasks {
 		if t.TaskID != "" {
-			if existing := st.TaskByID(t.TaskID); existing != nil && !opts.Overwrite {
+			if existing := st.TaskByID(ctx, t.TaskID); existing != nil && !opts.Overwrite {
 				res.Skipped++
 				continue
 			}
 		}
 		tc := *t
-		if _, err := st.CreateTask(&tc); err != nil {
+		if _, err := st.CreateTask(ctx, &tc); err != nil {
 			// 缺口 3：落库失败单独计数，不再静默计为成功（导入汇总里看得见）。
 			res.TasksFailed++
 			continue
@@ -387,7 +387,7 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	// 4. Alerts：AddAlert（直接追加，无幂等校验——告警历史追加语义，重复导入会重复）。
 	for _, a := range data.Alerts {
 		ac := *a
-		st.AddAlert(&ac)
+		st.AddAlert(ctx, &ac)
 		res.Alerts++
 	}
 
@@ -395,7 +395,7 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	for _, r := range data.AlertRules {
 		// AlertStore 未提供单查方法，用 ListAlertRules 线性查找（规则量小，可接受）。
 		exists := false
-		for _, existing := range st.ListAlertRules("") {
+		for _, existing := range st.ListAlertRules(ctx, "") {
 			if existing.ID == r.ID {
 				exists = true
 				break
@@ -406,7 +406,7 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 			continue
 		}
 		rc := *r
-		st.CreateAlertRule(&rc)
+		st.CreateAlertRule(ctx, &rc)
 		res.AlertRules++
 	}
 
@@ -414,12 +414,12 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	// 注意：User.PasswordHash 为 json:"-" 不序列化，导入用户密码哈希为空，
 	// 登录会失败 → 须管理员通过 change-password API 重置密码。
 	for _, u := range data.Users {
-		if existing := st.GetUserByUsername(u.Username); existing != nil && !opts.Overwrite {
+		if existing := st.GetUserByUsername(ctx, u.Username); existing != nil && !opts.Overwrite {
 			res.Skipped++
 			continue
 		}
 		uc := *u
-		st.CreateUser(&uc)
+		st.CreateUser(ctx, &uc)
 		res.Users++
 	}
 

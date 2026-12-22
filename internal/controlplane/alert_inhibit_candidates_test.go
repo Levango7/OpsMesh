@@ -221,7 +221,7 @@ func TestHandleInhibitCandidateGenerateEnabled(t *testing.T) {
 // 逐字段一致（AI-05 采样不改变既有判定）。
 func TestEvaluateAlertsOnceSamplesMiningHistory(t *testing.T) {
 	runOnce := func(s *Server) {
-		s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "d1", Segment: "seg-a", TenantID: "t1"})
+		s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "d1", Segment: "seg-a", TenantID: "t1"})
 		if err := s.alertEngine.AddRule(&alertengine.AlertRule{
 			ID: "r-cpu", TenantID: "t1", Enabled: true, Severity: "critical",
 			Conditions: []alertengine.Condition{{Metric: "cpu_usage", Operator: ">", Threshold: 80}},
@@ -235,7 +235,7 @@ func TestEvaluateAlertsOnceSamplesMiningHistory(t *testing.T) {
 	disabled := newAlertsTestServer()
 	disabled.alertEngine = alertengine.NewEngine(miningStubMetrics{}, nil, nil)
 	runOnce(disabled)
-	baseAlerts := disabled.store.Alerts("t1")
+	baseAlerts := disabled.store.Alerts(context.Background(), "t1")
 	if len(baseAlerts) != 1 {
 		t.Fatalf("基线落库告警 = %d, want 1", len(baseAlerts))
 	}
@@ -254,7 +254,7 @@ func TestEvaluateAlertsOnceSamplesMiningHistory(t *testing.T) {
 	}
 	// 落库告警与基线逐字段一致（除时间戳/ID 由 notifyAlertGroup 生成的字段外，
 	// 触发行为完全相同：同一条规则、同一台设备、同一条告警）。
-	gotAlerts := enabled.store.Alerts("t1")
+	gotAlerts := enabled.store.Alerts(context.Background(), "t1")
 	if len(gotAlerts) != 1 {
 		t.Fatalf("启用后落库告警 = %d, want 1（行为不变）", len(gotAlerts))
 	}

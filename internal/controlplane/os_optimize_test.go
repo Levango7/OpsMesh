@@ -308,7 +308,7 @@ func TestHandleCreateOSTemplate_RiskNormalized(t *testing.T) {
 func TestHandleUpdateOSTemplate_Happy(t *testing.T) {
 	s := newOSTestServer()
 	// 先创建一个模板。
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "upd-1", TenantID: "default", Name: "old", Config: `{"id":"upd-1","name":"old","commands":"old"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "upd-1", TenantID: "default", Name: "old", Config: `{"id":"upd-1","name":"old","commands":"old"}`})
 
 	body := `{"name":"new-name","commands":"new-cmd"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/upd-1", strings.NewReader(body))
@@ -377,7 +377,7 @@ func TestHandleUpdateOSTemplate_MissingName(t *testing.T) {
 // TestHandleDeleteOSTemplate_Happy 验证删除已存在模板返回 204。
 func TestHandleDeleteOSTemplate_Happy(t *testing.T) {
 	s := newOSTestServer()
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","commands":"y"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","commands":"y"}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/del-1", nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -386,7 +386,7 @@ func TestHandleDeleteOSTemplate_Happy(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status=%d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetOSTemplate("del-1") != nil {
+	if s.store.GetOSTemplate(context.Background(), "del-1") != nil {
 		t.Fatal("template still exists after delete")
 	}
 }
@@ -423,7 +423,7 @@ func TestHandleDeleteOSTemplate_PresetUnseeded(t *testing.T) {
 func TestHandleExecuteOSTemplate_Happy(t *testing.T) {
 	s := newOSTestServer()
 	// 注册一个 agent 供执行。
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 
 	body := `{"agentID":"` + a.AgentID + `","params":["myhost"]}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/hostname-set/execute", strings.NewReader(body))
@@ -491,7 +491,7 @@ func TestHandleExecuteOSTemplate_AgentNotFound(t *testing.T) {
 // TestHandleExecuteOSTemplate_DefaultParamFilled 验证新模式必填参数缺失时用默认值填充。
 func TestHandleExecuteOSTemplate_DefaultParamFilled(t *testing.T) {
 	s := newOSTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// disk-io-tune：device 必填且有 Default="sda"。
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/disk-io-tune/execute", strings.NewReader(body))
@@ -508,7 +508,7 @@ func TestHandleExecuteOSTemplate_DefaultParamFilled(t *testing.T) {
 // TestHandleExecuteOSTemplate_ShellUnsafeParam 验证参数含 shell 元字符被拒绝。
 func TestHandleExecuteOSTemplate_ShellUnsafeParam(t *testing.T) {
 	s := newOSTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// dns-config 的 dns1 参数为 string 类型；注入分号。
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"dns1":"8.8.8.8;reboot","dns2":"114.114.114.114"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/dns-config/execute", strings.NewReader(body))
@@ -773,12 +773,12 @@ func TestSeedPresetOSTemplates(t *testing.T) {
 	s := newOSTestServer()
 	s.seedPresetOSTemplates()
 	// 应能从 store 读到预置模板。
-	if got := s.store.GetOSTemplate("kernel-tune"); got == nil {
+	if got := s.store.GetOSTemplate(context.Background(), "kernel-tune"); got == nil {
 		t.Fatal("kernel-tune not seeded")
 	}
 	// 再次 seed 不覆盖（幂等）。
 	s.seedPresetOSTemplates()
-	if got := s.store.GetOSTemplate("kernel-tune"); got == nil {
+	if got := s.store.GetOSTemplate(context.Background(), "kernel-tune"); got == nil {
 		t.Fatal("kernel-tune disappeared after re-seed")
 	}
 }
@@ -787,8 +787,8 @@ func TestSeedPresetOSTemplates(t *testing.T) {
 func TestListOSTemplatesFromStore_TenantMerge(t *testing.T) {
 	s := newOSTestServer()
 	// 写入 default 租户预置 + t1 租户自定义。
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "preset-1", TenantID: "default", Name: "p", Config: `{"id":"preset-1","name":"p","commands":"x"}`})
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "custom-1", TenantID: "t1", Name: "c", Config: `{"id":"custom-1","name":"c","commands":"y"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "preset-1", TenantID: "default", Name: "p", Config: `{"id":"preset-1","name":"p","commands":"x"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "custom-1", TenantID: "t1", Name: "c", Config: `{"id":"custom-1","name":"c","commands":"y"}`})
 
 	got := s.listOSTemplatesFromStore("t1")
 	ids := make(map[string]bool, len(got))
@@ -815,7 +815,7 @@ func TestGetOSTemplateByID_Fallback(t *testing.T) {
 // TestGetOSTemplateByID_FromStore 验证 getOSTemplateByID 优先从 store 读取。
 func TestGetOSTemplateByID_FromStore(t *testing.T) {
 	s := newOSTestServer()
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "x", TenantID: "default", Name: "stored", Config: `{"id":"x","name":"stored","commands":"y"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "x", TenantID: "default", Name: "stored", Config: `{"id":"x","name":"stored","commands":"y"}`})
 	got := s.getOSTemplateByID("x")
 	if got == nil || got.Name != "stored" {
 		t.Fatalf("from store failed: %+v", got)
@@ -863,7 +863,7 @@ func TestHandleExecuteOSTemplate_InvalidJSON(t *testing.T) {
 // TestHandleExecuteOSTemplate_NewModeIntParam 验证新模式 int 参数类型校验。
 func TestHandleExecuteOSTemplate_NewModeIntParam(t *testing.T) {
 	s := newOSTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// limits-config 的 nofile 为 int 类型，提供非整数应失败。
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"nofile":"not-int"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/limits-config/execute", strings.NewReader(body))
@@ -879,7 +879,7 @@ func TestHandleExecuteOSTemplate_NewModeIntParam(t *testing.T) {
 // TestHandleExecuteOSTemplate_NewModeHappy 验证新模式（带 Params 定义）成功渲染并执行。
 func TestHandleExecuteOSTemplate_NewModeHappy(t *testing.T) {
 	s := newOSTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","paramsMap":{"ntpserver":"pool.ntp.org"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/ntp-setup/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -895,7 +895,7 @@ func TestHandleExecuteOSTemplate_NewModeHappy(t *testing.T) {
 func TestHandleExecuteOSTemplate_TenantMismatch(t *testing.T) {
 	s := newOSTestServer()
 	// 注册一个 t1 租户的 agent。
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -935,7 +935,7 @@ func TestHandleCreateOSTemplate_AuditLogged(t *testing.T) {
 // TestHandleDeleteOSTemplate_AuditLogged 验证删除模板记录审计事件。
 func TestHandleDeleteOSTemplate_AuditLogged(t *testing.T) {
 	s := newOSTestServer()
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","commands":"y"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","commands":"y"}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/os-templates/aud-del", nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -960,7 +960,7 @@ func TestHandleDeleteOSTemplate_AuditLogged(t *testing.T) {
 // TestHandleUpdateOSTemplate_AuditLogged 验证更新模板记录审计事件。
 func TestHandleUpdateOSTemplate_AuditLogged(t *testing.T) {
 	s := newOSTestServer()
-	s.store.SaveOSTemplate(&store.OSTemplate{ID: "aud-upd", TenantID: "default", Name: "old", Config: `{"id":"aud-upd","name":"old","commands":"x"}`})
+	s.store.SaveOSTemplate(context.Background(), &store.OSTemplate{ID: "aud-upd", TenantID: "default", Name: "old", Config: `{"id":"aud-upd","name":"old","commands":"x"}`})
 
 	body := `{"name":"new","commands":"y"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/os-templates/aud-upd", strings.NewReader(body))
@@ -987,7 +987,7 @@ func TestHandleUpdateOSTemplate_AuditLogged(t *testing.T) {
 // TestHandleExecuteOSTemplate_AuditLogged 验证执行模板记录审计事件。
 func TestHandleExecuteOSTemplate_AuditLogged(t *testing.T) {
 	s := newOSTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/os-templates/kernel-tune/execute", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

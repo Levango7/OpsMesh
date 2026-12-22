@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -59,7 +60,7 @@ func TestDBPGMonitor(t *testing.T) {
 		}
 	}
 
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = dbpgPost(t, s, "/api/v1/db/postgresql/monitor", s.handleDBPGMonitor, map[string]interface{}{
 		"deviceID": "dev-ct", "action": "stats",
 	}, "default")

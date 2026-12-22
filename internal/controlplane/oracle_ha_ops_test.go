@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +79,7 @@ func TestOracleHATable(t *testing.T) {
 		}
 	}
 
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = oracleHAPost(t, s, "/api/v1/db/oracle/ha", s.handleOracleHA, map[string]interface{}{
 		"deviceID": "dev-ct", "action": "dg-status",
 	}, "default")

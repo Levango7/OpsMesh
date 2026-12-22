@@ -1,5 +1,7 @@
 package multischema
 
+import "context"
+
 // multi_schema_p4.go MultiSchemaStore 对 Phase 4 两个新接口（NetworkStore / AutomationStore）的委托实现。
 //
 // MultiSchemaStore 按 tenantID 路由到 per-tenant Store（SQLStore 或测试 mock），
@@ -15,7 +17,7 @@ package multischema
 // ============================================================================
 
 // CreateNetworkDevice 创建网络设备：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateNetworkDevice(tenantID string, d *NetworkDevice) *NetworkDevice {
+func (m *MultiSchemaStore) CreateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) *NetworkDevice {
 	if d == nil {
 		return nil
 	}
@@ -26,29 +28,29 @@ func (m *MultiSchemaStore) CreateNetworkDevice(tenantID string, d *NetworkDevice
 	if err != nil {
 		return nil
 	}
-	return s.CreateNetworkDevice(tenantID, d)
+	return s.CreateNetworkDevice(ctx, tenantID, d)
 }
 
 // GetNetworkDevice 按 (tenantID, id) 返回单个网络设备：用 tenantID 路由。
-func (m *MultiSchemaStore) GetNetworkDevice(tenantID, id string) (*NetworkDevice, bool) {
+func (m *MultiSchemaStore) GetNetworkDevice(ctx context.Context, tenantID, id string) (*NetworkDevice, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetNetworkDevice(tenantID, id)
+	return s.GetNetworkDevice(ctx, tenantID, id)
 }
 
 // ListNetworkDevices 返回指定租户的全部网络设备：用 tenantID 路由。
-func (m *MultiSchemaStore) ListNetworkDevices(tenantID string) []*NetworkDevice {
+func (m *MultiSchemaStore) ListNetworkDevices(ctx context.Context, tenantID string) []*NetworkDevice {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListNetworkDevices(tenantID)
+	return s.ListNetworkDevices(ctx, tenantID)
 }
 
 // UpdateNetworkDevice 更新网络设备：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
+func (m *MultiSchemaStore) UpdateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
 	if d == nil {
 		return nil, false
 	}
@@ -56,20 +58,20 @@ func (m *MultiSchemaStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateNetworkDevice(tenantID, d)
+	return s.UpdateNetworkDevice(ctx, tenantID, d)
 }
 
 // DeleteNetworkDevice 删除网络设备：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteNetworkDevice(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteNetworkDevice(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteNetworkDevice(tenantID, id)
+	return s.DeleteNetworkDevice(ctx, tenantID, id)
 }
 
 // StoreNetworkMetrics 存储网络设备监控指标：按 deviceID 查找所属租户后路由。
-func (m *MultiSchemaStore) StoreNetworkMetrics(deviceID string, metrics *NetworkMetrics) {
+func (m *MultiSchemaStore) StoreNetworkMetrics(ctx context.Context, deviceID string, metrics *NetworkMetrics) {
 	if deviceID == "" || metrics == nil {
 		return
 	}
@@ -78,26 +80,26 @@ func (m *MultiSchemaStore) StoreNetworkMetrics(deviceID string, metrics *Network
 	if err != nil {
 		return
 	}
-	s.StoreNetworkMetrics(deviceID, metrics)
+	s.StoreNetworkMetrics(ctx, deviceID, metrics)
 }
 
 // GetNetworkMetrics 返回网络设备最近一次监控指标：按 deviceID 查找所属租户后路由。
-func (m *MultiSchemaStore) GetNetworkMetrics(deviceID string) *NetworkMetrics {
+func (m *MultiSchemaStore) GetNetworkMetrics(ctx context.Context, deviceID string) *NetworkMetrics {
 	tenant := m.lookupDeviceTenant(deviceID)
 	s, err := m.storeFor(tenant)
 	if err != nil {
 		return nil
 	}
-	return s.GetNetworkMetrics(deviceID)
+	return s.GetNetworkMetrics(ctx, deviceID)
 }
 
 // UpdateNetworkConfig 下发网络配置：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateNetworkConfig(tenantID, id, config string) (*NetworkDevice, bool) {
+func (m *MultiSchemaStore) UpdateNetworkConfig(ctx context.Context, tenantID, id, config string) (*NetworkDevice, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateNetworkConfig(tenantID, id, config)
+	return s.UpdateNetworkConfig(ctx, tenantID, id, config)
 }
 
 // ============================================================================
@@ -105,7 +107,7 @@ func (m *MultiSchemaStore) UpdateNetworkConfig(tenantID, id, config string) (*Ne
 // ============================================================================
 
 // CreateAutomationRule 创建自动化规则：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateAutomationRule(tenantID string, r *AutomationRule) *AutomationRule {
+func (m *MultiSchemaStore) CreateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) *AutomationRule {
 	if r == nil {
 		return nil
 	}
@@ -116,29 +118,29 @@ func (m *MultiSchemaStore) CreateAutomationRule(tenantID string, r *AutomationRu
 	if err != nil {
 		return nil
 	}
-	return s.CreateAutomationRule(tenantID, r)
+	return s.CreateAutomationRule(ctx, tenantID, r)
 }
 
 // GetAutomationRule 按 (tenantID, id) 返回单个规则：用 tenantID 路由。
-func (m *MultiSchemaStore) GetAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MultiSchemaStore) GetAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetAutomationRule(tenantID, id)
+	return s.GetAutomationRule(ctx, tenantID, id)
 }
 
 // ListAutomationRules 返回指定租户的全部规则：用 tenantID 路由。
-func (m *MultiSchemaStore) ListAutomationRules(tenantID string) []*AutomationRule {
+func (m *MultiSchemaStore) ListAutomationRules(ctx context.Context, tenantID string) []*AutomationRule {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListAutomationRules(tenantID)
+	return s.ListAutomationRules(ctx, tenantID)
 }
 
 // UpdateAutomationRule 更新规则：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateAutomationRule(tenantID string, r *AutomationRule) (*AutomationRule, bool) {
+func (m *MultiSchemaStore) UpdateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) (*AutomationRule, bool) {
 	if r == nil {
 		return nil, false
 	}
@@ -146,38 +148,38 @@ func (m *MultiSchemaStore) UpdateAutomationRule(tenantID string, r *AutomationRu
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateAutomationRule(tenantID, r)
+	return s.UpdateAutomationRule(ctx, tenantID, r)
 }
 
 // DeleteAutomationRule 删除规则：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteAutomationRule(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteAutomationRule(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteAutomationRule(tenantID, id)
+	return s.DeleteAutomationRule(ctx, tenantID, id)
 }
 
 // EnableAutomationRule 启用规则：用 tenantID 路由。
-func (m *MultiSchemaStore) EnableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MultiSchemaStore) EnableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.EnableAutomationRule(tenantID, id)
+	return s.EnableAutomationRule(ctx, tenantID, id)
 }
 
 // DisableAutomationRule 禁用规则：用 tenantID 路由。
-func (m *MultiSchemaStore) DisableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MultiSchemaStore) DisableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.DisableAutomationRule(tenantID, id)
+	return s.DisableAutomationRule(ctx, tenantID, id)
 }
 
 // CreateAutomationExecution 创建执行记录：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateAutomationExecution(tenantID string, e *AutomationExecution) *AutomationExecution {
+func (m *MultiSchemaStore) CreateAutomationExecution(ctx context.Context, tenantID string, e *AutomationExecution) *AutomationExecution {
 	if e == nil {
 		return nil
 	}
@@ -188,23 +190,23 @@ func (m *MultiSchemaStore) CreateAutomationExecution(tenantID string, e *Automat
 	if err != nil {
 		return nil
 	}
-	return s.CreateAutomationExecution(tenantID, e)
+	return s.CreateAutomationExecution(ctx, tenantID, e)
 }
 
 // GetAutomationExecution 按 (tenantID, id) 返回单条执行记录：用 tenantID 路由。
-func (m *MultiSchemaStore) GetAutomationExecution(tenantID, id string) (*AutomationExecution, bool) {
+func (m *MultiSchemaStore) GetAutomationExecution(ctx context.Context, tenantID, id string) (*AutomationExecution, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetAutomationExecution(tenantID, id)
+	return s.GetAutomationExecution(ctx, tenantID, id)
 }
 
 // ListAutomationExecutions 返回指定租户的执行记录列表：用 tenantID 路由。
-func (m *MultiSchemaStore) ListAutomationExecutions(tenantID string, limit int) []*AutomationExecution {
+func (m *MultiSchemaStore) ListAutomationExecutions(ctx context.Context, tenantID string, limit int) []*AutomationExecution {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListAutomationExecutions(tenantID, limit)
+	return s.ListAutomationExecutions(ctx, tenantID, limit)
 }

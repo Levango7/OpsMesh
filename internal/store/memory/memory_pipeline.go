@@ -13,6 +13,7 @@ package memory
 //   - CreateRun 分配随机 ID（"run-" + 16 字节 hex）；
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -55,7 +56,7 @@ func clonePipelineRun(r *PipelineRun) *PipelineRun {
 }
 
 // CreateTemplate 创建流水线模板（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateTemplate(tenantID string, t *PipelineTemplate) *PipelineTemplate {
+func (m *MemoryStore) CreateTemplate(ctx context.Context, tenantID string, t *PipelineTemplate) *PipelineTemplate {
 	if t == nil {
 		return nil
 	}
@@ -78,7 +79,7 @@ func (m *MemoryStore) CreateTemplate(tenantID string, t *PipelineTemplate) *Pipe
 }
 
 // GetTemplate 按 (tenantID, id) 返回单个模板（深拷贝）。
-func (m *MemoryStore) GetTemplate(tenantID, id string) (*PipelineTemplate, bool) {
+func (m *MemoryStore) GetTemplate(ctx context.Context, tenantID, id string) (*PipelineTemplate, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.pipelineTemplates[id]
@@ -92,7 +93,7 @@ func (m *MemoryStore) GetTemplate(tenantID, id string) (*PipelineTemplate, bool)
 }
 
 // ListTemplates 返回指定租户的全部模板（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListTemplates(tenantID string) []*PipelineTemplate {
+func (m *MemoryStore) ListTemplates(ctx context.Context, tenantID string) []*PipelineTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*PipelineTemplate, 0)
@@ -113,7 +114,7 @@ func (m *MemoryStore) ListTemplates(tenantID string) []*PipelineTemplate {
 }
 
 // DeleteTemplate 删除模板。
-func (m *MemoryStore) DeleteTemplate(tenantID, id string) bool {
+func (m *MemoryStore) DeleteTemplate(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.pipelineTemplates[id]
@@ -128,7 +129,7 @@ func (m *MemoryStore) DeleteTemplate(tenantID, id string) bool {
 }
 
 // CreateRun 创建运行记录（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateRun(tenantID string, r *PipelineRun) *PipelineRun {
+func (m *MemoryStore) CreateRun(ctx context.Context, tenantID string, r *PipelineRun) *PipelineRun {
 	if r == nil {
 		return nil
 	}
@@ -153,7 +154,7 @@ func (m *MemoryStore) CreateRun(tenantID string, r *PipelineRun) *PipelineRun {
 }
 
 // GetRun 按 (tenantID, id) 返回单条运行记录（深拷贝）。
-func (m *MemoryStore) GetRun(tenantID, id string) (*PipelineRun, bool) {
+func (m *MemoryStore) GetRun(ctx context.Context, tenantID, id string) (*PipelineRun, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.pipelineRuns[id]
@@ -167,7 +168,7 @@ func (m *MemoryStore) GetRun(tenantID, id string) (*PipelineRun, bool) {
 }
 
 // ListRuns 返回运行记录列表（按 tenantID + 可选 templateID 过滤，按创建时间降序）。
-func (m *MemoryStore) ListRuns(tenantID string, templateID string) []*PipelineRun {
+func (m *MemoryStore) ListRuns(ctx context.Context, tenantID string, templateID string) []*PipelineRun {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*PipelineRun, 0)
@@ -191,7 +192,7 @@ func (m *MemoryStore) ListRuns(tenantID string, templateID string) []*PipelineRu
 }
 
 // UpdateRun 更新运行记录（按 r.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdateRun(tenantID string, r *PipelineRun) (*PipelineRun, bool) {
+func (m *MemoryStore) UpdateRun(ctx context.Context, tenantID string, r *PipelineRun) (*PipelineRun, bool) {
 	if r == nil || r.ID == "" {
 		return nil, false
 	}

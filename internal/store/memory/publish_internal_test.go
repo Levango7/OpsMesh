@@ -39,7 +39,7 @@ func TestMemoryStore_Publish_BusError(t *testing.T) {
 	bus := &failingBus{}
 	m.WithBus(bus)
 	// 触发一次 publish（Register 内部会 publish）
-	m.Register(&proto.AgentInfo{Segment: "s1", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "s1", TenantID: "t1"})
 	if !bus.called {
 		t.Fatal("failingBus.Publish 应被调用")
 	}
@@ -56,7 +56,7 @@ func TestMemoryStore_Publish_Success(t *testing.T) {
 		mu.Unlock()
 		return nil
 	}))
-	m.Register(&proto.AgentInfo{Segment: "s1", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{Segment: "s1", TenantID: "t1"})
 	mu.Lock()
 	defer mu.Unlock()
 	if len(got) == 0 {

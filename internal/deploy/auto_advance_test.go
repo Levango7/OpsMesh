@@ -24,7 +24,7 @@ func newFakeTaskResults() *fakeTaskResults {
 	return &fakeTaskResults{results: make(map[string]*proto.TaskResult)}
 }
 
-func (f *fakeTaskResults) TaskResult(taskID string) *proto.TaskResult {
+func (f *fakeTaskResults) TaskResult(ctx context.Context, taskID string) *proto.TaskResult {
 	return f.results[taskID]
 }
 
@@ -133,7 +133,7 @@ func TestAutoAdvanceManager_EvaluateGate_Pass(t *testing.T) {
 	}
 
 	m, _, _, _ := newAutoAdvanceManagerForTest(t, deploys, tr)
-	result, err := m.evaluateGate(deployID)
+	result, err := m.evaluateGate(context.Background(), deployID)
 	if err != nil {
 		t.Fatalf("evaluateGate: %v", err)
 	}
@@ -175,7 +175,7 @@ func TestAutoAdvanceManager_EvaluateGate_Fail(t *testing.T) {
 	}
 
 	m, _, _, _ := newAutoAdvanceManagerForTest(t, deploys, tr)
-	result, err := m.evaluateGate(deployID)
+	result, err := m.evaluateGate(context.Background(), deployID)
 	if err != nil {
 		t.Fatalf("evaluateGate: %v", err)
 	}
@@ -206,7 +206,7 @@ func TestAutoAdvanceManager_EvaluateGate_LatencyFail(t *testing.T) {
 	}
 
 	m, _, _, _ := newAutoAdvanceManagerForTest(t, deploys, tr)
-	result, err := m.evaluateGate(deployID)
+	result, err := m.evaluateGate(context.Background(), deployID)
 	if err != nil {
 		t.Fatalf("evaluateGate: %v", err)
 	}
@@ -239,7 +239,7 @@ func TestAutoAdvanceManager_EvaluateGate_InsufficientSamples(t *testing.T) {
 	tr.setResult(taskIDs[0], 0, 100) // 仅 1 个样本
 
 	m, _, _, _ := newAutoAdvanceManagerForTest(t, deploys, tr)
-	result, err := m.evaluateGate(deployID)
+	result, err := m.evaluateGate(context.Background(), deployID)
 	if err != nil {
 		t.Fatalf("evaluateGate: %v", err)
 	}

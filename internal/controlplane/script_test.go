@@ -19,6 +19,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -77,7 +78,7 @@ func TestHandleListScripts_AfterCreate(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateScript("default", &store.Script{
+	s.store.CreateScript(context.Background(), "default", &store.Script{
 		Name:     "list-test",
 		Language: "shell",
 		Content:  "echo hello",
@@ -149,7 +150,7 @@ func TestHandleCreateScript(t *testing.T) {
 		t.Fatalf("Language=%q, want shell", sc.Language)
 	}
 	// 确认已持久化到 store
-	got, ok := s.store.GetScript("default", sc.ID)
+	got, ok := s.store.GetScript(context.Background(), "default", sc.ID)
 	if !ok || got == nil {
 		t.Fatal("GetScript returned nil after create")
 	}
@@ -256,7 +257,7 @@ func TestHandleGetScript(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "get-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "get-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -302,7 +303,7 @@ func TestHandleUpdateScript(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "update-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "update-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -355,7 +356,7 @@ func TestHandleDeleteScript(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "delete-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "delete-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -369,7 +370,7 @@ func TestHandleDeleteScript(t *testing.T) {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
 	// 确认已删除
-	if _, ok := s.store.GetScript("default", created.ID); ok {
+	if _, ok := s.store.GetScript(context.Background(), "default", created.ID); ok {
 		t.Fatal("GetScript returned ok after delete")
 	}
 }
@@ -399,10 +400,10 @@ func TestHandleScriptExecute(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 租户隔离（P0-6）：执行前校验目标 agent 存在且归属本租户，故须真实注册（default 租户）。
-	if s.store.Register(&proto.AgentInfo{AgentID: "dev-01", Segment: "seg-a", TenantID: "default"}) == nil {
+	if s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "dev-01", Segment: "seg-a", TenantID: "default"}) == nil {
 		t.Fatal("Register dev-01 failed")
 	}
-	created := s.store.CreateScript("default", &store.Script{Name: "exec-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "exec-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -447,7 +448,7 @@ func TestHandleScriptExecute_MissingDeviceID(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "exec-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "exec-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -490,7 +491,7 @@ func TestHandleScriptExecutions(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "exec-list-test", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "exec-list-test", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}
@@ -498,7 +499,7 @@ func TestHandleScriptExecutions(t *testing.T) {
 	// M3：直接经 Store 接口调用，消除对 *MemoryStore 的类型断言。
 	now := time.Now()
 	finishedAt := now
-	s.store.RecordScriptExecution("default", created.ID, "dev-01", "succeeded", "ok", "", now, &finishedAt)
+	s.store.RecordScriptExecution(context.Background(), "default", created.ID, "dev-01", "succeeded", "ok", "", now, &finishedAt)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/scripts/"+created.ID+"/executions", nil)
 	req.Header.Set("Authorization", auth)
@@ -524,7 +525,7 @@ func TestHandleScriptExecutions_Empty(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateScript("default", &store.Script{Name: "exec-empty", Content: "echo hello"})
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{Name: "exec-empty", Content: "echo hello"})
 	if created == nil {
 		t.Fatal("CreateScript returned nil")
 	}

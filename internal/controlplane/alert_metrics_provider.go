@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/alertengine"
@@ -38,8 +39,8 @@ type deviceMetricsProvider struct {
 // 刻意用窄接口而非整个 store.Store：单测可注入假实现（脚本化历史/计数器回绕），
 // 也表明本 provider 只读这两个方法、不依赖任何别的领域面。
 type metricsSource interface {
-	DeviceMetrics(deviceID string) *proto.DeviceMetrics
-	DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics
+	DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics
+	DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics
 }
 
 // newAlertEngine 构造已接入设备指标的告警规则引擎，替换此前的 NewEngine(nil, nil, nil)。
@@ -89,7 +90,7 @@ var metricExtractors = map[string]metricExtractor{
 // queryGauge 窗口内求平均、窗口外取即时值。
 func (p deviceMetricsProvider) queryGauge(extract metricExtractor, deviceID string, window time.Duration) (float64, error) {
 	if window <= 0 {
-		latest := p.src.DeviceMetrics(deviceID)
+		latest := p.src.DeviceMetrics(context.Background(), deviceID)
 		if latest == nil {
 			return 0, alertengine.ErrMetricUnavailable
 		}
@@ -100,7 +101,7 @@ func (p deviceMetricsProvider) queryGauge(extract metricExtractor, deviceID stri
 		return v, nil
 	}
 	// 窗口内平均；全部样本都缺该指标（如整窗无磁盘数据）才算无数据。
-	samples := p.src.DeviceMetricsHistory(deviceID, time.Now().Add(-window))
+	samples := p.src.DeviceMetricsHistory(context.Background(), deviceID, time.Now().Add(-window))
 	var (
 		sum   float64
 		count int
@@ -151,7 +152,7 @@ func (p deviceMetricsProvider) queryRate(rateOf metricRateFn, deviceID string, w
 	if window <= 0 {
 		return 0, alertengine.ErrMetricUnavailable
 	}
-	samples := p.src.DeviceMetricsHistory(deviceID, time.Now().Add(-window))
+	samples := p.src.DeviceMetricsHistory(context.Background(), deviceID, time.Now().Add(-window))
 	if len(samples) < 2 {
 		return 0, alertengine.ErrMetricUnavailable
 	}

@@ -365,7 +365,7 @@ func TestB11RejectedByWhitelist(t *testing.T) {
 				t.Errorf("%s：非法值应 400 拒收，实得 %d：%s", c.name, rec.Code, rec.Body.String())
 				continue
 			}
-			if tasks := s.store.GetTasks(dev); len(tasks) != 0 {
+			if tasks := s.store.GetTasks(context.Background(), dev); len(tasks) != 0 {
 				t.Errorf("%s：被拒收的请求不应下发任何脚本，却下发了 %d 个任务", c.name, len(tasks))
 			}
 		}

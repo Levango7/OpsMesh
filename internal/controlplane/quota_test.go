@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -34,7 +35,7 @@ var quotaDeviceSeq int
 func seedDevicesForQuota(st *store.MemoryStore, tenantID string, n int) {
 	for i := 0; i < n; i++ {
 		quotaDeviceSeq++
-		st.UpsertDevice(&proto.DeviceInfo{
+		st.UpsertDevice(context.Background(), &proto.DeviceInfo{
 			DeviceID: "dev-" + tenantID + "-" + itoa(quotaDeviceSeq),
 			Segment:  "seg-test",
 			TenantID: tenantID,
@@ -49,9 +50,9 @@ func seedDevicesForQuota(st *store.MemoryStore, tenantID string, n int) {
 
 // seedTasks 向 store 注入 n 个指定租户的任务（用于配额检查测试）。
 func seedTasks(st *store.MemoryStore, tenantID string, n int) {
-	agent := st.Register(&proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
+	agent := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
 	for i := 0; i < n; i++ {
-		st.CreateTask(&proto.Task{
+		st.CreateTask(context.Background(), &proto.Task{
 			AgentID:  agent.AgentID,
 			TenantID: tenantID,
 			Type:     "shell",
@@ -63,7 +64,7 @@ func seedTasks(st *store.MemoryStore, tenantID string, n int) {
 // seedAlerts 向 store 注入 n 条指定租户的告警（用于配额检查测试）。
 func seedAlerts(st *store.MemoryStore, tenantID string, n int) {
 	for i := 0; i < n; i++ {
-		st.AddAlert(&proto.Alert{
+		st.AddAlert(context.Background(), &proto.Alert{
 			AlertID:  "alert-" + tenantID + "-" + itoa(i),
 			TenantID: tenantID,
 			Severity: "warning",

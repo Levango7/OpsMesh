@@ -163,7 +163,7 @@ func (s *Server) handleABAC(w http.ResponseWriter, r *http.Request) {
 		evaluatedBy := "server"
 		var deviceContext map[string]interface{}
 		if req.DeviceID != "" {
-			dev := s.store.Device(req.DeviceID)
+			dev := s.store.Device(r.Context(), req.DeviceID)
 			if dev == nil {
 				paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 				return

@@ -131,7 +131,7 @@ func (s *Server) handleDeployMiddlewareTemplate(w http.ResponseWriter, r *http.R
 	}
 	rendered := renderMiddlewareScript(script.Deploy, body.Params)
 	scriptBody, command := presets.SplitScriptCommand(rendered)
-	task, err := s.store.CreateTask(&proto.Task{
+	task, err := s.store.CreateTask(r.Context(), &proto.Task{
 		AgentID:    body.AgentID,
 		TenantID:   targetTenant,
 		Type:       proto.TaskTypeShell,
@@ -162,7 +162,7 @@ func (s *Server) handleDeployMiddlewareTemplate(w http.ResponseWriter, r *http.R
 		})
 	}
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	// SSE：通知前端新部署任务已创建。
 	// 租户隔离：携带 targetTenant，仅同租户订阅者收到。
@@ -337,7 +337,7 @@ func (s *Server) handleUninstallMiddlewareInstance(w http.ResponseWriter, r *htt
 	}
 	rendered := renderMiddlewareScript(script.Uninstall, body.Params)
 	scriptBody, command := presets.SplitScriptCommand(rendered)
-	task, err := s.store.CreateTask(&proto.Task{
+	task, err := s.store.CreateTask(r.Context(), &proto.Task{
 		AgentID:    body.AgentID,
 		TenantID:   targetTenant,
 		Type:       proto.TaskTypeShell,
@@ -367,7 +367,7 @@ func (s *Server) handleUninstallMiddlewareInstance(w http.ResponseWriter, r *htt
 		})
 	}
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	// SSE：通知前端卸载任务已创建。
 	// 租户隔离：携带 targetTenant，仅同租户订阅者收到。

@@ -177,7 +177,7 @@ func seedContractDevices(s *Server) {
 		{"contract-dev-b", "seg-b", "t1"},
 		{"contract-dev-t2", "seg-a", "t2"},
 	} {
-		s.store.UpsertDevice(&proto.DeviceInfo{
+		s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 			DeviceID: d.id, Segment: d.segment, TenantID: d.tenant, State: "online", Managed: true,
 		})
 	}
@@ -189,16 +189,16 @@ func seedContractAgents(s *Server) {
 		{"contract-host-b", "seg-b", "t1"},
 		{"contract-host-t2", "seg-a", "t2"},
 	} {
-		s.store.Register(&proto.AgentInfo{Hostname: a.host, Segment: a.segment, TenantID: a.tenant})
+		s.store.Register(context.Background(), &proto.AgentInfo{Hostname: a.host, Segment: a.segment, TenantID: a.tenant})
 	}
 }
 
 func seedContractTasks(s *Server) {
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	if a == nil {
 		return
 	}
-	s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo contract"})
+	s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo contract"})
 }
 
 func seedContractAudits(s *Server) {

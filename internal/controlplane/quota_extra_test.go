@@ -41,15 +41,15 @@ func newQuotaTestServer() *Server {
 
 // quotaAdminAuth 构造一个带 admin 角色 + quota 权限的 JWT，返回 Authorization 头值。
 func quotaAdminAuth(s *Server) string {
-	u := s.store.GetUserByUsername("admin")
+	u := s.store.GetUserByUsername(context.Background(), "admin")
 	if u == nil {
 		return ""
 	}
 	// 确保用户有 admin 角色
 	u.RoleIDs = []string{"role-admin"}
-	s.store.UpdateUser(u)
+	s.store.UpdateUser(context.Background(), u)
 	// 清除改密标记
-	s.store.ChangePassword(u.ID, u.PasswordHash)
+	s.store.ChangePassword(context.Background(), u.ID, u.PasswordHash)
 	token, _ := s.issueUserToken(u)
 	return "Bearer " + token
 }

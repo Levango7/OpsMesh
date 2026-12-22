@@ -32,35 +32,35 @@ func TestMultiSchemaStore_GlobalProxy_RBAC(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// 预填充用户应可见
-	if got := m.GetUser("user-admin"); got == nil {
+	if got := m.GetUser(context.Background(), "user-admin"); got == nil {
 		t.Fatal("GetUser 预填充 admin 应存在")
 	}
-	if got := m.GetUserByUsername("admin"); got == nil {
+	if got := m.GetUserByUsername(context.Background(), "admin"); got == nil {
 		t.Fatal("GetUserByUsername 预填充 admin 应存在")
 	}
-	if got := m.GetUser("nope"); got != nil {
+	if got := m.GetUser(context.Background(), "nope"); got != nil {
 		t.Fatal("GetUser 不存在应返回 nil")
 	}
 
 	// CreateUser
-	u := m.CreateUser(&User{Username: "proxy-user", PasswordHash: "h", RoleIDs: []string{"role-viewer"}})
+	u := m.CreateUser(context.Background(), &User{Username: "proxy-user", PasswordHash: "h", RoleIDs: []string{"role-viewer"}})
 	if u == nil || u.ID == "" {
 		t.Fatal("CreateUser 代理失败")
 	}
 	// UpdateUser
-	if !m.UpdateUser(&User{ID: u.ID, Email: "proxy@test.com"}) {
+	if !m.UpdateUser(context.Background(), &User{ID: u.ID, Email: "proxy@test.com"}) {
 		t.Fatal("UpdateUser 代理失败")
 	}
 	// ChangePassword
-	if !m.ChangePassword(u.ID, "newhash") {
+	if !m.ChangePassword(context.Background(), u.ID, "newhash") {
 		t.Fatal("ChangePassword 代理失败")
 	}
 	// ListUsers
-	if list := m.ListUsers(); len(list) < 4 {
+	if list := m.ListUsers(context.Background()); len(list) < 4 {
 		t.Fatalf("ListUsers = %d, want >= 4", len(list))
 	}
 	// DeleteUser
-	if !m.DeleteUser(u.ID) {
+	if !m.DeleteUser(context.Background(), u.ID) {
 		t.Fatal("DeleteUser 代理失败")
 	}
 
@@ -113,31 +113,31 @@ func TestMultiSchemaStore_GlobalProxy_Templates(t *testing.T) {
 
 	// OS 模板
 	ot := &OSTemplate{Name: "proxy-centos", OS: "centos", Version: "7"}
-	if err := m.SaveOSTemplate(ot); err != nil {
+	if err := m.SaveOSTemplate(context.Background(), ot); err != nil {
 		t.Fatalf("SaveOSTemplate 代理失败: %v", err)
 	}
-	if got := m.GetOSTemplate(ot.ID); got == nil || got.Name != "proxy-centos" {
+	if got := m.GetOSTemplate(context.Background(), ot.ID); got == nil || got.Name != "proxy-centos" {
 		t.Fatalf("GetOSTemplate 代理失败: %+v", got)
 	}
-	if list := m.ListOSTemplates(""); len(list) != 1 {
+	if list := m.ListOSTemplates(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListOSTemplates = %d, want 1", len(list))
 	}
-	if !m.DeleteOSTemplate(ot.ID) {
+	if !m.DeleteOSTemplate(context.Background(), ot.ID) {
 		t.Fatal("DeleteOSTemplate 代理失败")
 	}
 
 	// 中间件模板
 	mt := &MiddlewareTemplate{Name: "proxy-mysql", Type: "mysql", Version: "8.0"}
-	if err := m.SaveMiddlewareTemplate(mt); err != nil {
+	if err := m.SaveMiddlewareTemplate(context.Background(), mt); err != nil {
 		t.Fatalf("SaveMiddlewareTemplate 代理失败: %v", err)
 	}
-	if got := m.GetMiddlewareTemplate(mt.ID); got == nil || got.Name != "proxy-mysql" {
+	if got := m.GetMiddlewareTemplate(context.Background(), mt.ID); got == nil || got.Name != "proxy-mysql" {
 		t.Fatalf("GetMiddlewareTemplate 代理失败: %+v", got)
 	}
-	if list := m.ListMiddlewareTemplates(""); len(list) != 1 {
+	if list := m.ListMiddlewareTemplates(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListMiddlewareTemplates = %d, want 1", len(list))
 	}
-	if !m.DeleteMiddlewareTemplate(mt.ID) {
+	if !m.DeleteMiddlewareTemplate(context.Background(), mt.ID) {
 		t.Fatal("DeleteMiddlewareTemplate 代理失败")
 	}
 }
@@ -258,32 +258,32 @@ func TestMultiSchemaStore_TenantProxy_AlertRule(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// CreateAlertRule（从 r.TenantID 路由）
-	r := m.CreateAlertRule(&AlertRule{TenantID: "t1", Metric: "cpu", Op: ">", Threshold: 90, Enabled: true})
+	r := m.CreateAlertRule(context.Background(), &AlertRule{TenantID: "t1", Metric: "cpu", Op: ">", Threshold: 90, Enabled: true})
 	if r == nil || r.ID == "" {
 		t.Fatal("CreateAlertRule 代理失败")
 	}
 	// ListAlertRules（直接用 tenantID 路由）
-	if list := m.ListAlertRules("t1"); len(list) != 1 {
+	if list := m.ListAlertRules(context.Background(), "t1"); len(list) != 1 {
 		t.Fatalf("ListAlertRules(t1) = %d, want 1", len(list))
 	}
 	// GetAlertRule（遍历所有 schema）
-	if got := m.GetAlertRule(r.ID); got == nil || got.Metric != "cpu" {
+	if got := m.GetAlertRule(context.Background(), r.ID); got == nil || got.Metric != "cpu" {
 		t.Fatalf("GetAlertRule 代理失败: %+v", got)
 	}
 	// UpdateAlertRule（遍历所有 schema）
 	r.Threshold = 95
-	if !m.UpdateAlertRule(r) {
+	if !m.UpdateAlertRule(context.Background(), r) {
 		t.Fatal("UpdateAlertRule 代理失败")
 	}
 	// DeleteAlertRule（遍历所有 schema）
-	if !m.DeleteAlertRule(r.ID, "t1") {
+	if !m.DeleteAlertRule(context.Background(), r.ID, "t1") {
 		t.Fatal("DeleteAlertRule 代理失败")
 	}
 	// nil 入参
-	if m.CreateAlertRule(nil) != nil {
+	if m.CreateAlertRule(context.Background(), nil) != nil {
 		t.Fatal("CreateAlertRule(nil) 应返回 nil")
 	}
-	if m.UpdateAlertRule(nil) {
+	if m.UpdateAlertRule(context.Background(), nil) {
 		t.Fatal("UpdateAlertRule(nil) 应返回 false")
 	}
 }
@@ -314,8 +314,8 @@ func TestMultiSchemaStore_TenantProxy_ApproveReject(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// 先注册 agent + 创建审批任务
-	a := m.Register(&proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
+	a := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -323,28 +323,28 @@ func TestMultiSchemaStore_TenantProxy_ApproveReject(t *testing.T) {
 		t.Fatalf("审批任务状态 = %q, want pending_approval", tk.Status)
 	}
 	// ApproveTask
-	if !m.ApproveTask(tk.TaskID, "t1", "u1") {
+	if !m.ApproveTask(context.Background(), tk.TaskID, "t1", "u1") {
 		t.Fatal("ApproveTask 代理失败")
 	}
-	if got := m.TaskByID(tk.TaskID); got.Status != "pending" {
+	if got := m.TaskByID(context.Background(), tk.TaskID); got.Status != "pending" {
 		t.Fatalf("审批后状态 = %q, want pending", got.Status)
 	}
 	// RejectTask（创建另一个审批任务）
-	tk2, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger2", ApprovalRequired: true})
+	tk2, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger2", ApprovalRequired: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if !m.RejectTask(tk2.TaskID, "t1", "u1") {
+	if !m.RejectTask(context.Background(), tk2.TaskID, "t1", "u1") {
 		t.Fatal("RejectTask 代理失败")
 	}
-	if got := m.TaskByID(tk2.TaskID); got.Status != "rejected" {
+	if got := m.TaskByID(context.Background(), tk2.TaskID); got.Status != "rejected" {
 		t.Fatalf("驳回后状态 = %q, want rejected", got.Status)
 	}
 	// 空租户
-	if m.ApproveTask("nope", "", "") {
+	if m.ApproveTask(context.Background(), "nope", "", "") {
 		t.Fatal("ApproveTask 空租户应返回 false")
 	}
-	if m.RejectTask("nope", "", "") {
+	if m.RejectTask(context.Background(), "nope", "", "") {
 		t.Fatal("RejectTask 空租户应返回 false")
 	}
 }
@@ -354,35 +354,35 @@ func TestMultiSchemaStore_TenantProxy_DeviceMetrics(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// 注册 agent（建立 agentTenant 反查索引）
-	a := m.Register(&proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
 	devID := "dev-" + a.AgentID
 	// UpsertDevice 建立 deviceTenant 反查索引（Register 不建 device 索引）
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: devID, Segment: "seg-a", TenantID: "t1", AgentID: a.AgentID, State: "online"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: devID, Segment: "seg-a", TenantID: "t1", AgentID: a.AgentID, State: "online"})
 
 	// StoreDeviceMetrics
 	metrics := &proto.DeviceMetrics{DeviceID: devID, CPU: proto.CPUMetrics{Cores: 4, Usage: 50}}
-	m.StoreDeviceMetrics(devID, metrics)
+	m.StoreDeviceMetrics(context.Background(), devID, metrics)
 	// DeviceMetrics
-	got := m.DeviceMetrics(devID)
+	got := m.DeviceMetrics(context.Background(), devID)
 	if got == nil || got.CPU.Cores != 4 {
 		t.Fatalf("DeviceMetrics 代理失败: %+v", got)
 	}
 	// DeviceMetricsHistory
-	m.StoreDeviceMetrics(devID, &proto.DeviceMetrics{DeviceID: devID, CPU: proto.CPUMetrics{Cores: 8}, CollectedAt: time.Now()})
-	if hist := m.DeviceMetricsHistory(devID, time.Time{}); len(hist) != 2 {
+	m.StoreDeviceMetrics(context.Background(), devID, &proto.DeviceMetrics{DeviceID: devID, CPU: proto.CPUMetrics{Cores: 8}, CollectedAt: time.Now()})
+	if hist := m.DeviceMetricsHistory(context.Background(), devID, time.Time{}); len(hist) != 2 {
 		t.Fatalf("DeviceMetricsHistory = %d, want 2", len(hist))
 	}
 	// 未知设备
-	if got := m.DeviceMetrics("unknown-dev"); got != nil {
+	if got := m.DeviceMetrics(context.Background(), "unknown-dev"); got != nil {
 		t.Fatal("DeviceMetrics 未知设备应返回 nil")
 	}
-	m.StoreDeviceMetrics("unknown-dev", metrics)       // 不应 panic
-	m.DeviceMetricsHistory("unknown-dev", time.Time{}) // 不应 panic
+	m.StoreDeviceMetrics(context.Background(), "unknown-dev", metrics)       // 不应 panic
+	m.DeviceMetricsHistory(context.Background(), "unknown-dev", time.Time{}) // 不应 panic
 	// AgentSecret
-	if got := m.AgentSecret(a.AgentID); got == "" {
+	if got := m.AgentSecret(context.Background(), a.AgentID); got == "" {
 		t.Fatal("AgentSecret 代理失败")
 	}
-	if got := m.AgentSecret("unknown-agent"); got != "" {
+	if got := m.AgentSecret(context.Background(), "unknown-agent"); got != "" {
 		t.Fatal("AgentSecret 未知 agent 应返回空串")
 	}
 }
@@ -392,44 +392,44 @@ func TestMultiSchemaStore_TenantProxy_TaskQueries(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// 注册 agent + 创建任务（建立 taskTenant 反查索引）
-	a := m.Register(&proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
+	a := m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// TaskByID
-	if got := m.TaskByID(tk.TaskID); got == nil || got.TaskID != tk.TaskID {
+	if got := m.TaskByID(context.Background(), tk.TaskID); got == nil || got.TaskID != tk.TaskID {
 		t.Fatalf("TaskByID 代理失败: %+v", got)
 	}
 	// 未知 taskID
-	if m.TaskByID("nope") != nil {
+	if m.TaskByID(context.Background(), "nope") != nil {
 		t.Fatal("TaskByID 未知应返回 nil")
 	}
 	// GetTasks
-	if got := m.GetTasks(a.AgentID); len(got) != 1 {
+	if got := m.GetTasks(context.Background(), a.AgentID); len(got) != 1 {
 		t.Fatalf("GetTasks = %d, want 1", len(got))
 	}
 	// ClaimTask + TaskResult
-	m.ClaimTask(a.AgentID)
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "ok"})
-	if got := m.TaskResult(tk.TaskID); got == nil || got.Stdout != "ok" {
+	m.ClaimTask(context.Background(), a.AgentID)
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "ok"})
+	if got := m.TaskResult(context.Background(), tk.TaskID); got == nil || got.Stdout != "ok" {
 		t.Fatalf("TaskResult 代理失败: %+v", got)
 	}
 	// TasksByParent（创建带 ParentID 的任务）
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "child", ParentID: tk.TaskID})
-	if got := m.TasksByParent(tk.TaskID); len(got) != 1 {
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "child", ParentID: tk.TaskID})
+	if got := m.TasksByParent(context.Background(), tk.TaskID); len(got) != 1 {
 		t.Fatalf("TasksByParent = %d, want 1", len(got))
 	}
 	// CancelledTaskIDs
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cancel-me"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cancel-me"})
 	// 取消最后一个任务
-	tasks := m.GetTasks(a.AgentID)
+	tasks := m.GetTasks(context.Background(), a.AgentID)
 	if len(tasks) > 0 {
-		m.CancelTask(tasks[len(tasks)-1].TaskID, "t1")
+		m.CancelTask(context.Background(), tasks[len(tasks)-1].TaskID, "t1")
 	}
 	// CancelTask 代理
-	if m.CancelTask("nope", "t1") {
+	if m.CancelTask(context.Background(), "nope", "t1") {
 		t.Fatal("CancelTask 不存在应返回 false")
 	}
 }
@@ -439,27 +439,27 @@ func TestMultiSchemaStore_TenantProxy_Alerts(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	// AddAlert（从 a.TenantID 路由）
-	m.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical"})
 	// Alerts
-	if got := m.Alerts("t1"); len(got) != 1 {
+	if got := m.Alerts(context.Background(), "t1"); len(got) != 1 {
 		t.Fatalf("Alerts(t1) = %d, want 1", len(got))
 	}
 	// Alert（遍历所有 schema）
-	if got := m.Alert("a1"); got == nil || got.Severity != "critical" {
+	if got := m.Alert(context.Background(), "a1"); got == nil || got.Severity != "critical" {
 		t.Fatalf("Alert 代理失败: %+v", got)
 	}
 	// AckAlert
-	if !m.AckAlert("a1", "t1", "u1") {
+	if !m.AckAlert(context.Background(), "a1", "t1", "u1") {
 		t.Fatal("AckAlert 代理失败")
 	}
 	// SilenceAlert
-	if !m.SilenceAlert("a1", "t1", "u1", time.Time{}, "维护") {
+	if !m.SilenceAlert(context.Background(), "a1", "t1", "u1", time.Time{}, "维护") {
 		t.Fatal("SilenceAlert 代理失败")
 	}
 	// nil 入参
-	m.AddAlert(nil) // 不应 panic
+	m.AddAlert(context.Background(), nil) // 不应 panic
 	// 空租户
-	if m.Alerts("") != nil {
+	if m.Alerts(context.Background(), "") != nil {
 		t.Fatal("Alerts(\"\") 应返回 nil（空租户路由失败）")
 	}
 }

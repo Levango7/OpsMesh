@@ -10,6 +10,7 @@ package controlplane
 // 另覆盖 GET /api/v1/users/{id}：200 单用户 JSON + 跨租户/不存在 404。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -101,13 +102,13 @@ func TestSubResourceDispatchers_MethodSemantics(t *testing.T) {
 // 与列表用户项一致；跨租户或不存在一律 404。
 func TestGetUserDetail_ShapeAndTenantScope(t *testing.T) {
 	s := newExtraTestServer()
-	if got := s.store.CreateUser(&store.User{
+	if got := s.store.CreateUser(context.Background(), &store.User{
 		ID: "user-t1", Username: "alice", Email: "alice@t1.io", TenantID: "t1",
 		Status: "active", RoleIDs: []string{"role-viewer"},
 	}); got == nil {
 		t.Fatal("seed user-t1 失败")
 	}
-	if got := s.store.CreateUser(&store.User{
+	if got := s.store.CreateUser(context.Background(), &store.User{
 		ID: "user-t2", Username: "bob", Email: "bob@t2.io", TenantID: "t2", Status: "active",
 	}); got == nil {
 		t.Fatal("seed user-t2 失败")

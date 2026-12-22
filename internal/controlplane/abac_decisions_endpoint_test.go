@@ -30,7 +30,7 @@ func newABACDecisionsTestServer(t *testing.T) *Server {
 // abacDecisionsTestRegisterAgent 注册租户下的 agent 并返回 agentID。
 func abacDecisionsTestRegisterAgent(t *testing.T, s *Server, tenantID string) string {
 	t.Helper()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
 	if a == nil || a.AgentID == "" {
 		t.Fatal("register agent failed")
 	}
@@ -40,7 +40,7 @@ func abacDecisionsTestRegisterAgent(t *testing.T, s *Server, tenantID string) st
 // abacDecisionsTestSign 计算契约规定的签名：HMAC(secret, "abac-decisions\n"+agentID+"\n"+ts+"\n"+hex(sha256(body)))。
 func abacDecisionsTestSign(t *testing.T, s *Server, agentID string, ts int64, body []byte) string {
 	t.Helper()
-	secret := s.store.AgentSecret(agentID)
+	secret := s.store.AgentSecret(context.Background(), agentID)
 	if secret == "" {
 		t.Fatalf("agent %q has no secret", agentID)
 	}

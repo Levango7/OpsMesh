@@ -38,7 +38,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "device:read"); !ok {
 		return
 	}
-	snap := s.store.Snapshot(actx.TenantID)
+	snap := s.store.Snapshot(r.Context(), actx.TenantID)
 	// 分页（opt-in，向后兼容）：不传 page/pageSize 返回原 segment map；任一存在则返回
 	// 统一信封 {data,total,page,pageSize,hasMore}，data 为跨 segment 展平后的设备列表。
 	page, pageSize, paged, err := paginate.ParsePaginationOptIn(r.URL.Query())
@@ -97,7 +97,7 @@ func (s *Server) handleAgents(w http.ResponseWriter, r *http.Request) {
 	// 改它会影响别处对自报值的消费。
 	now := time.Now()
 	out := make([]map[string]any, 0)
-	for _, a := range s.store.Agents(actx.TenantID) {
+	for _, a := range s.store.Agents(r.Context(), actx.TenantID) {
 		live := a.Status == "online" && !a.LastSeen.IsZero() && now.Sub(a.LastSeen) <= agentLiveWindow
 		out = append(out, map[string]any{
 			"agentID":  a.AgentID,
@@ -173,7 +173,7 @@ func (s *Server) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "device:read"); !ok {
 		return
 	}
-	dev := s.store.Device(id)
+	dev := s.store.Device(r.Context(), id)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
@@ -188,12 +188,12 @@ func (s *Server) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		Results []*domain.TaskResult `json:"results"`
 	}
 	dd := deviceDetail{Device: domain.DeviceFromProto(dev)}
-	for _, t := range s.store.AllTasks(actx.TenantID) {
+	for _, t := range s.store.AllTasks(r.Context(), actx.TenantID) {
 		if t.AgentID == dev.AgentID {
 			dd.Tasks = append(dd.Tasks, domain.TaskFromProto(t))
 		}
 	}
-	for _, res := range s.store.Results(dev.AgentID) {
+	for _, res := range s.store.Results(r.Context(), dev.AgentID) {
 		dd.Results = append(dd.Results, domain.TaskResultFromProto(res))
 	}
 	paginate.WriteJSON(w, http.StatusOK, dd)
@@ -201,7 +201,7 @@ func (s *Server) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 
 // lookupAgent 按 agentID 直接查（O(1) 直查，修复线性扫描）。
 func (s *Server) lookupAgent(id string) *proto.AgentInfo {
-	return s.store.Agent(id)
+	return s.store.Agent(context.Background(), id)
 }
 
 // deviceSubResourceAllow 返回 /api/v1/devices/{id}[/action] 已识别子资源支持的
@@ -267,7 +267,7 @@ func (s *Server) handleRetireDevice(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	tenant := actx.TenantID
-	if !s.store.RetireDevice(id, tenant) {
+	if !s.store.RetireDevice(r.Context(), id, tenant) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found or tenant mismatch"})
 		return
 	}
@@ -297,7 +297,7 @@ func (s *Server) handleProvision(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	tenant := actx.TenantID
-	dev := s.store.Device(id)
+	dev := s.store.Device(r.Context(), id)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return

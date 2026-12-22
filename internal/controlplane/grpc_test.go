@@ -62,10 +62,10 @@ func TestGRPCRegistrationLoop(t *testing.T) {
 	}
 
 	// 服务端按网关租户盖章：t1 看到 1 个，且 TenantID 被强制为 t1；t2 看到 0 个（隔离生效）
-	if got := st.Agents("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	if got := st.Agents(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("server-side tenant stamping failed: %+v", got)
 	}
-	if got := st.Agents("t2"); len(got) != 0 {
+	if got := st.Agents(context.Background(), "t2"); len(got) != 0 {
 		t.Fatalf("tenant isolation broken, t2 sees %d agents", len(got))
 	}
 
@@ -98,7 +98,7 @@ func TestGRPCRegistrationLoop(t *testing.T) {
 		t.Fatalf("ReportResult: %v", err)
 	}
 	found := false
-	for _, ds := range st.Snapshot("t1") {
+	for _, ds := range st.Snapshot(context.Background(), "t1") {
 		for _, d := range ds {
 			if d.AgentID == regResp.AgentID {
 				found = true
@@ -118,7 +118,7 @@ func TestGRPCRegistrationLoop(t *testing.T) {
 		&grpcx.Empty{}, grpc.ForceCodec(grpcx.JSONCodec)); err != nil {
 		t.Fatalf("Heartbeat: %v", err)
 	}
-	if got := st.Agents("t1"); got[0].Load != 7 {
+	if got := st.Agents(context.Background(), "t1"); got[0].Load != 7 {
 		t.Fatalf("Load = %d, want 7", got[0].Load)
 	}
 }
@@ -164,7 +164,7 @@ func TestGRPCCancelReachesWorker(t *testing.T) {
 	agentID := regResp.AgentID
 
 	// 注入一个长任务（sleep 5s）：取消信号若真正到达，应在远小于 5s 内中止
-	longTask, err := st.CreateTask(&proto.Task{
+	longTask, err := st.CreateTask(context.Background(), &proto.Task{
 		AgentID: agentID, TenantID: "t1", Type: "shell", Command: "sleep 5",
 	})
 	if err != nil {
@@ -286,7 +286,7 @@ func TestGRPCRegister_ConsumesToken(t *testing.T) {
 	defer conn.Close()
 
 	// 创建候选设备
-	st.UpsertDevice(&proto.DeviceInfo{
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-candidate", Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.5", State: "discovered", Managed: false,
 	})
@@ -309,7 +309,7 @@ func TestGRPCRegister_ConsumesToken(t *testing.T) {
 		t.Fatal("Register with token returned empty AgentID")
 	}
 	// 候选设备应已纳管
-	dev := st.Device("dev-candidate")
+	dev := st.Device(context.Background(), "dev-candidate")
 	if dev == nil {
 		t.Fatal("dev-candidate not found")
 	}
@@ -390,7 +390,7 @@ func TestGRPCHeartbeat_MetricsE2E(t *testing.T) {
 	}
 
 	// store 层应能读到
-	got := st.DeviceMetrics(deviceID)
+	got := st.DeviceMetrics(context.Background(), deviceID)
 	if got == nil {
 		t.Fatal("store.DeviceMetrics returned nil")
 	}
@@ -405,7 +405,7 @@ func TestGRPCHeartbeat_MetricsE2E(t *testing.T) {
 	}
 
 	// DeviceInfo 应已填充 Hostname/OS/Arch（注册时上报）
-	dev := st.Device(deviceID)
+	dev := st.Device(context.Background(), deviceID)
 	if dev == nil {
 		t.Fatal("device not found")
 	}
@@ -419,7 +419,7 @@ func TestGRPCHeartbeat_MetricsE2E(t *testing.T) {
 		&grpcx.Empty{}, grpc.ForceCodec(grpcx.JSONCodec)); err != nil {
 		t.Fatalf("Heartbeat without metrics: %v", err)
 	}
-	if got := st.DeviceMetrics(deviceID); got == nil {
+	if got := st.DeviceMetrics(context.Background(), deviceID); got == nil {
 		t.Fatal("无 metrics 心跳误清了已有缓存")
 	}
 }
@@ -469,7 +469,7 @@ func TestGRPCHeartbeat_MetricsAutoDeviceID(t *testing.T) {
 		t.Fatalf("Heartbeat: %v", err)
 	}
 	// 应自动写到 dev-<agentID>
-	got := st.DeviceMetrics("dev-" + agentID)
+	got := st.DeviceMetrics(context.Background(), "dev-"+agentID)
 	if got == nil {
 		t.Fatal("metrics not auto-stored under dev-<agentID>")
 	}

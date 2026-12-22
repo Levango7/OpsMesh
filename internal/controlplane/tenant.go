@@ -199,48 +199,48 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 			s.store.DeleteAPIKey(r.Context(), id, k.ID)
 		}
 	}
-	for _, wh := range s.store.ListWebhooks(id) {
+	for _, wh := range s.store.ListWebhooks(r.Context(), id) {
 		if wh != nil {
-			s.store.DeleteWebhook(id, wh.ID)
+			s.store.DeleteWebhook(r.Context(), id, wh.ID)
 		}
 	}
-	for _, sc := range s.store.ListScripts(id) {
+	for _, sc := range s.store.ListScripts(r.Context(), id) {
 		if sc != nil {
-			s.store.DeleteScript(id, sc.ID)
+			s.store.DeleteScript(r.Context(), id, sc.ID)
 		}
 	}
 
 	// 级联清理 Task：按 tenantID 删除所有任务。
-	for _, t := range s.store.AllTasks(id) {
+	for _, t := range s.store.AllTasks(r.Context(), id) {
 		if t != nil {
-			s.store.DeleteTask(t.TaskID, id)
+			s.store.DeleteTask(r.Context(), t.TaskID, id)
 		}
 	}
 
 	// 级联清理 Device：按 tenantID 退役所有设备。
-	for _, seg := range s.store.Snapshot(id) {
+	for _, seg := range s.store.Snapshot(r.Context(), id) {
 		for i := range seg {
 			d := &seg[i]
-			s.store.RetireDevice(d.DeviceID, id)
+			s.store.RetireDevice(r.Context(), d.DeviceID, id)
 		}
 	}
 
 	// 级联清理 Alert 规则：按 tenantID 删除所有告警规则。
-	for _, r := range s.store.ListAlertRules(id) {
-		if r != nil {
-			s.store.DeleteAlertRule(r.ID, id)
+	for _, rule := range s.store.ListAlertRules(r.Context(), id) {
+		if rule != nil {
+			s.store.DeleteAlertRule(r.Context(), rule.ID, id)
 		}
 	}
 
 	// 级联清理 Subscription/Invoice：按 tenantID 删除。
-	for _, sub := range s.store.ListSubscriptions(id) {
+	for _, sub := range s.store.ListSubscriptions(r.Context(), id) {
 		if sub != nil {
-			s.store.DeleteSubscription(sub.ID, id)
+			s.store.DeleteSubscription(r.Context(), sub.ID, id)
 		}
 	}
-	for _, inv := range s.store.ListInvoices(id) {
+	for _, inv := range s.store.ListInvoices(r.Context(), id) {
 		if inv != nil {
-			s.store.DeleteInvoice(inv.ID, id)
+			s.store.DeleteInvoice(r.Context(), inv.ID, id)
 		}
 	}
 
@@ -259,14 +259,14 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 OSTemplate / MiddlewareTemplate。
-	for _, t := range s.store.ListOSTemplates(id) {
+	for _, t := range s.store.ListOSTemplates(r.Context(), id) {
 		if t != nil {
-			s.store.DeleteOSTemplate(t.ID)
+			s.store.DeleteOSTemplate(r.Context(), t.ID)
 		}
 	}
-	for _, t := range s.store.ListMiddlewareTemplates(id) {
+	for _, t := range s.store.ListMiddlewareTemplates(r.Context(), id) {
 		if t != nil {
-			s.store.DeleteMiddlewareTemplate(t.ID)
+			s.store.DeleteMiddlewareTemplate(r.Context(), t.ID)
 		}
 	}
 
@@ -304,23 +304,23 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 Secret（key 为密钥键）。
-	for _, sec := range s.store.ListSecrets(id) {
+	for _, sec := range s.store.ListSecrets(r.Context(), id) {
 		if sec != nil {
-			s.store.DeleteSecret(id, sec.Key)
+			s.store.DeleteSecret(r.Context(), id, sec.Key)
 		}
 	}
 
 	// 级联清理 TrafficPolicy。
-	for _, tp := range s.store.ListPolicies(id) {
+	for _, tp := range s.store.ListPolicies(r.Context(), id) {
 		if tp != nil {
-			s.store.DeletePolicy(id, tp.ID)
+			s.store.DeletePolicy(r.Context(), id, tp.ID)
 		}
 	}
 
 	// 级联清理 PipelineTemplate。
-	for _, pt := range s.store.ListTemplates(id) {
+	for _, pt := range s.store.ListTemplates(r.Context(), id) {
 		if pt != nil {
-			s.store.DeleteTemplate(id, pt.ID)
+			s.store.DeleteTemplate(r.Context(), id, pt.ID)
 		}
 	}
 
@@ -346,16 +346,16 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 NetworkDevice。
-	for _, nd := range s.store.ListNetworkDevices(id) {
+	for _, nd := range s.store.ListNetworkDevices(r.Context(), id) {
 		if nd != nil {
-			s.store.DeleteNetworkDevice(id, nd.ID)
+			s.store.DeleteNetworkDevice(r.Context(), id, nd.ID)
 		}
 	}
 
 	// 级联清理 AutomationRule。
-	for _, ar := range s.store.ListAutomationRules(id) {
+	for _, ar := range s.store.ListAutomationRules(r.Context(), id) {
 		if ar != nil {
-			s.store.DeleteAutomationRule(id, ar.ID)
+			s.store.DeleteAutomationRule(r.Context(), id, ar.ID)
 		}
 	}
 

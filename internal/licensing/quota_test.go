@@ -1,6 +1,7 @@
 package licensing
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
@@ -16,7 +17,7 @@ type fakeDevices struct {
 	calls int
 }
 
-func (f *fakeDevices) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
+func (f *fakeDevices) Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++

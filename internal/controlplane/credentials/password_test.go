@@ -3,6 +3,7 @@
 package credentials
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +18,7 @@ import (
 func assertSeedCredentialsRevoked(t *testing.T, st store.Store) {
 	t.Helper()
 	for _, id := range []string{"user-operator", "user-viewer"} {
-		u := st.GetUser(id)
+		u := st.GetUser(context.Background(), id)
 		if u == nil {
 			t.Fatalf("预置账号 %s 不应被删除（保留供管理员处置）", id)
 		}
@@ -33,7 +34,7 @@ func TestEnforceInitialCredentials_NonProductionRotatesAllSeeds(t *testing.T) {
 	if err := EnforceInitialCredentials(cfg, st); err != nil {
 		t.Fatalf("EnforceInitialCredentials: %v", err)
 	}
-	admin := st.GetUserByUsername("admin")
+	admin := st.GetUserByUsername(context.Background(), "admin")
 	if admin == nil {
 		t.Fatal("admin 用户应存在")
 	}
@@ -53,7 +54,7 @@ func TestEnforceInitialCredentials_ExplicitAdminPassword(t *testing.T) {
 	if err := EnforceInitialCredentials(cfg, st); err != nil {
 		t.Fatalf("EnforceInitialCredentials: %v", err)
 	}
-	admin := st.GetUserByUsername("admin")
+	admin := st.GetUserByUsername(context.Background(), "admin")
 	if !VerifyPassword(admin.PasswordHash, "Str0ngPass1!Aa") {
 		t.Fatal("--admin-password 指定的口令应生效")
 	}
@@ -67,7 +68,7 @@ func TestEnforceInitialCredentials_WeakAdminPasswordRejected(t *testing.T) {
 		}
 	}
 	// 拒绝后不应留下半成品状态：admin 口令仍是原弱口令（未写入）。
-	if admin := st.GetUserByUsername("admin"); !VerifyPassword(admin.PasswordHash, "admin123") {
+	if admin := st.GetUserByUsername(context.Background(), "admin"); !VerifyPassword(admin.PasswordHash, "admin123") {
 		t.Fatal("校验失败时不应改动 admin 口令")
 	}
 }
@@ -106,7 +107,7 @@ func TestEnforceInitialCredentials_PasswordFileWritten(t *testing.T) {
 	if len(password) != 32 {
 		t.Fatalf("随机口令应为 32 字符 hex, got %d", len(password))
 	}
-	if !VerifyPassword(st.GetUserByUsername("admin").PasswordHash, password) {
+	if !VerifyPassword(st.GetUserByUsername(context.Background(), "admin").PasswordHash, password) {
 		t.Fatal("文件中写入的口令应与库内口令一致")
 	}
 }
@@ -130,14 +131,14 @@ func TestEnforceInitialCredentials_Idempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
-	if !st.ChangePassword("user-admin", hash) {
+	if !st.ChangePassword(context.Background(), "user-admin", hash) {
 		t.Fatal("change password failed")
 	}
 	// 再次启动（ForceReset=false）：不得回滚管理员的新口令。
 	if err := EnforceInitialCredentials(cfg, st); err != nil {
 		t.Fatalf("second: %v", err)
 	}
-	if !VerifyPassword(st.GetUser("user-admin").PasswordHash, "RotatedByAdmin9") {
+	if !VerifyPassword(st.GetUser(context.Background(), "user-admin").PasswordHash, "RotatedByAdmin9") {
 		t.Fatal("默认配置不得覆盖管理员已修改的口令（避免重启静默回滚）")
 	}
 }
@@ -152,15 +153,15 @@ func TestEnforceInitialCredentials_ForceResetRecovers(t *testing.T) {
 	if err := EnforceInitialCredentials(cfg, st); err != nil {
 		t.Fatalf("second: %v", err)
 	}
-	if !VerifyPassword(st.GetUser("user-admin").PasswordHash, "Recovered9Pass!Aa") {
+	if !VerifyPassword(st.GetUser(context.Background(), "user-admin").PasswordHash, "Recovered9Pass!Aa") {
 		t.Fatal("--admin-password-force-reset 应覆盖已有 admin 口令")
 	}
 }
 
 func TestEnforceInitialCredentials_NoAdminUser(t *testing.T) {
 	st := store.NewMemoryStore()
-	if u := st.GetUserByUsername("admin"); u != nil {
-		st.DeleteUser(u.ID)
+	if u := st.GetUserByUsername(context.Background(), "admin"); u != nil {
+		st.DeleteUser(context.Background(), u.ID)
 	}
 	// 无 admin 账号时不得报错（部署方自行管理账号），但预置弱口令账号仍须被处置。
 	if err := EnforceInitialCredentials(&config.Config{Production: true}, st); err != nil {

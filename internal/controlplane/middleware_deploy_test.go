@@ -260,7 +260,7 @@ func TestHandleCreateMiddlewareTemplate_RiskNormalized(t *testing.T) {
 
 func TestHandleUpdateMiddlewareTemplate_Happy(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "upd-1", TenantID: "default", Name: "old", Config: `{"id":"upd-1","name":"old","scripts":{"docker":{"deploy":"old"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "upd-1", TenantID: "default", Name: "old", Config: `{"id":"upd-1","name":"old","scripts":{"docker":{"deploy":"old"}}}`})
 
 	body := `{"name":"new-name","scripts":{"docker":{"deploy":"new-cmd"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/upd-1", strings.NewReader(body))
@@ -325,7 +325,7 @@ func TestHandleUpdateMiddlewareTemplate_MissingName(t *testing.T) {
 
 func TestHandleDeleteMiddlewareTemplate_Happy(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "del-1", TenantID: "default", Name: "x", Config: `{"id":"del-1","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/del-1", nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -334,7 +334,7 @@ func TestHandleDeleteMiddlewareTemplate_Happy(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status=%d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
-	if s.store.GetMiddlewareTemplate("del-1") != nil {
+	if s.store.GetMiddlewareTemplate(context.Background(), "del-1") != nil {
 		t.Fatal("template still exists after delete")
 	}
 }
@@ -367,7 +367,7 @@ func TestHandleDeleteMiddlewareTemplate_PresetUnseeded(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_Happy(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 
 	body := `{"agentID":"` + a.AgentID + `","deployType":"docker","params":{"name":"mydb","port":"3306","password":"secret123","datadir":"/data/mysql"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
@@ -418,7 +418,7 @@ func TestHandleDeployMiddlewareTemplate_MissingAgentID(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_UnsupportedDeployType(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","deployType":"bogus"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -432,7 +432,7 @@ func TestHandleDeployMiddlewareTemplate_UnsupportedDeployType(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_DefaultParamFilled(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// mysql: name/port/datadir 有默认值，仅 password 必填且无默认值。
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw123"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
@@ -447,7 +447,7 @@ func TestHandleDeployMiddlewareTemplate_DefaultParamFilled(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_RequiredParamMissing(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// mysql: password 必填且无默认值，缺失应 400。
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
@@ -462,7 +462,7 @@ func TestHandleDeployMiddlewareTemplate_RequiredParamMissing(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_ShellUnsafeParam(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","params":{"name":"db;reboot","port":"3306","password":"pw","datadir":"/data/mysql"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -476,7 +476,7 @@ func TestHandleDeployMiddlewareTemplate_ShellUnsafeParam(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_InvalidPort(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","params":{"port":"99999","password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -503,7 +503,7 @@ func TestHandleDeployMiddlewareTemplate_AgentNotFound(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_TenantMismatch(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -577,7 +577,7 @@ func TestHandleMiddlewareInstances_MethodNotAllowed(t *testing.T) {
 
 func TestHandleUninstallMiddlewareInstance_Happy(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","templateID":"mysql","deployType":"docker","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -611,7 +611,7 @@ func TestHandleUninstallMiddlewareInstance_MissingAgentID(t *testing.T) {
 
 func TestHandleUninstallMiddlewareInstance_MissingTemplateID(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -625,7 +625,7 @@ func TestHandleUninstallMiddlewareInstance_MissingTemplateID(t *testing.T) {
 
 func TestHandleUninstallMiddlewareInstance_TemplateNotFound(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","templateID":"no-such"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-instances/inst-1/uninstall", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -802,20 +802,20 @@ func TestMiddlewareTemplateFromStore_BadConfig(t *testing.T) {
 func TestSeedPresetMiddlewareTemplates(t *testing.T) {
 	s := newMWTestServer()
 	s.seedPresetMiddlewareTemplates()
-	if got := s.store.GetMiddlewareTemplate("mysql"); got == nil {
+	if got := s.store.GetMiddlewareTemplate(context.Background(), "mysql"); got == nil {
 		t.Fatal("mysql not seeded")
 	}
 	// 再次 seed 不覆盖（幂等）。
 	s.seedPresetMiddlewareTemplates()
-	if got := s.store.GetMiddlewareTemplate("mysql"); got == nil {
+	if got := s.store.GetMiddlewareTemplate(context.Background(), "mysql"); got == nil {
 		t.Fatal("mysql disappeared after re-seed")
 	}
 }
 
 func TestListMiddlewareTemplatesFromStore_TenantMerge(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "preset-1", TenantID: "default", Name: "p", Config: `{"id":"preset-1","name":"p","scripts":{"docker":{"deploy":"x"}}}`})
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "custom-1", TenantID: "t1", Name: "c", Config: `{"id":"custom-1","name":"c","scripts":{"docker":{"deploy":"y"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "preset-1", TenantID: "default", Name: "p", Config: `{"id":"preset-1","name":"p","scripts":{"docker":{"deploy":"x"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "custom-1", TenantID: "t1", Name: "c", Config: `{"id":"custom-1","name":"c","scripts":{"docker":{"deploy":"y"}}}`})
 
 	got := s.listMiddlewareTemplatesFromStore("t1")
 	ids := make(map[string]bool, len(got))
@@ -840,7 +840,7 @@ func TestGetMiddlewareTemplateByID_Fallback(t *testing.T) {
 
 func TestGetMiddlewareTemplateByID_FromStore(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "x", TenantID: "default", Name: "stored", Config: `{"id":"x","name":"stored","scripts":{"docker":{"deploy":"y"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "x", TenantID: "default", Name: "stored", Config: `{"id":"x","name":"stored","scripts":{"docker":{"deploy":"y"}}}`})
 	got := s.getMiddlewareTemplateByID("x")
 	if got == nil || got.Name != "stored" {
 		t.Fatalf("from store failed: %+v", got)
@@ -900,7 +900,7 @@ func TestHandleCreateMiddlewareTemplate_AuditLogged(t *testing.T) {
 
 func TestHandleDeleteMiddlewareTemplate_AuditLogged(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "aud-del", TenantID: "default", Name: "x", Config: `{"id":"aud-del","name":"x","scripts":{"docker":{"deploy":"y"}}}`})
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/middleware-templates/aud-del", nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -924,7 +924,7 @@ func TestHandleDeleteMiddlewareTemplate_AuditLogged(t *testing.T) {
 
 func TestHandleUpdateMiddlewareTemplate_AuditLogged(t *testing.T) {
 	s := newMWTestServer()
-	s.store.SaveMiddlewareTemplate(&store.MiddlewareTemplate{ID: "aud-upd", TenantID: "default", Name: "old", Config: `{"id":"aud-upd","name":"old","scripts":{"docker":{"deploy":"x"}}}`})
+	s.store.SaveMiddlewareTemplate(context.Background(), &store.MiddlewareTemplate{ID: "aud-upd", TenantID: "default", Name: "old", Config: `{"id":"aud-upd","name":"old","scripts":{"docker":{"deploy":"x"}}}`})
 
 	body := `{"name":"new","scripts":{"docker":{"deploy":"y"}}}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/middleware-templates/aud-upd", strings.NewReader(body))
@@ -950,7 +950,7 @@ func TestHandleUpdateMiddlewareTemplate_AuditLogged(t *testing.T) {
 
 func TestHandleDeployMiddlewareTemplate_AuditLogged(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

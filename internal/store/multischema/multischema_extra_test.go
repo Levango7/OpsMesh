@@ -168,7 +168,7 @@ func TestMultiSchemaStore_Heartbeat_UnknownAgent(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.Heartbeat("no-exist", "online", 1) {
+	if m.Heartbeat(context.Background(), "no-exist", "online", 1) {
 		t.Fatal("Heartbeat 未知 agent 应返回 false")
 	}
 }
@@ -180,13 +180,13 @@ func TestMultiSchemaStore_Device_Unknown(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.Device("no-exist") != nil {
+	if m.Device(context.Background(), "no-exist") != nil {
 		t.Fatal("Device 未知应返回 nil")
 	}
-	if m.Agent("no-exist") != nil {
+	if m.Agent(context.Background(), "no-exist") != nil {
 		t.Fatal("Agent 未知应返回 nil")
 	}
-	if m.AgentSecret("no-exist") != "" {
+	if m.AgentSecret(context.Background(), "no-exist") != "" {
 		t.Fatal("AgentSecret 未知应返回空串")
 	}
 }
@@ -198,25 +198,25 @@ func TestMultiSchemaStore_GetTasks_UnknownAgent(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if got := m.GetTasks("no-exist"); got != nil {
+	if got := m.GetTasks(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("GetTasks 未知 agent 应返回 nil, got %+v", got)
 	}
-	if got := m.TasksByParent("no-exist"); got != nil {
+	if got := m.TasksByParent(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("TasksByParent 未知应返回 nil, got %+v", got)
 	}
-	if got := m.ClaimTask("no-exist"); got != nil {
+	if got := m.ClaimTask(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("ClaimTask 未知 agent 应返回 nil, got %+v", got)
 	}
-	if got := m.TaskByID("no-exist"); got != nil {
+	if got := m.TaskByID(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("TaskByID 未知应返回 nil, got %+v", got)
 	}
-	if got := m.TaskResult("no-exist"); got != nil {
+	if got := m.TaskResult(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("TaskResult 未知应返回 nil, got %+v", got)
 	}
-	if got := m.CancelledTaskIDs("no-exist"); got != nil {
+	if got := m.CancelledTaskIDs(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("CancelledTaskIDs 未知应返回 nil, got %+v", got)
 	}
-	if got := m.Results("no-exist"); got != nil {
+	if got := m.Results(context.Background(), "no-exist"); got != nil {
 		t.Fatalf("Results 未知应返回 nil, got %+v", got)
 	}
 }
@@ -228,16 +228,16 @@ func TestMultiSchemaStore_EmptyAggregations(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if n := m.PendingDepth(); n != 0 {
+	if n := m.PendingDepth(context.Background()); n != 0 {
 		t.Fatalf("PendingDepth 空 = %d, want 0", n)
 	}
-	if n := m.ReclaimStaleTasks(time.Minute); n != 0 {
+	if n := m.ReclaimStaleTasks(context.Background(), time.Minute); n != 0 {
 		t.Fatalf("ReclaimStaleTasks 空 = %d, want 0", n)
 	}
-	if n := m.FireDueSchedules(time.Now()); n != 0 {
+	if n := m.FireDueSchedules(context.Background(), time.Now()); n != 0 {
 		t.Fatalf("FireDueSchedules 空 = %d, want 0", n)
 	}
-	if n := m.RetireStaleDevices(time.Minute); n != 0 {
+	if n := m.RetireStaleDevices(context.Background(), time.Minute); n != 0 {
 		t.Fatalf("RetireStaleDevices 空 = %d, want 0", n)
 	}
 	if n := m.CleanupTokens(context.Background(), 10); n != 0 {
@@ -258,7 +258,7 @@ func TestMultiSchemaStore_Alert_Empty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.Alert("no-exist") != nil {
+	if m.Alert(context.Background(), "no-exist") != nil {
 		t.Fatal("Alert 空应返回 nil")
 	}
 }
@@ -297,16 +297,16 @@ func TestMultiSchemaStore_DeleteAlertRule_Empty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.DeleteAlertRule("no-exist", "default") {
+	if m.DeleteAlertRule(context.Background(), "no-exist", "default") {
 		t.Fatal("DeleteAlertRule 空应返回 false")
 	}
-	if m.GetAlertRule("no-exist") != nil {
+	if m.GetAlertRule(context.Background(), "no-exist") != nil {
 		t.Fatal("GetAlertRule 空应返回 nil")
 	}
-	if m.UpdateAlertRule(&AlertRule{ID: "no-exist"}) {
+	if m.UpdateAlertRule(context.Background(), &AlertRule{ID: "no-exist"}) {
 		t.Fatal("UpdateAlertRule 空应返回 false")
 	}
-	if m.UpdateAlertRule(nil) {
+	if m.UpdateAlertRule(context.Background(), nil) {
 		t.Fatal("UpdateAlertRule nil 应返回 false")
 	}
 }
@@ -318,7 +318,7 @@ func TestMultiSchemaStore_CreateAlertRule_Nil(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.CreateAlertRule(nil) != nil {
+	if m.CreateAlertRule(context.Background(), nil) != nil {
 		t.Fatal("CreateAlertRule nil 应返回 nil")
 	}
 }
@@ -330,7 +330,7 @@ func TestMultiSchemaStore_AddAlert_Nil(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	m.AddAlert(nil) // 不应 panic
+	m.AddAlert(context.Background(), nil) // 不应 panic
 }
 
 // TestMultiSchemaStore_Audit_Nil 验证 Audit nil 不 panic。
@@ -350,8 +350,8 @@ func TestMultiSchemaStore_UpsertDevice_NilOrEmpty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	m.UpsertDevice(nil)
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: ""})
+	m.UpsertDevice(context.Background(), nil)
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: ""})
 }
 
 // TestMultiSchemaStore_StoreDeviceMetrics_NilOrEmpty 验证 StoreDeviceMetrics 边界。
@@ -361,14 +361,14 @@ func TestMultiSchemaStore_StoreDeviceMetrics_NilOrEmpty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	m.StoreDeviceMetrics("", &proto.DeviceMetrics{DeviceID: "d1"})
-	m.StoreDeviceMetrics("d1", nil)
+	m.StoreDeviceMetrics(context.Background(), "", &proto.DeviceMetrics{DeviceID: "d1"})
+	m.StoreDeviceMetrics(context.Background(), "d1", nil)
 	// 未知设备（无反查索引）应丢弃
-	m.StoreDeviceMetrics("unknown", &proto.DeviceMetrics{DeviceID: "unknown"})
-	if m.DeviceMetrics("unknown") != nil {
+	m.StoreDeviceMetrics(context.Background(), "unknown", &proto.DeviceMetrics{DeviceID: "unknown"})
+	if m.DeviceMetrics(context.Background(), "unknown") != nil {
 		t.Fatal("DeviceMetrics 未知设备应返回 nil")
 	}
-	if m.DeviceMetricsHistory("unknown", time.Time{}) != nil {
+	if m.DeviceMetricsHistory(context.Background(), "unknown", time.Time{}) != nil {
 		t.Fatal("DeviceMetricsHistory 未知设备应返回 nil")
 	}
 }
@@ -395,7 +395,7 @@ func TestMultiSchemaStore_Snapshot_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if got := m.Snapshot(""); got != nil {
+	if got := m.Snapshot(context.Background(), ""); got != nil {
 		t.Fatalf("Snapshot 空租户应返回 nil, got %+v", got)
 	}
 }
@@ -407,16 +407,16 @@ func TestMultiSchemaStore_Alerts_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if got := m.Alerts(""); got != nil {
+	if got := m.Alerts(context.Background(), ""); got != nil {
 		t.Fatalf("Alerts 空租户应返回 nil, got %+v", got)
 	}
-	if got := m.Agents(""); got != nil {
+	if got := m.Agents(context.Background(), ""); got != nil {
 		t.Fatalf("Agents 空租户应返回 nil, got %+v", got)
 	}
-	if got := m.AllTasks(""); got != nil {
+	if got := m.AllTasks(context.Background(), ""); got != nil {
 		t.Fatalf("AllTasks 空租户应返回 nil, got %+v", got)
 	}
-	if got := m.ListAlertRules(""); got != nil {
+	if got := m.ListAlertRules(context.Background(), ""); got != nil {
 		t.Fatalf("ListAlertRules 空租户应返回 nil, got %+v", got)
 	}
 }
@@ -428,22 +428,22 @@ func TestMultiSchemaStore_RetireDevice_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if m.RetireDevice("d1", "") {
+	if m.RetireDevice(context.Background(), "d1", "") {
 		t.Fatal("RetireDevice 空租户应返回 false")
 	}
-	if m.AckAlert("a1", "", "u1") {
+	if m.AckAlert(context.Background(), "a1", "", "u1") {
 		t.Fatal("AckAlert 空租户应返回 false")
 	}
-	if m.SilenceAlert("a1", "", "u1", time.Time{}, "c") {
+	if m.SilenceAlert(context.Background(), "a1", "", "u1", time.Time{}, "c") {
 		t.Fatal("SilenceAlert 空租户应返回 false")
 	}
-	if m.CancelTask("t1", "") {
+	if m.CancelTask(context.Background(), "t1", "") {
 		t.Fatal("CancelTask 空租户应返回 false")
 	}
-	if m.ApproveTask("t1", "", "u1") {
+	if m.ApproveTask(context.Background(), "t1", "", "u1") {
 		t.Fatal("ApproveTask 空租户应返回 false")
 	}
-	if m.RejectTask("t1", "", "u1") {
+	if m.RejectTask(context.Background(), "t1", "", "u1") {
 		t.Fatal("RejectTask 空租户应返回 false")
 	}
 }
@@ -470,7 +470,7 @@ func TestMultiSchemaStore_SubmitResult_UnknownTask(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	m.SubmitResult(&proto.TaskResult{TaskID: "no-exist", AgentID: "no-exist"}) // 不应 panic
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: "no-exist", AgentID: "no-exist"}) // 不应 panic
 }
 
 // TestMultiSchemaStore_CreateTask_EmptyTenant 验证 CreateTask 空租户**返回错误**。
@@ -485,7 +485,7 @@ func TestMultiSchemaStore_CreateTask_EmptyTenant(t *testing.T) {
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
 	tk := &proto.Task{AgentID: "a1", TenantID: "", Command: "c1"}
-	ret, err := m.CreateTask(tk)
+	ret, err := m.CreateTask(context.Background(), tk)
 	if err == nil {
 		t.Fatal("CreateTask 空租户应返回错误（缺口 3：不得返回入参装作成功）")
 	}
@@ -501,7 +501,7 @@ func TestMultiSchemaStore_Register_EmptyTenant(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	a := m.Register(&proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: ""})
+	a := m.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: ""})
 	if a == nil {
 		t.Fatal("Register 应返回非 nil")
 	}

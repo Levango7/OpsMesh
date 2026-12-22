@@ -47,7 +47,7 @@ func (s *Server) handleListBillingPlans(w http.ResponseWriter, r *http.Request) 
 	if _, ok := s.requirePermission(w, r, "billing:read"); !ok {
 		return
 	}
-	plans := s.store.ListBillingPlans()
+	plans := s.store.ListBillingPlans(r.Context())
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"plans": plans})
 }
 
@@ -69,7 +69,7 @@ func (s *Server) handleCreateBillingPlan(w http.ResponseWriter, r *http.Request)
 	if body.Interval == "" {
 		body.Interval = "monthly"
 	}
-	created := s.store.CreateBillingPlan(&body)
+	created := s.store.CreateBillingPlan(r.Context(), &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create plan failed"})
 		return
@@ -109,7 +109,7 @@ func (s *Server) handleGetBillingPlan(w http.ResponseWriter, r *http.Request, id
 	if _, ok := s.requirePermission(w, r, "billing:read"); !ok {
 		return
 	}
-	p, ok := s.store.GetBillingPlan(id)
+	p, ok := s.store.GetBillingPlan(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plan not found"})
 		return
@@ -129,7 +129,7 @@ func (s *Server) handleUpdateBillingPlan(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	body.ID = id
-	updated, ok := s.store.UpdateBillingPlan(&body)
+	updated, ok := s.store.UpdateBillingPlan(r.Context(), &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plan not found"})
 		return
@@ -146,7 +146,7 @@ func (s *Server) handleDeleteBillingPlan(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	if !s.store.DeleteBillingPlan(id) {
+	if !s.store.DeleteBillingPlan(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plan not found"})
 		return
 	}
@@ -185,7 +185,7 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request)
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	subs := s.store.ListSubscriptions(actx.TenantID)
+	subs := s.store.ListSubscriptions(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"subscriptions": subs})
 }
 
@@ -216,7 +216,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	if body.Status == "" {
 		body.Status = "active"
 	}
-	created := s.store.CreateSubscription(&body)
+	created := s.store.CreateSubscription(r.Context(), &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create subscription failed"})
 		return
@@ -256,7 +256,7 @@ func (s *Server) handleGetSubscription(w http.ResponseWriter, r *http.Request, i
 	if _, ok := s.requirePermission(w, r, "billing:read"); !ok {
 		return
 	}
-	sub, ok := s.store.GetSubscription(id)
+	sub, ok := s.store.GetSubscription(r.Context(), id)
 	if !ok || sub == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
@@ -276,7 +276,7 @@ func (s *Server) handleUpdateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 	body.ID = id
-	updated, ok := s.store.UpdateSubscription(&body)
+	updated, ok := s.store.UpdateSubscription(r.Context(), &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
@@ -297,7 +297,7 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if !s.store.DeleteSubscription(id, actx.TenantID) {
+	if !s.store.DeleteSubscription(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "subscription not found"})
 		return
 	}
@@ -324,7 +324,7 @@ func (s *Server) handleBillingInvoices(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	invoices := s.store.ListInvoices(actx.TenantID)
+	invoices := s.store.ListInvoices(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"invoices": invoices})
 }
 
@@ -347,7 +347,7 @@ func (s *Server) handleBillingInvoiceRouting(w http.ResponseWriter, r *http.Requ
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "unknown sub-path"})
 		return
 	}
-	inv, ok := s.store.GetInvoice(id)
+	inv, ok := s.store.GetInvoice(r.Context(), id)
 	if !ok || inv == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "invoice not found"})
 		return
@@ -373,7 +373,7 @@ func (s *Server) handleBillingUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usage, ok := s.store.CalculateUsage(actx.TenantID)
+	usage, ok := s.store.CalculateUsage(r.Context(), actx.TenantID)
 	if !ok || usage == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to calculate usage"})
 		return

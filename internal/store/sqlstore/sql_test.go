@@ -1,6 +1,7 @@
 package sqlstore
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"database/sql"
@@ -597,16 +598,16 @@ func TestSQLStore_TenantIsolation(t *testing.T) {
 		t.Fatalf("NewSQLStore: %v", err)
 	}
 
-	s.Register(&proto.AgentInfo{AgentID: "sql-a1", Segment: "seg-a", TenantID: "t1"})
-	s.Register(&proto.AgentInfo{AgentID: "sql-a2", Segment: "seg-a", TenantID: "t2"})
+	s.Register(context.Background(), &proto.AgentInfo{AgentID: "sql-a1", Segment: "seg-a", TenantID: "t1"})
+	s.Register(context.Background(), &proto.AgentInfo{AgentID: "sql-a2", Segment: "seg-a", TenantID: "t2"})
 
-	if got := s.Agents("t1"); len(got) != 1 || got[0].AgentID != "sql-a1" {
+	if got := s.Agents(context.Background(), "t1"); len(got) != 1 || got[0].AgentID != "sql-a1" {
 		t.Fatalf("SQL Agents(t1) = %+v, want exactly sql-a1", got)
 	}
-	if got := s.Agents("t2"); len(got) != 1 || got[0].AgentID != "sql-a2" {
+	if got := s.Agents(context.Background(), "t2"); len(got) != 1 || got[0].AgentID != "sql-a2" {
 		t.Fatalf("SQL Agents(t2) = %+v, want exactly sql-a2", got)
 	}
-	if n := countDevices(s.Snapshot("t1")); n != 1 {
+	if n := countDevices(s.Snapshot(context.Background(), "t1")); n != 1 {
 		t.Fatalf("SQL Snapshot(t1) device count = %d, want 1", n)
 	}
 }

@@ -13,6 +13,7 @@ package controlplane
 // 真 shell 对拍的形状沿用 pkg/shellquote/quote_test.go 的先例（argv 数组 + 探针，
 // Windows 上找 git-bash/WSL，找不到才跳过），注入语义必须交给 sh -c 验。
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -133,7 +134,7 @@ func abacTestServerWithDevice(t *testing.T, tenantID string) (*Server, *proto.De
 		AgentID:   "agent-1",
 		Managed:   true,
 	}
-	s.store.UpsertDevice(dev)
+	s.store.UpsertDevice(context.Background(), dev)
 	return s, dev
 }
 

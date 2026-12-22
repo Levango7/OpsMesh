@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -83,8 +84,8 @@ func TestNetworkDiagnoseResult_TaskNotFound_Extra(t *testing.T) {
 
 func TestNetworkDiagnoseResult_Pending_Extra(t *testing.T) {
 	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "default"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -99,13 +100,13 @@ func TestNetworkDiagnoseResult_Pending_Extra(t *testing.T) {
 
 func TestNetworkDiagnoseResult_WithResult_Extra(t *testing.T) {
 	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "default"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	s.store.ClaimTask(a.AgentID)
-	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "ok"})
+	s.store.ClaimTask(context.Background(), a.AgentID)
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "ok"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/network/diagnose/"+tk.TaskID, nil)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -118,8 +119,8 @@ func TestNetworkDiagnoseResult_WithResult_Extra(t *testing.T) {
 
 func TestNetworkDiagnoseResult_TenantMismatch_Extra(t *testing.T) {
 	s := &Server{store: store.NewMemoryStore(), cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg", TenantID: "default"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "default"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "default", Type: "shell", Command: "ping x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

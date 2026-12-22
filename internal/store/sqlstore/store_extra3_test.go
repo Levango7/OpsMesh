@@ -125,7 +125,7 @@ func TestSQLStore_SaveK8sCluster_Nil(t *testing.T) {
 // TestSQLStore_SaveOSTemplate_Nil 验证 SaveOSTemplate(nil) 返回 nil。
 func TestSQLStore_SaveOSTemplate_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveOSTemplate(nil); err != nil {
+	if err := s.SaveOSTemplate(context.Background(), nil); err != nil {
 		t.Fatalf("SaveOSTemplate(nil) 应返回 nil, got %v", err)
 	}
 }
@@ -133,7 +133,7 @@ func TestSQLStore_SaveOSTemplate_Nil(t *testing.T) {
 // TestSQLStore_SaveMiddlewareTemplate_Nil 验证 SaveMiddlewareTemplate(nil) 返回 nil。
 func TestSQLStore_SaveMiddlewareTemplate_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveMiddlewareTemplate(nil); err != nil {
+	if err := s.SaveMiddlewareTemplate(context.Background(), nil); err != nil {
 		t.Fatalf("SaveMiddlewareTemplate(nil) 应返回 nil, got %v", err)
 	}
 }
@@ -165,7 +165,7 @@ func TestSQLStore_CreateNotifyTemplate_Nil(t *testing.T) {
 // TestSQLStore_CreateAlertRule_Nil 验证 CreateAlertRule(nil) 返回 nil。
 func TestSQLStore_CreateAlertRule_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if r := s.CreateAlertRule(nil); r != nil {
+	if r := s.CreateAlertRule(context.Background(), nil); r != nil {
 		t.Fatal("CreateAlertRule(nil) 应返回 nil")
 	}
 }
@@ -174,7 +174,7 @@ func TestSQLStore_CreateAlertRule_Nil(t *testing.T) {
 func TestSQLStore_CreateTask_EmptyAgentID(t *testing.T) {
 	s := newSQLStoreForTest()
 	tIn := &proto.Task{TaskID: "t1", AgentID: ""}
-	tOut, err := s.CreateTask(tIn)
+	tOut, err := s.CreateTask(context.Background(), tIn)
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

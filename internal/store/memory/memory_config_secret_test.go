@@ -89,15 +89,15 @@ func TestMemorySecretCloneOnRead(t *testing.T) {
 	m := NewMemoryStore()
 	tenant := "t1"
 
-	m.SetSecret(&SecretItem{Key: "app/db/pass", Value: "${vault:test/app/db/pass}", KeyType: "passphrase"}, tenant)
+	m.SetSecret(context.Background(), &SecretItem{Key: "app/db/pass", Value: "${vault:test/app/db/pass}", KeyType: "passphrase"}, tenant)
 
 	// GetSecret 返回副本。
-	got1, ok := m.GetSecret(tenant, "app/db/pass")
+	got1, ok := m.GetSecret(context.Background(), tenant, "app/db/pass")
 	if !ok {
 		t.Fatalf("GetSecret 应找到密钥")
 	}
 	got1.Value = "MUTATED"
-	got2, ok := m.GetSecret(tenant, "app/db/pass")
+	got2, ok := m.GetSecret(context.Background(), tenant, "app/db/pass")
 	if !ok {
 		t.Fatalf("再次 GetSecret 应找到密钥")
 	}
@@ -106,23 +106,23 @@ func TestMemorySecretCloneOnRead(t *testing.T) {
 	}
 
 	// ListSecrets 返回副本。
-	list1 := m.ListSecrets(tenant)
+	list1 := m.ListSecrets(context.Background(), tenant)
 	if len(list1) != 1 {
 		t.Fatalf("ListSecrets 应返回 1 项")
 	}
 	list1[0].Version = 999
-	list2 := m.ListSecrets(tenant)
+	list2 := m.ListSecrets(context.Background(), tenant)
 	if list2[0].Version == 999 {
 		t.Fatalf("ListSecrets 返回内部指针，外部修改污染了内部")
 	}
 
 	// SecretVersions 返回副本。
-	vers1 := m.SecretVersions(tenant, "app/db/pass")
+	vers1 := m.SecretVersions(context.Background(), tenant, "app/db/pass")
 	if len(vers1) == 0 {
 		t.Fatalf("SecretVersions 应有版本")
 	}
 	vers1[0].Version = 999
-	vers2 := m.SecretVersions(tenant, "app/db/pass")
+	vers2 := m.SecretVersions(context.Background(), tenant, "app/db/pass")
 	if vers2[0].Version == 999 {
 		t.Fatalf("SecretVersions 返回内部指针，外部修改污染了内部")
 	}
@@ -208,7 +208,7 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 
 	// 预置初始数据。
 	m.SetConfig(context.Background(), &ConfigItem{Key: "k", Value: "v0", TenantID: tenant})
-	m.SetSecret(&SecretItem{Key: "s", Value: "${vault:test/s0}", KeyType: "passphrase"}, tenant)
+	m.SetSecret(context.Background(), &SecretItem{Key: "s", Value: "${vault:test/s0}", KeyType: "passphrase"}, tenant)
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -224,7 +224,7 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 			default:
 			}
 			m.SetConfig(context.Background(), &ConfigItem{Key: "k", Value: "v", TenantID: tenant})
-			m.SetSecret(&SecretItem{Key: "s", Value: "${vault:test/s1}", KeyType: "passphrase"}, tenant)
+			m.SetSecret(context.Background(), &SecretItem{Key: "s", Value: "${vault:test/s1}", KeyType: "passphrase"}, tenant)
 		}
 	}()
 
@@ -241,19 +241,19 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 			if c, ok := m.GetConfig(context.Background(), tenant, "k"); ok {
 				_ = c.Value // 触发读
 			}
-			if s, ok := m.GetSecret(tenant, "s"); ok {
+			if s, ok := m.GetSecret(context.Background(), tenant, "s"); ok {
 				_ = s.Value
 			}
 			for _, c := range m.ListConfigs(context.Background(), tenant) {
 				_ = c.Value
 			}
-			for _, s := range m.ListSecrets(tenant) {
+			for _, s := range m.ListSecrets(context.Background(), tenant) {
 				_ = s.Version
 			}
 			for _, h := range m.ConfigHistory(context.Background(), tenant, "k") {
 				_ = h.Version
 			}
-			for _, v := range m.SecretVersions(tenant, "s") {
+			for _, v := range m.SecretVersions(context.Background(), tenant, "s") {
 				_ = v.Version
 			}
 			if p, ok := m.PublishConfig(context.Background(), tenant, "k"); ok {

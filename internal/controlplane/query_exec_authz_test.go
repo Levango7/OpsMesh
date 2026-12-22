@@ -14,6 +14,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"testing"
 )
@@ -82,7 +83,7 @@ func newQueryExecAuthzServer(t *testing.T) (*Server, *http.ServeMux) {
 // queryExecTaskTotal 取本租户任务总数，用于证明「403 时没有建任务」。
 func queryExecTaskTotal(t *testing.T, s *Server) int {
 	t.Helper()
-	_, total, err := s.store.ListTasksByPriority(g1Tenant, 0, 1000)
+	_, total, err := s.store.ListTasksByPriority(context.Background(), g1Tenant, 0, 1000)
 	if err != nil {
 		t.Fatalf("ListTasksByPriority: %v", err)
 	}
@@ -93,7 +94,7 @@ func queryExecTaskTotal(t *testing.T, s *Server) int {
 func TestQueryExecHandlersDenyViewer(t *testing.T) {
 	s, mux := newQueryExecAuthzServer(t)
 
-	u := s.store.GetUser("g1-e2e-viewer")
+	u := s.store.GetUser(context.Background(), "g1-e2e-viewer")
 	if u == nil {
 		t.Fatal("viewer 夹具用户不存在")
 	}

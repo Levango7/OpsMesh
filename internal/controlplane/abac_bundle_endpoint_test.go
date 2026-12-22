@@ -3,6 +3,7 @@
 package controlplane
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -48,7 +49,7 @@ func newABACBundleTestServer(t *testing.T) (*Server, ed25519.PublicKey) {
 // abacBundleTestRegisterAgent 注册一个租户下的 agent 并返回其 ID。
 func abacBundleTestRegisterAgent(t *testing.T, s *Server, tenantID string) string {
 	t.Helper()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-test", TenantID: tenantID})
 	if a == nil || a.AgentID == "" {
 		t.Fatal("register agent failed")
 	}
@@ -58,7 +59,7 @@ func abacBundleTestRegisterAgent(t *testing.T, s *Server, tenantID string) strin
 // abacBundleTestRequest 构造带 per-agent HMAC 三头的 GET 请求。
 func abacBundleTestRequest(t *testing.T, s *Server, agentID, ifNoneMatch string) *http.Request {
 	t.Helper()
-	secret := s.store.AgentSecret(agentID)
+	secret := s.store.AgentSecret(context.Background(), agentID)
 	if secret == "" {
 		t.Fatalf("agent %q has no secret", agentID)
 	}

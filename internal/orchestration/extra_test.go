@@ -31,8 +31,8 @@ func newWFRequest(method, url, body, tenantID string) *http.Request {
 // TestExtra_MultiAgentDispatch 验证多 agent 调度：不同工作流的任务分配到各自 agent，互不干扰。
 func TestExtra_MultiAgentDispatch(t *testing.T) {
 	st := store.NewMemoryStore()
-	a1 := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	a2 := st.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t1"})
+	a1 := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a2 := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-b", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -53,8 +53,8 @@ func TestExtra_MultiAgentDispatch(t *testing.T) {
 		t.Fatalf("trigger wf2: %v", err)
 	}
 
-	tasks1 := st.TasksByParent("wf:" + strconv.FormatInt(wf1.ID, 10))
-	tasks2 := st.TasksByParent("wf:" + strconv.FormatInt(wf2.ID, 10))
+	tasks1 := st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf1.ID, 10))
+	tasks2 := st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf2.ID, 10))
 	if len(tasks1) != 1 || tasks1[0].AgentID != a1.AgentID {
 		t.Fatalf("wf1 task agent=%q, want %q", tasks1[0].AgentID, a1.AgentID)
 	}
@@ -63,15 +63,15 @@ func TestExtra_MultiAgentDispatch(t *testing.T) {
 	}
 
 	// 各 agent 只能领取自己的任务
-	tk1 := st.ClaimTask(a1.AgentID)
-	tk2 := st.ClaimTask(a2.AgentID)
+	tk1 := st.ClaimTask(context.Background(), a1.AgentID)
+	tk2 := st.ClaimTask(context.Background(), a2.AgentID)
 	if tk1 == nil || tk1.AgentID != a1.AgentID {
 		t.Fatalf("a1 claim failed: %v", tk1)
 	}
 	if tk2 == nil || tk2.AgentID != a2.AgentID {
 		t.Fatalf("a2 claim failed: %v", tk2)
 	}
-	if st.ClaimTask(a1.AgentID) != nil {
+	if st.ClaimTask(context.Background(), a1.AgentID) != nil {
 		t.Fatal("a1 should have no more tasks")
 	}
 }
@@ -79,8 +79,8 @@ func TestExtra_MultiAgentDispatch(t *testing.T) {
 // TestExtra_TaskRetryAndDeadLetter 验证失败任务的重试逻辑与死信：达 MaxRetries 后置 failed + DeadLetter。
 func TestExtra_TaskRetryAndDeadLetter(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	task, err := st.CreateTask(&proto.Task{
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	task, err := st.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1",
 		Type: "shell", Command: "false",
 		MaxRetries: 2,
@@ -90,25 +90,25 @@ func TestExtra_TaskRetryAndDeadLetter(t *testing.T) {
 	}
 
 	// 第 1 次失败 → retry 1，重回 pending
-	claimed1 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed1.ClaimEpoch})
-	cur := st.TaskByID(task.TaskID)
+	claimed1 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed1.ClaimEpoch})
+	cur := st.TaskByID(context.Background(), task.TaskID)
 	if cur.Status != "pending" || cur.RetryCount != 1 {
 		t.Fatalf("after 1st fail: status=%s retry=%d, want pending/1", cur.Status, cur.RetryCount)
 	}
 
 	// 第 2 次失败 → retry 2
-	claimed2 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed2.ClaimEpoch})
-	cur = st.TaskByID(task.TaskID)
+	claimed2 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed2.ClaimEpoch})
+	cur = st.TaskByID(context.Background(), task.TaskID)
 	if cur.Status != "pending" || cur.RetryCount != 2 {
 		t.Fatalf("after 2nd fail: status=%s retry=%d, want pending/2", cur.Status, cur.RetryCount)
 	}
 
 	// 第 3 次失败 → 达上限，死信
-	claimed3 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed3.ClaimEpoch})
-	cur = st.TaskByID(task.TaskID)
+	claimed3 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: task.TaskID, AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed3.ClaimEpoch})
+	cur = st.TaskByID(context.Background(), task.TaskID)
 	if cur.Status != "failed" || !cur.DeadLetter {
 		t.Fatalf("after 3rd fail: status=%s deadLetter=%v, want failed/true", cur.Status, cur.DeadLetter)
 	}
@@ -136,7 +136,7 @@ func TestExtra_LeaseRenewal(t *testing.T) {
 // TestExtra_DAGParallelExecution 验证无依赖节点的并行执行：Trigger 后全部 pending，可并发领取。
 func TestExtra_DAGParallelExecution(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -151,7 +151,7 @@ func TestExtra_DAGParallelExecution(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tasks := st.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10))
+	tasks := st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf.ID, 10))
 	if len(tasks) != 3 {
 		t.Fatalf("expanded %d tasks, want 3", len(tasks))
 	}
@@ -168,7 +168,7 @@ func TestExtra_DAGParallelExecution(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			if tk := st.ClaimTask(a.AgentID); tk != nil {
+			if tk := st.ClaimTask(context.Background(), a.AgentID); tk != nil {
 				claimed[idx] = tk.TaskID
 			}
 		}(i)
@@ -188,7 +188,7 @@ func TestExtra_DAGParallelExecution(t *testing.T) {
 // TestExtra_DAGSerialExecution 验证有依赖节点的串行执行：blocked → 依赖 done 后释放为 pending。
 func TestExtra_DAGSerialExecution(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -206,7 +206,7 @@ func TestExtra_DAGSerialExecution(t *testing.T) {
 	prefix := "wf-" + strconv.FormatInt(wf.ID, 10) + "-"
 	fresh := func() map[string]*proto.Task {
 		m := make(map[string]*proto.Task)
-		for _, tk := range st.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10)) {
+		for _, tk := range st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf.ID, 10)) {
 			m[tk.TaskID] = tk
 		}
 		return m
@@ -221,24 +221,24 @@ func TestExtra_DAGSerialExecution(t *testing.T) {
 	}
 
 	// done n1 → n2 释放
-	claimed4 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed4.ClaimEpoch})
+	claimed4 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed4.ClaimEpoch})
 	fm = fresh()
 	if fm[prefix+"n2"].Status != "pending" || fm[prefix+"n3"].Status != "blocked" {
 		t.Fatalf("after n1: n2=%s n3=%s, want pending/blocked", fm[prefix+"n2"].Status, fm[prefix+"n3"].Status)
 	}
 
 	// done n2 → n3 释放
-	claimed5 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n2", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed5.ClaimEpoch})
+	claimed5 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n2", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed5.ClaimEpoch})
 	fm = fresh()
 	if fm[prefix+"n3"].Status != "pending" {
 		t.Fatalf("after n2: n3=%s, want pending", fm[prefix+"n3"].Status)
 	}
 
 	// done n3 → reconcile success
-	claimed6 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n3", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed6.ClaimEpoch})
+	claimed6 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n3", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed6.ClaimEpoch})
 	if err := h.Reconcile(context.Background(), wf.ID, "t1"); err != nil {
 		t.Fatal(err)
 	}
@@ -251,56 +251,56 @@ func TestExtra_DAGSerialExecution(t *testing.T) {
 // TestExtra_TaskCancellation 验证任务取消：pending/running 可取消，done 不可，跨租户拒绝。
 func TestExtra_TaskCancellation(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	// 取消 pending
-	t1, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep"})
+	t1, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if !st.CancelTask(t1.TaskID, "t1") {
+	if !st.CancelTask(context.Background(), t1.TaskID, "t1") {
 		t.Fatal("cancel pending failed")
 	}
-	if cur := st.TaskByID(t1.TaskID); cur.Status != "cancelled" {
+	if cur := st.TaskByID(context.Background(), t1.TaskID); cur.Status != "cancelled" {
 		t.Fatalf("after cancel: status=%s, want cancelled", cur.Status)
 	}
-	ids := st.CancelledTaskIDs(a.AgentID)
+	ids := st.CancelledTaskIDs(context.Background(), a.AgentID)
 	if len(ids) != 1 || ids[0] != t1.TaskID {
 		t.Fatalf("cancelled ids=%v, want [%s]", ids, t1.TaskID)
 	}
 
 	// 取消 running
-	t2, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep"})
+	t2, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	st.ClaimTask(a.AgentID)
-	if !st.CancelTask(t2.TaskID, "t1") {
+	st.ClaimTask(context.Background(), a.AgentID)
+	if !st.CancelTask(context.Background(), t2.TaskID, "t1") {
 		t.Fatal("cancel running failed")
 	}
 
 	// done 不可取消
-	t3, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "true"})
+	t3, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "true"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed7 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: t3.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed7.ClaimEpoch})
-	if st.CancelTask(t3.TaskID, "t1") {
+	claimed7 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: t3.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed7.ClaimEpoch})
+	if st.CancelTask(context.Background(), t3.TaskID, "t1") {
 		t.Fatal("cancel done should fail")
 	}
 
 	// 跨租户拒绝
-	t4, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "x"})
+	t4, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "x"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if st.CancelTask(t4.TaskID, "other") {
+	if st.CancelTask(context.Background(), t4.TaskID, "other") {
 		t.Fatal("cross-tenant cancel should fail")
 	}
 
 	// cancelled 任务不会被 ClaimTask 领取；t4 仍 pending 应被领取
-	tk := st.ClaimTask(a.AgentID)
+	tk := st.ClaimTask(context.Background(), a.AgentID)
 	if tk == nil {
 		t.Fatal("t4 should be claimed")
 	}
@@ -312,25 +312,25 @@ func TestExtra_TaskCancellation(t *testing.T) {
 // TestExtra_TaskCancellationWithContext 验证用 context cancel 取消运行中任务。
 func TestExtra_TaskCancellationWithContext(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	task, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep 100"})
+	task, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "sleep 100"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	st.ClaimTask(a.AgentID)
+	st.ClaimTask(context.Background(), a.AgentID)
 
 	// 模拟客户端取消：cancel context 后调用 CancelTask
 	cancel()
 	if ctx.Err() != context.Canceled {
 		t.Fatalf("ctx.Err() = %v, want Canceled", ctx.Err())
 	}
-	if !st.CancelTask(task.TaskID, "t1") {
+	if !st.CancelTask(context.Background(), task.TaskID, "t1") {
 		t.Fatal("cancel after ctx cancel failed")
 	}
-	if cur := st.TaskByID(task.TaskID); cur.Status != "cancelled" {
+	if cur := st.TaskByID(context.Background(), task.TaskID); cur.Status != "cancelled" {
 		t.Fatalf("after cancel: status=%s, want cancelled", cur.Status)
 	}
 }
@@ -338,7 +338,7 @@ func TestExtra_TaskCancellationWithContext(t *testing.T) {
 // TestExtra_ScheduleLoopWithCancel 验证调度循环响应 context cancel 停止。
 func TestExtra_ScheduleLoopWithCancel(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -386,7 +386,7 @@ func TestExtra_ScheduleLoopWithCancel(t *testing.T) {
 // TestExtra_HTTPWorkflowsEndpoint 验证 POST/GET /api/v1/workflows 端点。
 func TestExtra_HTTPWorkflowsEndpoint(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 	mux := http.NewServeMux()
@@ -459,7 +459,7 @@ func TestExtra_HTTPWorkflowsEndpoint(t *testing.T) {
 // TestExtra_HTTPWorkflowByIDEndpoints 验证 /api/v1/workflows/{id} 子操作路由。
 func TestExtra_HTTPWorkflowByIDEndpoints(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 	mux := http.NewServeMux()
@@ -652,7 +652,7 @@ func TestExtra_WorkflowNodesParsing(t *testing.T) {
 // TestExtra_ReconcileScenarios 验证 Reconcile 的 failed/running/no-tasks 场景。
 func TestExtra_ReconcileScenarios(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -675,8 +675,8 @@ func TestExtra_ReconcileScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix := "wf-" + strconv.FormatInt(wf1.ID, 10) + "-"
-	claimed8 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed8.ClaimEpoch})
+	claimed8 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 1, ClaimEpoch: claimed8.ClaimEpoch})
 	if err := h.Reconcile(context.Background(), wf1.ID, "t1"); err != nil {
 		t.Fatal(err)
 	}
@@ -696,8 +696,8 @@ func TestExtra_ReconcileScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 	prefix2 := "wf-" + strconv.FormatInt(wf2.ID, 10) + "-"
-	claimed9 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix2 + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed9.ClaimEpoch})
+	claimed9 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix2 + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed9.ClaimEpoch})
 	if err := h.Reconcile(context.Background(), wf2.ID, "t1"); err != nil {
 		t.Fatal(err)
 	}
@@ -710,7 +710,7 @@ func TestExtra_ReconcileScenarios(t *testing.T) {
 // TestExtra_TriggerAndSetCronErrors 验证 Trigger/SetCron 错误场景。
 func TestExtra_TriggerAndSetCronErrors(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -760,7 +760,7 @@ func TestExtra_TriggerAndSetCronErrors(t *testing.T) {
 // TestExtra_UpdateWorkflowErrors 验证 updateWorkflow 错误分支。
 func TestExtra_UpdateWorkflowErrors(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -821,7 +821,7 @@ func TestExtra_UpdateWorkflowErrors(t *testing.T) {
 // TestExtra_GetWorkflowErrors 验证 getWorkflow 错误分支。
 func TestExtra_GetWorkflowErrors(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -850,7 +850,7 @@ func TestExtra_GetWorkflowErrors(t *testing.T) {
 // TestExtra_HandlerMethodNotAllowed 验证 run/schedule/status 方法错误分支。
 func TestExtra_HandlerMethodNotAllowed(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 

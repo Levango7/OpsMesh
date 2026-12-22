@@ -176,7 +176,7 @@ func TestNotifyAlertGroup_RegistersRuleChannelSelection(t *testing.T) {
 	}
 	s.notifyAlertGroup(context.Background(), g)
 
-	alerts := s.store.Alerts("t1")
+	alerts := s.store.Alerts(context.Background(), "t1")
 	if len(alerts) != 1 {
 		t.Fatalf("应落库 1 条告警，实得 %d", len(alerts))
 	}

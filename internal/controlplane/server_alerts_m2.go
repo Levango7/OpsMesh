@@ -75,7 +75,7 @@ func (s *Server) alertEngineLoop(ctx context.Context) {
 // evaluateAlertsOnce 执行一次告警评估（供 alertEngineLoop 周期调用与测试直接调用）。
 func (s *Server) evaluateAlertsOnce(ctx context.Context) {
 	// 取所有设备快照（空租户=全部）
-	snapshot := s.store.Snapshot("")
+	snapshot := s.store.Snapshot(ctx, "")
 	var allEvents []*alertengine.AlertEvent
 	for segment, devices := range snapshot {
 		_ = segment
@@ -121,7 +121,7 @@ func (s *Server) evaluateAlertsOnce(ctx context.Context) {
 			alert := alertEventToAlert(ev)
 			if s.alertInhibitor.IsInhibited(alert) {
 				// 被抑制的告警仍记录到 store，只是不触发通知
-				s.store.AddAlert(alert)
+				s.store.AddAlert(ctx, alert)
 				// 记录审计：告警被抑制（便于运维溯源为何告警未通知）
 				s.audit(ctx, &proto.AuditEvent{
 					TenantID: ev.TenantID, Action: "alert_inhibited", Target: alert.AlertID,
@@ -159,7 +159,7 @@ func (s *Server) evaluateEnvConsistency(ctx context.Context) {
 	if s.alertEngine == nil || s.store == nil {
 		return
 	}
-	snapshot := s.store.Snapshot("")
+	snapshot := s.store.Snapshot(ctx, "")
 	// 按 (segment, depName) 聚合版本
 	type depVersion struct {
 		segment string
@@ -175,7 +175,7 @@ func (s *Server) evaluateEnvConsistency(ctx context.Context) {
 			if d.Retired || d.AgentID == "" {
 				continue
 			}
-			dm := s.store.DeviceMetrics(d.DeviceID)
+			dm := s.store.DeviceMetrics(ctx, d.DeviceID)
 			if dm == nil {
 				continue
 			}

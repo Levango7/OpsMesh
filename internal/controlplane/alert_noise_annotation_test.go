@@ -174,7 +174,7 @@ func TestHandleAlerts_AnnotationInResponseWhenEnabled(t *testing.T) {
 	s := newNoiseTestServer(true)
 	base := time.Now().Add(-time.Hour)
 	for _, a := range noiseTestAlerts(base) {
-		s.store.AddAlert(a)
+		s.store.AddAlert(context.Background(), a)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -187,7 +187,7 @@ func TestHandleAlerts_AnnotationInResponseWhenEnabled(t *testing.T) {
 		t.Fatalf("启用时响应应包含 aiCluster 标注：%s", rec.Body.String())
 	}
 	// store 数据不被触碰。
-	for _, a := range s.store.Alerts("t1") {
+	for _, a := range s.store.Alerts(context.Background(), "t1") {
 		if a.AICluster != nil {
 			t.Fatalf("store 告警不应被标注：%+v", a.AICluster)
 		}
@@ -200,7 +200,7 @@ func TestHandleAlerts_NoAIFieldWhenDisabled(t *testing.T) {
 	s := newNoiseTestServer(false)
 	base := time.Now().Add(-time.Hour)
 	for _, a := range noiseTestAlerts(base) {
-		s.store.AddAlert(a)
+		s.store.AddAlert(context.Background(), a)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/alerts", nil)
 	req.Header.Set("X-Tenant-ID", "t1")

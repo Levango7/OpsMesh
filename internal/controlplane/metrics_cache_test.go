@@ -25,7 +25,7 @@ import (
 // 因此这里只比对受本缓存管辖的应用级行。
 func TestMetricsEndpoint_WithCacheEnabled(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	s := &Server{
 		store:         st,
 		cfg:           &config.Config{MetricsAllowCIDR: "127.0.0.0/8"},

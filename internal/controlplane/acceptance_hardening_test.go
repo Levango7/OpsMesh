@@ -283,7 +283,7 @@ func createAcceptanceUsers(t *testing.T, s *Server, tenant string, n int) {
 			Status:       "active",
 			RoleIDs:      []string{"role-viewer"},
 		}
-		if s.store.CreateUser(u) == nil {
+		if s.store.CreateUser(context.Background(), u) == nil {
 			t.Fatalf("CreateUser(%s) failed", u.Username)
 		}
 	}
@@ -296,7 +296,7 @@ func TestPaginationBoundary_Users(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 	const createdUsers = 45
 	createAcceptanceUsers(t, s, store.DefaultTenantID, createdUsers)
-	userCount := len(s.store.ListUsers()) // 含 newAuthTestServer 预置的 admin/operator/viewer
+	userCount := len(s.store.ListUsers(context.Background())) // 含 newAuthTestServer 预置的 admin/operator/viewer
 
 	cases := []struct {
 		query        string
@@ -430,7 +430,7 @@ func TestPaginationBoundary_Tenants(t *testing.T) {
 // 空、超长(10k)、控制字符 → 400，不进入任务下发。
 func TestMiddlewareInstanceID_RejectsHostileValues(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","templateID":"mysql","deployType":"docker","params":{"password":"pw"}}`
 
 	ids := []string{
@@ -540,12 +540,12 @@ func TestParseAuditDetail_HostileInputs(t *testing.T) {
 // seedDeviceMetrics 注册一台 agent 并为其写入一条指标，返回 deviceID。
 func seedDeviceMetrics(t *testing.T, s *Server, tenant string) string {
 	t.Helper()
-	agent := s.store.Register(&proto.AgentInfo{Segment: "acc-seg", TenantID: tenant, Hostname: "acc-host"})
+	agent := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "acc-seg", TenantID: tenant, Hostname: "acc-host"})
 	if agent == nil || agent.AgentID == "" {
 		t.Fatal("register agent failed")
 	}
 	deviceID := ""
-	for _, devs := range s.store.Snapshot(tenant) {
+	for _, devs := range s.store.Snapshot(context.Background(), tenant) {
 		for _, d := range devs {
 			if d.AgentID == agent.AgentID {
 				deviceID = d.DeviceID
@@ -556,7 +556,7 @@ func seedDeviceMetrics(t *testing.T, s *Server, tenant string) string {
 	if deviceID == "" {
 		t.Fatal("device for registered agent not found")
 	}
-	s.store.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{DeviceID: deviceID})
+	s.store.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{DeviceID: deviceID})
 	return deviceID
 }
 

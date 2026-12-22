@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
@@ -21,7 +22,7 @@ func (s *Server) resolveBatchTarget(targetID, tenant string) (*proto.AgentInfo, 
 	if targetID == "" {
 		return nil, "device ID is required"
 	}
-	if dev := s.store.Device(targetID); dev != nil {
+	if dev := s.store.Device(context.Background(), targetID); dev != nil {
 		if dev.Retired {
 			return nil, "device retired"
 		}

@@ -89,8 +89,8 @@ func TestSQLStore_IsLeader_NotLeader(t *testing.T) {
 func TestSQLStore_StoreDeviceMetrics_Basic(t *testing.T) {
 	s := newSQLStoreForTest()
 	m := &proto.DeviceMetrics{DeviceID: "d1", CPU: proto.CPUMetrics{Cores: 4}}
-	s.StoreDeviceMetrics("d1", m)
-	got := s.DeviceMetrics("d1")
+	s.StoreDeviceMetrics(context.Background(), "d1", m)
+	got := s.DeviceMetrics(context.Background(), "d1")
 	if got == nil || got.CPU.Cores != 4 {
 		t.Fatalf("DeviceMetrics =: %+v, want Cores=4", got)
 	}
@@ -99,8 +99,8 @@ func TestSQLStore_StoreDeviceMetrics_Basic(t *testing.T) {
 // TestSQLStore_StoreDeviceMetrics_EmptyDeviceID 验证空 deviceID 不存储。
 func TestSQLStore_StoreDeviceMetrics_EmptyDeviceID(t *testing.T) {
 	s := newSQLStoreForTest()
-	s.StoreDeviceMetrics("", &proto.DeviceMetrics{DeviceID: "d1"})
-	if s.DeviceMetrics("") != nil {
+	s.StoreDeviceMetrics(context.Background(), "", &proto.DeviceMetrics{DeviceID: "d1"})
+	if s.DeviceMetrics(context.Background(), "") != nil {
 		t.Fatal("空 deviceID 应返回 nil")
 	}
 }
@@ -108,8 +108,8 @@ func TestSQLStore_StoreDeviceMetrics_EmptyDeviceID(t *testing.T) {
 // TestSQLStore_StoreDeviceMetrics_NilMetrics 验证 nil metrics 不存储。
 func TestSQLStore_StoreDeviceMetrics_NilMetrics(t *testing.T) {
 	s := newSQLStoreForTest()
-	s.StoreDeviceMetrics("d1", nil)
-	if s.DeviceMetrics("d1") != nil {
+	s.StoreDeviceMetrics(context.Background(), "d1", nil)
+	if s.DeviceMetrics(context.Background(), "d1") != nil {
 		t.Fatal("nil metrics 应返回 nil")
 	}
 }
@@ -117,7 +117,7 @@ func TestSQLStore_StoreDeviceMetrics_NilMetrics(t *testing.T) {
 // TestSQLStore_DeviceMetrics_NotFound 验证不存在设备返回 nil。
 func TestSQLStore_DeviceMetrics_NotFound(t *testing.T) {
 	s := newSQLStoreForTest()
-	if s.DeviceMetrics("no-exist") != nil {
+	if s.DeviceMetrics(context.Background(), "no-exist") != nil {
 		t.Fatal("不存在设备应返回 nil")
 	}
 }
@@ -127,13 +127,13 @@ func TestSQLStore_DeviceMetricsHistory_Basic(t *testing.T) {
 	s := newSQLStoreForTest()
 	base := time.Now()
 	for i := 0; i < 3; i++ {
-		s.StoreDeviceMetrics("d1", &proto.DeviceMetrics{
+		s.StoreDeviceMetrics(context.Background(), "d1", &proto.DeviceMetrics{
 			DeviceID:    "d1",
 			CPU:         proto.CPUMetrics{Cores: i + 1},
 			CollectedAt: base.Add(time.Duration(i) * time.Second),
 		})
 	}
-	got := s.DeviceMetricsHistory("d1", time.Time{})
+	got := s.DeviceMetricsHistory(context.Background(), "d1", time.Time{})
 	if len(got) != 3 {
 		t.Fatalf("History len = %d, want 3", len(got))
 	}
@@ -142,7 +142,7 @@ func TestSQLStore_DeviceMetricsHistory_Basic(t *testing.T) {
 // TestSQLStore_DeviceMetricsHistory_NotFound 验证不存在设备返回 nil。
 func TestSQLStore_DeviceMetricsHistory_NotFound(t *testing.T) {
 	s := newSQLStoreForTest()
-	if s.DeviceMetricsHistory("no-exist", time.Time{}) != nil {
+	if s.DeviceMetricsHistory(context.Background(), "no-exist", time.Time{}) != nil {
 		t.Fatal("不存在设备应返回 nil")
 	}
 }
@@ -152,13 +152,13 @@ func TestSQLStore_DeviceMetricsHistory_SinceFilter(t *testing.T) {
 	s := newSQLStoreForTest()
 	base := time.Now()
 	for i := 0; i < 3; i++ {
-		s.StoreDeviceMetrics("d1", &proto.DeviceMetrics{
+		s.StoreDeviceMetrics(context.Background(), "d1", &proto.DeviceMetrics{
 			DeviceID:    "d1",
 			CPU:         proto.CPUMetrics{Cores: i + 1},
 			CollectedAt: base.Add(time.Duration(i) * time.Minute),
 		})
 	}
-	got := s.DeviceMetricsHistory("d1", base.Add(time.Minute))
+	got := s.DeviceMetricsHistory(context.Background(), "d1", base.Add(time.Minute))
 	if len(got) != 2 {
 		t.Fatalf("History since filter len = %d, want 2", len(got))
 	}
@@ -168,13 +168,13 @@ func TestSQLStore_DeviceMetricsHistory_SinceFilter(t *testing.T) {
 func TestSQLStore_DeviceMetrics_Overwrite(t *testing.T) {
 	s := newSQLStoreForTest()
 	for i := 0; i < storekit.MetricsRingDefaultCap+10; i++ {
-		s.StoreDeviceMetrics("d1", &proto.DeviceMetrics{
+		s.StoreDeviceMetrics(context.Background(), "d1", &proto.DeviceMetrics{
 			DeviceID:    "d1",
 			CPU:         proto.CPUMetrics{Cores: i + 1},
 			CollectedAt: time.Now(),
 		})
 	}
-	got := s.DeviceMetricsHistory("d1", time.Time{})
+	got := s.DeviceMetricsHistory(context.Background(), "d1", time.Time{})
 	if len(got) != storekit.MetricsRingDefaultCap {
 		t.Fatalf("覆写后 History len = %d, want %d", len(got), storekit.MetricsRingDefaultCap)
 	}

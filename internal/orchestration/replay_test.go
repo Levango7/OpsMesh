@@ -22,7 +22,7 @@ import (
 // 源 run 与首次运行一样保持 OriginRunID=0，ListRuns 能看到两代。
 func TestReplayRun_CreatesLineage(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -76,7 +76,7 @@ func TestReplayRun_CreatesLineage(t *testing.T) {
 // 不回写 origin_run_id，源 run 与重放 run 的血缘值都保持原样。
 func TestReplayRun_LineageImmutable(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -121,7 +121,7 @@ func TestReplayRun_LineageImmutable(t *testing.T) {
 // （跨租户不泄露存在性，与 listRuns 语义一致）。
 func TestReplayRun_OriginNotFound(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -152,7 +152,7 @@ func TestReplayRun_OriginNotFound(t *testing.T) {
 // 201 + body 带 originRunID；源不存在 404；非法 run id 400；GET 405。
 func TestReplayRun_API(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 	mux := http.NewServeMux()

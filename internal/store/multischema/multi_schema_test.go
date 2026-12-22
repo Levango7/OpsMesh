@@ -191,9 +191,9 @@ func TestMultiSchemaStore_RoutingAndIsolation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 注册 agent-a。
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 	// tenant B 注册 agent-b。
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// 验证创建了两个不同的 schema。
 	if len(created) != 2 {
@@ -204,19 +204,19 @@ func TestMultiSchemaStore_RoutingAndIsolation(t *testing.T) {
 	}
 
 	// 验证 tenant A 只能看到自己的 agent。
-	agentsA := m.Agents("tA")
+	agentsA := m.Agents(context.Background(), "tA")
 	if len(agentsA) != 1 || agentsA[0].AgentID != "agent-a" {
 		t.Errorf("Agents(tA) = %+v, want exactly [agent-a]", agentsA)
 	}
 	// 验证 tenant B 只能看到自己的 agent。
-	agentsB := m.Agents("tB")
+	agentsB := m.Agents(context.Background(), "tB")
 	if len(agentsB) != 1 || agentsB[0].AgentID != "agent-b" {
 		t.Errorf("Agents(tB) = %+v, want exactly [agent-b]", agentsB)
 	}
 
 	// 验证 Snapshot 隔离。
-	snapA := m.Snapshot("tA")
-	snapB := m.Snapshot("tB")
+	snapA := m.Snapshot(context.Background(), "tA")
+	snapB := m.Snapshot(context.Background(), "tB")
 	if cnt := countDevices(snapA); cnt != 1 {
 		t.Errorf("Snapshot(tA) device count = %d, want 1", cnt)
 	}
@@ -231,37 +231,37 @@ func TestMultiSchemaStore_AgentReverseLookup(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-x", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-y", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-x", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-y", Segment: "seg-1", TenantID: "tB"})
 
 	// Agent(id) 经反查索引路由。
-	a := m.Agent("agent-x")
+	a := m.Agent(context.Background(), "agent-x")
 	if a == nil || a.AgentID != "agent-x" {
 		t.Errorf("Agent(agent-x) = %+v, want agent-x", a)
 	}
-	b := m.Agent("agent-y")
+	b := m.Agent(context.Background(), "agent-y")
 	if b == nil || b.AgentID != "agent-y" {
 		t.Errorf("Agent(agent-y) = %+v, want agent-y", b)
 	}
 	// 未注册的 agent 返回 nil。
-	if got := m.Agent("unknown"); got != nil {
+	if got := m.Agent(context.Background(), "unknown"); got != nil {
 		t.Errorf("Agent(unknown) = %+v, want nil", got)
 	}
 
 	// Heartbeat 经反查索引路由。
-	if !m.Heartbeat("agent-x", "online", 1) {
+	if !m.Heartbeat(context.Background(), "agent-x", "online", 1) {
 		t.Error("Heartbeat(agent-x) 应成功（已注册）")
 	}
-	if !m.Heartbeat("agent-y", "online", 1) {
+	if !m.Heartbeat(context.Background(), "agent-y", "online", 1) {
 		t.Error("Heartbeat(agent-y) 应成功（已注册）")
 	}
 	// 未注册的 agent 心跳返回 false。
-	if m.Heartbeat("unknown", "online", 1) {
+	if m.Heartbeat(context.Background(), "unknown", "online", 1) {
 		t.Error("Heartbeat(unknown) 应返回 false（未注册）")
 	}
 
 	// GetTasks 经反查索引路由（无任务返回空 slice）。
-	if tasks := m.GetTasks("agent-x"); len(tasks) != 0 {
+	if tasks := m.GetTasks(context.Background(), "agent-x"); len(tasks) != 0 {
 		t.Errorf("GetTasks(agent-x) = %+v, want empty（无任务）", tasks)
 	}
 }
@@ -272,41 +272,41 @@ func TestMultiSchemaStore_TaskRoutingAndIsolation(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// tenant A 给 agent-a 下发任务（显式 TaskID 避免 store 分配的时间戳冲突）。
-	t1, err := m.CreateTask(&proto.Task{TaskID: "task-tA-1", AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
+	t1, err := m.CreateTask(context.Background(), &proto.Task{TaskID: "task-tA-1", AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// tenant B 给 agent-b 下发任务。
-	t2, err := m.CreateTask(&proto.Task{TaskID: "task-tB-1", AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
+	t2, err := m.CreateTask(context.Background(), &proto.Task{TaskID: "task-tB-1", AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// AllTasks 按租户隔离。
-	tasksA := m.AllTasks("tA")
+	tasksA := m.AllTasks(context.Background(), "tA")
 	if len(tasksA) != 1 || tasksA[0].TaskID != t1.TaskID {
 		t.Errorf("AllTasks(tA) = %+v, want exactly [task of tA]", tasksA)
 	}
-	tasksB := m.AllTasks("tB")
+	tasksB := m.AllTasks(context.Background(), "tB")
 	if len(tasksB) != 1 || tasksB[0].TaskID != t2.TaskID {
 		t.Errorf("AllTasks(tB) = %+v, want exactly [task of tB]", tasksB)
 	}
 
 	// TaskResult 经反查索引路由（无结果返回 nil）。
-	if r := m.TaskResult(t1.TaskID); r != nil {
+	if r := m.TaskResult(context.Background(), t1.TaskID); r != nil {
 		t.Errorf("TaskResult(%s) = %+v, want nil（未上报）", t1.TaskID, r)
 	}
 
 	// CancelTask 按租户校验：tenant B 不能取消 tenant A 的任务。
-	if m.CancelTask(t1.TaskID, "tB") {
+	if m.CancelTask(context.Background(), t1.TaskID, "tB") {
 		t.Error("CancelTask(t1.TaskID, tB) 应返回 false（跨租户越权）")
 	}
 	// tenant A 可以取消自己的任务。
-	if !m.CancelTask(t1.TaskID, "tA") {
+	if !m.CancelTask(context.Background(), t1.TaskID, "tA") {
 		t.Error("CancelTask(t1.TaskID, tA) 应返回 true（同租户）")
 	}
 }
@@ -318,30 +318,30 @@ func TestMultiSchemaStore_DeviceRoutingAndIsolation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 纳管设备 dev-a。
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1", Managed: true})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1", Managed: true})
 	// tenant B 纯管设备 dev-b。
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-b", Segment: "seg-1", TenantID: "tB", IP: "10.0.0.2", Managed: true})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-b", Segment: "seg-1", TenantID: "tB", IP: "10.0.0.2", Managed: true})
 
 	// Device(id) 经反查索引路由。
-	dA := m.Device("dev-a")
+	dA := m.Device(context.Background(), "dev-a")
 	if dA == nil || dA.DeviceID != "dev-a" {
 		t.Errorf("Device(dev-a) = %+v, want dev-a", dA)
 	}
-	dB := m.Device("dev-b")
+	dB := m.Device(context.Background(), "dev-b")
 	if dB == nil || dB.DeviceID != "dev-b" {
 		t.Errorf("Device(dev-b) = %+v, want dev-b", dB)
 	}
 	// 未注册的设备返回 nil。
-	if got := m.Device("unknown"); got != nil {
+	if got := m.Device(context.Background(), "unknown"); got != nil {
 		t.Errorf("Device(unknown) = %+v, want nil", got)
 	}
 
 	// RetireDevice 按租户校验：tenant B 不能退役 tenant A 的设备。
-	if m.RetireDevice("dev-a", "tB") {
+	if m.RetireDevice(context.Background(), "dev-a", "tB") {
 		t.Error("RetireDevice(dev-a, tB) 应返回 false（跨租户越权）")
 	}
 	// tenant A 可以退役自己的设备。
-	if !m.RetireDevice("dev-a", "tA") {
+	if !m.RetireDevice(context.Background(), "dev-a", "tA") {
 		t.Error("RetireDevice(dev-a, tA) 应返回 true（同租户）")
 	}
 }
@@ -352,15 +352,15 @@ func TestMultiSchemaStore_Aggregation(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// 两个 tenant 各创建一个 pending 任务。
-	m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
-	m.CreateTask(&proto.Task{AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
 
 	// PendingDepth 跨租户聚合 = 2。
-	if got := m.PendingDepth(); got != 2 {
+	if got := m.PendingDepth(context.Background()); got != 2 {
 		t.Errorf("PendingDepth() = %d, want 2（跨租户聚合）", got)
 	}
 
@@ -405,39 +405,39 @@ func TestMultiSchemaStore_AlertRoutingAndIsolation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 记录告警 alert-A。
-	m.AddAlert(&proto.Alert{AlertID: "alert-A", TenantID: "tA", Severity: "critical", Message: "fail A"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "alert-A", TenantID: "tA", Severity: "critical", Message: "fail A"})
 	// tenant B 记录告警 alert-B。
-	m.AddAlert(&proto.Alert{AlertID: "alert-B", TenantID: "tB", Severity: "warning", Message: "fail B"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "alert-B", TenantID: "tB", Severity: "warning", Message: "fail B"})
 
 	// Alerts(tenantID) 按租户隔离。
-	alertsA := m.Alerts("tA")
+	alertsA := m.Alerts(context.Background(), "tA")
 	if len(alertsA) != 1 || alertsA[0].AlertID != "alert-A" {
 		t.Errorf("Alerts(tA) = %+v, want exactly [alert-A]", alertsA)
 	}
-	alertsB := m.Alerts("tB")
+	alertsB := m.Alerts(context.Background(), "tB")
 	if len(alertsB) != 1 || alertsB[0].AlertID != "alert-B" {
 		t.Errorf("Alerts(tB) = %+v, want exactly [alert-B]", alertsB)
 	}
 
 	// Alert(id) 遍历所有 schema 查找。
-	a := m.Alert("alert-A")
+	a := m.Alert(context.Background(), "alert-A")
 	if a == nil || a.AlertID != "alert-A" {
 		t.Errorf("Alert(alert-A) = %+v, want alert-A", a)
 	}
-	b := m.Alert("alert-B")
+	b := m.Alert(context.Background(), "alert-B")
 	if b == nil || b.AlertID != "alert-B" {
 		t.Errorf("Alert(alert-B) = %+v, want alert-B", b)
 	}
-	if got := m.Alert("nonexistent"); got != nil {
+	if got := m.Alert(context.Background(), "nonexistent"); got != nil {
 		t.Errorf("Alert(nonexistent) = %+v, want nil", got)
 	}
 
 	// AckAlert 按租户校验：tenant B 不能确认 tenant A 的告警。
-	if m.AckAlert("alert-A", "tB", "user-b") {
+	if m.AckAlert(context.Background(), "alert-A", "tB", "user-b") {
 		t.Error("AckAlert(alert-A, tB) 应返回 false（跨租户越权）")
 	}
 	// tenant A 可以确认自己的告警。
-	if !m.AckAlert("alert-A", "tA", "user-a") {
+	if !m.AckAlert(context.Background(), "alert-A", "tA", "user-a") {
 		t.Error("AckAlert(alert-A, tA) 应返回 true（同租户）")
 	}
 }
@@ -449,7 +449,7 @@ func TestMultiSchemaStore_TokenRouting(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 纯管设备 dev-a。
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1"})
 
 	// tenant A 签发 token。
 	tok, err := m.IssueToken(context.Background(), "dev-a", "tA", 15*time.Minute)
@@ -488,7 +488,7 @@ func TestMultiSchemaStore_LeaderElection(t *testing.T) {
 	}
 
 	// 创建一个 schema（通过 Register 触发惰性创建）。
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 
 	// MemoryStore 恒为 leader，续租成功。
 	if !m.RenewLeadership(context.Background(), 15*time.Second) {
@@ -499,7 +499,7 @@ func TestMultiSchemaStore_LeaderElection(t *testing.T) {
 	}
 
 	// 创建第二个 schema，仍是 leader。
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 	if !m.RenewLeadership(context.Background(), 15*time.Second) {
 		t.Error("RenewLeadership 应返回 true（两个 schema 都为主）")
 	}
@@ -515,13 +515,13 @@ func TestMultiSchemaStore_EmptyTenantRejected(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// 空租户 Register 不创建 schema。
-	m.Register(&proto.AgentInfo{AgentID: "agent-empty", TenantID: ""})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-empty", TenantID: ""})
 	if len(created) != 0 {
 		t.Errorf("空租户不应创建 schema，但创建了 %d 个: %v", len(created), created)
 	}
 
 	// 空租户 Agents 返回 nil。
-	if got := m.Agents(""); got != nil {
+	if got := m.Agents(context.Background(), ""); got != nil {
 		t.Errorf("Agents(\"\") = %+v, want nil", got)
 	}
 }
@@ -533,13 +533,13 @@ func TestMultiSchemaStore_IllegalTenantRejected(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// 含 SQL 注入字符的租户名应被拒绝，不创建 schema。
-	m.Register(&proto.AgentInfo{AgentID: "agent-inj", TenantID: "t'; DROP TABLE agents; --"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-inj", TenantID: "t'; DROP TABLE agents; --"})
 	if len(created) != 0 {
 		t.Errorf("非法租户名不应创建 schema，但创建了 %d 个: %v", len(created), created)
 	}
 
 	// Agents 返回 nil（schema 未创建）。
-	if got := m.Agents("t'; DROP TABLE agents; --"); got != nil {
+	if got := m.Agents(context.Background(), "t'; DROP TABLE agents; --"); got != nil {
 		t.Errorf("非法租户 Agents 应返回 nil，got %+v", got)
 	}
 }
@@ -551,14 +551,14 @@ func TestMultiSchemaStore_WithDemoPropagation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// 先创建一个 schema。
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 
 	// 开启 demo 后注册新 agent 应预置示例任务。
 	m.WithDemo(true)
-	m.Register(&proto.AgentInfo{AgentID: "agent-demo", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-demo", Segment: "seg-1", TenantID: "tA"})
 
 	// agent-demo 应有一条预置的 uname -a 示例任务。
-	tasks := m.GetTasks("agent-demo")
+	tasks := m.GetTasks(context.Background(), "agent-demo")
 	if len(tasks) == 0 {
 		t.Error("WithDemo(true) 后注册的 agent 应有预置示例任务")
 	}
@@ -580,16 +580,16 @@ func TestMultiSchemaStore_SubmitResultRouting(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	task, err := m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	task, err := m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// 状态守卫：上报前须先领取（经 agentTenant 反查路由）。
-	m.ClaimTask("agent-a")
+	m.ClaimTask(context.Background(), "agent-a")
 	// SubmitResult 经 taskTenant 反查路由到 tenant A 的 schema。
-	m.SubmitResult(&proto.TaskResult{
+	m.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID:     task.TaskID,
 		AgentID:    "agent-a",
 		ExitCode:   0,
@@ -598,7 +598,7 @@ func TestMultiSchemaStore_SubmitResultRouting(t *testing.T) {
 	})
 
 	// TaskResult 经反查索引路由，应能查到。
-	r := m.TaskResult(task.TaskID)
+	r := m.TaskResult(context.Background(), task.TaskID)
 	if r == nil {
 		t.Fatal("TaskResult 应返回上报的结果")
 	}
@@ -613,14 +613,14 @@ func TestMultiSchemaStore_ClaimTaskRouting(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	task, err := m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	task, err := m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// ClaimTask 经 agentTenant 反查路由到 tenant A 的 schema。
-	claimed := m.ClaimTask("agent-a")
+	claimed := m.ClaimTask(context.Background(), "agent-a")
 	if claimed == nil || claimed.TaskID != task.TaskID {
 		t.Fatalf("ClaimTask(agent-a) = %+v, want task %s", claimed, task.TaskID)
 	}
@@ -637,19 +637,19 @@ func TestMultiSchemaStore_CancelledTaskIDs(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	task, err := m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	task, err := m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// 取消任务。
-	if !m.CancelTask(task.TaskID, "tA") {
+	if !m.CancelTask(context.Background(), task.TaskID, "tA") {
 		t.Fatal("CancelTask 应成功")
 	}
 
 	// CancelledTaskIDs 经反查索引路由，应返回已取消的任务 ID。
-	ids := m.CancelledTaskIDs("agent-a")
+	ids := m.CancelledTaskIDs(context.Background(), "agent-a")
 	if len(ids) != 1 || ids[0] != task.TaskID {
 		t.Errorf("CancelledTaskIDs(agent-a) = %v, want [%s]", ids, task.TaskID)
 	}
@@ -661,16 +661,16 @@ func TestMultiSchemaStore_FireDueSchedules(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// 两个 tenant 各创建一个定时模板任务（每分钟触发）。
-	m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls", Schedule: "* * * * *"})
-	m.CreateTask(&proto.Task{AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd", Schedule: "* * * * *"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls", Schedule: "* * * * *"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd", Schedule: "* * * * *"})
 
 	// FireDueSchedules 跨租户聚合，应触发 2 个实例。
 	now := time.Now().UTC().Add(time.Minute) // 下一分钟
-	fired := m.FireDueSchedules(now)
+	fired := m.FireDueSchedules(context.Background(), now)
 	if fired != 2 {
 		t.Errorf("FireDueSchedules() = %d, want 2（跨租户聚合）", fired)
 	}
@@ -682,18 +682,18 @@ func TestMultiSchemaStore_ReclaimStaleTasks(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// 两个 tenant 各创建并领取一个任务（变为 running）。
-	m.CreateTask(&proto.Task{TaskID: "task-stale-a", AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
-	m.CreateTask(&proto.Task{TaskID: "task-stale-b", AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
-	m.ClaimTask("agent-a")
-	m.ClaimTask("agent-b")
+	m.CreateTask(context.Background(), &proto.Task{TaskID: "task-stale-a", AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "ls"})
+	m.CreateTask(context.Background(), &proto.Task{TaskID: "task-stale-b", AgentID: "agent-b", TenantID: "tB", Type: "shell", Command: "pwd"})
+	m.ClaimTask(context.Background(), "agent-a")
+	m.ClaimTask(context.Background(), "agent-b")
 
 	// 等待任务"超期"：sleep 超过 maxAge，使 ClaimedAt 早于 (now - maxAge)。
 	time.Sleep(20 * time.Millisecond)
-	reclaimed := m.ReclaimStaleTasks(10 * time.Millisecond)
+	reclaimed := m.ReclaimStaleTasks(context.Background(), 10*time.Millisecond)
 	if reclaimed != 2 {
 		t.Errorf("ReclaimStaleTasks() = %d, want 2（跨租户聚合）", reclaimed)
 	}
@@ -706,12 +706,12 @@ func TestMultiSchemaStore_RetireStaleDevices(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// 两个 tenant 各注册一个 agent（同时创建占位设备）。
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// 等待 agent"超龄"：sleep 超过 maxAge，使 LastSeen 早于 (now - maxAge)。
 	time.Sleep(20 * time.Millisecond)
-	retired := m.RetireStaleDevices(10 * time.Millisecond)
+	retired := m.RetireStaleDevices(context.Background(), 10*time.Millisecond)
 	if retired < 2 {
 		t.Errorf("RetireStaleDevices() = %d, want >= 2（跨租户聚合）", retired)
 	}
@@ -723,8 +723,8 @@ func TestMultiSchemaStore_CleanupTokens(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1"})
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-b", Segment: "seg-1", TenantID: "tB", IP: "10.0.0.2"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-a", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-b", Segment: "seg-1", TenantID: "tB", IP: "10.0.0.2"})
 
 	// 两个 tenant 各签发一个已过期 token（ttl=1ns）。
 	if _, err := m.IssueToken(context.Background(), "dev-a", "tA", 1*time.Nanosecond); err != nil {
@@ -751,7 +751,7 @@ func TestMultiSchemaStore_ProvisionRouting(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 纯管候选设备 dev-cand。
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-cand", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1", State: "discovered"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-cand", Segment: "seg-1", TenantID: "tA", IP: "10.0.0.1", State: "discovered"})
 
 	// Provision 签发 token。
 	tok, _, err := m.Provision(context.Background(), "dev-cand", "10.0.0.1", "tA")
@@ -763,7 +763,7 @@ func TestMultiSchemaStore_ProvisionRouting(t *testing.T) {
 	}
 
 	// Provision 后 device 索引应更新，Device(dev-cand) 能经反查路由找到。
-	d := m.Device("dev-cand")
+	d := m.Device(context.Background(), "dev-cand")
 	if d == nil {
 		t.Fatal("Provision 后 Device(dev-cand) 应能找到")
 	}
@@ -778,8 +778,8 @@ func TestMultiSchemaStore_QueryAuditsCrossTenant(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
-	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// QueryAudits(tenant="") 跨租户合并，应返回两个 tenant 的审计。
 	all := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 0)
@@ -811,14 +811,14 @@ func TestMultiSchemaStore_SilenceAlertRouting(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.AddAlert(&proto.Alert{AlertID: "alert-A", TenantID: "tA", Severity: "critical", Message: "fail"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "alert-A", TenantID: "tA", Severity: "critical", Message: "fail"})
 
 	// 跨租户静默应失败。
-	if m.SilenceAlert("alert-A", "tB", "user-b", time.Now().Add(24*time.Hour), "silenced by B") {
+	if m.SilenceAlert(context.Background(), "alert-A", "tB", "user-b", time.Now().Add(24*time.Hour), "silenced by B") {
 		t.Error("SilenceAlert(alert-A, tB) 应返回 false（跨租户越权）")
 	}
 	// 同租户静默应成功。
-	if !m.SilenceAlert("alert-A", "tA", "user-a", time.Now().Add(24*time.Hour), "silenced by A") {
+	if !m.SilenceAlert(context.Background(), "alert-A", "tA", "user-a", time.Now().Add(24*time.Hour), "silenced by A") {
 		t.Error("SilenceAlert(alert-A, tA) 应返回 true（同租户）")
 	}
 }
@@ -829,16 +829,16 @@ func TestMultiSchemaStore_TasksByParentRouting(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 
 	// 创建一个模板任务（parent）。
-	parent, err := m.CreateTask(&proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "template", Schedule: "* * * * *"})
+	parent, err := m.CreateTask(context.Background(), &proto.Task{AgentID: "agent-a", TenantID: "tA", Type: "shell", Command: "template", Schedule: "* * * * *"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// TasksByParent 经 taskTenant 反查路由。
-	tasks := m.TasksByParent(parent.TaskID)
+	tasks := m.TasksByParent(context.Background(), parent.TaskID)
 	// 模板任务本身没有 parent_id，所以 TasksByParent 返回空（除非有派生实例）。
 	// 这里只验证不 panic 且返回 nil/空（路由成功）。
 	if len(tasks) > 0 {
@@ -852,14 +852,14 @@ func TestMultiSchemaStore_ResultsRouting(t *testing.T) {
 	namer := DefaultSchemaNamer("opsmesh_tenant_")
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
-	m.Register(&proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-a", Segment: "seg-1", TenantID: "tA"})
 
 	// Results 经 agentTenant 反查路由（无结果返回空 slice）。
-	if r := m.Results("agent-a"); len(r) != 0 {
+	if r := m.Results(context.Background(), "agent-a"); len(r) != 0 {
 		t.Errorf("Results(agent-a) = %+v, want empty（无结果）", r)
 	}
 	// 未注册的 agent 返回空 slice。
-	if r := m.Results("unknown"); len(r) != 0 {
+	if r := m.Results(context.Background(), "unknown"); len(r) != 0 {
 		t.Errorf("Results(unknown) = %+v, want empty", r)
 	}
 }

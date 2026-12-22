@@ -396,7 +396,7 @@ func TestHandleSLOStatus(t *testing.T) {
 	}
 
 	// 放入真实样本：cpu_usage 均值 0.9，目标 "< 0.5" ⇒ breached（证明判定跟着观测值走）。
-	s.store.StoreNetworkMetrics("dev-slo", &store.NetworkMetrics{
+	s.store.StoreNetworkMetrics(context.Background(), "dev-slo", &store.NetworkMetrics{
 		TenantID: "default", CPUUsage: 0.9, Timestamp: time.Now(),
 	})
 	st = call()

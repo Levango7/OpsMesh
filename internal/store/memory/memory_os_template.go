@@ -2,6 +2,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -10,7 +11,7 @@ import (
 // SaveOSTemplate 创建或更新 OS 安装模板（按 ID 幂等）。
 // ID 为空时分配随机 ID；TenantID 为空时归一为 default；
 // CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-func (m *MemoryStore) SaveOSTemplate(t *OSTemplate) error {
+func (m *MemoryStore) SaveOSTemplate(ctx context.Context, t *OSTemplate) error {
 	if t == nil {
 		return nil
 	}
@@ -35,7 +36,7 @@ func (m *MemoryStore) SaveOSTemplate(t *OSTemplate) error {
 }
 
 // ListOSTemplates 返回 OS 安装模板（按创建时间升序；深拷贝）；tenantID 非空时按租户过滤。
-func (m *MemoryStore) ListOSTemplates(tenantID string) []*OSTemplate {
+func (m *MemoryStore) ListOSTemplates(ctx context.Context, tenantID string) []*OSTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*OSTemplate, 0, len(m.osTemplates))
@@ -57,7 +58,7 @@ func (m *MemoryStore) ListOSTemplates(tenantID string) []*OSTemplate {
 }
 
 // GetOSTemplate 按 ID 返回单个 OS 安装模板（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetOSTemplate(id string) *OSTemplate {
+func (m *MemoryStore) GetOSTemplate(ctx context.Context, id string) *OSTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.osTemplates[id]
@@ -69,7 +70,7 @@ func (m *MemoryStore) GetOSTemplate(id string) *OSTemplate {
 }
 
 // DeleteOSTemplate 删除 OS 安装模板，返回是否删除成功（不存在返回 false）。
-func (m *MemoryStore) DeleteOSTemplate(id string) bool {
+func (m *MemoryStore) DeleteOSTemplate(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.osTemplates[id]; !ok {

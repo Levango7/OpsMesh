@@ -92,7 +92,7 @@ func (s *Server) handleCreateOSTemplate(w http.ResponseWriter, r *http.Request) 
 	// 写入不校验归属 ⇒ 自带一个已属他租户的 ID（如 default 租户的共享预置行）会
 	// 直接覆盖对方模板，被所有租户执行。属他租户一律 404（不泄露存在性）。
 	if tpl.ID != "" {
-		if st := s.store.GetOSTemplate(tpl.ID); st != nil && st.TenantID != actx.TenantID {
+		if st := s.store.GetOSTemplate(r.Context(), tpl.ID); st != nil && st.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
 		}
@@ -100,12 +100,12 @@ func (s *Server) handleCreateOSTemplate(w http.ResponseWriter, r *http.Request) 
 	// 基本字段校验：risk 必须为 low/medium/high（空则归一为 low）。
 	tpl.Risk = presets.NormalizeRisk(tpl.Risk)
 	st := osTemplateToStore(&tpl, actx.TenantID)
-	if err := s.store.SaveOSTemplate(st); err != nil {
+	if err := s.store.SaveOSTemplate(r.Context(), st); err != nil {
 		writeInternalError(r.Context(), w, "osOptimize.saveTemplate", err)
 		return
 	}
 	// 回读以获取 store 分配的 ID/时间戳。
-	saved := osTemplateFromStore(s.store.GetOSTemplate(st.ID))
+	saved := osTemplateFromStore(s.store.GetOSTemplate(r.Context(), st.ID))
 	userID := ""
 	if caller != nil {
 		userID = caller.ID
@@ -158,7 +158,7 @@ func (s *Server) handleUpdateOSTemplate(w http.ResponseWriter, r *http.Request, 
 	// commands 写进 default 租户的共享预置行，被所有租户执行。
 	existing := s.getOSTemplateScoped(actx.TenantID, id)
 	if existing == nil {
-		if s.store.GetOSTemplate(id) != nil {
+		if s.store.GetOSTemplate(r.Context(), id) != nil {
 			// 行存在但属他租户 → 404。
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -172,11 +172,11 @@ func (s *Server) handleUpdateOSTemplate(w http.ResponseWriter, r *http.Request, 
 	tpl.ID = id
 	tpl.Risk = presets.NormalizeRisk(tpl.Risk)
 	st := osTemplateToStore(&tpl, actx.TenantID)
-	if err := s.store.SaveOSTemplate(st); err != nil {
+	if err := s.store.SaveOSTemplate(r.Context(), st); err != nil {
 		writeInternalError(r.Context(), w, "osOptimize.saveTemplate", err)
 		return
 	}
-	saved := osTemplateFromStore(s.store.GetOSTemplate(id))
+	saved := osTemplateFromStore(s.store.GetOSTemplate(r.Context(), id))
 	userID := ""
 	if caller != nil {
 		userID = caller.ID
@@ -210,7 +210,7 @@ func (s *Server) handleDeleteOSTemplate(w http.ResponseWriter, r *http.Request, 
 	// 防止任一租户删除 default 租户的共享预置行（删除后他人执行即断链）。
 	existing := s.getOSTemplateScoped(actx.TenantID, id)
 	if existing == nil {
-		if s.store.GetOSTemplate(id) != nil {
+		if s.store.GetOSTemplate(r.Context(), id) != nil {
 			// 行存在但属他租户 → 404。
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -224,7 +224,7 @@ func (s *Server) handleDeleteOSTemplate(w http.ResponseWriter, r *http.Request, 
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if !s.store.DeleteOSTemplate(id) {
+	if !s.store.DeleteOSTemplate(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
 	}
@@ -262,7 +262,7 @@ func (s *Server) handleOSTemplateByID(w http.ResponseWriter, r *http.Request, id
 	// 租户归属闸：先按本租户取（属他租户的行与不存在的行都返回 nil）。
 	t := s.getOSTemplateScoped(actx.TenantID, id)
 	if t == nil {
-		if st := s.store.GetOSTemplate(id); st != nil {
+		if st := s.store.GetOSTemplate(r.Context(), id); st != nil {
 			// 行存在但属他租户 → 404（不泄露存在性）。
 			// 例外：default 租户的**共享预置模板行**对所有租户只读可见——列表接口本就按
 			// 「当前租户 + default 租户」合并展示预置模板，详情接口须保持同一语义。
@@ -389,7 +389,7 @@ func (s *Server) handleExecuteOSTemplate(w http.ResponseWriter, r *http.Request,
 			return
 		}
 	}
-	task, err := s.store.CreateTask(&proto.Task{
+	task, err := s.store.CreateTask(r.Context(), &proto.Task{
 		AgentID:    body.AgentID,
 		TenantID:   targetTenant,
 		Type:       proto.TaskTypeShell,
@@ -418,7 +418,7 @@ func (s *Server) handleExecuteOSTemplate(w http.ResponseWriter, r *http.Request,
 		})
 	}
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	// SSE：通知前端 OS 模板执行任务已创建。
 	// 租户隔离：携带 targetTenant，仅同租户订阅者收到。

@@ -216,10 +216,10 @@ func TestGRPCAgentIdentityBinding_TLS_EndToEnd(t *testing.T) {
 	if reg.Secret == "" {
 		t.Fatal("token 认证 + TLS 下应下发 per-agent 密钥")
 	}
-	if want := st.AgentSecret(reg.AgentID); reg.Secret != want {
+	if want := st.AgentSecret(context.Background(), reg.AgentID); reg.Secret != want {
 		t.Fatalf("下发的密钥与库内不一致：resp=%q store=%q", reg.Secret, want)
 	}
-	if a := st.Agent(reg.AgentID); a == nil || a.TenantID != "t1" {
+	if a := st.Agent(context.Background(), reg.AgentID); a == nil || a.TenantID != "t1" {
 		t.Fatalf("token 内租户应覆盖 agent 自报租户，得到 %+v", a)
 	}
 
@@ -335,7 +335,7 @@ func TestGRPCAgentSecretNotDeliveredOnPlaintext(t *testing.T) {
 		t.Fatalf("明文连接不得下发密钥，得到 %q", reg.Secret)
 	}
 	// 库内仍为该 agent 生成了密钥（只是没下发）：后续启用 TLS 时可再下发。
-	if st.AgentSecret(reg.AgentID) == "" {
+	if st.AgentSecret(context.Background(), reg.AgentID) == "" {
 		t.Fatal("库内应仍生成 per-agent 密钥（供 TLS 路径下发）")
 	}
 }
@@ -376,7 +376,7 @@ func TestGRPCAgentRestartWithConsumedInstallToken(t *testing.T) {
 	if second.Secret != "" {
 		t.Fatalf("已知 agent 重注册不得再次下发密钥（防死 token 换密钥），得到 %q", second.Secret)
 	}
-	if a := st.Agent(first.AgentID); a == nil || a.TenantID != "t1" {
+	if a := st.Agent(context.Background(), first.AgentID); a == nil || a.TenantID != "t1" {
 		t.Fatalf("重注册改写了租户：%+v", a)
 	}
 	// 身份连续：用首轮下发的密钥（= agent 本机 agent.key）续签仍被接受。
@@ -402,7 +402,7 @@ func TestGRPCAgentRestartWithConsumedInstallToken(t *testing.T) {
 	if third.Secret != "" {
 		t.Fatalf("无 token 重注册不得下发密钥，得到 %q", third.Secret)
 	}
-	if a := st.Agent(first.AgentID); a == nil || a.TenantID != "t1" {
+	if a := st.Agent(context.Background(), first.AgentID); a == nil || a.TenantID != "t1" {
 		t.Fatalf("无 token 重注册改写了租户：%+v", a)
 	}
 }
@@ -429,7 +429,7 @@ func TestGRPCAgentRegisterCrossTenantRefused(t *testing.T) {
 		t.Fatalf("跨租户重注册应 PermissionDenied，得到 %v", err)
 	}
 	// 原租户与 owner 未被改动。
-	if a := st.Agent(first.AgentID); a == nil || a.TenantID != "t-owner" {
+	if a := st.Agent(context.Background(), first.AgentID); a == nil || a.TenantID != "t-owner" {
 		t.Fatalf("agent 租户被改写：%+v", a)
 	}
 }

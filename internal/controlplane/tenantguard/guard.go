@@ -11,6 +11,7 @@
 package tenantguard
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -52,7 +53,7 @@ func TenantAgentIn(st store.Store, agentID, tenantID string) (*proto.AgentInfo, 
 	if agentID == "" {
 		return nil, errors.New("agentID is required")
 	}
-	agent := st.Agent(agentID)
+	agent := st.Agent(context.Background(), agentID)
 	if agent == nil {
 		return nil, fmt.Errorf("agent not found: %s", agentID)
 	}

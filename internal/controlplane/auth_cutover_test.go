@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ func rosterUser(t *testing.T, s *Server, name string) string {
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
-	if u := s.store.CreateUser(&store.User{
+	if u := s.store.CreateUser(context.Background(), &store.User{
 		Username: name, PasswordHash: hash, Status: "active", TenantID: "default",
 		RoleIDs: []string{"role-admin"},
 	}); u == nil {
@@ -149,7 +150,7 @@ func TestCutoverProxyDisabledIsNoOp(t *testing.T) {
 func TestCutoverMeAndLogoutRouteByToken(t *testing.T) {
 	s, hits, lastReq := cutoverTestServer(t, "alice")
 	rosterUser(t, s, "alice")
-	u := s.store.GetUserByUsername("alice")
+	u := s.store.GetUserByUsername(context.Background(), "alice")
 	token, err := s.issueUserToken(u)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +187,7 @@ func TestCutoverRefreshByOwnershipAndRoster(t *testing.T) {
 	rosterUser(t, s, "bob")
 
 	// ① 本地持有但用户**未迁移** ⇒ 本地处理（与切流前一致）。
-	bobID := s.store.GetUserByUsername("bob").ID
+	bobID := s.store.GetUserByUsername(context.Background(), "bob").ID
 	bobRT, err := s.createRefreshToken(bobID, "default", "")
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +204,7 @@ func TestCutoverRefreshByOwnershipAndRoster(t *testing.T) {
 	}
 
 	// ② 本地持有但用户**已迁移** ⇒ 送 auth-svc（该用户重登一次，避免旧会话把它永久留在本地）。
-	aliceID := s.store.GetUserByUsername("alice").ID
+	aliceID := s.store.GetUserByUsername(context.Background(), "alice").ID
 	aliceRT, err := s.createRefreshToken(aliceID, "default", "")
 	if err != nil {
 		t.Fatal(err)

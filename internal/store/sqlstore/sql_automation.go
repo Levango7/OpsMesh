@@ -94,7 +94,7 @@ func marshalActions(acts []AutomationAction) []byte {
 
 // CreateAutomationRule 创建自动化规则（ID 为空时分配随机 ID）。
 // TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-func (s *SQLStore) CreateAutomationRule(tenantID string, r *AutomationRule) *AutomationRule {
+func (s *SQLStore) CreateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) *AutomationRule {
 	if r == nil {
 		return nil
 	}
@@ -132,7 +132,7 @@ func (s *SQLStore) CreateAutomationRule(tenantID string, r *AutomationRule) *Aut
 }
 
 // GetAutomationRule 按 (tenantID, id) 返回单个规则（不存在返回 (nil, false)）。
-func (s *SQLStore) GetAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (s *SQLStore) GetAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, name, description, trigger_type, trigger_params, actions,
 		         enabled, created_at, updated_at
@@ -145,7 +145,7 @@ func (s *SQLStore) GetAutomationRule(tenantID, id string) (*AutomationRule, bool
 }
 
 // ListAutomationRules 返回指定租户的全部规则（按创建时间降序）。
-func (s *SQLStore) ListAutomationRules(tenantID string) []*AutomationRule {
+func (s *SQLStore) ListAutomationRules(ctx context.Context, tenantID string) []*AutomationRule {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, tenant_id, name, description, trigger_type, trigger_params, actions,
 		         enabled, created_at, updated_at
@@ -169,11 +169,11 @@ func (s *SQLStore) ListAutomationRules(tenantID string) []*AutomationRule {
 
 // UpdateAutomationRule 更新规则（按 r.ID 定位，校验 tenantID 归属）。
 // 不存在或越权返回 (nil, false)。CreatedAt 保留原值，UpdatedAt 置 now。
-func (s *SQLStore) UpdateAutomationRule(tenantID string, r *AutomationRule) (*AutomationRule, bool) {
+func (s *SQLStore) UpdateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) (*AutomationRule, bool) {
 	if r == nil || r.ID == "" {
 		return nil, false
 	}
-	existing, ok := s.GetAutomationRule(tenantID, r.ID)
+	existing, ok := s.GetAutomationRule(ctx, tenantID, r.ID)
 	if !ok {
 		return nil, false
 	}
@@ -199,7 +199,7 @@ func (s *SQLStore) UpdateAutomationRule(tenantID string, r *AutomationRule) (*Au
 }
 
 // DeleteAutomationRule 删除规则，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteAutomationRule(tenantID, id string) bool {
+func (s *SQLStore) DeleteAutomationRule(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM automation_rules WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -216,13 +216,13 @@ func (s *SQLStore) DeleteAutomationRule(tenantID, id string) bool {
 
 // EnableAutomationRule 启用规则（置 enabled=1 + updated_at=now）。
 // 不存在或越权返回 (nil, false)。返回更新后的规则。
-func (s *SQLStore) EnableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (s *SQLStore) EnableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	return s.toggleAutomationRule(tenantID, id, true)
 }
 
 // DisableAutomationRule 禁用规则（置 enabled=0 + updated_at=now）。
 // 不存在或越权返回 (nil, false)。返回更新后的规则。
-func (s *SQLStore) DisableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (s *SQLStore) DisableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	return s.toggleAutomationRule(tenantID, id, false)
 }
 
@@ -240,7 +240,7 @@ func (s *SQLStore) toggleAutomationRule(tenantID, id string, enable bool) (*Auto
 			tenantID, id, enable, err)
 		return nil, false
 	}
-	return s.GetAutomationRule(tenantID, id)
+	return s.GetAutomationRule(context.Background(), tenantID, id)
 }
 
 // scanAutomationExecution 从一行扫描出 *AutomationExecution。
@@ -270,7 +270,7 @@ func scanAutomationExecution(row rowScanner) *AutomationExecution {
 
 // CreateAutomationExecution 创建执行记录（ID 为空时分配随机 ID）。
 // TenantID 为空时归一为 default。Status 空时默认 pending；StartedAt 零值填 now。
-func (s *SQLStore) CreateAutomationExecution(tenantID string, e *AutomationExecution) *AutomationExecution {
+func (s *SQLStore) CreateAutomationExecution(ctx context.Context, tenantID string, e *AutomationExecution) *AutomationExecution {
 	if e == nil {
 		return nil
 	}
@@ -309,7 +309,7 @@ func (s *SQLStore) CreateAutomationExecution(tenantID string, e *AutomationExecu
 }
 
 // GetAutomationExecution 按 (tenantID, id) 返回单条执行记录（不存在返回 (nil, false)）。
-func (s *SQLStore) GetAutomationExecution(tenantID, id string) (*AutomationExecution, bool) {
+func (s *SQLStore) GetAutomationExecution(ctx context.Context, tenantID, id string) (*AutomationExecution, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, rule_id, rule_name, status, detail, started_at, ended_at
 		   FROM automation_executions WHERE id=? AND tenant_id=?`, id, tenantID)
@@ -322,7 +322,7 @@ func (s *SQLStore) GetAutomationExecution(tenantID, id string) (*AutomationExecu
 
 // ListAutomationExecutions 返回指定租户的执行记录列表（按 started_at DESC）。
 // limit > 0 时加 LIMIT ?；limit <= 0 时返回全部。
-func (s *SQLStore) ListAutomationExecutions(tenantID string, limit int) []*AutomationExecution {
+func (s *SQLStore) ListAutomationExecutions(ctx context.Context, tenantID string, limit int) []*AutomationExecution {
 	var (
 		rows *sql.Rows
 		err  error

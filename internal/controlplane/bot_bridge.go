@@ -22,6 +22,7 @@ package controlplane
 // 成为绕过任务审批的旁路——写类命令 ack/task 单独要求 bot:write）。
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -164,7 +165,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 	}
 	switch strings.ToLower(parts[1]) {
 	case "status":
-		snap := s.store.Snapshot(tenantID)
+		snap := s.store.Snapshot(context.Background(), tenantID)
 		total, online := 0, 0
 		for _, devs := range snap {
 			total += len(devs)
@@ -175,7 +176,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 			}
 		}
 		active := 0
-		for _, a := range s.store.Alerts(tenantID) {
+		for _, a := range s.store.Alerts(context.Background(), tenantID) {
 			if a.Status != "resolved" {
 				active++
 			}
@@ -186,7 +187,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 			"activeAlerts":  active,
 		}, nil
 	case "devices":
-		snap := s.store.Snapshot(tenantID)
+		snap := s.store.Snapshot(context.Background(), tenantID)
 		list := make([]map[string]any, 0, len(snap))
 		for _, devs := range snap {
 			for _, d := range devs {
@@ -195,7 +196,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 		}
 		return map[string]any{"devices": list}, nil
 	case "alerts":
-		alerts := s.store.Alerts(tenantID)
+		alerts := s.store.Alerts(context.Background(), tenantID)
 		list := make([]map[string]any, 0, len(alerts))
 		for _, a := range alerts {
 			list = append(list, map[string]any{"id": a.AlertID, "severity": a.Severity, "message": a.Message, "status": a.Status})
@@ -205,7 +206,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 		if len(parts) < 3 {
 			return nil, fmt.Errorf("usage: /opsmesh ack <alert_id>")
 		}
-		if !s.store.AckAlert(parts[2], tenantID, callerLabel(actx, text)) {
+		if !s.store.AckAlert(context.Background(), parts[2], tenantID, callerLabel(actx, text)) {
 			return nil, fmt.Errorf("alert %s not found in tenant", parts[2])
 		}
 		return map[string]any{"acknowledged": parts[2]}, nil
@@ -213,7 +214,7 @@ func (s *Server) executeBotCommand(actx authctx.Context, text string) (any, erro
 		if len(parts) < 3 {
 			return nil, fmt.Errorf("usage: /opsmesh metrics <device_id>")
 		}
-		m := s.store.DeviceMetrics(parts[2])
+		m := s.store.DeviceMetrics(context.Background(), parts[2])
 		if m == nil {
 			return map[string]any{"message": "no metrics for " + parts[2]}, nil
 		}

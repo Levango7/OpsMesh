@@ -11,6 +11,7 @@ package controlplane
 //  2. 填权限必须走**浅拷贝**：不得原地改 store 里的用户对象（共享指针，否则并发下污染库内数据）。
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -35,7 +36,7 @@ func newLoginPermsServer(t *testing.T) (*Server, *store.MemoryStore) {
 func TestLoginResponseCarriesPermissions(t *testing.T) {
 	s, st := newLoginPermsServer(t)
 	// 种一个带可见角色的用户（复用种子角色 id，权限由 RBAC 目录展开）。
-	if st.CreateUser(&store.User{
+	if st.CreateUser(context.Background(), &store.User{
 		ID: "u-viewer", Username: "looker", Email: "looker@x.io", TenantID: "default",
 		Status: "active", RoleIDs: []string{"role-viewer"},
 		PasswordHash: hashOrFatal(t, "Looker-Pass-2026x!"),
@@ -56,7 +57,7 @@ func TestLoginResponseCarriesPermissions(t *testing.T) {
 	}
 
 	// 判据 2：store 里的对象不得被原地改
-	stored := st.GetUserByUsername("looker")
+	stored := st.GetUserByUsername(context.Background(), "looker")
 	if stored != nil && len(stored.EffectivePermissions) != 0 {
 		t.Errorf("填权限必须走浅拷贝，不得原地改 store 对象（实得 %d 条写回库内）", len(stored.EffectivePermissions))
 	}

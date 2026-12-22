@@ -254,17 +254,17 @@ func TestHandleDeleteTenant_CascadeCleansThreeDomains(t *testing.T) {
 	// 构造一个非 default 租户 + 三域资源。
 	s.store.CreateTenant(context.Background(), &store.Tenant{ID: "t1", Name: "acme", Status: store.TenantStatusActive})
 	s.store.CreateAPIKey(context.Background(), "t1", &store.APIKey{Name: "k1", Key: "hash1", Scopes: []string{"read"}})
-	s.store.CreateWebhook("t1", &store.Webhook{Name: "w1", URL: "https://example.com", Events: []string{"task.succeeded"}})
-	s.store.CreateScript("t1", &store.Script{Name: "sc1", Content: "echo hi", Language: "shell", TimeoutSec: 10})
+	s.store.CreateWebhook(context.Background(), "t1", &store.Webhook{Name: "w1", URL: "https://example.com", Events: []string{"task.succeeded"}})
+	s.store.CreateScript(context.Background(), "t1", &store.Script{Name: "sc1", Content: "echo hi", Language: "shell", TimeoutSec: 10})
 	// 前置断言：三域各有 1 条。
 	if len(s.store.ListAPIKeys(context.Background(), "t1")) != 1 {
 		t.Fatalf("APIKeys before delete=%d, want 1", len(s.store.ListAPIKeys(context.Background(), "t1")))
 	}
-	if len(s.store.ListWebhooks("t1")) != 1 {
-		t.Fatalf("Webhooks before delete=%d, want 1", len(s.store.ListWebhooks("t1")))
+	if len(s.store.ListWebhooks(context.Background(), "t1")) != 1 {
+		t.Fatalf("Webhooks before delete=%d, want 1", len(s.store.ListWebhooks(context.Background(), "t1")))
 	}
-	if len(s.store.ListScripts("t1")) != 1 {
-		t.Fatalf("Scripts before delete=%d, want 1", len(s.store.ListScripts("t1")))
+	if len(s.store.ListScripts(context.Background(), "t1")) != 1 {
+		t.Fatalf("Scripts before delete=%d, want 1", len(s.store.ListScripts(context.Background(), "t1")))
 	}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tenants/t1", nil)
 	req.Header.Set("Authorization", auth)
@@ -277,10 +277,10 @@ func TestHandleDeleteTenant_CascadeCleansThreeDomains(t *testing.T) {
 	if len(s.store.ListAPIKeys(context.Background(), "t1")) != 0 {
 		t.Fatalf("APIKeys after delete=%d, want 0 (cascade cleaned)", len(s.store.ListAPIKeys(context.Background(), "t1")))
 	}
-	if len(s.store.ListWebhooks("t1")) != 0 {
-		t.Fatalf("Webhooks after delete=%d, want 0 (cascade cleaned)", len(s.store.ListWebhooks("t1")))
+	if len(s.store.ListWebhooks(context.Background(), "t1")) != 0 {
+		t.Fatalf("Webhooks after delete=%d, want 0 (cascade cleaned)", len(s.store.ListWebhooks(context.Background(), "t1")))
 	}
-	if len(s.store.ListScripts("t1")) != 0 {
-		t.Fatalf("Scripts after delete=%d, want 0 (cascade cleaned)", len(s.store.ListScripts("t1")))
+	if len(s.store.ListScripts(context.Background(), "t1")) != 0 {
+		t.Fatalf("Scripts after delete=%d, want 0 (cascade cleaned)", len(s.store.ListScripts(context.Background(), "t1")))
 	}
 }

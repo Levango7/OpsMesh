@@ -13,6 +13,7 @@ package memory
 //   - StoreNetworkMetrics 用 storekit.MetricsRing 保留最近 N 条历史。
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -28,7 +29,7 @@ func cloneNetworkDevice(d *NetworkDevice) *NetworkDevice {
 }
 
 // CreateNetworkDevice 创建网络设备（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateNetworkDevice(tenantID string, d *NetworkDevice) *NetworkDevice {
+func (m *MemoryStore) CreateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) *NetworkDevice {
 	if d == nil {
 		return nil
 	}
@@ -54,7 +55,7 @@ func (m *MemoryStore) CreateNetworkDevice(tenantID string, d *NetworkDevice) *Ne
 }
 
 // GetNetworkDevice 按 (tenantID, id) 返回单个网络设备（深拷贝）。
-func (m *MemoryStore) GetNetworkDevice(tenantID, id string) (*NetworkDevice, bool) {
+func (m *MemoryStore) GetNetworkDevice(ctx context.Context, tenantID, id string) (*NetworkDevice, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	d, ok := m.networkDevices[id]
@@ -68,7 +69,7 @@ func (m *MemoryStore) GetNetworkDevice(tenantID, id string) (*NetworkDevice, boo
 }
 
 // ListNetworkDevices 返回指定租户的全部网络设备（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListNetworkDevices(tenantID string) []*NetworkDevice {
+func (m *MemoryStore) ListNetworkDevices(ctx context.Context, tenantID string) []*NetworkDevice {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*NetworkDevice, 0)
@@ -89,7 +90,7 @@ func (m *MemoryStore) ListNetworkDevices(tenantID string) []*NetworkDevice {
 }
 
 // UpdateNetworkDevice 更新网络设备（按 d.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
+func (m *MemoryStore) UpdateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) (*NetworkDevice, bool) {
 	if d == nil || d.ID == "" {
 		return nil, false
 	}
@@ -110,7 +111,7 @@ func (m *MemoryStore) UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*N
 }
 
 // DeleteNetworkDevice 删除网络设备。
-func (m *MemoryStore) DeleteNetworkDevice(tenantID, id string) bool {
+func (m *MemoryStore) DeleteNetworkDevice(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.networkDevices[id]
@@ -125,7 +126,7 @@ func (m *MemoryStore) DeleteNetworkDevice(tenantID, id string) bool {
 }
 
 // StoreNetworkMetrics 存储网络设备监控指标（按 deviceID 关联，保留最近 N 条历史）。
-func (m *MemoryStore) StoreNetworkMetrics(deviceID string, metrics *NetworkMetrics) {
+func (m *MemoryStore) StoreNetworkMetrics(ctx context.Context, deviceID string, metrics *NetworkMetrics) {
 	if deviceID == "" || metrics == nil {
 		return
 	}
@@ -148,7 +149,7 @@ func (m *MemoryStore) StoreNetworkMetrics(deviceID string, metrics *NetworkMetri
 }
 
 // GetNetworkMetrics 返回网络设备最近一次监控指标（不存在返回 nil）。
-func (m *MemoryStore) GetNetworkMetrics(deviceID string) *NetworkMetrics {
+func (m *MemoryStore) GetNetworkMetrics(ctx context.Context, deviceID string) *NetworkMetrics {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	hist := m.networkMetricsHistory[deviceID]
@@ -160,7 +161,7 @@ func (m *MemoryStore) GetNetworkMetrics(deviceID string) *NetworkMetrics {
 }
 
 // UpdateNetworkConfig 下发网络配置（更新 d.Config 字段，返回更新后的设备）。
-func (m *MemoryStore) UpdateNetworkConfig(tenantID, id, config string) (*NetworkDevice, bool) {
+func (m *MemoryStore) UpdateNetworkConfig(ctx context.Context, tenantID, id, config string) (*NetworkDevice, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	d, ok := m.networkDevices[id]
@@ -176,7 +177,7 @@ func (m *MemoryStore) UpdateNetworkConfig(tenantID, id, config string) (*Network
 }
 
 // QueryNetworkMetrics 查询指定租户最近时间窗口内的聚合指标均值。
-func (m *MemoryStore) QueryNetworkMetrics(tenantID string, since time.Time) map[string]float64 {
+func (m *MemoryStore) QueryNetworkMetrics(ctx context.Context, tenantID string, since time.Time) map[string]float64 {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var cpuSum, memSum, tempSum float64

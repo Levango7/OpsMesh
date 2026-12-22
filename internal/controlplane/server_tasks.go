@@ -177,7 +177,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 	// Wave 4-B 幂等：IdempotencyKey 设置时走 CreateTaskWithIdempotency，且已存在的 key
 	// 返回现有任务（200 而非 201）。
 	if body.IdempotencyKey != "" {
-		if existing := s.store.GetTaskByIdempotencyKey(targetTenant, body.IdempotencyKey); existing != nil {
+		if existing := s.store.GetTaskByIdempotencyKey(r.Context(), targetTenant, body.IdempotencyKey); existing != nil {
 			task = existing
 			isExisting = true
 		} else {
@@ -197,7 +197,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 	} else {
-		task, err = s.store.CreateTask(&proto.Task{
+		task, err = s.store.CreateTask(r.Context(), &proto.Task{
 			AgentID:          body.AgentID,
 			TenantID:         targetTenant,
 			Type:             body.Type,
@@ -238,7 +238,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	// SSE：通知前端新任务已创建（前端任务表追加一行 pending）
 	// 租户隔离：携带 targetTenant，仅同租户订阅者收到。
@@ -271,7 +271,7 @@ func (s *Server) handleListTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := r.URL.Query().Get("status")
-	tasks := s.store.AllTasks(actx.TenantID)
+	tasks := s.store.AllTasks(r.Context(), actx.TenantID)
 	out := make([]*domain.Task, 0, len(tasks))
 	for _, t := range tasks {
 		if status != "" && t.Status != status {
@@ -334,7 +334,7 @@ func (s *Server) scheduleLoop(ctx context.Context) {
 			if !leader {
 				continue // 非 leader 不派生，避免多副本重复派生定时实例
 			}
-			n := s.store.FireDueSchedules(time.Now())
+			n := s.store.FireDueSchedules(ctx, time.Now())
 			if s.metrics != nil {
 				s.metrics.AddScheduleDerived(n) // 定时派生停摆在监控面可见（审计指标缺口）
 			}
@@ -364,7 +364,7 @@ func (s *Server) archiveLoop(ctx context.Context) {
 			if !leader {
 				continue
 			}
-			n := s.store.RetireStaleDevices(time.Duration(s.cfg.ArchiveAgeMin) * time.Minute)
+			n := s.store.RetireStaleDevices(ctx, time.Duration(s.cfg.ArchiveAgeMin)*time.Minute)
 			if n > 0 {
 				logx.Info(ctx, "离线设备自动归档", "archived", n)
 			}
@@ -443,7 +443,7 @@ func (s *Server) reclaimLoop(ctx context.Context) {
 			if !leader {
 				continue // 非 leader 不回收，避免多副本重复复位 running 任务
 			}
-			n := s.store.ReclaimStaleTasks(time.Duration(s.cfg.TaskLeaseSec) * time.Second)
+			n := s.store.ReclaimStaleTasks(ctx, time.Duration(s.cfg.TaskLeaseSec)*time.Second)
 			if s.metrics != nil {
 				s.metrics.AddTaskReclaimed(n) // 任务卡死被回收在监控面可见（审计指标缺口）
 			}
@@ -539,7 +539,7 @@ func (s *Server) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) 
 			fails = append(fails, fail{Target: tid, Error: reason})
 			continue
 		}
-		task, err := s.store.CreateTask(&proto.Task{
+		task, err := s.store.CreateTask(r.Context(), &proto.Task{
 			AgentID:          agent.AgentID,
 			TenantID:         targetTenant,
 			Type:             body.Type,
@@ -581,7 +581,7 @@ func (s *Server) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) 
 		})
 	}
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	paginate.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"count":   len(created),
@@ -717,7 +717,7 @@ func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request, id str
 	if _, ok := s.requireProd(w, r, "task:read"); !ok {
 		return
 	}
-	t := s.store.TaskByID(id)
+	t := s.store.TaskByID(r.Context(), id)
 	if t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 		return
@@ -740,7 +740,7 @@ func (s *Server) handleTaskDetail(w http.ResponseWriter, r *http.Request, id str
 		DeadLetter: t.DeadLetter,
 	}
 	// 执行输出：agent 上报结果后才有；未上报时 output 为空串（前端显示空日志，不报错）。
-	if res := s.store.TaskResult(id); res != nil {
+	if res := s.store.TaskResult(r.Context(), id); res != nil {
 		resp.Stdout = res.Stdout
 		resp.Stderr = res.Stderr
 		resp.ExitCode = res.ExitCode
@@ -761,7 +761,7 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	tenant := actx.TenantID
-	ok = s.store.CancelTask(id, tenant)
+	ok = s.store.CancelTask(r.Context(), id, tenant)
 	if !ok {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not cancellable (not found / not pending|running / tenant mismatch)"})
 		return
@@ -784,7 +784,7 @@ func (s *Server) handleCancelTask(w http.ResponseWriter, r *http.Request, id str
 	})
 	// 取消传播：将取消信号下发给执行该任务的 agent（SSE event type "task_cancel"）。
 	// agent 侧收到后中止本地执行（不回写 store，避免误触重试/死信）。
-	task := s.store.TaskByID(id)
+	task := s.store.TaskByID(r.Context(), id)
 	if task != nil && task.AgentID != "" {
 		s.publishTaskCancel(r.Context(), task.AgentID, id, task.TenantID)
 	}
@@ -801,7 +801,7 @@ func (s *Server) handleTaskResult(w http.ResponseWriter, r *http.Request, id str
 	if _, ok := s.requireProd(w, r, "task:read"); !ok {
 		return
 	}
-	res := s.store.TaskResult(id)
+	res := s.store.TaskResult(r.Context(), id)
 	if res == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "result not found"})
 		return
@@ -809,7 +809,7 @@ func (s *Server) handleTaskResult(w http.ResponseWriter, r *http.Request, id str
 	// 租户隔离：结果对应的任务须属于当前租户（requireAuth 时强制）。
 	// 经 TaskByID 索引 O(1) 直查任务并校验租户归属，避免遍历 AllTasks（原 O(N)）。
 	if actx.TenantID != "" {
-		t := s.store.TaskByID(id)
+		t := s.store.TaskByID(r.Context(), id)
 		if t == nil || t.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
@@ -832,7 +832,7 @@ func (s *Server) handleApproveTask(w http.ResponseWriter, r *http.Request, id st
 	if _, ok := s.requireProd(w, r, "task:approve"); !ok {
 		return
 	}
-	if !s.store.ApproveTask(id, actx.TenantID, actx.UserID) {
+	if !s.store.ApproveTask(r.Context(), id, actx.TenantID, actx.UserID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found, not pending_approval, or tenant mismatch"})
 		return
 	}
@@ -872,7 +872,7 @@ func (s *Server) handleRejectTask(w http.ResponseWriter, r *http.Request, id str
 	if err := decodeJSONBody(w, r, &body); err != nil && err != io.EOF {
 		logx.Error(r.Context(), "controlplane: handleRejectTask 解析请求体失败", err)
 	}
-	if !s.store.RejectTask(id, actx.TenantID, actx.UserID) {
+	if !s.store.RejectTask(r.Context(), id, actx.TenantID, actx.UserID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found, not pending_approval, or tenant mismatch"})
 		return
 	}
@@ -913,7 +913,7 @@ func (s *Server) handleListDeadLetterTasks(w http.ResponseWriter, r *http.Reques
 	if _, ok := s.requireProd(w, r, "task:read"); !ok {
 		return
 	}
-	tasks := s.store.AllTasks(actx.TenantID)
+	tasks := s.store.AllTasks(r.Context(), actx.TenantID)
 	out := make([]*domain.Task, 0, len(tasks))
 	for _, t := range tasks {
 		if !t.DeadLetter || t.Status != "failed" {
@@ -957,7 +957,7 @@ func (s *Server) handleRetryDeadLetterTask(w http.ResponseWriter, r *http.Reques
 	if _, ok := s.requireProd(w, r, "task:write"); !ok {
 		return
 	}
-	if !s.store.RetryDeadLetterTask(id, actx.TenantID) {
+	if !s.store.RetryDeadLetterTask(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "dead letter task not found or not retryable (not DeadLetter/failed / tenant mismatch)"})
 		return
 	}
@@ -992,7 +992,7 @@ func (s *Server) handlePurgeDeadLetterTask(w http.ResponseWriter, r *http.Reques
 	if _, ok := s.requireProd(w, r, "task:write"); !ok {
 		return
 	}
-	if !s.store.DeleteTask(id, actx.TenantID) {
+	if !s.store.DeleteTask(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "dead letter task not found or tenant mismatch"})
 		return
 	}
@@ -1038,7 +1038,7 @@ func (s *Server) monitorTaskTimeouts(ctx context.Context) {
 				continue
 			}
 			now := time.Now()
-			for _, t := range s.store.AllTasks("") {
+			for _, t := range s.store.AllTasks(ctx, "") {
 				if t.Status != "running" || t.Timeout <= 0 {
 					continue
 				}
@@ -1050,7 +1050,7 @@ func (s *Server) monitorTaskTimeouts(ctx context.Context) {
 					deadline = t.ClaimedAt
 				}
 				if now.Sub(deadline) > time.Duration(t.Timeout)*time.Second {
-					s.store.CancelTask(t.TaskID, t.TenantID)
+					s.store.CancelTask(ctx, t.TaskID, t.TenantID)
 					// 向 agent 下发取消信号。
 					if t.AgentID != "" {
 						s.publishTaskCancel(ctx, t.AgentID, t.TaskID, t.TenantID)

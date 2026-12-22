@@ -90,7 +90,7 @@ func EnforceInitialCredentials(cfg *config.Config, st store.Store) error {
 
 // DeliverAdminCredential 处置内置 admin 的公开弱口令，并保证新口令有交付通道。
 func DeliverAdminCredential(cfg *config.Config, st store.Store) error {
-	u := st.GetUserByUsername("admin")
+	u := st.GetUserByUsername(context.Background(), "admin")
 	if u == nil {
 		return nil
 	}
@@ -139,13 +139,13 @@ func DeliverAdminCredential(cfg *config.Config, st store.Store) error {
 		return fmt.Errorf("哈希 admin 口令失败: %w", err)
 	}
 	// ChangePassword 写入新哈希但会清除 MustChangePassword 标记。
-	if !st.ChangePassword(u.ID, hash) {
+	if !st.ChangePassword(context.Background(), u.ID, hash) {
 		return fmt.Errorf("更新 admin 口令失败（用户 %s 不存在或存储不可写）", u.ID)
 	}
 	// 恢复 MustChangePassword=true（首登仍强制改密），同时保留原有 email/roles/status。
 	cp := *u
 	cp.MustChangePassword = true
-	st.UpdateUser(&cp)
+	st.UpdateUser(context.Background(), &cp)
 	if generated {
 		logx.Info(context.Background(), "controlplane: 安全提示：内置 admin 的公开弱口令已替换（首登仍须改密）。")
 	} else {
@@ -161,7 +161,7 @@ func RevokeSeedCredentials(st store.Store) {
 		if id == "user-admin" {
 			continue // admin 由 DeliverAdminCredential 处理（需交付通道）
 		}
-		u := st.GetUser(id)
+		u := st.GetUser(context.Background(), id)
 		if u == nil || !VerifyPassword(u.PasswordHash, seedPw) {
 			continue
 		}
@@ -175,13 +175,13 @@ func RevokeSeedCredentials(st store.Store) {
 			logx.Warn(context.Background(), "controlplane: 哈希随机口令失败，预置账号仍为公开弱口令", "username", u.Username, "err", err)
 			continue
 		}
-		if !st.ChangePassword(u.ID, hash) {
+		if !st.ChangePassword(context.Background(), u.ID, hash) {
 			logx.Warn(context.Background(), "controlplane: 替换预置账号口令失败，该账号仍为公开弱口令，请尽快删除或改密", "username", u.Username)
 			continue
 		}
 		cp := *u
 		cp.MustChangePassword = true
-		st.UpdateUser(&cp)
+		st.UpdateUser(context.Background(), &cp)
 		logx.Info(context.Background(), "controlplane: 安全提示：预置账号公开弱口令已替换为随机口令（该账号已不可登录；如需继续使用，请以 admin 身份删除后重建）", "username", u.Username)
 	}
 }

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -76,7 +77,7 @@ func TestDBPGExtTable(t *testing.T) {
 	}
 
 	// cross-tenant
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = dbpgPost(t, s, "/api/v1/db/postgresql/extensions", s.handleDBPGExtensions, map[string]interface{}{
 		"deviceID": "dev-ct", "action": "list-installed",
 	}, "default")

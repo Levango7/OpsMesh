@@ -12,6 +12,7 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -25,7 +26,7 @@ import (
 //   - TenantID 为空时归一为 default；
 //   - CreatedAt 为空时填当前时间；
 //   - UpdatedAt 始终刷新为当前时间。
-func (m *MemoryStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook {
+func (m *MemoryStore) CreateWebhook(ctx context.Context, tenantID string, wh *Webhook) *Webhook {
 	if wh == nil {
 		return nil
 	}
@@ -48,7 +49,7 @@ func (m *MemoryStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook {
 }
 
 // GetWebhook 按 (tenantID, id) 返回单个 Webhook（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (m *MemoryStore) GetWebhook(tenantID, id string) (*Webhook, bool) {
+func (m *MemoryStore) GetWebhook(ctx context.Context, tenantID, id string) (*Webhook, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	wh, ok := m.webhooks[id]
@@ -68,7 +69,7 @@ func (m *MemoryStore) GetWebhook(tenantID, id string) (*Webhook, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的 Webhook（深拷贝）。
-func (m *MemoryStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, bool) {
+func (m *MemoryStore) UpdateWebhook(ctx context.Context, tenantID string, wh *Webhook) (*Webhook, bool) {
 	if wh == nil || wh.ID == "" {
 		return nil, false
 	}
@@ -90,7 +91,7 @@ func (m *MemoryStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, boo
 }
 
 // ListWebhooks 返回指定租户的全部 Webhook（按创建时间降序）。
-func (m *MemoryStore) ListWebhooks(tenantID string) []*Webhook {
+func (m *MemoryStore) ListWebhooks(ctx context.Context, tenantID string) []*Webhook {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Webhook, 0, len(m.webhooks))
@@ -107,7 +108,7 @@ func (m *MemoryStore) ListWebhooks(tenantID string) []*Webhook {
 }
 
 // DeleteWebhook 删除 Webhook，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteWebhook(tenantID, id string) bool {
+func (m *MemoryStore) DeleteWebhook(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	existing, ok := m.webhooks[id]
@@ -123,7 +124,7 @@ func (m *MemoryStore) DeleteWebhook(tenantID, id string) bool {
 
 // ListWebhookDeliveries 返回指定 Webhook 的投递记录（按投递时间降序）。
 // 不存在或租户不匹配返回空 slice。
-func (m *MemoryStore) ListWebhookDeliveries(tenantID, webhookID string) []*WebhookDelivery {
+func (m *MemoryStore) ListWebhookDeliveries(ctx context.Context, tenantID, webhookID string) []*WebhookDelivery {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	// 校验 webhook 归属。
@@ -172,7 +173,7 @@ func (m *MemoryStore) recordWebhookDeliveryLocked(tenantID, webhookID, event, pa
 
 // RecordWebhookDelivery 记录一条 Webhook 投递记录（供 controlplane test handler 调用）。
 // 返回深拷贝的投递记录。
-func (m *MemoryStore) RecordWebhookDelivery(tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
+func (m *MemoryStore) RecordWebhookDelivery(ctx context.Context, tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.recordWebhookDeliveryLocked(tenantID, webhookID, event, payload, statusCode, response, errStr)

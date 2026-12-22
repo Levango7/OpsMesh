@@ -130,7 +130,7 @@ func seedPaginationDevices(s *Server) {
 		{"dev-t2-1", "seg-a", "t2"},
 	}
 	for _, d := range devs {
-		s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: d.id, Segment: d.seg, TenantID: d.tenant, State: "online", Managed: true})
+		s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: d.id, Segment: d.seg, TenantID: d.tenant, State: "online", Managed: true})
 	}
 }
 
@@ -244,16 +244,16 @@ func TestPaginationOptInAudits(t *testing.T) {
 
 func seedPaginationWebhooks(s *Server) {
 	for _, id := range []string{"wh-03", "wh-01", "wh-05", "wh-02", "wh-04"} {
-		s.store.CreateWebhook("default", &store.Webhook{ID: id, Name: id, URL: "https://203.0.113.1/hook"})
+		s.store.CreateWebhook(context.Background(), "default", &store.Webhook{ID: id, Name: id, URL: "https://203.0.113.1/hook"})
 	}
-	s.store.CreateWebhook("t2", &store.Webhook{ID: "wh-t2", Name: "t2", URL: "https://203.0.113.1/hook"})
+	s.store.CreateWebhook(context.Background(), "t2", &store.Webhook{ID: "wh-t2", Name: "t2", URL: "https://203.0.113.1/hook"})
 }
 
 func seedPaginationScripts(s *Server) {
 	for _, id := range []string{"sc-03", "sc-01", "sc-05", "sc-02", "sc-04"} {
-		s.store.CreateScript("default", &store.Script{ID: id, Name: id, Content: "echo hi"})
+		s.store.CreateScript(context.Background(), "default", &store.Script{ID: id, Name: id, Content: "echo hi"})
 	}
-	s.store.CreateScript("t2", &store.Script{ID: "sc-t2", Name: "t2", Content: "echo hi"})
+	s.store.CreateScript(context.Background(), "t2", &store.Script{ID: "sc-t2", Name: "t2", Content: "echo hi"})
 }
 
 func TestPaginationOptInWebhooks(t *testing.T) {

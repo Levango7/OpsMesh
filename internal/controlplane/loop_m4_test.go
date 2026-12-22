@@ -94,10 +94,10 @@ func TestLoopM4_NotifyLoop_PushesFiringAlert(t *testing.T) {
 		CreatedAt: time.Now(),
 		Status:    proto.AlertStatusFiring,
 	}
-	s.store.AddAlert(alert)
+	s.store.AddAlert(context.Background(), alert)
 
 	// 行为断言 1：store.Alerts 返回注入的告警（notifyLoop ticker 触发时读取的数据源）。
-	alerts := s.store.Alerts("")
+	alerts := s.store.Alerts(context.Background(), "")
 	if len(alerts) != 1 {
 		t.Fatalf("store.Alerts 返回 %d 条告警，期望 1", len(alerts))
 	}
@@ -180,13 +180,13 @@ func TestLoopM4_NotifyLoop_OutOfOrderAlertsBothPushed(t *testing.T) {
 		Status:    proto.AlertStatusFiring,
 	}
 	// 插入顺序：late 先入 store（扫描序与时间序相反）。
-	s.store.AddAlert(late)
-	s.store.AddAlert(early)
+	s.store.AddAlert(context.Background(), late)
+	s.store.AddAlert(context.Background(), early)
 
 	// 复现 notifyLoop ticker 触发时对每条告警执行的完整判定链（跳过非 firing/指纹去重/
 	// 聚合抑制/推送），与 server_alerts.go notifyLoop 循环体逐行对齐。
 	pushDue := func(now time.Time) {
-		for _, a := range s.store.Alerts("") {
+		for _, a := range s.store.Alerts(context.Background(), "") {
 			if a.Status != "" && a.Status != proto.AlertStatusFiring {
 				continue
 			}
@@ -284,7 +284,7 @@ func TestLoopM4_AutoProvisionLoop_NoScanWhenCIDREmpty(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	// 行为断言：SegmentCIDR 留空，loop 不扫描，store 中无设备被 upsert。
-	snap := s.store.Snapshot("")
+	snap := s.store.Snapshot(context.Background(), "")
 	total := 0
 	for _, devs := range snap {
 		total += len(devs)
@@ -344,7 +344,7 @@ func TestLoopM4_ScheduleLoop_FiresDueTemplate(t *testing.T) {
 	s := newLoopM4Server()
 
 	// 注册一个 agent（CreateTask 要求 agentID 非空；FireDueSchedules 派生实例继承模板 AgentID）。
-	agent := s.store.Register(&proto.AgentInfo{Hostname: "host-m4", Segment: "seg-1", TenantID: "t1"})
+	agent := s.store.Register(context.Background(), &proto.AgentInfo{Hostname: "host-m4", Segment: "seg-1", TenantID: "t1"})
 
 	// 注入一个到点模板任务（ParentID="" 且 Schedule="* * * * *" 每分钟匹配）。
 	tmpl := &proto.Task{
@@ -354,7 +354,7 @@ func TestLoopM4_ScheduleLoop_FiresDueTemplate(t *testing.T) {
 		Command:  "echo m4",
 		Schedule: "* * * * *", // 每分钟到点
 	}
-	s.store.CreateTask(tmpl)
+	s.store.CreateTask(context.Background(), tmpl)
 
 	// 启动 scheduleLoop 验证启停（ticker=30s，测试期间不会触发 FireDueSchedules）。
 	ctx, cancel := context.WithCancel(context.Background())
@@ -368,12 +368,12 @@ func TestLoopM4_ScheduleLoop_FiresDueTemplate(t *testing.T) {
 
 	// 行为断言：FireDueSchedules 对到点模板派生 1 个 pending 实例（scheduleLoop ticker 触发时执行的核心行为）。
 	now := time.Now()
-	fired := s.store.FireDueSchedules(now)
+	fired := s.store.FireDueSchedules(context.Background(), now)
 	if fired != 1 {
 		t.Fatalf("FireDueSchedules 派生 %d 个实例，期望 1", fired)
 	}
 	// 验证派生实例状态为 pending 且 ParentID 指向模板。
-	children := s.store.TasksByParent(tmpl.TaskID)
+	children := s.store.TasksByParent(context.Background(), tmpl.TaskID)
 	if len(children) != 1 {
 		t.Fatalf("模板派生 %d 个子任务，期望 1", len(children))
 	}
@@ -412,7 +412,7 @@ func TestLoopM4_ArchiveLoop_RetiresStaleDevice(t *testing.T) {
 		State:    "online",
 		Managed:  false,
 	}
-	s.store.UpsertDevice(orphanDev)
+	s.store.UpsertDevice(context.Background(), orphanDev)
 
 	// 启动 archiveLoop 验证启停（ticker=60s，测试期间不会触发 RetireStaleDevices）。
 	ctx, cancel := context.WithCancel(context.Background())
@@ -425,12 +425,12 @@ func TestLoopM4_ArchiveLoop_RetiresStaleDevice(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// 行为断言：RetireStaleDevices 归档孤儿设备（archiveLoop ticker 触发时执行的核心行为）。
-	archived := s.store.RetireStaleDevices(time.Duration(s.cfg.ArchiveAgeMin) * time.Minute)
+	archived := s.store.RetireStaleDevices(context.Background(), time.Duration(s.cfg.ArchiveAgeMin)*time.Minute)
 	if archived < 1 {
 		t.Fatalf("RetireStaleDevices 归档 %d 台设备，期望 >=1（含孤儿设备）", archived)
 	}
 	// 验证孤儿设备已被标记 retired。
-	got := s.store.Device("dev-orphan-m4")
+	got := s.store.Device(context.Background(), "dev-orphan-m4")
 	if got == nil {
 		t.Fatal("Device(dev-orphan-m4) 返回 nil")
 	}
@@ -458,10 +458,10 @@ func TestLoopM4_ReclaimLoop_ReclaimsStaleTask(t *testing.T) {
 	s.cfg.TaskLeaseSec = 300 // 租约 5min
 
 	// 注册一个 agent。
-	agent := s.store.Register(&proto.AgentInfo{Hostname: "claim-host", Segment: "seg-1", TenantID: "t1"})
+	agent := s.store.Register(context.Background(), &proto.AgentInfo{Hostname: "claim-host", Segment: "seg-1", TenantID: "t1"})
 
 	// 下发一个任务并领取（ClaimTask 翻转 pending→running，设置 ClaimedBy/ClaimedAt）。
-	task, err := s.store.CreateTask(&proto.Task{
+	task, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID:    agent.AgentID,
 		TenantID:   "t1",
 		Type:       proto.TaskTypeShell,
@@ -471,7 +471,7 @@ func TestLoopM4_ReclaimLoop_ReclaimsStaleTask(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := s.store.ClaimTask(agent.AgentID)
+	claimed := s.store.ClaimTask(context.Background(), agent.AgentID)
 	if claimed == nil {
 		t.Fatal("ClaimTask 返回 nil，期望领取成功")
 	}
@@ -492,12 +492,12 @@ func TestLoopM4_ReclaimLoop_ReclaimsStaleTask(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 
 	// 行为断言：ReclaimStaleTasks 复位超期 running 任务为 pending（reclaimLoop ticker 触发时执行的核心行为）。
-	reclaimed := s.store.ReclaimStaleTasks(time.Duration(s.cfg.TaskLeaseSec) * time.Second)
+	reclaimed := s.store.ReclaimStaleTasks(context.Background(), time.Duration(s.cfg.TaskLeaseSec)*time.Second)
 	if reclaimed < 1 {
 		t.Fatalf("ReclaimStaleTasks 复位 %d 个任务，期望 >=1", reclaimed)
 	}
 	// 验证任务已复位为 pending。
-	got := s.store.TaskByID(task.TaskID)
+	got := s.store.TaskByID(context.Background(), task.TaskID)
 	if got == nil {
 		t.Fatal("TaskByID 返回 nil")
 	}

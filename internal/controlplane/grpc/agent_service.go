@@ -19,32 +19,33 @@ import (
 // 未来 TD-60 微服务切流时可替换为远程调用实现（如 rpcAgentService 走 gRPC/HTTP
 // 调用下游 agent-service 微服务），GrpcServerImpl 无需改动。
 //
-// 接口方法签名与 store.Store 对应方法完全一致，确保适配层零语义偏移。
+// 接口方法签名与 store.Store 对应方法一致（含 ctx context.Context，2026-12-22
+// store ctx 签名债第三批起同步），确保适配层零语义偏移，并让请求 ctx 贯通到 store。
 type AgentService interface {
 	// Token 领域（TokenStore）
-	ConsumeToken(token string) (deviceID, tenantID string, ok bool)
+	ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool)
 
 	// Agent/Device 领域（DeviceStore）
-	Register(agent *proto.AgentInfo) *proto.AgentInfo
-	UpsertDevice(device *proto.DeviceInfo)
-	Agents(tenantID string) []*proto.AgentInfo
-	Agent(agentID string) *proto.AgentInfo
-	AgentSecret(agentID string) string
-	Heartbeat(agentID, status string, load int) bool
-	StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics)
+	Register(ctx context.Context, agent *proto.AgentInfo) *proto.AgentInfo
+	UpsertDevice(ctx context.Context, device *proto.DeviceInfo)
+	Agents(ctx context.Context, tenantID string) []*proto.AgentInfo
+	Agent(ctx context.Context, agentID string) *proto.AgentInfo
+	AgentSecret(ctx context.Context, agentID string) string
+	Heartbeat(ctx context.Context, agentID, status string, load int) bool
+	StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics)
 
 	// Task 领域（TaskStore）
-	ClaimTask(agentID string) *proto.Task
-	PendingDepth() int
-	SubmitResult(result *proto.TaskResult)
-	CancelTask(taskID, tenantID string) bool
-	CancelledTaskIDs(agentID string) []string
+	ClaimTask(ctx context.Context, agentID string) *proto.Task
+	PendingDepth(ctx context.Context) int
+	SubmitResult(ctx context.Context, result *proto.TaskResult)
+	CancelTask(ctx context.Context, taskID, tenantID string) bool
+	CancelledTaskIDs(ctx context.Context, agentID string) []string
 
 	// Audit 领域（AuditStore）
-	Audit(event *proto.AuditEvent)
+	Audit(ctx context.Context, event *proto.AuditEvent)
 
 	// Log 领域（AgentLogStore）
-	SaveLogs(tenantID string, report *proto.LogReport) error
+	SaveLogs(ctx context.Context, tenantID string, report *proto.LogReport) error
 }
 
 // storeAgentService 适配 store.Store 实现 AgentService 接口。
@@ -80,38 +81,38 @@ func NewStoreAgentServiceWithHooks(s store.Store, preClaim func(ctx context.Cont
 
 // Token 领域
 
-func (a *storeAgentService) ConsumeToken(token string) (deviceID, tenantID string, ok bool) {
-	return a.store.ConsumeToken(context.Background(), token)
+func (a *storeAgentService) ConsumeToken(ctx context.Context, token string) (deviceID, tenantID string, ok bool) {
+	return a.store.ConsumeToken(ctx, token)
 }
 
 // Agent/Device 领域
 
-func (a *storeAgentService) Register(agent *proto.AgentInfo) *proto.AgentInfo {
-	return a.store.Register(agent)
+func (a *storeAgentService) Register(ctx context.Context, agent *proto.AgentInfo) *proto.AgentInfo {
+	return a.store.Register(ctx, agent)
 }
 
-func (a *storeAgentService) UpsertDevice(device *proto.DeviceInfo) {
-	a.store.UpsertDevice(device)
+func (a *storeAgentService) UpsertDevice(ctx context.Context, device *proto.DeviceInfo) {
+	a.store.UpsertDevice(ctx, device)
 }
 
-func (a *storeAgentService) Agents(tenantID string) []*proto.AgentInfo {
-	return a.store.Agents(tenantID)
+func (a *storeAgentService) Agents(ctx context.Context, tenantID string) []*proto.AgentInfo {
+	return a.store.Agents(ctx, tenantID)
 }
 
-func (a *storeAgentService) Agent(agentID string) *proto.AgentInfo {
-	return a.store.Agent(agentID)
+func (a *storeAgentService) Agent(ctx context.Context, agentID string) *proto.AgentInfo {
+	return a.store.Agent(ctx, agentID)
 }
 
-func (a *storeAgentService) AgentSecret(agentID string) string {
-	return a.store.AgentSecret(agentID)
+func (a *storeAgentService) AgentSecret(ctx context.Context, agentID string) string {
+	return a.store.AgentSecret(ctx, agentID)
 }
 
-func (a *storeAgentService) Heartbeat(agentID, status string, load int) bool {
-	return a.store.Heartbeat(agentID, status, load)
+func (a *storeAgentService) Heartbeat(ctx context.Context, agentID, status string, load int) bool {
+	return a.store.Heartbeat(ctx, agentID, status, load)
 }
 
-func (a *storeAgentService) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics) {
-	a.store.StoreDeviceMetrics(deviceID, metrics)
+func (a *storeAgentService) StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics) {
+	a.store.StoreDeviceMetrics(ctx, deviceID, metrics)
 }
 
 // Task 领域
@@ -124,40 +125,40 @@ func (a *storeAgentService) StoreDeviceMetrics(deviceID string, metrics *proto.D
 // 因此"被插件策略拒绝"与"当前没有任务"对 agent 而言同形——
 // 不向 agent 泄露"你有任务但被策略拦了"这一信息（准入策略本身不应被探测）。
 // 拒绝原因只进服务端日志，供运维排查。
-func (a *storeAgentService) ClaimTask(agentID string) *proto.Task {
+func (a *storeAgentService) ClaimTask(ctx context.Context, agentID string) *proto.Task {
 	if a.preClaim != nil {
-		if err := a.preClaim(context.Background(), agentID); err != nil {
-			logx.Warn(context.Background(), "controlplane-grpc: task.preClaim 钩子拒绝 agent 领取任务", err, "agentID", agentID)
+		if err := a.preClaim(ctx, agentID); err != nil {
+			logx.Warn(ctx, "controlplane-grpc: task.preClaim 钩子拒绝 agent 领取任务", err, "agentID", agentID)
 			return nil
 		}
 	}
-	return a.store.ClaimTask(agentID)
+	return a.store.ClaimTask(ctx, agentID)
 }
 
-func (a *storeAgentService) PendingDepth() int {
-	return a.store.PendingDepth()
+func (a *storeAgentService) PendingDepth(ctx context.Context) int {
+	return a.store.PendingDepth(ctx)
 }
 
-func (a *storeAgentService) SubmitResult(result *proto.TaskResult) {
-	a.store.SubmitResult(result)
+func (a *storeAgentService) SubmitResult(ctx context.Context, result *proto.TaskResult) {
+	a.store.SubmitResult(ctx, result)
 }
 
-func (a *storeAgentService) CancelTask(taskID, tenantID string) bool {
-	return a.store.CancelTask(taskID, tenantID)
+func (a *storeAgentService) CancelTask(ctx context.Context, taskID, tenantID string) bool {
+	return a.store.CancelTask(ctx, taskID, tenantID)
 }
 
-func (a *storeAgentService) CancelledTaskIDs(agentID string) []string {
-	return a.store.CancelledTaskIDs(agentID)
+func (a *storeAgentService) CancelledTaskIDs(ctx context.Context, agentID string) []string {
+	return a.store.CancelledTaskIDs(ctx, agentID)
 }
 
 // Audit 领域
 
-func (a *storeAgentService) Audit(event *proto.AuditEvent) {
-	a.store.Audit(context.Background(), event)
+func (a *storeAgentService) Audit(ctx context.Context, event *proto.AuditEvent) {
+	a.store.Audit(ctx, event)
 }
 
 // Log 领域
 
-func (a *storeAgentService) SaveLogs(tenantID string, report *proto.LogReport) error {
-	return a.store.SaveLogs(context.Background(), tenantID, report)
+func (a *storeAgentService) SaveLogs(ctx context.Context, tenantID string, report *proto.LogReport) error {
+	return a.store.SaveLogs(ctx, tenantID, report)
 }

@@ -155,21 +155,21 @@ func fillUserNullables(u *User, email, passwordHash, status sql.NullString, role
 }
 
 // GetUser 按 ID 返回单用户（不存在返回 nil）。
-func (s *SQLStore) GetUser(id string) *User {
+func (s *SQLStore) GetUser(ctx context.Context, id string) *User {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT `+userColumns+` FROM users WHERE id=?`, id)
 	return scanUser(row)
 }
 
 // GetUserByUsername 按用户名返回单用户（登录用；不存在返回 nil）。
-func (s *SQLStore) GetUserByUsername(username string) *User {
+func (s *SQLStore) GetUserByUsername(ctx context.Context, username string) *User {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT `+userColumns+` FROM users WHERE username=?`, username)
 	return scanUser(row)
 }
 
 // ListUsers 返回全部用户（按创建时间升序）。
-func (s *SQLStore) ListUsers() []*User {
+func (s *SQLStore) ListUsers(ctx context.Context) []*User {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT `+userColumns+` FROM users ORDER BY created_at ASC`)
 	if err != nil {
@@ -190,9 +190,9 @@ func (s *SQLStore) ListUsers() []*User {
 
 // CreateUser 创建用户。用户名重复时返回 nil（调用方据此判断冲突）。
 // 入参 u.ID / u.PasswordHash 已由调用方填充（ID 默认随机、密码已 bcrypt 哈希）。
-func (s *SQLStore) CreateUser(u *User) *User {
+func (s *SQLStore) CreateUser(ctx context.Context, u *User) *User {
 	// 用户名重复校验（唯一索引兜底，INSERT 失败也返回 nil）。
-	if s.GetUserByUsername(u.Username) != nil {
+	if s.GetUserByUsername(ctx, u.Username) != nil {
 		return nil
 	}
 	roleIDs, _ := json.Marshal(u.RoleIDs)
@@ -209,7 +209,7 @@ func (s *SQLStore) CreateUser(u *User) *User {
 // UpdateUser 更新用户 email/roles/status/must_change_password/tenant_id（按 u.ID 定位）。不存在返回 false。
 // PasswordHash 不可经此方法修改（避免误覆盖登录凭据，改密走 ChangePassword）。
 // 租户：非空时覆盖（空值视为「本次不改租户」）；实际租户迁移须调用方先经权限判定。
-func (s *SQLStore) UpdateUser(u *User) bool {
+func (s *SQLStore) UpdateUser(ctx context.Context, u *User) bool {
 	roleIDs, _ := json.Marshal(u.RoleIDs)
 	res, err := s.db.ExecContext(context.Background(),
 		`UPDATE users SET email=?, role_ids=?, status=?, must_change_password=?, tenant_id=COALESCE(NULLIF(?, ''), tenant_id) WHERE id=?`,
@@ -226,7 +226,7 @@ func (s *SQLStore) UpdateUser(u *User) bool {
 
 // ChangePassword 改密（安全债）：写入新 bcrypt 哈希并清除 must_change_password 标记。
 // 与 UpdateUser 分离，避免误覆盖 PasswordHash。用户不存在返回 false。
-func (s *SQLStore) ChangePassword(userID, newPasswordHash string) bool {
+func (s *SQLStore) ChangePassword(ctx context.Context, userID, newPasswordHash string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`UPDATE users SET password_hash=?, must_change_password=0 WHERE id=?`,
 		newPasswordHash, userID)
@@ -241,7 +241,7 @@ func (s *SQLStore) ChangePassword(userID, newPasswordHash string) bool {
 }
 
 // DeleteUser 按 ID 删除用户。不存在返回 false。
-func (s *SQLStore) DeleteUser(id string) bool {
+func (s *SQLStore) DeleteUser(ctx context.Context, id string) bool {
 	res, err := s.db.ExecContext(context.Background(), `DELETE FROM users WHERE id=?`, id)
 	if err != nil {
 		return false

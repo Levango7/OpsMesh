@@ -76,7 +76,7 @@ func postResolution(t *testing.T, s *Server, r *proto.AlertResolution, tenant, i
 
 func resolutionTestServer() *Server {
 	s := newAPIKeyAuthTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", Status: proto.AlertStatusFiring})
 	return s
 }
 
@@ -110,11 +110,11 @@ func TestHandleAlertResolutionV1SuccessReplayAndAckIsolation(t *testing.T) {
 	if !receipt.Accepted || receipt.Stale || receipt.Duplicate || !receipt.Resolution.LearningEligible {
 		t.Fatalf("unexpected receipt: %+v", receipt)
 	}
-	got := s.store.Resolution("a1", "c1", "t1")
+	got := s.store.Resolution(context.Background(), "a1", "c1", "t1")
 	if got == nil || got.Audit.RecordHash != strings.Repeat("a", 64) || got.Verification.Checks[0].Observed != "0" {
 		t.Fatalf("resolution not persisted completely: %+v", got)
 	}
-	if alert := s.store.Alert("a1"); alert.Status != proto.AlertStatusFiring {
+	if alert := s.store.Alert(context.Background(), "a1"); alert.Status != proto.AlertStatusFiring {
 		t.Fatalf("resolution changed ack state: %+v", alert)
 	}
 	replay := postResolution(t, s, validHTTPResolution(), "t1", "a1")
@@ -136,7 +136,7 @@ func TestHandleAlertResolutionServiceKeyEstablishesTenantWithoutGatewayTrust(t *
 	if rec.Code != http.StatusOK {
 		t.Fatalf("service-key resolution status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.Resolution("a1", "c1", "t1"); got == nil {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t1"); got == nil {
 		t.Fatal("resolution not persisted under the key's tenant")
 	}
 }
@@ -154,7 +154,7 @@ func TestHandleAlertResolutionLegacySuccessDowngrades(t *testing.T) {
 		got.Verification.Status != proto.ResolutionVerificationUnknown || got.Audit.Verified || got.LearningEligible {
 		t.Fatalf("legacy success was promoted: %+v", got)
 	}
-	if persisted := s.store.Resolution("a1", "legacy-wf", "t1"); persisted == nil || persisted.ContentDigest.Value == "" {
+	if persisted := s.store.Resolution(context.Background(), "a1", "legacy-wf", "t1"); persisted == nil || persisted.ContentDigest.Value == "" {
 		t.Fatal("legacy receipt was not persisted in v1 form")
 	}
 }
@@ -171,7 +171,7 @@ func TestHandleAlertResolutionRollbackAndFailedVerification(t *testing.T) {
 	if rec := postResolution(t, s, rollback, "t1", "a1"); rec.Code != http.StatusOK {
 		t.Fatalf("rollback status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.Resolution("a1", "c1", "t1"); got.FinalState != proto.ResolutionFinalRolledBack || got.LearningEligible {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t1"); got.FinalState != proto.ResolutionFinalRolledBack || got.LearningEligible {
 		t.Fatalf("rollback mapping: %+v", got)
 	}
 	failed := validHTTPResolution(2)
@@ -184,7 +184,7 @@ func TestHandleAlertResolutionRollbackAndFailedVerification(t *testing.T) {
 	if rec := postResolution(t, s, failed, "t1", "a1"); rec.Code != http.StatusOK {
 		t.Fatalf("failed verification status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.Resolution("a1", "c1", "t1"); got.Sequence != 2 || got.LearningEligible {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t1"); got.Sequence != 2 || got.LearningEligible {
 		t.Fatalf("verification failure promoted: %+v", got)
 	}
 }
@@ -199,7 +199,7 @@ func TestHandleAlertResolutionStaleDoesNotOverwrite(t *testing.T) {
 	if rec.Code != http.StatusOK || receipt.Accepted || !receipt.Stale || receipt.Current.Sequence != 2 {
 		t.Fatalf("stale response: code=%d receipt=%+v", rec.Code, receipt)
 	}
-	if got := s.store.Resolution("a1", "c1", "t1"); got.Sequence != 2 {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t1"); got.Sequence != 2 {
 		t.Fatalf("stale overwrote current: %+v", got)
 	}
 	replay := decodeResolutionReceipt(t, postResolution(t, s, validHTTPResolution(1), "t1", "a1"))
@@ -275,7 +275,7 @@ func TestHandleAlertResolutionValidationAndAuth(t *testing.T) {
 	if rec := postResolution(t, s, validHTTPResolution(), "t2", "a1"); rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-tenant status=%d", rec.Code)
 	}
-	if got := s.store.Resolution("a1", "c1", "t2"); got != nil {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t2"); got != nil {
 		t.Fatalf("cross-tenant write: %+v", got)
 	}
 	s = resolutionTestServer()
@@ -322,7 +322,7 @@ func TestHandleAlertResolutionRequiresScopedServiceCredential(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer a-human-jwt-not-an-api-key")
 		rec := httptest.NewRecorder()
 		s.handleAlertRouting(rec, req)
-		if rec.Code != http.StatusForbidden || s.store.Resolution("a1", "c1", "t1") != nil {
+		if rec.Code != http.StatusForbidden || s.store.Resolution(context.Background(), "a1", "c1", "t1") != nil {
 			t.Fatalf("human credential was accepted: status=%d body=%s", rec.Code, rec.Body.String())
 		}
 	})
@@ -403,7 +403,7 @@ func TestGetAlertResolutionReadsStoredReceipt(t *testing.T) {
 		t.Fatalf("unexpected latest resolution: %+v", latest)
 	}
 	// An alert without a receipt is a valid empty state, not a 404.
-	s.store.AddAlert(&proto.Alert{AlertID: "a-empty", TenantID: "t1", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "a-empty", TenantID: "t1", Status: proto.AlertStatusFiring})
 	emptyReq := httptest.NewRequest(http.MethodGet, "/api/v1/alerts/a-empty/resolution", nil)
 	emptyReq.Header.Set("X-Tenant-ID", "t1")
 	emptyReq.Header.Set("X-User-Id", "u1")
@@ -464,7 +464,7 @@ func TestHandleAlertResolutionDeliveryStates(t *testing.T) {
 		t.Fatalf("cross-tenant delivery status=%d body=%s", cross.Code, cross.Body.String())
 	}
 	// No outbox record means no delivery projection.
-	s.store.AddAlert(&proto.Alert{AlertID: "a-none", TenantID: "t1", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "a-none", TenantID: "t1", Status: proto.AlertStatusFiring})
 	none := getAlertResolution(t, s, key, "t1", "a-none")
 	if none.Code != http.StatusOK {
 		t.Fatalf("no delivery status=%d body=%s", none.Code, none.Body.String())
@@ -477,7 +477,7 @@ func TestHandleAlertResolutionDeliveryStates(t *testing.T) {
 
 func TestHandleAlertResolutionAllowsLegacyEmptyTenant(t *testing.T) {
 	s := newAPIKeyAuthTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "", Status: proto.AlertStatusFiring})
 	r := validHTTPResolution()
 	r.TenantID = store.DefaultTenantID
 	refreshHTTPResolution(t, r)
@@ -485,14 +485,14 @@ func TestHandleAlertResolutionAllowsLegacyEmptyTenant(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("legacy empty tenant status=%d body=%s", rec.Code, rec.Body.String())
 	}
-	if got := s.store.Resolution("a1", "c1", store.DefaultTenantID); got == nil {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", store.DefaultTenantID); got == nil {
 		t.Fatal("default tenant resolution not found")
 	}
 }
 
 func TestAckDoesNotCreateResolution(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", Status: proto.AlertStatusFiring})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/a1/ack", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
 	rec := httptest.NewRecorder()
@@ -500,7 +500,7 @@ func TestAckDoesNotCreateResolution(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatal(rec.Body.String())
 	}
-	if got := s.store.Resolution("a1", "c1", "t1"); got != nil {
+	if got := s.store.Resolution(context.Background(), "a1", "c1", "t1"); got != nil {
 		t.Fatalf("ack created resolution: %+v", got)
 	}
 }

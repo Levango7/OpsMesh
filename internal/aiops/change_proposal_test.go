@@ -42,8 +42,8 @@ func TestSubmitRemediationProposalReturnsValidatedProposal(t *testing.T) {
 		!strings.Contains(proposal.ProposedChange.RollbackDraft, "systemctl start nginx") {
 		t.Fatal("workflow or rollback draft missing commands")
 	}
-	if res.ProposalDigest == "" || len(st.GetTasks("a1")) != 0 {
-		t.Fatalf("proposal created a task: digest=%q tasks=%d", res.ProposalDigest, len(st.GetTasks("a1")))
+	if res.ProposalDigest == "" || len(st.GetTasks(context.Background(), "a1")) != 0 {
+		t.Fatalf("proposal created a task: digest=%q tasks=%d", res.ProposalDigest, len(st.GetTasks(context.Background(), "a1")))
 	}
 	if err := proposal.Validate(time.Now().UTC()); err != nil {
 		t.Fatalf("proposal failed validation: %v", err)
@@ -72,7 +72,7 @@ func TestSubmitRemediationProposalRejectsMissingEvidence(t *testing.T) {
 	if !errors.Is(err, ErrProposalEvidenceRequired) {
 		t.Fatalf("expected evidence error, got %v", err)
 	}
-	if tasks := st.GetTasks("a1"); len(tasks) != 0 {
+	if tasks := st.GetTasks(context.Background(), "a1"); len(tasks) != 0 {
 		t.Fatalf("missing evidence created tasks: %d", len(tasks))
 	}
 }

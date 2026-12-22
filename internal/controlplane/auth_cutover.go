@@ -70,7 +70,7 @@ func (s *Server) selfCheckCutoverRoster() {
 		"source", rt.Roster().Source(), "count", len(entries), "proxy_enabled", rt.Enabled(),
 		"owns_new_accounts", rt.OwnsNewAccounts())
 	for _, name := range entries {
-		if s.store.GetUserByUsername(name) == nil {
+		if s.store.GetUserByUsername(context.Background(), name) == nil {
 			logx.Warn(context.Background(), "切流名册条目在本侧不存在（拼写错误？或迁移后已清理）",
 				"username", name, "hint", "名册每条应对应一次已完成的账号迁移")
 		}
@@ -203,7 +203,7 @@ func (s *Server) cutoverRouteRefresh(w http.ResponseWriter, r *http.Request, rtV
 	localOwns := row != nil
 	inRoster := false
 	if localOwns {
-		if u := s.store.GetUser(row.UserID); u != nil {
+		if u := s.store.GetUser(r.Context(), row.UserID); u != nil {
 			inRoster = rt.Roster().Match(u.Username)
 		}
 	}

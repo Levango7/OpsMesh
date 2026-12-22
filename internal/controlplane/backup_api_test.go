@@ -144,7 +144,7 @@ func TestHandleBackupRestore(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 预置一条设备，备份后删除，恢复验证数据回写。
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "restore-dev-1", Segment: "default", TenantID: "default", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "restore-dev-1", Segment: "default", TenantID: "default", State: "online"})
 	// 通过 HTTP 创建备份并等待归档完成。
 	body, _ := json.Marshal(map[string]string{"type": "full"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/backup/create", bytes.NewReader(body))
@@ -159,8 +159,8 @@ func TestHandleBackupRestore(t *testing.T) {
 	done := waitBackupStatus(t, s, created.ID, "completed")
 
 	// 删除设备模拟数据丢失（退役后 Retired=true，restore 后应被快照覆写为 Retired=false）。
-	s.store.RetireDevice("restore-dev-1", "default")
-	if d := s.store.Device("restore-dev-1"); d == nil || !d.Retired {
+	s.store.RetireDevice(context.Background(), "restore-dev-1", "default")
+	if d := s.store.Device(context.Background(), "restore-dev-1"); d == nil || !d.Retired {
 		t.Fatal("退役前置断言失败：设备应处于 retired 状态")
 	}
 
@@ -188,7 +188,7 @@ func TestHandleBackupRestore(t *testing.T) {
 		t.Fatalf("restored.devices=%d, want >=1", resp.Restored["devices"])
 	}
 	// 数据已写回 store（快照覆盖退役标记）。
-	if d := s.store.Device("restore-dev-1"); d == nil || d.Retired {
+	if d := s.store.Device(context.Background(), "restore-dev-1"); d == nil || d.Retired {
 		t.Fatal("restore 后设备 restore-dev-1 应存在且未退役（快照已写回）")
 	}
 }

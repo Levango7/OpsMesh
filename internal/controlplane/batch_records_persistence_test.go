@@ -34,7 +34,7 @@ import (
 func seedAgents(st *memory.MemoryStore, tenantID string, n int) {
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("dev-bench-%d", i)
-		st.Register(&proto.AgentInfo{
+		st.Register(context.Background(), &proto.AgentInfo{
 			AgentID:  id,
 			Hostname: fmt.Sprintf("host-%d", i),
 			TenantID: tenantID,

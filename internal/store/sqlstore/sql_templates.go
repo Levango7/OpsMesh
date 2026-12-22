@@ -50,7 +50,7 @@ const osTemplateColumns = `id, tenant_id, name, os, version, arch, install_url, 
 // SaveOSTemplate 创建或更新 OS 安装模板（按 ID 幂等）。
 // ID 为空时分配随机 ID；TenantID 为空时归一为 default；
 // CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-func (s *SQLStore) SaveOSTemplate(t *OSTemplate) error {
+func (s *SQLStore) SaveOSTemplate(ctx context.Context, t *OSTemplate) error {
 	if t == nil {
 		return nil
 	}
@@ -65,7 +65,7 @@ func (s *SQLStore) SaveOSTemplate(t *OSTemplate) error {
 		t.CreatedAt = now
 	}
 	t.UpdatedAt = now
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"os_templates",
@@ -83,8 +83,8 @@ func (s *SQLStore) SaveOSTemplate(t *OSTemplate) error {
 }
 
 // ListOSTemplates 返回 OS 安装模板（按创建时间升序）；tenantID 非空时按租户过滤。
-func (s *SQLStore) ListOSTemplates(tenantID string) []*OSTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListOSTemplates(ctx context.Context, tenantID string) []*OSTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + osTemplateColumns + ` FROM os_templates`
 	var args []interface{}
@@ -112,16 +112,16 @@ func (s *SQLStore) ListOSTemplates(tenantID string) []*OSTemplate {
 }
 
 // GetOSTemplate 按 ID 返回单个 OS 安装模板（不存在返回 nil）。
-func (s *SQLStore) GetOSTemplate(id string) *OSTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetOSTemplate(ctx context.Context, id string) *OSTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+osTemplateColumns+` FROM os_templates WHERE id=?`, id)
 	return scanOSTemplate(row)
 }
 
 // DeleteOSTemplate 删除 OS 安装模板，返回是否删除成功（不存在返回 false）。
-func (s *SQLStore) DeleteOSTemplate(id string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteOSTemplate(ctx context.Context, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM os_templates WHERE id=?`, id)
 	if err != nil {
@@ -160,7 +160,7 @@ const middlewareTemplateColumns = `id, tenant_id, name, type, version, config, c
 // SaveMiddlewareTemplate 创建或更新中间件部署模板（按 ID 幂等）。
 // ID 为空时分配随机 ID；TenantID 为空时归一为 default；
 // CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-func (s *SQLStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
+func (s *SQLStore) SaveMiddlewareTemplate(ctx context.Context, t *MiddlewareTemplate) error {
 	if t == nil {
 		return nil
 	}
@@ -175,7 +175,7 @@ func (s *SQLStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
 		t.CreatedAt = now
 	}
 	t.UpdatedAt = now
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"middleware_templates",
@@ -193,8 +193,8 @@ func (s *SQLStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
 }
 
 // ListMiddlewareTemplates 返回中间件部署模板（按创建时间升序）；tenantID 非空时按租户过滤。
-func (s *SQLStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListMiddlewareTemplates(ctx context.Context, tenantID string) []*MiddlewareTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + middlewareTemplateColumns + ` FROM middleware_templates`
 	var args []interface{}
@@ -222,16 +222,16 @@ func (s *SQLStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplat
 }
 
 // GetMiddlewareTemplate 按 ID 返回单个中间件部署模板（不存在返回 nil）。
-func (s *SQLStore) GetMiddlewareTemplate(id string) *MiddlewareTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetMiddlewareTemplate(ctx context.Context, id string) *MiddlewareTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+middlewareTemplateColumns+` FROM middleware_templates WHERE id=?`, id)
 	return scanMiddlewareTemplate(row)
 }
 
 // DeleteMiddlewareTemplate 删除中间件部署模板，返回是否删除成功（不存在返回 false）。
-func (s *SQLStore) DeleteMiddlewareTemplate(id string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteMiddlewareTemplate(ctx context.Context, id string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM middleware_templates WHERE id=?`, id)
 	if err != nil {

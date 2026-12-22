@@ -15,7 +15,7 @@ import (
 // TestOrchestration_CycleRejected 验证含自环/环路的 DAG 在 Trigger 时被 dag.Validate 拒绝。
 func TestOrchestration_CycleRejected(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -34,7 +34,7 @@ func TestOrchestration_CycleRejected(t *testing.T) {
 // TestOrchestration_RunAndReconcile 验证线性 DAG 展开 + per-agent releaseDeps 驱动 + reconcile 翻终态。
 func TestOrchestration_RunAndReconcile(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -59,7 +59,7 @@ func TestOrchestration_RunAndReconcile(t *testing.T) {
 		t.Fatalf("after trigger status=%s, want running", got.Status)
 	}
 
-	tasks := st.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10))
+	tasks := st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf.ID, 10))
 	if len(tasks) != 3 {
 		t.Fatalf("expanded %d tasks, got %d", 3, len(tasks))
 	}
@@ -80,7 +80,7 @@ func TestOrchestration_RunAndReconcile(t *testing.T) {
 	prefix := "wf-" + strconv.FormatInt(wf.ID, 10) + "-"
 	fresh := func() map[string]*proto.Task {
 		m := make(map[string]*proto.Task)
-		for _, tk := range st.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10)) {
+		for _, tk := range st.TasksByParent(context.Background(), "wf:"+strconv.FormatInt(wf.ID, 10)) {
 			m[tk.TaskID] = tk
 		}
 		return m
@@ -88,8 +88,8 @@ func TestOrchestration_RunAndReconcile(t *testing.T) {
 
 	// done n1 → n2 应被 releaseDeps 释放为 pending。
 	// 状态守卫：SubmitResult 仅接受 running，须先领取（pending→running）。
-	claimed1 := st.ClaimTask(a.AgentID)
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed1.ClaimEpoch})
+	claimed1 := st.ClaimTask(context.Background(), a.AgentID)
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n1", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed1.ClaimEpoch})
 	fm := fresh()
 	if fm[prefix+"n2"].Status != "pending" {
 		t.Fatalf("after n1 done: n2 status=%s, want pending", fm[prefix+"n2"].Status)
@@ -100,14 +100,14 @@ func TestOrchestration_RunAndReconcile(t *testing.T) {
 		t.Fatal("reconciled success too early")
 	}
 
-	claimed2 := st.ClaimTask(a.AgentID) // 领取 n2（n1 done 后由 releaseDeps 释放为 pending）
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n2", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed2.ClaimEpoch})
+	claimed2 := st.ClaimTask(context.Background(), a.AgentID) // 领取 n2（n1 done 后由 releaseDeps 释放为 pending）
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n2", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed2.ClaimEpoch})
 	fm = fresh()
 	if fm[prefix+"n3"].Status != "pending" {
 		t.Fatalf("after n2 done: n3 status=%s, want pending", fm[prefix+"n3"].Status)
 	}
-	claimed3 := st.ClaimTask(a.AgentID) // 领取 n3
-	st.SubmitResult(&proto.TaskResult{TaskID: prefix + "n3", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed3.ClaimEpoch})
+	claimed3 := st.ClaimTask(context.Background(), a.AgentID) // 领取 n3
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: prefix + "n3", AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed3.ClaimEpoch})
 
 	if err := h.Reconcile(context.Background(), wf.ID, "t1"); err != nil {
 		t.Fatal(err)
@@ -121,7 +121,7 @@ func TestOrchestration_RunAndReconcile(t *testing.T) {
 // TestOrchestration_ScheduleValidation 验证 /schedule 拒绝非法 cron、接受合法表达式。
 func TestOrchestration_ScheduleValidation(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 
@@ -146,7 +146,7 @@ func TestOrchestration_ScheduleValidation(t *testing.T) {
 // TestOrchestration_UpdateWorkflow 验证 PUT 端点部分更新 name/dag/cron，并复用既有校验。
 func TestOrchestration_UpdateWorkflow(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	wfs := NewMemory()
 	h := NewHandler(wfs, st)
 

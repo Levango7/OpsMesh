@@ -62,7 +62,7 @@ func TestInstanceKey(t *testing.T) {
 // TestDeriveMiddlewareInstances_Deploy 验证部署事件推导出实例。
 func TestDeriveMiddlewareInstances_Deploy(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// 先部署一个 mysql
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
@@ -103,7 +103,7 @@ func TestDeriveMiddlewareInstances_Deploy(t *testing.T) {
 // TestDeriveMiddlewareInstances_Uninstall 验证部署+卸载后实例消失。
 func TestDeriveMiddlewareInstances_Uninstall(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	// 部署
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
@@ -148,7 +148,7 @@ func TestDeriveMiddlewareInstances_Uninstall(t *testing.T) {
 // 含空白或 k=v/条目分隔符时返回 400，不得进入任务下发/审计写入。
 func TestHandleUninstallMiddlewareInstance_InvalidInstanceID(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","templateID":"mysql","deployType":"docker","params":{"password":"pw"}}`
 	for _, id := range []string{"bad id", "a=b", "a;b"} {
 		t.Run(id, func(t *testing.T) {
@@ -168,7 +168,7 @@ func TestHandleUninstallMiddlewareInstance_InvalidInstanceID(t *testing.T) {
 // 在未提供 URL 实例键时用同一推导逻辑（含版本解析），写出相同的 instance 键。
 func TestMiddlewareInstanceKey_DeployUninstallConsistent(t *testing.T) {
 	s := newMWTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	const body = `{"agentID":"AGENT","templateID":"mysql","version":"8.4","params":{"password":"pw"}}`
 	agentBody := strings.Replace(body, "AGENT", a.AgentID, 1)
 
@@ -226,7 +226,7 @@ func TestMiddlewareInstanceKey_DeployUninstallConsistent(t *testing.T) {
 func TestDeriveMiddlewareInstances_TenantIsolation(t *testing.T) {
 	s := newMWTestServer()
 	// 默认租户部署
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "default"})
 	body := `{"agentID":"` + a.AgentID + `","params":{"password":"pw"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/middleware-templates/mysql/deploy", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")

@@ -6,6 +6,7 @@ package controlplane
 //   - §3.11 零角色账号登录成功但有显式指引（此前零提示，新人判"系统坏了"）。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,8 +26,8 @@ type staleAgentStore struct {
 	store.Store
 }
 
-func (s *staleAgentStore) Agents(tenant string) []*proto.AgentInfo {
-	out := s.Store.Agents(tenant)
+func (s *staleAgentStore) Agents(ctx context.Context, tenant string) []*proto.AgentInfo {
+	out := s.Store.Agents(context.Background(), tenant)
 	for _, a := range out {
 		if a.AgentID == "a-dead" {
 			a.LastSeen = time.Now().Add(-2 * time.Minute)
@@ -40,8 +41,8 @@ func (s *staleAgentStore) Agents(tenant string) []*proto.AgentInfo {
 func TestAgents_StaleHeartbeatMarkedNotLive(t *testing.T) {
 	s := newM4TestServer()
 	s.store = &staleAgentStore{Store: s.store}
-	s.store.Register(&proto.AgentInfo{AgentID: "a-live", Segment: "seg", TenantID: "t1", Hostname: "h1", Status: "online"})
-	s.store.Register(&proto.AgentInfo{AgentID: "a-dead", Segment: "seg", TenantID: "t1", Hostname: "h2", Status: "online"})
+	s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "a-live", Segment: "seg", TenantID: "t1", Hostname: "h1", Status: "online"})
+	s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "a-dead", Segment: "seg", TenantID: "t1", Hostname: "h2", Status: "online"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/agents", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -102,7 +103,7 @@ func TestLogin_ZeroRoleAccountGetsNotice(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
-	s.store.CreateUser(&store.User{
+	s.store.CreateUser(context.Background(), &store.User{
 		ID:           "u-norole",
 		Username:     "norole",
 		Email:        "norole@x.io",

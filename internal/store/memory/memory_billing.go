@@ -2,13 +2,14 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // CreateBillingPlan 创建订阅计划（按 ID 幂等；ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPlan {
+func (m *MemoryStore) CreateBillingPlan(ctx context.Context, plan *SubscriptionPlan) *SubscriptionPlan {
 	if plan == nil {
 		return nil
 	}
@@ -25,7 +26,7 @@ func (m *MemoryStore) CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPla
 }
 
 // GetBillingPlan 按 ID 返回单个订阅计划。
-func (m *MemoryStore) GetBillingPlan(id string) (*SubscriptionPlan, bool) {
+func (m *MemoryStore) GetBillingPlan(ctx context.Context, id string) (*SubscriptionPlan, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	p, ok := m.billingPlans[id]
@@ -36,7 +37,7 @@ func (m *MemoryStore) GetBillingPlan(id string) (*SubscriptionPlan, bool) {
 }
 
 // ListBillingPlans 返回全部订阅计划（按创建时间升序）。
-func (m *MemoryStore) ListBillingPlans() []*SubscriptionPlan {
+func (m *MemoryStore) ListBillingPlans(ctx context.Context) []*SubscriptionPlan {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*SubscriptionPlan, 0, len(m.billingPlans))
@@ -54,7 +55,7 @@ func (m *MemoryStore) ListBillingPlans() []*SubscriptionPlan {
 }
 
 // UpdateBillingPlan 更新订阅计划。
-func (m *MemoryStore) UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
+func (m *MemoryStore) UpdateBillingPlan(ctx context.Context, plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
 	if plan == nil || plan.ID == "" {
 		return nil, false
 	}
@@ -71,7 +72,7 @@ func (m *MemoryStore) UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPl
 }
 
 // DeleteBillingPlan 按 ID 删除订阅计划。
-func (m *MemoryStore) DeleteBillingPlan(id string) bool {
+func (m *MemoryStore) DeleteBillingPlan(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.billingPlans[id]; !ok {
@@ -82,7 +83,7 @@ func (m *MemoryStore) DeleteBillingPlan(id string) bool {
 }
 
 // CreateSubscription 创建订阅。
-func (m *MemoryStore) CreateSubscription(sub *Subscription) *Subscription {
+func (m *MemoryStore) CreateSubscription(ctx context.Context, sub *Subscription) *Subscription {
 	if sub == nil {
 		return nil
 	}
@@ -102,7 +103,7 @@ func (m *MemoryStore) CreateSubscription(sub *Subscription) *Subscription {
 }
 
 // GetSubscription 按 ID 返回单个订阅。
-func (m *MemoryStore) GetSubscription(id string) (*Subscription, bool) {
+func (m *MemoryStore) GetSubscription(ctx context.Context, id string) (*Subscription, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	s, ok := m.subscriptions[id]
@@ -113,7 +114,7 @@ func (m *MemoryStore) GetSubscription(id string) (*Subscription, bool) {
 }
 
 // ListSubscriptions 返回指定租户的全部订阅（按创建时间降序）。
-func (m *MemoryStore) ListSubscriptions(tenantID string) []*Subscription {
+func (m *MemoryStore) ListSubscriptions(ctx context.Context, tenantID string) []*Subscription {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Subscription, 0, len(m.subscriptions))
@@ -134,7 +135,7 @@ func (m *MemoryStore) ListSubscriptions(tenantID string) []*Subscription {
 }
 
 // UpdateSubscription 更新订阅。
-func (m *MemoryStore) UpdateSubscription(sub *Subscription) (*Subscription, bool) {
+func (m *MemoryStore) UpdateSubscription(ctx context.Context, sub *Subscription) (*Subscription, bool) {
 	if sub == nil || sub.ID == "" {
 		return nil, false
 	}
@@ -152,7 +153,7 @@ func (m *MemoryStore) UpdateSubscription(sub *Subscription) (*Subscription, bool
 }
 
 // DeleteSubscription 按 ID 删除订阅，按 tenantID 校验归属，不存在或越权返回 false。
-func (m *MemoryStore) DeleteSubscription(id, tenantID string) bool {
+func (m *MemoryStore) DeleteSubscription(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s, ok := m.subscriptions[id]
@@ -167,7 +168,7 @@ func (m *MemoryStore) DeleteSubscription(id, tenantID string) bool {
 }
 
 // CreateInvoice 创建账单。
-func (m *MemoryStore) CreateInvoice(inv *Invoice) *Invoice {
+func (m *MemoryStore) CreateInvoice(ctx context.Context, inv *Invoice) *Invoice {
 	if inv == nil {
 		return nil
 	}
@@ -187,7 +188,7 @@ func (m *MemoryStore) CreateInvoice(inv *Invoice) *Invoice {
 }
 
 // GetInvoice 按 ID 返回单个账单。
-func (m *MemoryStore) GetInvoice(id string) (*Invoice, bool) {
+func (m *MemoryStore) GetInvoice(ctx context.Context, id string) (*Invoice, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	i, ok := m.invoices[id]
@@ -198,7 +199,7 @@ func (m *MemoryStore) GetInvoice(id string) (*Invoice, bool) {
 }
 
 // ListInvoices 返回指定租户的全部账单（按创建时间降序）。
-func (m *MemoryStore) ListInvoices(tenantID string) []*Invoice {
+func (m *MemoryStore) ListInvoices(ctx context.Context, tenantID string) []*Invoice {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Invoice, 0, len(m.invoices))
@@ -219,7 +220,7 @@ func (m *MemoryStore) ListInvoices(tenantID string) []*Invoice {
 }
 
 // DeleteInvoice 按 ID 删除账单，按 tenantID 校验归属，不存在或越权返回 false。
-func (m *MemoryStore) DeleteInvoice(id, tenantID string) bool {
+func (m *MemoryStore) DeleteInvoice(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	inv, ok := m.invoices[id]
@@ -234,7 +235,7 @@ func (m *MemoryStore) DeleteInvoice(id, tenantID string) bool {
 }
 
 // CalculateUsage 计算指定租户的资源用量统计。
-func (m *MemoryStore) CalculateUsage(tenantID string) (*Usage, bool) {
+func (m *MemoryStore) CalculateUsage(ctx context.Context, tenantID string) (*Usage, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

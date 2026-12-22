@@ -21,6 +21,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -213,7 +214,7 @@ func TestHandlerM4AlertRuleRouting_MethodNotAllowed(t *testing.T) {
 // TestHandlerM4Devices_Happy 验证 GET 返回当前租户的设备快照。
 func TestHandlerM4Devices_Happy(t *testing.T) {
 	s := newM4TestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "m4-dev-1", Segment: "seg-a", TenantID: "m4-dev",
 		IP: "10.0.0.1", State: "online", Managed: true,
 	})
@@ -268,7 +269,7 @@ func TestHandlerM4Devices_RequireAuth(t *testing.T) {
 // TestHandlerM4Agents_Happy 验证 GET 返回当前租户的 agent 列表。
 func TestHandlerM4Agents_Happy(t *testing.T) {
 	s := newM4TestServer()
-	s.store.Register(&proto.AgentInfo{
+	s.store.Register(context.Background(), &proto.AgentInfo{
 		AgentID: "m4-agent-1", Segment: "seg-a", TenantID: "m4-agent",
 		Hostname: "host-1", Status: "online",
 	})
@@ -326,13 +327,13 @@ func TestHandlerM4Agents_RequireAuth(t *testing.T) {
 // TestHandlerM4TaskResult_Happy 验证 GET 已有结果的任务返回 200 + 结果体。
 func TestHandlerM4TaskResult_Happy(t *testing.T) {
 	s := newM4TestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "m4-task"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "m4-task", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "m4-task"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "m4-task", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	s.store.ClaimTask(a.AgentID)
-	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi"})
+	s.store.ClaimTask(context.Background(), a.AgentID)
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/"+tk.TaskID+"/result", nil)
 	req.Header.Set("X-Tenant-ID", "m4-task")
@@ -358,13 +359,13 @@ func TestHandlerM4TaskResult_NotFound(t *testing.T) {
 // TestHandlerM4TaskResult_TenantMismatch 验证越权访问他租户任务结果返回 403。
 func TestHandlerM4TaskResult_TenantMismatch(t *testing.T) {
 	s := newM4TestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t-owner"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t-owner", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t-owner"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t-owner", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	s.store.ClaimTask(a.AgentID)
-	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
+	s.store.ClaimTask(context.Background(), a.AgentID)
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0})
 
 	// 以 t-attacker 身份访问 t-owner 的任务结果。
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tasks/"+tk.TaskID+"/result", nil)
@@ -383,11 +384,11 @@ func TestHandlerM4TaskResult_TenantMismatch(t *testing.T) {
 // TestHandlerM4DeviceMetrics_Happy 验证 GET 返回设备最新监控指标。
 func TestHandlerM4DeviceMetrics_Happy(t *testing.T) {
 	s := newM4TestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "m4-metrics-dev", Segment: "seg-a", TenantID: "m4-metrics",
 		IP: "10.0.0.1", State: "online", Managed: true,
 	})
-	s.store.StoreDeviceMetrics("m4-metrics-dev", &proto.DeviceMetrics{
+	s.store.StoreDeviceMetrics(context.Background(), "m4-metrics-dev", &proto.DeviceMetrics{
 		DeviceID: "m4-metrics-dev",
 		Hostname: "host-1",
 		CPU:      proto.CPUMetrics{Cores: 4, Usage: 25.5},
@@ -424,7 +425,7 @@ func TestHandlerM4DeviceMetrics_DeviceNotFound(t *testing.T) {
 // TestHandlerM4DeviceMetrics_NoMetrics 验证设备存在但无指标数据时返回 404。
 func TestHandlerM4DeviceMetrics_NoMetrics(t *testing.T) {
 	s := newM4TestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "m4-no-metrics", Segment: "seg-a", TenantID: "m4-metrics",
 		IP: "10.0.0.2", State: "online", Managed: true,
 	})
@@ -440,7 +441,7 @@ func TestHandlerM4DeviceMetrics_NoMetrics(t *testing.T) {
 // TestHandlerM4DeviceMetrics_InvalidRange 验证非法 range 参数返回 400。
 func TestHandlerM4DeviceMetrics_InvalidRange(t *testing.T) {
 	s := newM4TestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "m4-range-dev", Segment: "seg-a", TenantID: "m4-metrics",
 		IP: "10.0.0.3", State: "online", Managed: true,
 	})

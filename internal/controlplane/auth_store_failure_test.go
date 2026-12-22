@@ -14,6 +14,7 @@ package controlplane
 // （分流只对故障目标生效，不是"故障模式一亮全线 503"）。
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -37,14 +38,14 @@ func (f *failingUserStore) GetUserByUsernameErr(username string) (*store.User, e
 	if username == f.failName {
 		return nil, errStoreRead
 	}
-	return f.GetUserByUsername(username), nil
+	return f.GetUserByUsername(context.Background(), username), nil
 }
 
 func (f *failingUserStore) GetUserErr(id string) (*store.User, error) {
 	if id == f.failID {
 		return nil, errStoreRead
 	}
-	return f.GetUser(id), nil
+	return f.GetUser(context.Background(), id), nil
 }
 
 func postLogin(t *testing.T, s *Server, username, password string) *httptest.ResponseRecorder {
@@ -107,7 +108,7 @@ func TestLogin_OtherUsersUnaffectedDuringStoreFailure(t *testing.T) {
 // **不清 Cookie**（活跃会话不被一次故障摧毁）。
 func TestRefresh_StoreReadFailureKeepsSession(t *testing.T) {
 	s := newAuthTestServer(t)
-	admin := s.store.GetUserByUsername("admin")
+	admin := s.store.GetUserByUsername(context.Background(), "admin")
 	if admin == nil {
 		t.Fatal("前置失败：admin 不存在")
 	}

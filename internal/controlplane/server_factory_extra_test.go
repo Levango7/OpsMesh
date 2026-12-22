@@ -55,7 +55,7 @@ func TestShutdownTLSReloader_Nil(t *testing.T) {
 func TestStoreDispatcher_CreateTask(t *testing.T) {
 	st := store.NewMemoryStore()
 	d := &factory.StoreDispatcher{Store: st}
-	tk, err := d.CreateTask(&proto.Task{AgentID: "a1", TenantID: "t1", Type: "shell", Command: "echo"})
+	tk, err := d.CreateTask(context.Background(), &proto.Task{AgentID: "a1", TenantID: "t1", Type: "shell", Command: "echo"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -66,9 +66,9 @@ func TestStoreDispatcher_CreateTask(t *testing.T) {
 
 func TestStoreDispatcher_Device(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "t1"})
 	d := &factory.StoreDispatcher{Store: st}
-	dev := d.Device("dev-a1")
+	dev := d.Device(context.Background(), "dev-a1")
 	// 可能 nil（取决于 agent ID），但不应 panic
 	_ = dev
 }
@@ -76,7 +76,7 @@ func TestStoreDispatcher_Device(t *testing.T) {
 func TestStoreDispatcher_DeviceNotFound(t *testing.T) {
 	st := store.NewMemoryStore()
 	d := &factory.StoreDispatcher{Store: st}
-	if dev := d.Device("nope"); dev != nil {
+	if dev := d.Device(context.Background(), "nope"); dev != nil {
 		t.Error("non-existent device should return nil")
 	}
 }
@@ -92,8 +92,8 @@ func TestStoreDispatcher_TaskStates_Empty(t *testing.T) {
 
 func TestStoreDispatcher_TaskStates_Happy(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg", TenantID: "t1"})
-	tk, err := st.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg", TenantID: "t1"})
+	tk, err := st.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}

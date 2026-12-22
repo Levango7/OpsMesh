@@ -170,7 +170,7 @@ func TestNotifyAlertGroup_DoesNotNotifyDirectly(t *testing.T) {
 		t.Errorf("notifyAlertGroup 不应直调 Notify（双发路径回归），实得 %d 条", fake.count())
 	}
 	// 但事件必须落库（notifyLoop 的发送源）。
-	if alerts := s.store.Alerts("t1"); len(alerts) != 1 {
+	if alerts := s.store.Alerts(context.Background(), "t1"); len(alerts) != 1 {
 		t.Fatalf("聚合组应写入 store，实得 %d 条", len(alerts))
 	}
 }

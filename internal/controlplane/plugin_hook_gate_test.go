@@ -253,7 +253,7 @@ func TestTaskPreClaimHookCanBlockClaim(t *testing.T) {
 		store.NewMemoryStore().WithDemo(true),
 		func(ctx context.Context, agentID string) error { return context.Canceled },
 	)
-	if got := svc.ClaimTask("agent-blocked"); got != nil {
+	if got := svc.ClaimTask(context.Background(), "agent-blocked"); got != nil {
 		t.Errorf("pre 钩子阻断时 ClaimTask 应返回 nil（不下发任务），实际 %v", got)
 	}
 }

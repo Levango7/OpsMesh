@@ -31,7 +31,7 @@ func newAuthzAuditServer() (*Server, *store.MemoryStore) {
 	st := store.NewMemoryStore()
 	// 种一个 agent：否则"有权限"的那条会在权限关之后被业务校验拦成
 	// "agent not found or tenant mismatch"（那是业务 403，不是授权拒绝，会把判据弄浑）。
-	st.Register(&proto.AgentInfo{AgentID: "dev-x", TenantID: "t1", Status: "online", Segment: "seg-a"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "dev-x", TenantID: "t1", Status: "online", Segment: "seg-a"})
 	return &Server{
 		store:       st,
 		cfg:         &config.Config{TaskMaxRetries: 3, Demo: false, TrustGatewayHeaders: true},

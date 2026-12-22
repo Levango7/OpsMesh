@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"testing"
@@ -19,7 +20,7 @@ type fakeStore struct {
 	failCreate bool
 }
 
-func (f *fakeStore) AllTasks(_ string) []*proto.Task {
+func (f *fakeStore) AllTasks(ctx context.Context, _ string) []*proto.Task {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := make([]*proto.Task, len(f.all))
@@ -29,7 +30,7 @@ func (f *fakeStore) AllTasks(_ string) []*proto.Task {
 
 // CreateTask 契约随 store 层一起改（2026-10-12 缺口 3）：返回 error。
 // failCreate=true 时返回失败，供"派生落库失败"路径注入。
-func (f *fakeStore) CreateTask(t *proto.Task) (*proto.Task, error) {
+func (f *fakeStore) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failCreate {

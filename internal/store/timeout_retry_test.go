@@ -6,6 +6,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -16,9 +17,9 @@ import (
 // 经 ClaimTask 原样返回（agent 端据此应用节点级超时）。
 func TestMemoryStore_TaskTimeoutRetryPassthrough(t *testing.T) {
 	st := NewMemoryStore().WithDemo(false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Status: "online"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Status: "online"})
 
-	tk, err := st.CreateTask(&proto.Task{
+	tk, err := st.CreateTask(context.Background(), &proto.Task{
 		AgentID: "a1", TenantID: "t1", Type: "shell", Command: "echo hi",
 		Timeout: 30, MaxRetries: 2, RetryDelay: 5,
 	})
@@ -30,7 +31,7 @@ func TestMemoryStore_TaskTimeoutRetryPassthrough(t *testing.T) {
 			tk.Timeout, tk.MaxRetries, tk.RetryDelay)
 	}
 
-	claimed := st.ClaimTask("a1")
+	claimed := st.ClaimTask(context.Background(), "a1")
 	if claimed == nil || claimed.TaskID != tk.TaskID {
 		t.Fatalf("ClaimTask 未领到刚下发的任务: %+v", claimed)
 	}
@@ -49,14 +50,14 @@ func TestMemoryStore_TaskTimeoutRetryPassthrough(t *testing.T) {
 // ClaimTask 返回 Timeout=0，agent 端回退全局 taskTimeout。
 func TestMemoryStore_TaskTimeoutZeroBackcompat(t *testing.T) {
 	st := NewMemoryStore().WithDemo(false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Status: "online"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Status: "online"})
 
-	st.CreateTask(&proto.Task{
+	st.CreateTask(context.Background(), &proto.Task{
 		AgentID: "a1", TenantID: "t1", Type: "shell", Command: "echo hi",
 		// 不设 Timeout/MaxRetries/RetryDelay
 	})
 
-	claimed := st.ClaimTask("a1")
+	claimed := st.ClaimTask(context.Background(), "a1")
 	if claimed == nil {
 		t.Fatal("ClaimTask = nil")
 	}
@@ -70,7 +71,7 @@ func TestMemoryStore_TaskTimeoutZeroBackcompat(t *testing.T) {
 // 继承模板任务的 Timeout/RetryDelay/MaxRetries（节点级超时与重试）。
 func TestMemoryStore_FireDueSchedulesInheritsTimeoutRetry(t *testing.T) {
 	st := NewMemoryStore().WithDemo(false)
-	tpl, err := st.CreateTask(&proto.Task{
+	tpl, err := st.CreateTask(context.Background(), &proto.Task{
 		AgentID: "a1", TenantID: "t1", Type: "shell", Command: "echo hi",
 		Schedule:   "* * * * *", // 每分钟
 		Timeout:    42,
@@ -85,13 +86,13 @@ func TestMemoryStore_FireDueSchedulesInheritsTimeoutRetry(t *testing.T) {
 			tpl.Timeout, tpl.MaxRetries, tpl.RetryDelay)
 	}
 
-	if n := st.FireDueSchedules(time.Now()); n != 1 {
+	if n := st.FireDueSchedules(context.Background(), time.Now()); n != 1 {
 		t.Fatalf("首次 fire = %d, want 1", n)
 	}
 
 	// 找到派生实例并校验继承的字段。
 	var inst *proto.Task
-	for _, tk := range st.AllTasks("t1") {
+	for _, tk := range st.AllTasks(context.Background(), "t1") {
 		if tk.ParentID == tpl.TaskID {
 			inst = tk
 		}

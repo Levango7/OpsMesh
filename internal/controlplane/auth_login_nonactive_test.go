@@ -8,6 +8,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -29,7 +30,7 @@ func createNonActiveLoginUser(t *testing.T, s *Server, username, status string) 
 		ID: "user-na-" + username, Username: username, TenantID: store.DefaultTenantID,
 		PasswordHash: hash, Status: status, RoleIDs: []string{"role-viewer"},
 	}
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(context.Background(), u) == nil {
 		t.Fatalf("CreateUser(%s) failed", username)
 	}
 }

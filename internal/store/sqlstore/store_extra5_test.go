@@ -25,28 +25,28 @@ func newSQLStoreWithBadDB() *SQLStore {
 
 func TestSQLStore_GetUser_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if u := s.GetUser("u1"); u != nil {
+	if u := s.GetUser(context.Background(), "u1"); u != nil {
 		t.Fatal("GetUser DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_GetUserByUsername_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if u := s.GetUserByUsername("admin"); u != nil {
+	if u := s.GetUserByUsername(context.Background(), "admin"); u != nil {
 		t.Fatal("GetUserByUsername DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListUsers_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if u := s.ListUsers(); u != nil {
+	if u := s.ListUsers(context.Background()); u != nil {
 		t.Fatal("ListUsers DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_CreateUser_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if u := s.CreateUser(&User{ID: "u1", Username: "test"}); u != nil {
+	if u := s.CreateUser(context.Background(), &User{ID: "u1", Username: "test"}); u != nil {
 		t.Fatal("CreateUser DB 不可达应返回 nil")
 	}
 }
@@ -95,49 +95,49 @@ func TestSQLStore_DeleteK8sCluster_BadDB(t *testing.T) {
 
 func TestSQLStore_Agents_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.Agents("t1"); a != nil {
+	if a := s.Agents(context.Background(), "t1"); a != nil {
 		t.Fatal("Agents DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_Agent_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.Agent("a1"); a != nil {
+	if a := s.Agent(context.Background(), "a1"); a != nil {
 		t.Fatal("Agent DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_Device_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if d := s.Device("d1"); d != nil {
+	if d := s.Device(context.Background(), "d1"); d != nil {
 		t.Fatal("Device DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_Alerts_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.Alerts("t1"); a != nil {
+	if a := s.Alerts(context.Background(), "t1"); a != nil {
 		t.Fatal("Alerts DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_Alert_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.Alert("alert-1"); a != nil {
+	if a := s.Alert(context.Background(), "alert-1"); a != nil {
 		t.Fatal("Alert DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListAlertRules_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListAlertRules("t1"); r != nil {
+	if r := s.ListAlertRules(context.Background(), "t1"); r != nil {
 		t.Fatal("ListAlertRules DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_DeleteAlertRule_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteAlertRule("ar1", "default") {
+	if s.DeleteAlertRule(context.Background(), "ar1", "default") {
 		t.Fatal("DeleteAlertRule DB 不可达应返回 false")
 	}
 }
@@ -158,84 +158,84 @@ func TestSQLStore_QueryAudits_BadDB(t *testing.T) {
 
 func TestSQLStore_GetTasks_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetTasks("a1"); r != nil {
+	if r := s.GetTasks(context.Background(), "a1"); r != nil {
 		t.Fatal("GetTasks DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_AllTasks_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.AllTasks("t1"); r != nil {
+	if r := s.AllTasks(context.Background(), "t1"); r != nil {
 		t.Fatal("AllTasks DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_TaskByID_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.TaskByID("t1"); r != nil {
+	if r := s.TaskByID(context.Background(), "t1"); r != nil {
 		t.Fatal("TaskByID DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_Results_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.Results("a1"); r != nil {
+	if r := s.Results(context.Background(), "a1"); r != nil {
 		t.Fatal("Results DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ClaimTask_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ClaimTask("a1"); r != nil {
+	if r := s.ClaimTask(context.Background(), "a1"); r != nil {
 		t.Fatal("ClaimTask DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_PendingDepth_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if d := s.PendingDepth(); d != 0 {
+	if d := s.PendingDepth(context.Background()); d != 0 {
 		t.Fatalf("PendingDepth DB 不可达应返回 0, got %d", d)
 	}
 }
 
 func TestSQLStore_ListOSTemplates_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListOSTemplates("t1"); r != nil {
+	if r := s.ListOSTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListOSTemplates DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_GetOSTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetOSTemplate("os1"); r != nil {
+	if r := s.GetOSTemplate(context.Background(), "os1"); r != nil {
 		t.Fatal("GetOSTemplate DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_SaveOSTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if err := s.SaveOSTemplate(&OSTemplate{ID: "os1", TenantID: "t1"}); err == nil {
+	if err := s.SaveOSTemplate(context.Background(), &OSTemplate{ID: "os1", TenantID: "t1"}); err == nil {
 		t.Fatal("SaveOSTemplate DB 不可达应返回错误")
 	}
 }
 
 func TestSQLStore_ListMiddlewareTemplates_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListMiddlewareTemplates("t1"); r != nil {
+	if r := s.ListMiddlewareTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListMiddlewareTemplates DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_GetMiddlewareTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetMiddlewareTemplate("mw1"); r != nil {
+	if r := s.GetMiddlewareTemplate(context.Background(), "mw1"); r != nil {
 		t.Fatal("GetMiddlewareTemplate DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_SaveMiddlewareTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if err := s.SaveMiddlewareTemplate(&MiddlewareTemplate{ID: "mw1", TenantID: "t1"}); err == nil {
+	if err := s.SaveMiddlewareTemplate(context.Background(), &MiddlewareTemplate{ID: "mw1", TenantID: "t1"}); err == nil {
 		t.Fatal("SaveMiddlewareTemplate DB 不可达应返回错误")
 	}
 }
@@ -371,7 +371,7 @@ func TestSQLStore_SetQuota_BadDB(t *testing.T) {
 func TestSQLStore_CreateTask_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
 	tIn := &proto.Task{TaskID: "t1", AgentID: "a1", TenantID: "t1"}
-	tOut, err := s.CreateTask(tIn)
+	tOut, err := s.CreateTask(context.Background(), tIn)
 	if err == nil {
 		t.Fatal("CreateTask DB 不可达应返回错误（缺口 3：不得返回入参装作已落库）")
 	}
@@ -382,21 +382,21 @@ func TestSQLStore_CreateTask_BadDB(t *testing.T) {
 
 func TestSQLStore_ApproveTask_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.ApproveTask("t1", "t1", "admin") {
+	if s.ApproveTask(context.Background(), "t1", "t1", "admin") {
 		t.Fatal("ApproveTask DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_RejectTask_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.RejectTask("t1", "t1", "admin") {
+	if s.RejectTask(context.Background(), "t1", "t1", "admin") {
 		t.Fatal("RejectTask DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_CancelTask_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.CancelTask("t1", "t1") {
+	if s.CancelTask(context.Background(), "t1", "t1") {
 		t.Fatal("CancelTask DB 不可达应返回 false")
 	}
 }
@@ -407,19 +407,19 @@ func TestSQLStore_CancelTask_BadDB(t *testing.T) {
 
 func TestSQLStore_AddAlert_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	s.AddAlert(&proto.Alert{AlertID: "a1"}) // 不应 panic
+	s.AddAlert(context.Background(), &proto.Alert{AlertID: "a1"}) // 不应 panic
 }
 
 func TestSQLStore_AckAlert_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.AckAlert("a1", "t1", "admin") {
+	if s.AckAlert(context.Background(), "a1", "t1", "admin") {
 		t.Fatal("AckAlert DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_SilenceAlert_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.SilenceAlert("a1", "t1", "admin", time.Now().Add(time.Hour), "comment") {
+	if s.SilenceAlert(context.Background(), "a1", "t1", "admin", time.Now().Add(time.Hour), "comment") {
 		t.Fatal("SilenceAlert DB 不可达应返回 false")
 	}
 }
@@ -431,7 +431,7 @@ func TestSQLStore_Audit_BadDB(t *testing.T) {
 
 func TestSQLStore_Register_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	a := s.Register(&proto.AgentInfo{AgentID: "a1"})
+	a := s.Register(context.Background(), &proto.AgentInfo{AgentID: "a1"})
 	if a == nil {
 		t.Fatal("Register 应返回非 nil")
 	}
@@ -439,40 +439,40 @@ func TestSQLStore_Register_BadDB(t *testing.T) {
 
 func TestSQLStore_Heartbeat_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.Heartbeat("a1", "online", 0) {
+	if s.Heartbeat(context.Background(), "a1", "online", 0) {
 		t.Fatal("Heartbeat DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_Snapshot_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if m := s.Snapshot("t1"); m != nil {
+	if m := s.Snapshot(context.Background(), "t1"); m != nil {
 		t.Fatal("Snapshot DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_AgentSecret_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if secret := s.AgentSecret("a1"); secret != "" {
+	if secret := s.AgentSecret(context.Background(), "a1"); secret != "" {
 		t.Fatal("AgentSecret DB 不可达应返回空")
 	}
 }
 
 func TestSQLStore_UpsertDevice_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	s.UpsertDevice(&proto.DeviceInfo{DeviceID: "d1"}) // 不应 panic
+	s.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "d1"}) // 不应 panic
 }
 
 func TestSQLStore_RetireDevice_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.RetireDevice("d1", "t1") {
+	if s.RetireDevice(context.Background(), "d1", "t1") {
 		t.Fatal("RetireDevice DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_RetireStaleDevices_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if n := s.RetireStaleDevices(time.Hour); n != 0 {
+	if n := s.RetireStaleDevices(context.Background(), time.Hour); n != 0 {
 		t.Fatalf("RetireStaleDevices DB 不可达应返回 0, got %d", n)
 	}
 }
@@ -521,35 +521,35 @@ func TestSQLStore_GetNotifyTemplate_BadDB(t *testing.T) {
 
 func TestSQLStore_GetAlertRule_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetAlertRule("ar1"); r != nil {
+	if r := s.GetAlertRule(context.Background(), "ar1"); r != nil {
 		t.Fatal("GetAlertRule DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_UpdateAlertRule_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.UpdateAlertRule(&AlertRule{ID: "ar1", TenantID: "t1"}) {
+	if s.UpdateAlertRule(context.Background(), &AlertRule{ID: "ar1", TenantID: "t1"}) {
 		t.Fatal("UpdateAlertRule DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_UpdateUser_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.UpdateUser(&User{ID: "u1"}) {
+	if s.UpdateUser(context.Background(), &User{ID: "u1"}) {
 		t.Fatal("UpdateUser DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_ChangePassword_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.ChangePassword("u1", "newhash") {
+	if s.ChangePassword(context.Background(), "u1", "newhash") {
 		t.Fatal("ChangePassword DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_DeleteUser_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteUser("u1") {
+	if s.DeleteUser(context.Background(), "u1") {
 		t.Fatal("DeleteUser DB 不可达应返回 false")
 	}
 }
@@ -584,40 +584,40 @@ func TestSQLStore_ListPermissions_BadDB(t *testing.T) {
 
 func TestSQLStore_TasksByParent_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.TasksByParent("p1"); r != nil {
+	if r := s.TasksByParent(context.Background(), "p1"); r != nil {
 		t.Fatal("TasksByParent DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_SubmitResult_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	s.SubmitResult(&proto.TaskResult{TaskID: "t1"}) // 不应 panic
+	s.SubmitResult(context.Background(), &proto.TaskResult{TaskID: "t1"}) // 不应 panic
 }
 
 func TestSQLStore_TaskResult_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.TaskResult("t1"); r != nil {
+	if r := s.TaskResult(context.Background(), "t1"); r != nil {
 		t.Fatal("TaskResult DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_CancelledTaskIDs_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.CancelledTaskIDs("a1"); r != nil {
+	if r := s.CancelledTaskIDs(context.Background(), "a1"); r != nil {
 		t.Fatal("CancelledTaskIDs DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_DeleteOSTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteOSTemplate("os1") {
+	if s.DeleteOSTemplate(context.Background(), "os1") {
 		t.Fatal("DeleteOSTemplate DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_DeleteMiddlewareTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteMiddlewareTemplate("mw1") {
+	if s.DeleteMiddlewareTemplate(context.Background(), "mw1") {
 		t.Fatal("DeleteMiddlewareTemplate DB 不可达应返回 false")
 	}
 }

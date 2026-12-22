@@ -91,18 +91,18 @@ func (s *Server) handleCreateMiddlewareTemplate(w http.ResponseWriter, r *http.R
 	// 写入不校验归属 ⇒ 自带一个已属他租户的 ID（如 default 租户的共享预置行 mysql）
 	// 会直接覆盖对方模板，被所有租户部署执行。属他租户一律 404（不泄露存在性）。
 	if tpl.ID != "" {
-		if st := s.store.GetMiddlewareTemplate(tpl.ID); st != nil && st.TenantID != actx.TenantID {
+		if st := s.store.GetMiddlewareTemplate(r.Context(), tpl.ID); st != nil && st.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
 		}
 	}
 	tpl.Risk = presets.NormalizeRisk(tpl.Risk)
 	st := middlewareTemplateToStore(&tpl, actx.TenantID)
-	if err := s.store.SaveMiddlewareTemplate(st); err != nil {
+	if err := s.store.SaveMiddlewareTemplate(r.Context(), st); err != nil {
 		writeInternalError(r.Context(), w, "middleware.saveTemplate", err)
 		return
 	}
-	saved := middlewareTemplateFromStore(s.store.GetMiddlewareTemplate(st.ID))
+	saved := middlewareTemplateFromStore(s.store.GetMiddlewareTemplate(r.Context(), st.ID))
 	userID := ""
 	if caller != nil {
 		userID = caller.ID
@@ -154,7 +154,7 @@ func (s *Server) handleUpdateMiddlewareTemplate(w http.ResponseWriter, r *http.R
 	// 把恶意 scripts 写进 default 租户的共享预置行（如 mysql），被所有租户部署执行。
 	existing := s.getMiddlewareTemplateScoped(actx.TenantID, id)
 	if existing == nil {
-		if s.store.GetMiddlewareTemplate(id) != nil {
+		if s.store.GetMiddlewareTemplate(r.Context(), id) != nil {
 			// 行存在但属他租户 → 404。
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -168,11 +168,11 @@ func (s *Server) handleUpdateMiddlewareTemplate(w http.ResponseWriter, r *http.R
 	tpl.ID = id
 	tpl.Risk = presets.NormalizeRisk(tpl.Risk)
 	st := middlewareTemplateToStore(&tpl, actx.TenantID)
-	if err := s.store.SaveMiddlewareTemplate(st); err != nil {
+	if err := s.store.SaveMiddlewareTemplate(r.Context(), st); err != nil {
 		writeInternalError(r.Context(), w, "middleware.saveTemplate", err)
 		return
 	}
-	saved := middlewareTemplateFromStore(s.store.GetMiddlewareTemplate(id))
+	saved := middlewareTemplateFromStore(s.store.GetMiddlewareTemplate(r.Context(), id))
 	userID := ""
 	if caller != nil {
 		userID = caller.ID
@@ -206,7 +206,7 @@ func (s *Server) handleDeleteMiddlewareTemplate(w http.ResponseWriter, r *http.R
 	// 防止任一租户删除 default 租户的共享预置行（删除后他人部署即断链）。
 	existing := s.getMiddlewareTemplateScoped(actx.TenantID, id)
 	if existing == nil {
-		if s.store.GetMiddlewareTemplate(id) != nil {
+		if s.store.GetMiddlewareTemplate(r.Context(), id) != nil {
 			// 行存在但属他租户 → 404。
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 			return
@@ -219,7 +219,7 @@ func (s *Server) handleDeleteMiddlewareTemplate(w http.ResponseWriter, r *http.R
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if !s.store.DeleteMiddlewareTemplate(id) {
+	if !s.store.DeleteMiddlewareTemplate(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
 	}
@@ -257,7 +257,7 @@ func (s *Server) handleMiddlewareTemplateByID(w http.ResponseWriter, r *http.Req
 	// 租户归属闸：先按本租户取（属他租户的行与不存在的行都返回 nil）。
 	t := s.getMiddlewareTemplateScoped(actx.TenantID, id)
 	if t == nil {
-		if st := s.store.GetMiddlewareTemplate(id); st != nil {
+		if st := s.store.GetMiddlewareTemplate(r.Context(), id); st != nil {
 			// 行存在但属他租户 → 404（不泄露存在性）。
 			// 例外：default 租户的**共享预置模板行**对所有租户只读可见——列表接口本就按
 			// 「当前租户 + default 租户」合并展示预置模板，详情接口须保持同一语义，

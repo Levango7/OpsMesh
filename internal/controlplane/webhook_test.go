@@ -23,6 +23,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func TestHandleListWebhooks_AfterCreate(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateWebhook("default", &store.Webhook{
+	s.store.CreateWebhook(context.Background(), "default", &store.Webhook{
 		Name: "list-test",
 		URL:  "http://example.com/hook",
 	})
@@ -150,7 +151,7 @@ func TestHandleCreateWebhook(t *testing.T) {
 		t.Fatalf("Name=%q, want test-webhook", wh.Name)
 	}
 	// 确认已持久化到 store
-	got, ok := s.store.GetWebhook("default", wh.ID)
+	got, ok := s.store.GetWebhook(context.Background(), "default", wh.ID)
 	if !ok || got == nil {
 		t.Fatal("GetWebhook returned nil after create")
 	}
@@ -251,7 +252,7 @@ func TestHandleCreateWebhook_SSRFRejected(t *testing.T) {
 				t.Fatalf("error=%q, want prefix \"invalid webhook url\"", resp.Error)
 			}
 			// 确认恶意 URL 未入库。
-			if hooks := s.store.ListWebhooks("default"); len(hooks) != 0 {
+			if hooks := s.store.ListWebhooks(context.Background(), "default"); len(hooks) != 0 {
 				t.Fatalf("webhooks persisted=%d, want 0 (rejected URL must not be stored)", len(hooks))
 			}
 		})
@@ -282,7 +283,7 @@ func TestHandleCreateWebhook_ValidPublicIP(t *testing.T) {
 	if wh.ID == "" {
 		t.Fatal("ID is empty, want server-assigned")
 	}
-	got, ok := s.store.GetWebhook("default", wh.ID)
+	got, ok := s.store.GetWebhook(context.Background(), "default", wh.ID)
 	if !ok || got == nil || got.URL != "http://203.0.113.1/hook" {
 		t.Fatal("valid public webhook not persisted correctly after create")
 	}
@@ -330,7 +331,7 @@ func TestHandleGetWebhook(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "get-test", URL: "http://example.com/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "get-test", URL: "http://example.com/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
@@ -376,7 +377,7 @@ func TestHandleUpdateWebhook(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "update-test", URL: "http://example.com/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "update-test", URL: "http://example.com/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
@@ -427,7 +428,7 @@ func TestHandleUpdateWebhook_SSRFRejected(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "update-ssrf", URL: "http://203.0.113.1/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "update-ssrf", URL: "http://203.0.113.1/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
@@ -445,7 +446,7 @@ func TestHandleUpdateWebhook_SSRFRejected(t *testing.T) {
 		}
 	}
 	// 原记录未被篡改：URL 保持创建时的合法值。
-	got, ok := s.store.GetWebhook("default", created.ID)
+	got, ok := s.store.GetWebhook(context.Background(), "default", created.ID)
 	if !ok || got == nil {
 		t.Fatal("GetWebhook returned nil after rejected update")
 	}
@@ -463,7 +464,7 @@ func TestHandleDeleteWebhook(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "delete-test", URL: "http://example.com/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "delete-test", URL: "http://example.com/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
@@ -477,7 +478,7 @@ func TestHandleDeleteWebhook(t *testing.T) {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
 	// 确认已删除
-	if _, ok := s.store.GetWebhook("default", created.ID); ok {
+	if _, ok := s.store.GetWebhook(context.Background(), "default", created.ID); ok {
 		t.Fatal("GetWebhook returned ok after delete")
 	}
 }
@@ -507,7 +508,7 @@ func TestHandleWebhookTest(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 使用私网地址（SSRF 校验应拒绝）。
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "test-hook", URL: "http://127.0.0.1:9999/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "test-hook", URL: "http://127.0.0.1:9999/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
@@ -547,13 +548,13 @@ func TestHandleWebhookDeliveries(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "del-test", URL: "http://example.com/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "del-test", URL: "http://example.com/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}
 	// 先记录一条投递
 	// M3：直接经 Store 接口调用，消除对 *MemoryStore 的类型断言。
-	s.store.RecordWebhookDelivery("default", created.ID, "test.event", "{}", 200, "ok", "")
+	s.store.RecordWebhookDelivery(context.Background(), "default", created.ID, "test.event", "{}", 200, "ok", "")
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/webhooks/"+created.ID+"/deliveries", nil)
 	req.Header.Set("Authorization", auth)
@@ -579,7 +580,7 @@ func TestHandleWebhookDeliveries_Empty(t *testing.T) {
 	s := newWebhookTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateWebhook("default", &store.Webhook{Name: "del-empty", URL: "http://example.com/hook"})
+	created := s.store.CreateWebhook(context.Background(), "default", &store.Webhook{Name: "del-empty", URL: "http://example.com/hook"})
 	if created == nil {
 		t.Fatal("CreateWebhook returned nil")
 	}

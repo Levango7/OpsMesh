@@ -200,7 +200,7 @@ func (q *QuotaManager) countDevices(tenantID string) int {
 	}
 	// Snapshot 返回 segment -> 设备列表 的视图，按租户过滤后累加所有 segment 的设备数。
 	// 包含已退役设备（与 Snapshot 行为一致，配额按总设备数计）。
-	segMap := q.store.Snapshot(tenantID)
+	segMap := q.store.Snapshot(context.Background(), tenantID)
 	count := 0
 	for _, devices := range segMap {
 		count += len(devices)
@@ -217,7 +217,7 @@ func (q *QuotaManager) countTasks(tenantID string) int {
 		return 0
 	}
 	count := 0
-	for _, t := range q.store.AllTasks(tenantID) {
+	for _, t := range q.store.AllTasks(context.Background(), tenantID) {
 		switch t.Status {
 		case "pending", "claimed", "running", "blocked", "pending_approval":
 			count++
@@ -232,7 +232,7 @@ func (q *QuotaManager) countAlerts(tenantID string) int {
 	if tenantID == "" {
 		return 0
 	}
-	return len(q.store.Alerts(tenantID))
+	return len(q.store.Alerts(context.Background(), tenantID))
 }
 
 // ============================================================================

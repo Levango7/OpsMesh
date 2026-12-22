@@ -11,6 +11,7 @@ package controlplane
 // 动词一起放开；viewer 仍无取消权（403）。
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,7 +28,7 @@ import (
 func operatorVerbServer(t *testing.T) (*Server, *store.MemoryStore) {
 	t.Helper()
 	st := store.NewMemoryStore()
-	st.Register(&proto.AgentInfo{AgentID: "dev-op", TenantID: "t1", Status: "online", Segment: "seg-a"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "dev-op", TenantID: "t1", Status: "online", Segment: "seg-a"})
 	return &Server{
 		store:       st,
 		cfg:         &config.Config{TaskMaxRetries: 3, Demo: false, TrustGatewayHeaders: true},
@@ -62,14 +63,14 @@ func doWithRoles(t *testing.T, s *Server, method, path, roles, body string) *htt
 // 确认告警、静默告警都不得再是 403（权限缺失）。
 func TestOperator_CanCancelTaskAndAckAlert(t *testing.T) {
 	s, st := operatorVerbServer(t)
-	st.CreateTask(&proto.Task{AgentID: "dev-op", TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
-	st.AddAlert(&proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Message: "cpu"})
+	st.CreateTask(context.Background(), &proto.Task{AgentID: "dev-op", TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
+	st.AddAlert(context.Background(), &proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Message: "cpu"})
 
-	tasks := st.AllTasks("t1")
+	tasks := st.AllTasks(context.Background(), "t1")
 	if len(tasks) != 1 {
 		t.Fatalf("前置失败：应有 1 个任务，实得 %d", len(tasks))
 	}
-	alerts := st.Alerts("t1")
+	alerts := st.Alerts(context.Background(), "t1")
 	if len(alerts) != 1 {
 		t.Fatalf("前置失败：应有 1 个告警，实得 %d", len(alerts))
 	}
@@ -89,11 +90,11 @@ func TestOperator_CanCancelTaskAndAckAlert(t *testing.T) {
 // （补作业动词 ≠ 放开管理动词）。
 func TestOperator_StillCannotApproveTasks(t *testing.T) {
 	s, st := operatorVerbServer(t)
-	st.CreateTask(&proto.Task{
+	st.CreateTask(context.Background(), &proto.Task{
 		AgentID: "dev-op", TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi",
 		ApprovalRequired: true, Status: "pending_approval",
 	})
-	tasks := st.AllTasks("t1")
+	tasks := st.AllTasks(context.Background(), "t1")
 	if len(tasks) != 1 {
 		t.Fatalf("前置失败：应有 1 个待审任务，实得 %d", len(tasks))
 	}
@@ -105,8 +106,8 @@ func TestOperator_StillCannotApproveTasks(t *testing.T) {
 // TestViewer_StillCannotCancel 边界：viewer 无取消权（403）——放宽只针对 operator。
 func TestViewer_StillCannotCancel(t *testing.T) {
 	s, st := operatorVerbServer(t)
-	st.CreateTask(&proto.Task{AgentID: "dev-op", TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
-	tasks := st.AllTasks("t1")
+	st.CreateTask(context.Background(), &proto.Task{AgentID: "dev-op", TenantID: "t1", Type: proto.TaskTypeShell, Command: "echo hi"})
+	tasks := st.AllTasks(context.Background(), "t1")
 	if len(tasks) != 1 {
 		t.Fatalf("前置失败：应有 1 个任务，实得 %d", len(tasks))
 	}

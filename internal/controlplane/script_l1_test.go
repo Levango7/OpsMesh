@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -66,7 +67,7 @@ func TestHandleScriptExecute_DisabledScript409(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
 	// 先创建脚本（CreateScript 默认 Enabled=true），再 UpdateScript 显式禁用。
-	created := s.store.CreateScript("default", &store.Script{
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{
 		Name:       "disabled-script",
 		Content:    "echo hi",
 		Language:   "shell",
@@ -76,7 +77,7 @@ func TestHandleScriptExecute_DisabledScript409(t *testing.T) {
 		t.Fatal("CreateScript returned nil")
 	}
 	created.Enabled = false
-	if _, ok := s.store.UpdateScript("default", created); !ok {
+	if _, ok := s.store.UpdateScript(context.Background(), "default", created); !ok {
 		t.Fatal("UpdateScript failed")
 	}
 	body := `{"deviceID":"dev1"}`
@@ -95,7 +96,7 @@ func TestHandleScriptExecute_DisabledScript409(t *testing.T) {
 func TestHandleScriptExecute_EnabledScriptOK(t *testing.T) {
 	s := newScriptTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateScript("default", &store.Script{
+	created := s.store.CreateScript(context.Background(), "default", &store.Script{
 		Name:       "enabled-script",
 		Content:    "echo hi",
 		Language:   "shell",

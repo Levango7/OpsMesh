@@ -39,7 +39,7 @@ func cloneSecretMeta(meta *SecretMeta) *SecretMeta {
 // GetSecret 按 (tenantID, key) 返回当前版本密钥明文项；不存在返回 (nil, false)。
 // 返回内部数据的深拷贝副本，外部修改不影响内部状态。
 // 若存储值为 enc:v1: 前缀密文，自动解密返回明文。
-func (m *MemoryStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
+func (m *MemoryStore) GetSecret(ctx context.Context, tenantID, key string) (*SecretItem, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	item, ok := m.secrets[secretKey(tenantID, key)]
@@ -62,7 +62,7 @@ func (m *MemoryStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 // SetSecret 写入/轮换密钥（按 key 幂等）。已存在则 Version+1；不存在则 Version=1。
 // tenantID 从参数显式传入（与 SecretItem 无 TenantID 字段对应）。
 // 返回更新后的密钥元信息（脱敏视图，不含 Value；深拷贝副本，外部修改不影响内部）。
-func (m *MemoryStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
+func (m *MemoryStore) SetSecret(ctx context.Context, item *SecretItem, tenantID string) *SecretMeta {
 	if item == nil {
 		return nil
 	}
@@ -120,7 +120,7 @@ func (m *MemoryStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 }
 
 // DeleteSecret 删除密钥（按 tenantID + key，含全部历史版本）。返回是否删除成功。
-func (m *MemoryStore) DeleteSecret(tenantID, key string) bool {
+func (m *MemoryStore) DeleteSecret(ctx context.Context, tenantID, key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sk := secretKey(tenantID, key)
@@ -135,7 +135,7 @@ func (m *MemoryStore) DeleteSecret(tenantID, key string) bool {
 
 // ListSecrets 列出指定租户的全部密钥元信息（脱敏视图，按 key 升序）。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) ListSecrets(tenantID string) []*SecretMeta {
+func (m *MemoryStore) ListSecrets(ctx context.Context, tenantID string) []*SecretMeta {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*SecretMeta
@@ -152,7 +152,7 @@ func (m *MemoryStore) ListSecrets(tenantID string) []*SecretMeta {
 // RotateSecret 轮换密钥：用新值产生新版本，版本号+1，保留历史版本供审计。
 // keyType 为空时沿用已有 KeyType（不存在则 passphrase）。rotatedBy 记入访问日志。
 // 不存在则等价于 SetSecret（Version=1）。返回新版本元信息；失败返回 error。
-func (m *MemoryStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
+func (m *MemoryStore) RotateSecret(ctx context.Context, tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -167,7 +167,7 @@ func (m *MemoryStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy s
 		}
 	}
 	item := &SecretItem{Key: key, Value: newValue, KeyType: keyType}
-	meta := m.SetSecret(item, tenantID)
+	meta := m.SetSecret(ctx, item, tenantID)
 	if meta == nil {
 		return nil, fmt.Errorf("rotate secret refused (tenant=%s key=%s)", tenantID, key)
 	}
@@ -176,7 +176,7 @@ func (m *MemoryStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy s
 }
 
 // AddSecretAccessLog 记录一次密钥访问审计（get/rotate/delete）。
-func (m *MemoryStore) AddSecretAccessLog(tenantID, key, accessedBy, action string) error {
+func (m *MemoryStore) AddSecretAccessLog(ctx context.Context, tenantID, key, accessedBy, action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.addSecretAccessLogLocked(tenantID, key, accessedBy, action)
@@ -199,7 +199,7 @@ func (m *MemoryStore) addSecretAccessLogLocked(tenantID, key, accessedBy, action
 
 // GetSecretAccessLog 查询指定密钥的访问审计日志（按租户隔离，accessed_at 降序，分页）。
 // key 为空时返回该租户全部密钥的访问日志；limit<=0 表示不限制。
-func (m *MemoryStore) GetSecretAccessLog(tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
+func (m *MemoryStore) GetSecretAccessLog(ctx context.Context, tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var filtered []*SecretAccessLog
@@ -237,7 +237,7 @@ func (m *MemoryStore) GetSecretAccessLog(tenantID, key string, offset, limit int
 
 // SecretVersions 返回指定密钥的全部版本元信息（按 version 升序）。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) SecretVersions(tenantID, key string) []*SecretMeta {
+func (m *MemoryStore) SecretVersions(ctx context.Context, tenantID, key string) []*SecretMeta {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	versions := m.secretVersions[secretKey(tenantID, key)]

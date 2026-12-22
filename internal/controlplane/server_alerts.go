@@ -76,7 +76,7 @@ func (s *Server) notifyLoop(ctx context.Context) {
 			// 同步清理已推送指纹集合中早于 now-24h 的条目（有界防泄漏；
 			// 24h 远大于聚合窗口 5min，覆盖任何重试需求）。
 			s.cleanupAlertSent(now.Add(-24 * time.Hour))
-			alerts := s.store.Alerts("")
+			alerts := s.store.Alerts(ctx, "")
 			for _, a := range alerts {
 				// 推送所有 firing 状态告警（critical + warning）。
 				// 非 firing（acknowledged/silenced）跳过；Status 为空视为 firing（兼容旧告警）。
@@ -176,7 +176,7 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	alerts := s.store.Alerts(actx.TenantID)
+	alerts := s.store.Alerts(r.Context(), actx.TenantID)
 	// 空列表必须序列化为 [] 而非 null：nil 切片直出 JSON 是 null，前端列表
 	// v-for/.map() 会炸。转正运行时巡检（2026-10-03）与 incident-svc 同款缺陷。
 	if alerts == nil {
@@ -266,11 +266,11 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request, id strin
 	if _, ok := s.requireProd(w, r, "alert:ack"); !ok {
 		return
 	}
-	if s.store.Alert(id) == nil {
+	if s.store.Alert(r.Context(), id) == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert not found"})
 		return
 	}
-	if !s.store.AckAlert(id, actx.TenantID, actx.UserID) {
+	if !s.store.AckAlert(r.Context(), id, actx.TenantID, actx.UserID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "alert not found or tenant mismatch"})
 		return
 	}
@@ -306,7 +306,7 @@ func (s *Server) handleSilenceAlert(w http.ResponseWriter, r *http.Request, id s
 	if err := decodeJSONBody(w, r, &body); err != nil && err != io.EOF {
 		logx.Warn(r.Context(), "controlplane: handleSilenceAlert 解析请求体失败", err)
 	}
-	if s.store.Alert(id) == nil {
+	if s.store.Alert(r.Context(), id) == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert not found"})
 		return
 	}
@@ -315,7 +315,7 @@ func (s *Server) handleSilenceAlert(w http.ResponseWriter, r *http.Request, id s
 	if body.DurationMinutes > 0 {
 		until = time.Now().Add(time.Duration(body.DurationMinutes) * time.Minute)
 	}
-	if !s.store.SilenceAlert(id, actx.TenantID, actx.UserID, until, body.Comment) {
+	if !s.store.SilenceAlert(r.Context(), id, actx.TenantID, actx.UserID, until, body.Comment) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "alert not found or tenant mismatch"})
 		return
 	}
@@ -487,7 +487,7 @@ func (s *Server) getAlertRule(w http.ResponseWriter, r *http.Request, id string)
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	existing := s.store.GetAlertRule(id)
+	existing := s.store.GetAlertRule(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
@@ -557,7 +557,7 @@ func (s *Server) updateAlertRule(w http.ResponseWriter, r *http.Request, id stri
 		forDuration = body.Duration
 	}
 	// 存量规则：不存在或不属于当前租户一律 404。
-	existing := s.store.GetAlertRule(id)
+	existing := s.store.GetAlertRule(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
@@ -580,14 +580,14 @@ func (s *Server) updateAlertRule(w http.ResponseWriter, r *http.Request, id stri
 	rule.TenantID = existing.TenantID
 	rule.CreatedAt = existing.CreatedAt
 	rule.CreatedBy = existing.CreatedBy
-	if !s.store.UpdateAlertRule(cpAlertRuleToStore(rule)) {
+	if !s.store.UpdateAlertRule(r.Context(), cpAlertRuleToStore(rule)) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
 	}
 	// 响应体以「落库后回读」为准：forDuration 等字段与列表/详情接口**逐字一致**
 	// （存储层是 int 秒，回读统一格式化为 "600s"；若直接回显请求里的 "10m"，
 	// PUT 响应与随后的列表就是两套口径，调用方无从判断哪个是对的）。
-	fresh := s.store.GetAlertRule(id)
+	fresh := s.store.GetAlertRule(r.Context(), id)
 	if fresh == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
@@ -691,7 +691,7 @@ func storeAlertRuleToCP(r *store.AlertRule) *AlertRule {
 // listAlertRulesForTenant 返回指定租户的告警规则列表。
 // M2 持久化：通过 store.ListAlertRules 读取（MemoryStore 内存 / SQLStore MySQL）。
 func (s *Server) listAlertRulesForTenant(tenantID string) []*AlertRule {
-	storeRules := s.store.ListAlertRules(tenantID)
+	storeRules := s.store.ListAlertRules(context.Background(), tenantID)
 	out := make([]*AlertRule, 0, len(storeRules))
 	for _, sr := range storeRules {
 		out = append(out, storeAlertRuleToCP(sr))
@@ -704,19 +704,19 @@ func (s *Server) listAlertRulesForTenant(tenantID string) []*AlertRule {
 // 返回 bool 而非 void：create 处理器要能区分"存下去了"与"Insert 失败"
 // （SQLStore 失败时返回 nil，此前 void 签名让 handler 无论成败都 201）。
 func (s *Server) saveAlertRule(rule *AlertRule) bool {
-	return s.store.CreateAlertRule(cpAlertRuleToStore(rule)) != nil
+	return s.store.CreateAlertRule(context.Background(), cpAlertRuleToStore(rule)) != nil
 }
 
 // removeAlertRule 删除告警规则（校验租户归属）。
 // M2 持久化：通过 store.DeleteAlertRule 删除。
 // 注意：store.DeleteAlertRule 不校验租户归属，需先 GetAlertRule 校验。
 func (s *Server) removeAlertRule(id, tenantID string) bool {
-	existing := s.store.GetAlertRule(id)
+	existing := s.store.GetAlertRule(context.Background(), id)
 	if existing == nil {
 		return false
 	}
 	if tenantID != "" && existing.TenantID != tenantID {
 		return false
 	}
-	return s.store.DeleteAlertRule(id, tenantID)
+	return s.store.DeleteAlertRule(context.Background(), id, tenantID)
 }

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -143,7 +144,7 @@ func TestDataTuningApplyInvalidSpec(t *testing.T) {
 
 func TestDataTuningApplyCrossTenant(t *testing.T) {
 	s := newDataTuningTestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec := dataTuningRequest(t, s, s.handleDataTuningApply, http.MethodPost, "/api/v1/data/tuning/apply",
 		map[string]interface{}{"deviceID": "dev-ct", "component": "yarn", "spec": validDataTuningSpec(), "dryRun": true}, "default")
 	if rec.Code != http.StatusForbidden {
@@ -185,7 +186,7 @@ func TestDataTuningApplyDispatchesTask(t *testing.T) {
 	if id, _ := resp["taskID"].(string); id == "" {
 		t.Fatalf("apply: missing taskID: %s", rec.Body.String())
 	}
-	tasks := s.store.AllTasks("default")
+	tasks := s.store.AllTasks(context.Background(), "default")
 	found := false
 	for _, task := range tasks {
 		if strings.Contains(task.Command, "/etc/kafka/conf/opsmesh-tuning.properties") &&

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -74,7 +75,7 @@ func TestHDFSAdvancedTable(t *testing.T) {
 		}
 	}
 
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = hdfsAdvancedPost(t, s, map[string]interface{}{"deviceID": "dev-ct", "action": "safemode-status"}, "default")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-tenant: got %d, want 403: %s", rec.Code, rec.Body.String())

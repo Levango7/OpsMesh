@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -86,7 +87,7 @@ func TestMySQLExtTable(t *testing.T) {
 		}
 	}
 
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = mysqlExtPost(t, s, "/api/v1/db/mysql/ext", s.handleMySQLExt, map[string]interface{}{
 		"deviceID": "dev-ct", "action": "user-list",
 	}, "default")

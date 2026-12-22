@@ -534,7 +534,7 @@ func (m *MemoryStore) issueTokenLocked(deviceID, tenantID string, ttl time.Durat
 }
 
 // Register 注册一个 agent：分配 agentID，按 segment 落桶，并预置示例任务。
-func (m *MemoryStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
+func (m *MemoryStore) Register(ctx context.Context, a *proto.AgentInfo) *proto.AgentInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -641,7 +641,7 @@ func (m *MemoryStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 }
 
 // Heartbeat 更新 agent 的在线状态/负载/最近心跳时间。返回是否已知该 agent。
-func (m *MemoryStore) Heartbeat(agentID, status string, load int) bool {
+func (m *MemoryStore) Heartbeat(ctx context.Context, agentID, status string, load int) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.agents[agentID]
@@ -655,7 +655,7 @@ func (m *MemoryStore) Heartbeat(agentID, status string, load int) bool {
 }
 
 // GetTasks 返回指定 agent 的待执行任务（仅 pending；只读，不改动状态，用于检视/调试）。
-func (m *MemoryStore) GetTasks(agentID string) []*proto.Task {
+func (m *MemoryStore) GetTasks(ctx context.Context, agentID string) []*proto.Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	ts := m.tasks[agentID]
@@ -671,7 +671,7 @@ func (m *MemoryStore) GetTasks(agentID string) []*proto.Task {
 }
 
 // TasksByParent 返回指定 parent_id 的全部任务（跨状态），用于 M5 工作流运行归组 / F4 模板血缘。
-func (m *MemoryStore) TasksByParent(parentID string) []*proto.Task {
+func (m *MemoryStore) TasksByParent(ctx context.Context, parentID string) []*proto.Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*proto.Task
@@ -693,7 +693,7 @@ func (m *MemoryStore) TasksByParent(parentID string) []*proto.Task {
 //
 // 租户隔离（P0-6，第二道闸）：与 SQLStore.ClaimTask 同语义——任务租户与 agent 自身租户
 // 不一致时跳过该任务；任一侧租户为空视为「无租户标记」放行（兼容未标租户的历史数据）。
-func (m *MemoryStore) ClaimTask(agentID string) *proto.Task {
+func (m *MemoryStore) ClaimTask(ctx context.Context, agentID string) *proto.Task {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	agentTenant := ""
@@ -738,7 +738,7 @@ func (m *MemoryStore) ClaimTask(agentID string) *proto.Task {
 }
 
 // UpsertDevice 写入/更新一台纳管设备（真实网段发现 用；按 deviceID 幂等）。
-func (m *MemoryStore) UpsertDevice(d *proto.DeviceInfo) {
+func (m *MemoryStore) UpsertDevice(ctx context.Context, d *proto.DeviceInfo) {
 	if d == nil || d.DeviceID == "" {
 		return
 	}
@@ -756,7 +756,7 @@ func (m *MemoryStore) UpsertDevice(d *proto.DeviceInfo) {
 }
 
 // PendingDepth 返回当前 pending 任务总数（观测队列深度）。
-func (m *MemoryStore) PendingDepth() int {
+func (m *MemoryStore) PendingDepth(ctx context.Context) int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	n := 0
@@ -780,7 +780,7 @@ func (m *MemoryStore) PendingDepth() int {
 // 计入重试预算：每次回收 RetryCount++，达 MaxRetries 后按 SubmitResult 的死信规则
 // 置 failed + DeadLetter（毒任务有限次复活后进死信，可被 dead-letter 端点看到并人工重试）。
 // MemoryStore 单进程无 HA，不需要 leader fencing（仅 SQLStore 需要）。
-func (m *MemoryStore) ReclaimStaleTasks(maxAge time.Duration) int {
+func (m *MemoryStore) ReclaimStaleTasks(ctx context.Context, maxAge time.Duration) int {
 	if maxAge <= 0 {
 		return 0
 	}
@@ -833,7 +833,7 @@ func (m *MemoryStore) ReclaimStaleTasks(maxAge time.Duration) int {
 // FireDueSchedules 评估所有模板任务（ParentID=="" 且 Schedule!=""），
 // 对到点（cron 匹配 now 且 LastFiredAt 早于本分钟）的模板派生一个 pending 实例并回写 LastFiredAt。
 // 返回本批次派生的实例数（F4 定时/周期调度；控制面 scheduleLoop 周期调用）。
-func (m *MemoryStore) FireDueSchedules(now time.Time) int {
+func (m *MemoryStore) FireDueSchedules(ctx context.Context, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	fired := 0
@@ -884,7 +884,7 @@ func (m *MemoryStore) FireDueSchedules(now time.Time) int {
 // ScriptBody（多行脚本体）与 Command 一并随任务结构体保存：内存后端持有的是
 // *proto.Task 指针，字段天然随任务流转（GetTasks / ClaimTask / TaskByID 返回的是
 // 结构体拷贝，字符串字段按值复制），无需额外搬运——与 SQL 后端的 script_body 列对应。
-func (m *MemoryStore) CreateTask(t *proto.Task) (*proto.Task, error) {
+func (m *MemoryStore) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if t.AgentID == "" {
@@ -975,7 +975,7 @@ func (m *MemoryStore) GetIdempotencyKey(tenantID, key string) (string, bool) {
 }
 
 // GetTaskByIdempotencyKey 按 (tenantID, idempotencyKey) 返回已存在的任务（不存在返回 nil）。
-func (m *MemoryStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
+func (m *MemoryStore) GetTaskByIdempotencyKey(ctx context.Context, tenantID, key string) *proto.Task {
 	taskID, ok := m.GetIdempotencyKey(tenantID, key)
 	if !ok || taskID == "" {
 		return nil
@@ -994,12 +994,12 @@ func (m *MemoryStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task 
 // IdempotencyKey 为空时退化为 CreateTask；内存后端无 I/O 超时需求，ctx 保留以满足契约。
 func (m *MemoryStore) CreateTaskWithIdempotency(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	_ = ctx
-	return m.CreateTask(t)
+	return m.CreateTask(ctx, t)
 }
 
 // ListTasksByPriority 按优先级降序分页列出任务（tenantID 非空时按租户过滤）；
 // 返回任务列表与总数（Wave 4-B）。
-func (m *MemoryStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*proto.Task, int, error) {
+func (m *MemoryStore) ListTasksByPriority(ctx context.Context, tenantID string, offset, limit int) ([]*proto.Task, int, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var all []*proto.Task
@@ -1075,7 +1075,7 @@ func validTaskTransition(from, to string) bool {
 // 旧实现只在 res.ClaimEpoch>0 时校验，等于给 ClaimEpoch:0 开了越权改写他人任务终态的后门
 // （标记 done/failed → 触发重试/死信/依赖释放）。
 // 本仓库 agent 恒填充 res.ClaimEpoch = t.ClaimEpoch（见 internal/agent/agent.go execute()）。
-func (m *MemoryStore) SubmitResult(res *proto.TaskResult) {
+func (m *MemoryStore) SubmitResult(ctx context.Context, res *proto.TaskResult) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.results[res.AgentID] = append(m.results[res.AgentID], res)
@@ -1232,14 +1232,14 @@ func (m *MemoryStore) addAlertLocked(a *proto.Alert) {
 }
 
 // AddAlert 记录一条告警（M7）。
-func (m *MemoryStore) AddAlert(a *proto.Alert) {
+func (m *MemoryStore) AddAlert(ctx context.Context, a *proto.Alert) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.addAlertLocked(a)
 }
 
 // Alerts 返回活跃告警（M7）；tenantID 非空时按租户过滤。
-func (m *MemoryStore) Alerts(tenantID string) []*proto.Alert {
+func (m *MemoryStore) Alerts(ctx context.Context, tenantID string) []*proto.Alert {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.Alert, 0, len(m.alerts))
@@ -1254,7 +1254,7 @@ func (m *MemoryStore) Alerts(tenantID string) []*proto.Alert {
 }
 
 // Alert 按 alertID 返回单条告警（M7；供 ack/silence 定位）。
-func (m *MemoryStore) Alert(id string) *proto.Alert {
+func (m *MemoryStore) Alert(ctx context.Context, id string) *proto.Alert {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, a := range m.alerts {
@@ -1267,7 +1267,7 @@ func (m *MemoryStore) Alert(id string) *proto.Alert {
 }
 
 // AckAlert 确认告警（M7）：置 acknowledged 并记录确认人；tenantID 非空时校验归属，越权返回 false。
-func (m *MemoryStore) AckAlert(id, tenantID, by string) bool {
+func (m *MemoryStore) AckAlert(ctx context.Context, id, tenantID, by string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, a := range m.alerts {
@@ -1283,7 +1283,7 @@ func (m *MemoryStore) AckAlert(id, tenantID, by string) bool {
 
 // SilenceAlert 静默告警（M7）：置 silenced 并记录静默截止与备注；tenantID 非空时校验归属，越权返回 false。
 // until 为零值时默认静默 24h。
-func (m *MemoryStore) SilenceAlert(id, tenantID, by string, until time.Time, comment string) bool {
+func (m *MemoryStore) SilenceAlert(ctx context.Context, id, tenantID, by string, until time.Time, comment string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if until.IsZero() {
@@ -1303,7 +1303,7 @@ func (m *MemoryStore) SilenceAlert(id, tenantID, by string, until time.Time, com
 }
 
 // TaskResult 按 taskID 返回单条执行结果（A5/F7 结果查询 API）。
-func (m *MemoryStore) TaskResult(taskID string) *proto.TaskResult {
+func (m *MemoryStore) TaskResult(ctx context.Context, taskID string) *proto.TaskResult {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, rs := range m.results {
@@ -1320,7 +1320,7 @@ func (m *MemoryStore) TaskResult(taskID string) *proto.TaskResult {
 // CancelTask 取消任务（F3）：pending/running -> cancelled；已 done/failed/cancelled 不可取消。
 // 取消 pending 后其不会进入 ClaimTask 领取（原子翻转只看 pending），实现运行前拦截。
 // 性能：经 tasksByID 索引 O(1) 直查，避免遍历 m.tasks（原 O(N)）。
-func (m *MemoryStore) CancelTask(id, tenantID string) bool {
+func (m *MemoryStore) CancelTask(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasksByID[id]
@@ -1341,7 +1341,7 @@ func (m *MemoryStore) CancelTask(id, tenantID string) bool {
 }
 
 // RetireDevice 退役/下线设备（F5）：标记 retired，退出活跃清单（Snapshot 过滤）但仍可查归档。
-func (m *MemoryStore) RetireDevice(id, tenantID string) bool {
+func (m *MemoryStore) RetireDevice(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, devs := range m.segments {
@@ -1562,7 +1562,7 @@ func (m *MemoryStore) ArchiveAuditLog(ctx context.Context, retainDays, batch int
 }
 
 // AllTasks 返回全部任务（tenantID 非空时按租户过滤；供任务列表端点）。
-func (m *MemoryStore) AllTasks(tenantID string) []*proto.Task {
+func (m *MemoryStore) AllTasks(ctx context.Context, tenantID string) []*proto.Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.Task, 0)
@@ -1580,7 +1580,7 @@ func (m *MemoryStore) AllTasks(tenantID string) []*proto.Task {
 
 // TaskByID 按 taskID 返回单条任务（不存在返回 nil）。
 // 经 tasksByID 索引 O(1) 直查，避免遍历 m.tasks。返回深拷贝避免外部并发修改。
-func (m *MemoryStore) TaskByID(taskID string) *proto.Task {
+func (m *MemoryStore) TaskByID(ctx context.Context, taskID string) *proto.Task {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.tasksByID[taskID]
@@ -1592,7 +1592,7 @@ func (m *MemoryStore) TaskByID(taskID string) *proto.Task {
 }
 
 // Device 按 deviceID 返回单台设备（供设备详情端点）。
-func (m *MemoryStore) Device(id string) *proto.DeviceInfo {
+func (m *MemoryStore) Device(ctx context.Context, id string) *proto.DeviceInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	for _, devs := range m.segments {
@@ -1607,7 +1607,7 @@ func (m *MemoryStore) Device(id string) *proto.DeviceInfo {
 }
 
 // Results 返回某 agent 的上报结果（供设备详情端点）。
-func (m *MemoryStore) Results(agentID string) []*proto.TaskResult {
+func (m *MemoryStore) Results(ctx context.Context, agentID string) []*proto.TaskResult {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.TaskResult, len(m.results[agentID]))
@@ -1616,7 +1616,7 @@ func (m *MemoryStore) Results(agentID string) []*proto.TaskResult {
 }
 
 // Agents 返回已注册 agent（tenantID 非空时按租户过滤）。
-func (m *MemoryStore) Agents(tenantID string) []*proto.AgentInfo {
+func (m *MemoryStore) Agents(ctx context.Context, tenantID string) []*proto.AgentInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.AgentInfo, 0, len(m.agents))
@@ -1631,7 +1631,7 @@ func (m *MemoryStore) Agents(tenantID string) []*proto.AgentInfo {
 }
 
 // Agent 按 agentID 直接返回单台 agent（O(1) 直查；返回深拷贝避免 data race）。
-func (m *MemoryStore) Agent(id string) *proto.AgentInfo {
+func (m *MemoryStore) Agent(ctx context.Context, id string) *proto.AgentInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	a, ok := m.agents[id]
@@ -1649,7 +1649,7 @@ func (m *MemoryStore) RenewLeadership(ctx context.Context, ttl time.Duration) bo
 func (m *MemoryStore) IsLeader(ctx context.Context) bool { return true }
 
 // CancelledTaskIDs 返回该 agent 当前 cancelled 状态的任务 ID（F3 取消信号下发用）。
-func (m *MemoryStore) CancelledTaskIDs(agentID string) []string {
+func (m *MemoryStore) CancelledTaskIDs(ctx context.Context, agentID string) []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []string
@@ -1663,7 +1663,7 @@ func (m *MemoryStore) CancelledTaskIDs(agentID string) []string {
 
 // AgentSecret 返回该 agent 的 HMAC 签名密钥（gRPC 身份绑定）。
 // agent 不存在或未生成密钥时返回空串（调用方据此判断是否需要签名）。
-func (m *MemoryStore) AgentSecret(agentID string) string {
+func (m *MemoryStore) AgentSecret(ctx context.Context, agentID string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.agentSecrets[agentID]
@@ -1671,7 +1671,7 @@ func (m *MemoryStore) AgentSecret(agentID string) string {
 
 // RetireStaleDevices F5 离线超龄自动归档：扫描最后心跳早于 maxAge 的 agent 对应设备
 // （或已无 agent 的孤儿设备），批量标记 retired。返回归档数。
-func (m *MemoryStore) RetireStaleDevices(maxAge time.Duration) int {
+func (m *MemoryStore) RetireStaleDevices(ctx context.Context, maxAge time.Duration) int {
 	if maxAge <= 0 {
 		return 0
 	}
@@ -1719,7 +1719,7 @@ func (m *MemoryStore) CleanupTokens(ctx context.Context, batch int) int {
 }
 
 // Snapshot 返回 segment -> 设备列表的当前视图（tenantID 非空时按租户过滤）。
-func (m *MemoryStore) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
+func (m *MemoryStore) Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make(map[string][]proto.DeviceInfo, len(m.segments))
@@ -1743,7 +1743,7 @@ func (m *MemoryStore) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
 // deviceID 为空或 metrics 为 nil 时直接返回。深拷贝入参避免外部并发修改。
 // 环形缓冲默认容量 240 条（2h * 120 samples/h，30s 采样间隔），满后覆写最旧。
 // 设备条目总数受 storekit.MaxTrackedDeviceMetrics 约束（P1-4）：超限淘汰最久未更新设备，防 map 无界膨胀。
-func (m *MemoryStore) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics) {
+func (m *MemoryStore) StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics) {
 	if deviceID == "" || metrics == nil {
 		return
 	}
@@ -1759,7 +1759,7 @@ func (m *MemoryStore) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceM
 }
 
 // DeviceMetrics 返回设备最新监控指标（无数据时返回 nil）。返回深拷贝避免外部并发修改。
-func (m *MemoryStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
+func (m *MemoryStore) DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.deviceMetrics[deviceID]
@@ -1772,7 +1772,7 @@ func (m *MemoryStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
 // DeviceMetricsHistory 返回设备监控指标历史时序（环形缓冲查询）。
 // since 为零值时返回全部已存储历史；否则返回 CollectedAt >= since 的快照（按时间升序）。
 // 无数据时返回 nil。返回深拷贝避免外部并发修改。
-func (m *MemoryStore) DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics {
+func (m *MemoryStore) DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.deviceMetrics[deviceID]
@@ -1790,7 +1790,7 @@ func (m *MemoryStore) DeviceMetricsHistory(deviceID string, since time.Time) []p
 // 记录审批人/审批时间。仅 pending_approval 状态可审批；其他状态返回 false。
 // tenantID 非空时校验任务归属，越权返回 false。
 // 性能：经 tasksByID 索引 O(1) 直查，避免遍历 m.tasks（原 O(N)）。
-func (m *MemoryStore) ApproveTask(id, tenantID, approvedBy string) bool {
+func (m *MemoryStore) ApproveTask(ctx context.Context, id, tenantID, approvedBy string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasksByID[id]
@@ -1819,7 +1819,7 @@ func (m *MemoryStore) ApproveTask(id, tenantID, approvedBy string) bool {
 // 记录审批人/审批时间。被驳回任务永不进入 ClaimTask 队列。仅 pending_approval 状态可驳回。
 // tenantID 非空时校验任务归属，越权返回 false。
 // 性能：经 tasksByID 索引 O(1) 直查，避免遍历 m.tasks（原 O(N)）。
-func (m *MemoryStore) RejectTask(id, tenantID, approvedBy string) bool {
+func (m *MemoryStore) RejectTask(ctx context.Context, id, tenantID, approvedBy string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasksByID[id]
@@ -1843,7 +1843,7 @@ func (m *MemoryStore) RejectTask(id, tenantID, approvedBy string) bool {
 // RetryDeadLetterTask 重新入队死信任务：DeadLetter=false, status=pending, retry_count=0，
 // 清除 ClaimedBy/ClaimedAt，使任务可再次被 ClaimTask 领取。仅 DeadLetter=true 且 status=failed 的
 // 任务且 tenant 匹配时生效，返回是否更新。
-func (m *MemoryStore) RetryDeadLetterTask(id, tenantID string) bool {
+func (m *MemoryStore) RetryDeadLetterTask(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasksByID[id]
@@ -1867,7 +1867,7 @@ func (m *MemoryStore) RetryDeadLetterTask(id, tenantID string) bool {
 }
 
 // DeleteTask 删除任务（死信清理等）：仅 tenant 匹配时生效，返回是否删除。
-func (m *MemoryStore) DeleteTask(id, tenantID string) bool {
+func (m *MemoryStore) DeleteTask(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.tasksByID[id]
@@ -1897,7 +1897,7 @@ func (m *MemoryStore) DeleteTask(id, tenantID string) bool {
 
 // CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-func (m *MemoryStore) CreateAlertRule(r *AlertRule) *AlertRule {
+func (m *MemoryStore) CreateAlertRule(ctx context.Context, r *AlertRule) *AlertRule {
 	if r == nil {
 		return nil
 	}
@@ -1922,7 +1922,7 @@ func (m *MemoryStore) CreateAlertRule(r *AlertRule) *AlertRule {
 
 // ListAlertRules 返回告警规则；tenantID 非空时按租户过滤。
 // 按创建时间升序返回深拷贝，避免外部修改破坏内部状态。
-func (m *MemoryStore) ListAlertRules(tenantID string) []*AlertRule {
+func (m *MemoryStore) ListAlertRules(ctx context.Context, tenantID string) []*AlertRule {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*AlertRule, 0, len(m.alertRules))
@@ -1945,7 +1945,7 @@ func (m *MemoryStore) ListAlertRules(tenantID string) []*AlertRule {
 }
 
 // DeleteAlertRule 删除告警规则，按 tenantID 校验归属，不存在或越权返回 false。
-func (m *MemoryStore) DeleteAlertRule(id, tenantID string) bool {
+func (m *MemoryStore) DeleteAlertRule(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.alertRules[id]
@@ -1961,7 +1961,7 @@ func (m *MemoryStore) DeleteAlertRule(id, tenantID string) bool {
 
 // GetAlertRule 按 ID 返回单个告警规则（M2 持久化补全；不存在返回 nil）。
 // 返回深拷贝避免外部并发修改破坏内部状态。
-func (m *MemoryStore) GetAlertRule(id string) *AlertRule {
+func (m *MemoryStore) GetAlertRule(ctx context.Context, id string) *AlertRule {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.alertRules[id]
@@ -1974,7 +1974,7 @@ func (m *MemoryStore) GetAlertRule(id string) *AlertRule {
 
 // UpdateAlertRule 更新告警规则（M2 持久化补全）。不存在返回 false。
 // 保留原 CreatedAt（与 UpdateNotifyChannel 范式一致）。
-func (m *MemoryStore) UpdateAlertRule(r *AlertRule) bool {
+func (m *MemoryStore) UpdateAlertRule(ctx context.Context, r *AlertRule) bool {
 	if r == nil {
 		return false
 	}

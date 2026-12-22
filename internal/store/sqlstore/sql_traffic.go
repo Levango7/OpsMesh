@@ -83,7 +83,7 @@ func marshalCanaryWeights(w map[string]int) []byte {
 //   - Status 空 → inactive（与 memory 一致）；
 //   - CreatedAt 零值填 now；UpdatedAt 始终刷新为 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）。
-func (s *SQLStore) CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPolicy {
+func (s *SQLStore) CreatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) *TrafficPolicy {
 	if p == nil {
 		return nil
 	}
@@ -121,7 +121,7 @@ func (s *SQLStore) CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPolic
 }
 
 // GetPolicy 按 (tenantID, id) 返回单个策略。不存在返回 (nil, false)。
-func (s *SQLStore) GetPolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (s *SQLStore) GetPolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT `+trafficPolicyColumns+` FROM traffic_policies WHERE id=? AND tenant_id=?`, id, tenantID)
 	p := scanTrafficPolicy(row)
@@ -137,11 +137,11 @@ func (s *SQLStore) GetPolicy(tenantID, id string) (*TrafficPolicy, bool) {
 //   - p==nil 或 p.ID=="" 返回 (nil, false)；
 //   - 不存在或租户不匹配返回 (nil, false)；
 //   - CreatedAt 保留原值，UpdatedAt 刷新为 now。
-func (s *SQLStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
+func (s *SQLStore) UpdatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
 	if p == nil || p.ID == "" {
 		return nil, false
 	}
-	existing, ok := s.GetPolicy(tenantID, p.ID)
+	existing, ok := s.GetPolicy(ctx, tenantID, p.ID)
 	if !ok {
 		return nil, false
 	}
@@ -163,7 +163,7 @@ func (s *SQLStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficPoli
 }
 
 // ListPolicies 返回指定租户的全部策略（按 created_at DESC）。
-func (s *SQLStore) ListPolicies(tenantID string) []*TrafficPolicy {
+func (s *SQLStore) ListPolicies(ctx context.Context, tenantID string) []*TrafficPolicy {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT `+trafficPolicyColumns+` FROM traffic_policies WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
@@ -184,7 +184,7 @@ func (s *SQLStore) ListPolicies(tenantID string) []*TrafficPolicy {
 }
 
 // DeletePolicy 删除策略，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeletePolicy(tenantID, id string) bool {
+func (s *SQLStore) DeletePolicy(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM traffic_policies WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -204,8 +204,8 @@ func (s *SQLStore) DeletePolicy(tenantID, id string) bool {
 // 行为与 MemoryStore.EnablePolicy 一致：
 //   - 先 SELECT 校验存在 + 租户归属，不存在返回 (nil, false)；
 //   - 返回更新后的 Policy。
-func (s *SQLStore) EnablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
-	existing, ok := s.GetPolicy(tenantID, id)
+func (s *SQLStore) EnablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
+	existing, ok := s.GetPolicy(ctx, tenantID, id)
 	if !ok {
 		return nil, false
 	}
@@ -226,8 +226,8 @@ func (s *SQLStore) EnablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
 // 行为与 MemoryStore.DisablePolicy 一致：
 //   - 先 SELECT 校验存在 + 租户归属，不存在返回 (nil, false)；
 //   - 返回更新后的 Policy。
-func (s *SQLStore) DisablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
-	existing, ok := s.GetPolicy(tenantID, id)
+func (s *SQLStore) DisablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
+	existing, ok := s.GetPolicy(ctx, tenantID, id)
 	if !ok {
 		return nil, false
 	}

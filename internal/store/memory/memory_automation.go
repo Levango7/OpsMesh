@@ -14,6 +14,7 @@ package memory
 //   - EnableAutomationRule/DisableAutomationRule 切换 Enabled 字段。
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -56,7 +57,7 @@ func cloneAutomationExecution(e *AutomationExecution) *AutomationExecution {
 }
 
 // CreateAutomationRule 创建自动化规则（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateAutomationRule(tenantID string, r *AutomationRule) *AutomationRule {
+func (m *MemoryStore) CreateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) *AutomationRule {
 	if r == nil {
 		return nil
 	}
@@ -79,7 +80,7 @@ func (m *MemoryStore) CreateAutomationRule(tenantID string, r *AutomationRule) *
 }
 
 // GetAutomationRule 按 (tenantID, id) 返回单个规则（深拷贝）。
-func (m *MemoryStore) GetAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MemoryStore) GetAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.automationRules[id]
@@ -93,7 +94,7 @@ func (m *MemoryStore) GetAutomationRule(tenantID, id string) (*AutomationRule, b
 }
 
 // ListAutomationRules 返回指定租户的全部规则（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListAutomationRules(tenantID string) []*AutomationRule {
+func (m *MemoryStore) ListAutomationRules(ctx context.Context, tenantID string) []*AutomationRule {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*AutomationRule, 0)
@@ -114,7 +115,7 @@ func (m *MemoryStore) ListAutomationRules(tenantID string) []*AutomationRule {
 }
 
 // UpdateAutomationRule 更新规则（按 r.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdateAutomationRule(tenantID string, r *AutomationRule) (*AutomationRule, bool) {
+func (m *MemoryStore) UpdateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) (*AutomationRule, bool) {
 	if r == nil || r.ID == "" {
 		return nil, false
 	}
@@ -135,7 +136,7 @@ func (m *MemoryStore) UpdateAutomationRule(tenantID string, r *AutomationRule) (
 }
 
 // DeleteAutomationRule 删除规则。
-func (m *MemoryStore) DeleteAutomationRule(tenantID, id string) bool {
+func (m *MemoryStore) DeleteAutomationRule(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.automationRules[id]
@@ -150,7 +151,7 @@ func (m *MemoryStore) DeleteAutomationRule(tenantID, id string) bool {
 }
 
 // EnableAutomationRule 启用规则（置 Enabled=true）。
-func (m *MemoryStore) EnableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MemoryStore) EnableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.automationRules[id]
@@ -166,7 +167,7 @@ func (m *MemoryStore) EnableAutomationRule(tenantID, id string) (*AutomationRule
 }
 
 // DisableAutomationRule 禁用规则（置 Enabled=false）。
-func (m *MemoryStore) DisableAutomationRule(tenantID, id string) (*AutomationRule, bool) {
+func (m *MemoryStore) DisableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r, ok := m.automationRules[id]
@@ -182,7 +183,7 @@ func (m *MemoryStore) DisableAutomationRule(tenantID, id string) (*AutomationRul
 }
 
 // CreateAutomationExecution 创建执行记录（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateAutomationExecution(tenantID string, e *AutomationExecution) *AutomationExecution {
+func (m *MemoryStore) CreateAutomationExecution(ctx context.Context, tenantID string, e *AutomationExecution) *AutomationExecution {
 	if e == nil {
 		return nil
 	}
@@ -206,7 +207,7 @@ func (m *MemoryStore) CreateAutomationExecution(tenantID string, e *AutomationEx
 }
 
 // GetAutomationExecution 按 (tenantID, id) 返回单条执行记录（深拷贝）。
-func (m *MemoryStore) GetAutomationExecution(tenantID, id string) (*AutomationExecution, bool) {
+func (m *MemoryStore) GetAutomationExecution(ctx context.Context, tenantID, id string) (*AutomationExecution, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	e, ok := m.automationExecutions[id]
@@ -220,7 +221,7 @@ func (m *MemoryStore) GetAutomationExecution(tenantID, id string) (*AutomationEx
 }
 
 // ListAutomationExecutions 返回指定租户的执行记录列表（按开始时间降序，limit<=0 时返回全部）。
-func (m *MemoryStore) ListAutomationExecutions(tenantID string, limit int) []*AutomationExecution {
+func (m *MemoryStore) ListAutomationExecutions(ctx context.Context, tenantID string, limit int) []*AutomationExecution {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*AutomationExecution, 0)

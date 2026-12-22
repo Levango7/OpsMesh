@@ -466,21 +466,21 @@ func TestSubmitResultStateTransitions(t *testing.T) {
 		seed("task-submit-retry", 0, 3)
 		seed("task-submit-dead", 3, 3)
 
-		s.SubmitResult(&proto.TaskResult{
+		s.SubmitResult(context.Background(), &proto.TaskResult{
 			TaskID: "task-submit-success", AgentID: agentID, ExitCode: 0,
 			Stdout: "ok", FinishedAt: time.Now().UTC(),
 		})
-		s.SubmitResult(&proto.TaskResult{
+		s.SubmitResult(context.Background(), &proto.TaskResult{
 			TaskID: "task-submit-retry", AgentID: agentID, ExitCode: 1,
 			Stderr: "transient", FinishedAt: time.Now().UTC(),
 		})
-		s.SubmitResult(&proto.TaskResult{
+		s.SubmitResult(context.Background(), &proto.TaskResult{
 			TaskID: "task-submit-dead", AgentID: agentID, ExitCode: 1,
 			Stderr: "permanent", FinishedAt: time.Now().UTC(),
 		})
 
 		// 状态守卫：重复上报不得翻转终态。
-		s.SubmitResult(&proto.TaskResult{
+		s.SubmitResult(context.Background(), &proto.TaskResult{
 			TaskID: "task-submit-success", AgentID: agentID, ExitCode: 1,
 			Stderr: "late", FinishedAt: time.Now().UTC(),
 		})

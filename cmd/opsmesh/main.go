@@ -385,7 +385,7 @@ func runCutoverMigrate() int {
 	}
 	// 本地事实适配：store -> LocalLookup（job 只需要 email + 角色 ID）。
 	lookup := func(username string) (cutover.LocalUser, bool) {
-		u := st.GetUserByUsername(username)
+		u := st.GetUserByUsername(context.Background(), username)
 		if u == nil {
 			return cutover.LocalUser{}, false
 		}
@@ -506,7 +506,7 @@ func runCutoverUnroute() int {
 		DryRun:        *dryRun,
 	}
 	lookup := func(username string) (cutover.LocalUser, bool) {
-		u := st.GetUserByUsername(username)
+		u := st.GetUserByUsername(context.Background(), username)
 		if u == nil {
 			return cutover.LocalUser{}, false
 		}

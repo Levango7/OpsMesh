@@ -13,6 +13,7 @@ package memory
 //   - EnablePolicy/DisablePolicy 切换 Status 字段。
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -34,7 +35,7 @@ func cloneTrafficPolicy(p *TrafficPolicy) *TrafficPolicy {
 }
 
 // CreatePolicy 创建流量策略（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPolicy {
+func (m *MemoryStore) CreatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) *TrafficPolicy {
 	if p == nil {
 		return nil
 	}
@@ -60,7 +61,7 @@ func (m *MemoryStore) CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPo
 }
 
 // GetPolicy 按 (tenantID, id) 返回单个策略（深拷贝）。
-func (m *MemoryStore) GetPolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MemoryStore) GetPolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	p, ok := m.trafficPolicies[id]
@@ -74,7 +75,7 @@ func (m *MemoryStore) GetPolicy(tenantID, id string) (*TrafficPolicy, bool) {
 }
 
 // UpdatePolicy 更新策略（按 p.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
+func (m *MemoryStore) UpdatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
 	if p == nil || p.ID == "" {
 		return nil, false
 	}
@@ -95,7 +96,7 @@ func (m *MemoryStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficP
 }
 
 // ListPolicies 返回指定租户的全部策略（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListPolicies(tenantID string) []*TrafficPolicy {
+func (m *MemoryStore) ListPolicies(ctx context.Context, tenantID string) []*TrafficPolicy {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*TrafficPolicy, 0)
@@ -117,7 +118,7 @@ func (m *MemoryStore) ListPolicies(tenantID string) []*TrafficPolicy {
 }
 
 // DeletePolicy 删除策略。
-func (m *MemoryStore) DeletePolicy(tenantID, id string) bool {
+func (m *MemoryStore) DeletePolicy(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.trafficPolicies[id]
@@ -132,7 +133,7 @@ func (m *MemoryStore) DeletePolicy(tenantID, id string) bool {
 }
 
 // EnablePolicy 启用策略：置 Status="active"。
-func (m *MemoryStore) EnablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MemoryStore) EnablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.trafficPolicies[id]
@@ -148,7 +149,7 @@ func (m *MemoryStore) EnablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
 }
 
 // DisablePolicy 禁用策略：置 Status="inactive"。
-func (m *MemoryStore) DisablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MemoryStore) DisablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p, ok := m.trafficPolicies[id]

@@ -17,7 +17,7 @@ import "context"
 // ============================================================================
 
 // CreatePolicy 创建流量策略：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPolicy {
+func (m *MultiSchemaStore) CreatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) *TrafficPolicy {
 	if p == nil {
 		return nil
 	}
@@ -28,20 +28,20 @@ func (m *MultiSchemaStore) CreatePolicy(tenantID string, p *TrafficPolicy) *Traf
 	if err != nil {
 		return nil
 	}
-	return s.CreatePolicy(tenantID, p)
+	return s.CreatePolicy(ctx, tenantID, p)
 }
 
 // GetPolicy 按 (tenantID, id) 返回单个策略：用 tenantID 路由。
-func (m *MultiSchemaStore) GetPolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MultiSchemaStore) GetPolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetPolicy(tenantID, id)
+	return s.GetPolicy(ctx, tenantID, id)
 }
 
 // UpdatePolicy 更新策略：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
+func (m *MultiSchemaStore) UpdatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool) {
 	if p == nil {
 		return nil, false
 	}
@@ -49,43 +49,43 @@ func (m *MultiSchemaStore) UpdatePolicy(tenantID string, p *TrafficPolicy) (*Tra
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdatePolicy(tenantID, p)
+	return s.UpdatePolicy(ctx, tenantID, p)
 }
 
 // ListPolicies 返回指定租户的全部策略：用 tenantID 路由。
-func (m *MultiSchemaStore) ListPolicies(tenantID string) []*TrafficPolicy {
+func (m *MultiSchemaStore) ListPolicies(ctx context.Context, tenantID string) []*TrafficPolicy {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListPolicies(tenantID)
+	return s.ListPolicies(ctx, tenantID)
 }
 
 // DeletePolicy 删除策略：用 tenantID 路由。
-func (m *MultiSchemaStore) DeletePolicy(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeletePolicy(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeletePolicy(tenantID, id)
+	return s.DeletePolicy(ctx, tenantID, id)
 }
 
 // EnablePolicy 启用策略：用 tenantID 路由。
-func (m *MultiSchemaStore) EnablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MultiSchemaStore) EnablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.EnablePolicy(tenantID, id)
+	return s.EnablePolicy(ctx, tenantID, id)
 }
 
 // DisablePolicy 禁用策略：用 tenantID 路由。
-func (m *MultiSchemaStore) DisablePolicy(tenantID, id string) (*TrafficPolicy, bool) {
+func (m *MultiSchemaStore) DisablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.DisablePolicy(tenantID, id)
+	return s.DisablePolicy(ctx, tenantID, id)
 }
 
 // ============================================================================
@@ -93,7 +93,7 @@ func (m *MultiSchemaStore) DisablePolicy(tenantID, id string) (*TrafficPolicy, b
 // ============================================================================
 
 // CreateTemplate 创建流水线模板：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateTemplate(tenantID string, t *PipelineTemplate) *PipelineTemplate {
+func (m *MultiSchemaStore) CreateTemplate(ctx context.Context, tenantID string, t *PipelineTemplate) *PipelineTemplate {
 	if t == nil {
 		return nil
 	}
@@ -104,38 +104,38 @@ func (m *MultiSchemaStore) CreateTemplate(tenantID string, t *PipelineTemplate) 
 	if err != nil {
 		return nil
 	}
-	return s.CreateTemplate(tenantID, t)
+	return s.CreateTemplate(ctx, tenantID, t)
 }
 
 // GetTemplate 按 (tenantID, id) 返回单个模板：用 tenantID 路由。
-func (m *MultiSchemaStore) GetTemplate(tenantID, id string) (*PipelineTemplate, bool) {
+func (m *MultiSchemaStore) GetTemplate(ctx context.Context, tenantID, id string) (*PipelineTemplate, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetTemplate(tenantID, id)
+	return s.GetTemplate(ctx, tenantID, id)
 }
 
 // ListTemplates 返回指定租户的全部模板：用 tenantID 路由。
-func (m *MultiSchemaStore) ListTemplates(tenantID string) []*PipelineTemplate {
+func (m *MultiSchemaStore) ListTemplates(ctx context.Context, tenantID string) []*PipelineTemplate {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListTemplates(tenantID)
+	return s.ListTemplates(ctx, tenantID)
 }
 
 // DeleteTemplate 删除模板：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteTemplate(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteTemplate(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteTemplate(tenantID, id)
+	return s.DeleteTemplate(ctx, tenantID, id)
 }
 
 // CreateRun 创建运行记录：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateRun(tenantID string, r *PipelineRun) *PipelineRun {
+func (m *MultiSchemaStore) CreateRun(ctx context.Context, tenantID string, r *PipelineRun) *PipelineRun {
 	if r == nil {
 		return nil
 	}
@@ -146,29 +146,29 @@ func (m *MultiSchemaStore) CreateRun(tenantID string, r *PipelineRun) *PipelineR
 	if err != nil {
 		return nil
 	}
-	return s.CreateRun(tenantID, r)
+	return s.CreateRun(ctx, tenantID, r)
 }
 
 // GetRun 按 (tenantID, id) 返回单条运行记录：用 tenantID 路由。
-func (m *MultiSchemaStore) GetRun(tenantID, id string) (*PipelineRun, bool) {
+func (m *MultiSchemaStore) GetRun(ctx context.Context, tenantID, id string) (*PipelineRun, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetRun(tenantID, id)
+	return s.GetRun(ctx, tenantID, id)
 }
 
 // ListRuns 返回运行记录列表：用 tenantID 路由。
-func (m *MultiSchemaStore) ListRuns(tenantID string, templateID string) []*PipelineRun {
+func (m *MultiSchemaStore) ListRuns(ctx context.Context, tenantID string, templateID string) []*PipelineRun {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListRuns(tenantID, templateID)
+	return s.ListRuns(ctx, tenantID, templateID)
 }
 
 // UpdateRun 更新运行记录：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateRun(tenantID string, r *PipelineRun) (*PipelineRun, bool) {
+func (m *MultiSchemaStore) UpdateRun(ctx context.Context, tenantID string, r *PipelineRun) (*PipelineRun, bool) {
 	if r == nil {
 		return nil, false
 	}
@@ -176,7 +176,7 @@ func (m *MultiSchemaStore) UpdateRun(tenantID string, r *PipelineRun) (*Pipeline
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateRun(tenantID, r)
+	return s.UpdateRun(ctx, tenantID, r)
 }
 
 // ============================================================================

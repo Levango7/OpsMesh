@@ -85,7 +85,7 @@ func (s *TaskServiceImpl) CreateTask(ctx context.Context, req *taskv1.CreateTask
 			return nil, taskInvalid(err)
 		}
 	}
-	created, err := s.Store.CreateTask(protoFromTask(req.Task))
+	created, err := s.Store.CreateTask(ctx, protoFromTask(req.Task))
 	if err != nil {
 		return nil, status.Error(codes.Internal, "create task failed")
 	}
@@ -96,7 +96,7 @@ func (s *TaskServiceImpl) GetTask(ctx context.Context, req *taskv1.GetTaskReques
 	if req == nil || req.TaskId == "" {
 		return nil, taskInvalid(nil)
 	}
-	t := s.Store.TaskByID(req.TaskId)
+	t := s.Store.TaskByID(ctx, req.TaskId)
 	if t == nil {
 		return nil, taskNotFound()
 	}
@@ -113,7 +113,7 @@ func (s *TaskServiceImpl) ListTasks(ctx context.Context, req *taskv1.ListTasksRe
 	if err := s.authorizeManagement(); err != nil {
 		return nil, err
 	}
-	all := s.Store.AllTasks(req.TenantId)
+	all := s.Store.AllTasks(ctx, req.TenantId)
 	out := make([]*taskv1.Task, 0, len(all))
 	for _, t := range all {
 		if req.Status != "" && t.Status != req.Status {
@@ -142,12 +142,12 @@ func (s *TaskServiceImpl) ClaimTask(ctx context.Context, req *taskv1.ClaimTaskRe
 		if err := s.Agent.verifyAgentSignature(ctx, req.AgentId, req); err != nil {
 			return nil, err
 		}
-		t = s.Agent.svc().ClaimTask(req.AgentId)
+		t = s.Agent.svc().ClaimTask(ctx, req.AgentId)
 		if s.Agent.Metrics != nil {
-			s.Agent.Metrics.SetQueueDepth(s.Agent.svc().PendingDepth())
+			s.Agent.Metrics.SetQueueDepth(s.Agent.svc().PendingDepth(ctx))
 		}
 	} else {
-		t = s.Store.ClaimTask(req.AgentId)
+		t = s.Store.ClaimTask(ctx, req.AgentId)
 	}
 	if t == nil {
 		return nil, taskNotFound()
@@ -181,7 +181,7 @@ func (s *TaskServiceImpl) ReportResult(ctx context.Context, req *taskv1.ReportRe
 			return nil, err
 		}
 	} else {
-		s.Store.SubmitResult(protoFromResult(r))
+		s.Store.SubmitResult(ctx, protoFromResult(r))
 	}
 	return r, nil
 }
@@ -193,7 +193,7 @@ func (s *TaskServiceImpl) CancelTask(ctx context.Context, req *taskv1.CancelTask
 	if err := s.authorizeManagement(); err != nil {
 		return nil, err
 	}
-	if ok := s.Store.CancelTask(req.TaskId, req.TenantId); !ok {
+	if ok := s.Store.CancelTask(ctx, req.TaskId, req.TenantId); !ok {
 		return nil, taskNotFound()
 	}
 	return &emptypb.Empty{}, nil
@@ -206,10 +206,10 @@ func (s *TaskServiceImpl) ApproveTask(ctx context.Context, req *taskv1.ApproveTa
 	if err := s.authorizeManagement(); err != nil {
 		return nil, err
 	}
-	if ok := s.Store.ApproveTask(req.TaskId, req.TenantId, req.ApprovedBy); !ok {
+	if ok := s.Store.ApproveTask(ctx, req.TaskId, req.TenantId, req.ApprovedBy); !ok {
 		return nil, taskNotFound()
 	}
-	t := s.Store.TaskByID(req.TaskId)
+	t := s.Store.TaskByID(ctx, req.TaskId)
 	if t == nil {
 		return nil, taskNotFound()
 	}
@@ -223,10 +223,10 @@ func (s *TaskServiceImpl) RejectTask(ctx context.Context, req *taskv1.RejectTask
 	if err := s.authorizeManagement(); err != nil {
 		return nil, err
 	}
-	if ok := s.Store.RejectTask(req.TaskId, req.TenantId, req.RejectedBy); !ok {
+	if ok := s.Store.RejectTask(ctx, req.TaskId, req.TenantId, req.RejectedBy); !ok {
 		return nil, taskNotFound()
 	}
-	t := s.Store.TaskByID(req.TaskId)
+	t := s.Store.TaskByID(ctx, req.TaskId)
 	if t == nil {
 		return nil, taskNotFound()
 	}
@@ -237,7 +237,7 @@ func (s *TaskServiceImpl) GetTaskStatus(ctx context.Context, req *taskv1.GetTask
 	if req == nil || req.TaskId == "" {
 		return nil, taskInvalid(nil)
 	}
-	t := s.Store.TaskByID(req.TaskId)
+	t := s.Store.TaskByID(ctx, req.TaskId)
 	if t == nil {
 		return nil, taskNotFound()
 	}

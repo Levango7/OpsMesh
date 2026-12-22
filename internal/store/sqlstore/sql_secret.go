@@ -52,7 +52,7 @@ func scanSecretAccessLog(row rowScanner) *SecretAccessLog {
 // GetSecret 按 (tenantID, key) 返回当前版本密钥明文项。
 // 通过 MAX(version) 子查询定位当前版本；不存在返回 (nil, false)。
 // 若存储值为 enc:v1: 前缀密文，自动解密返回明文。
-func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
+func (s *SQLStore) GetSecret(ctx context.Context, tenantID, key string) (*SecretItem, bool) {
 	var value, keyType string
 	err := s.db.QueryRowContext(context.Background(),
 		`SELECT value, key_type FROM secrets
@@ -83,7 +83,7 @@ func (s *SQLStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
 
 // SetSecret 写入/轮换密钥：每次产生新版本行（MAX(version)+1）。
 // item==nil 返回 nil；空租户归一为 default；空 KeyType 默认 passphrase。
-func (s *SQLStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
+func (s *SQLStore) SetSecret(ctx context.Context, item *SecretItem, tenantID string) *SecretMeta {
 	if item == nil {
 		return nil
 	}
@@ -139,7 +139,7 @@ func (s *SQLStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
 }
 
 // DeleteSecret 删除密钥（含全部历史版本），返回是否删除成功。
-func (s *SQLStore) DeleteSecret(tenantID, key string) bool {
+func (s *SQLStore) DeleteSecret(ctx context.Context, tenantID, key string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM secrets WHERE tenant_id=? AND key_name=?`, tenantID, key)
 	if err != nil {
@@ -156,7 +156,7 @@ func (s *SQLStore) DeleteSecret(tenantID, key string) bool {
 
 // ListSecrets 列出指定租户的全部密钥元信息（脱敏视图，每个 key 仅返回最新版本）。
 // 通过 INNER JOIN MAX(version) 子查询取每个 (tenant_id, key_name) 的当前版本，按 key_name 升序。
-func (s *SQLStore) ListSecrets(tenantID string) []*SecretMeta {
+func (s *SQLStore) ListSecrets(ctx context.Context, tenantID string) []*SecretMeta {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT s.tenant_id, s.key_name, s.key_type, s.version, s.created_at, s.updated_at
 		  FROM secrets s
@@ -184,12 +184,12 @@ func (s *SQLStore) ListSecrets(tenantID string) []*SecretMeta {
 // RotateSecret 轮换密钥：SQL 事务内插入新版本行（version=MAX+1）并写入访问日志。
 // keyType 为空时沿用已有 KeyType（不存在则 passphrase）。rotatedBy 记入访问日志。
 // 不存在则等价于 SetSecret（Version=1）。返回新版本元信息；失败返回 error。
-func (s *SQLStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
+func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
 	if keyType == "" {
-		if existing, ok := s.GetSecret(tenantID, key); ok {
+		if existing, ok := s.GetSecret(ctx, tenantID, key); ok {
 			keyType = existing.KeyType
 		} else {
 			keyType = "passphrase"
@@ -257,7 +257,7 @@ func (s *SQLStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy stri
 }
 
 // AddSecretAccessLog 记录一次密钥访问审计（get/rotate/delete）。
-func (s *SQLStore) AddSecretAccessLog(tenantID, key, accessedBy, action string) error {
+func (s *SQLStore) AddSecretAccessLog(ctx context.Context, tenantID, key, accessedBy, action string) error {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -278,7 +278,7 @@ func (s *SQLStore) AddSecretAccessLog(tenantID, key, accessedBy, action string) 
 
 // GetSecretAccessLog 查询指定密钥的访问审计日志（按租户隔离，accessed_at 降序，分页）。
 // key 为空时返回该租户全部密钥的访问日志；limit<=0 表示不限制。
-func (s *SQLStore) GetSecretAccessLog(tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
+func (s *SQLStore) GetSecretAccessLog(ctx context.Context, tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
 	if tenantID == "" {
 		tenantID = "default"
 	}
@@ -324,7 +324,7 @@ func (s *SQLStore) GetSecretAccessLog(tenantID, key string, offset, limit int) (
 }
 
 // SecretVersions 返回指定密钥的全部版本元信息（按 version 升序）。
-func (s *SQLStore) SecretVersions(tenantID, key string) []*SecretMeta {
+func (s *SQLStore) SecretVersions(ctx context.Context, tenantID, key string) []*SecretMeta {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT tenant_id, key_name, key_type, version, created_at, updated_at
 		  FROM secrets WHERE tenant_id=? AND key_name=? ORDER BY version`, tenantID, key)

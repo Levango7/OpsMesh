@@ -32,28 +32,28 @@ import (
 // TestMemoryStore_AddAlert_Alerts_Query 验证 AddAlert 写入、Alerts 租户过滤、Alert 单条查询。
 func TestMemoryStore_AddAlert_Alerts_Query(t *testing.T) {
 	m := NewMemoryStore()
-	m.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical", Message: "m1"})
-	m.AddAlert(&proto.Alert{AlertID: "a2", TenantID: "t2", DeviceID: "d2", Severity: "warning", Message: "m2"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical", Message: "m1"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a2", TenantID: "t2", DeviceID: "d2", Severity: "warning", Message: "m2"})
 
 	// Alerts 全量
-	if got := m.Alerts(""); len(got) != 2 {
+	if got := m.Alerts(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("Alertes() = %d, want 2", len(got))
 	}
 	// Alerts 租户过滤
-	if got := m.Alerts("t1"); len(got) != 1 || got[0].AlertID != "a1" {
+	if got := m.Alerts(context.Background(), "t1"); len(got) != 1 || got[0].AlertID != "a1" {
 		t.Fatalf("Alerts(t1) = %+v, want a1", got)
 	}
 	// Alert 单条命中
-	got := m.Alert("a2")
+	got := m.Alert(context.Background(), "a2")
 	if got == nil || got.Severity != "warning" {
 		t.Fatalf("Alert(a2) = %+v, want warning", got)
 	}
 	// Alert 未命中
-	if m.Alert("nope") != nil {
+	if m.Alert(context.Background(), "nope") != nil {
 		t.Fatal("Alert(nope) should be nil")
 	}
 	// 默认状态为 firing
-	if got := m.Alert("a1"); got.Status != proto.AlertStatusFiring {
+	if got := m.Alert(context.Background(), "a1"); got.Status != proto.AlertStatusFiring {
 		t.Fatalf("default status = %q, want firing", got.Status)
 	}
 }
@@ -61,27 +61,27 @@ func TestMemoryStore_AddAlert_Alerts_Query(t *testing.T) {
 // TestMemoryStore_AckAlert_TenantGuard 验证 AckAlert 确认告警 + 租户越权返回 false。
 func TestMemoryStore_AckAlert_TenantGuard(t *testing.T) {
 	m := NewMemoryStore()
-	m.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1", Severity: "critical"})
 
 	// 越权：t2 不可确认 t1 的告警
-	if m.AckAlert("a1", "t2", "u2") {
+	if m.AckAlert(context.Background(), "a1", "t2", "u2") {
 		t.Fatal("AckAlert 跨租户应返回 false")
 	}
 	// 正常确认
-	if !m.AckAlert("a1", "t1", "u1") {
+	if !m.AckAlert(context.Background(), "a1", "t1", "u1") {
 		t.Fatal("AckAlert 同租户应返回 true")
 	}
-	got := m.Alert("a1")
+	got := m.Alert(context.Background(), "a1")
 	if got.Status != proto.AlertStatusAcknowledged || got.AcknowledgedBy != "u1" {
 		t.Fatalf("ack 后状态错误: %+v", got)
 	}
 	// 不存在
-	if m.AckAlert("nope", "", "") {
+	if m.AckAlert(context.Background(), "nope", "", "") {
 		t.Fatal("AckAlert 不存在应返回 false")
 	}
 	// 空租户可确认任意
-	m.AddAlert(&proto.Alert{AlertID: "a2", TenantID: "tX", DeviceID: "d2"})
-	if !m.AckAlert("a2", "", "admin") {
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a2", TenantID: "tX", DeviceID: "d2"})
+	if !m.AckAlert(context.Background(), "a2", "", "admin") {
 		t.Fatal("AckAlert 空租户应可确认")
 	}
 }
@@ -89,13 +89,13 @@ func TestMemoryStore_AckAlert_TenantGuard(t *testing.T) {
 // TestMemoryStore_SilenceAlert_Default24h 验证 SilenceAlert 静默告警，until 零值默认 24h。
 func TestMemoryStore_SilenceAlert_Default24h(t *testing.T) {
 	m := NewMemoryStore()
-	m.AddAlert(&proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a1", TenantID: "t1", DeviceID: "d1"})
 	before := time.Now()
 
-	if !m.SilenceAlert("a1", "t1", "u1", time.Time{}, "维护中") {
+	if !m.SilenceAlert(context.Background(), "a1", "t1", "u1", time.Time{}, "维护中") {
 		t.Fatal("SilenceAlert 应返回 true")
 	}
-	got := m.Alert("a1")
+	got := m.Alert(context.Background(), "a1")
 	if got.Status != proto.AlertStatusSilenced {
 		t.Fatalf("status = %q, want silenced", got.Status)
 	}
@@ -107,12 +107,12 @@ func TestMemoryStore_SilenceAlert_Default24h(t *testing.T) {
 		t.Fatalf("SilencedUntil = %v, want ~24h after now", got.SilencedUntil)
 	}
 	// 越权
-	m.AddAlert(&proto.Alert{AlertID: "a2", TenantID: "t2", DeviceID: "d2"})
-	if m.SilenceAlert("a2", "t1", "u1", time.Time{}, "") {
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "a2", TenantID: "t2", DeviceID: "d2"})
+	if m.SilenceAlert(context.Background(), "a2", "t1", "u1", time.Time{}, "") {
 		t.Fatal("SilenceAlert 跨租户应返回 false")
 	}
 	// 不存在
-	if m.SilenceAlert("nope", "", "", time.Time{}, "") {
+	if m.SilenceAlert(context.Background(), "nope", "", "", time.Time{}, "") {
 		t.Fatal("SilenceAlert 不存在应返回 false")
 	}
 }
@@ -124,18 +124,18 @@ func TestMemoryStore_SilenceAlert_Default24h(t *testing.T) {
 // TestMemoryStore_Heartbeat_UnknownAgent 验证 Heartbeat 已知/未知 agent。
 func TestMemoryStore_Heartbeat_UnknownAgent(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	// 已知 agent
-	if !m.Heartbeat(a.AgentID, "online", 42) {
+	if !m.Heartbeat(context.Background(), a.AgentID, "online", 42) {
 		t.Fatal("Heartbeat 已知 agent 应返回 true")
 	}
-	got := m.Agent(a.AgentID)
+	got := m.Agent(context.Background(), a.AgentID)
 	if got.Status != "online" || got.Load != 42 {
 		t.Fatalf("Heartbeat 未更新: status=%q load=%d", got.Status, got.Load)
 	}
 	// 未知 agent
-	if m.Heartbeat("agent-nope", "online", 1) {
+	if m.Heartbeat(context.Background(), "agent-nope", "online", 1) {
 		t.Fatal("Heartbeat 未知 agent 应返回 false")
 	}
 }
@@ -143,22 +143,22 @@ func TestMemoryStore_Heartbeat_UnknownAgent(t *testing.T) {
 // TestMemoryStore_TasksByParent 验证按 parentID 查询派生任务实例。
 func TestMemoryStore_TasksByParent(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	// 模板任务（ParentID 空）
-	parent, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron-job", Schedule: "* * * * *"})
+	parent, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron-job", Schedule: "* * * * *"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// 派生实例（ParentID 指向模板）
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron-job", ParentID: parent.TaskID})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron-job", ParentID: parent.TaskID})
 
-	got := m.TasksByParent(parent.TaskID)
+	got := m.TasksByParent(context.Background(), parent.TaskID)
 	if len(got) != 1 {
 		t.Fatalf("TasksByParent = %d, want 1", len(got))
 	}
 	// 不存在的 parent
-	if got := m.TasksByParent("nope"); len(got) != 0 {
+	if got := m.TasksByParent(context.Background(), "nope"); len(got) != 0 {
 		t.Fatalf("TasksByParent(nope) = %d, want 0", len(got))
 	}
 }
@@ -166,21 +166,21 @@ func TestMemoryStore_TasksByParent(t *testing.T) {
 // TestMemoryStore_TaskResult_Query 验证 TaskResult 按 taskID 查询执行结果。
 func TestMemoryStore_TaskResult_Query(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := m.ClaimTask(a.AgentID)
+	claimed := m.ClaimTask(context.Background(), a.AgentID)
 	// 防双跑：携带领取时颁发的 ClaimEpoch（与 internal/agent/agent.go execute() 同源）。
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi", ClaimEpoch: claimed.ClaimEpoch})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, Stdout: "hi", ClaimEpoch: claimed.ClaimEpoch})
 
-	got := m.TaskResult(tk.TaskID)
+	got := m.TaskResult(context.Background(), tk.TaskID)
 	if got == nil || got.Stdout != "hi" {
 		t.Fatalf("TaskResult = %+v, want stdout=hi", got)
 	}
 	// 不存在
-	if m.TaskResult("nope") != nil {
+	if m.TaskResult(context.Background(), "nope") != nil {
 		t.Fatal("TaskResult(nope) should be nil")
 	}
 }
@@ -188,23 +188,23 @@ func TestMemoryStore_TaskResult_Query(t *testing.T) {
 // TestMemoryStore_TaskByID_NotFound 验证 TaskByID 命中/未命中 + 深拷贝。
 func TestMemoryStore_TaskByID_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	got := m.TaskByID(tk.TaskID)
+	got := m.TaskByID(context.Background(), tk.TaskID)
 	if got == nil || got.TaskID != tk.TaskID {
 		t.Fatalf("TaskByID 命中失败: %+v", got)
 	}
 	// 深拷贝
 	got.Status = "MUTATED"
-	if inner := m.TaskByID(tk.TaskID); inner.Status == "MUTATED" {
+	if inner := m.TaskByID(context.Background(), tk.TaskID); inner.Status == "MUTATED" {
 		t.Fatal("TaskByID 未深拷贝")
 	}
 	// 不存在
-	if m.TaskByID("nope") != nil {
+	if m.TaskByID(context.Background(), "nope") != nil {
 		t.Fatal("TaskByID(nope) should be nil")
 	}
 }
@@ -212,8 +212,8 @@ func TestMemoryStore_TaskByID_NotFound(t *testing.T) {
 // TestMemoryStore_ApproveTask_Flow 验证任务审批通过流程。
 func TestMemoryStore_ApproveTask_Flow(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -222,31 +222,31 @@ func TestMemoryStore_ApproveTask_Flow(t *testing.T) {
 		t.Fatalf("审批任务初始状态 = %q, want pending_approval", tk.Status)
 	}
 	// 审批前不可领取
-	if m.ClaimTask(a.AgentID) != nil {
+	if m.ClaimTask(context.Background(), a.AgentID) != nil {
 		t.Fatal("pending_approval 任务不应被领取")
 	}
 	// 越权审批
-	if m.ApproveTask(tk.TaskID, "t2", "u2") {
+	if m.ApproveTask(context.Background(), tk.TaskID, "t2", "u2") {
 		t.Fatal("跨租户审批应返回 false")
 	}
 	// 正常审批
-	if !m.ApproveTask(tk.TaskID, "t1", "u1") {
+	if !m.ApproveTask(context.Background(), tk.TaskID, "t1", "u1") {
 		t.Fatal("ApproveTask 应返回 true")
 	}
-	updated := m.TaskByID(tk.TaskID)
+	updated := m.TaskByID(context.Background(), tk.TaskID)
 	if updated.Status != "pending" || updated.ApprovedBy != "u1" {
 		t.Fatalf("审批后状态错误: %+v", updated)
 	}
 	// 审批后可领取
-	if m.ClaimTask(a.AgentID) == nil {
+	if m.ClaimTask(context.Background(), a.AgentID) == nil {
 		t.Fatal("审批后应可领取")
 	}
 	// 重复审批返回 false
-	if m.ApproveTask(tk.TaskID, "t1", "u1") {
+	if m.ApproveTask(context.Background(), tk.TaskID, "t1", "u1") {
 		t.Fatal("重复审批应返回 false")
 	}
 	// 不存在
-	if m.ApproveTask("nope", "", "") {
+	if m.ApproveTask(context.Background(), "nope", "", "") {
 		t.Fatal("ApproveTask 不存在应返回 false")
 	}
 }
@@ -254,34 +254,34 @@ func TestMemoryStore_ApproveTask_Flow(t *testing.T) {
 // TestMemoryStore_RejectTask_Flow 验证任务驳回流程。
 func TestMemoryStore_RejectTask_Flow(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "danger", ApprovalRequired: true})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
 	// 越权驳回
-	if m.RejectTask(tk.TaskID, "t2", "u2") {
+	if m.RejectTask(context.Background(), tk.TaskID, "t2", "u2") {
 		t.Fatal("跨租户驳回应返回 false")
 	}
 	// 正常驳回
-	if !m.RejectTask(tk.TaskID, "t1", "u1") {
+	if !m.RejectTask(context.Background(), tk.TaskID, "t1", "u1") {
 		t.Fatal("RejectTask 应返回 true")
 	}
-	updated := m.TaskByID(tk.TaskID)
+	updated := m.TaskByID(context.Background(), tk.TaskID)
 	if updated.Status != "rejected" || updated.ApprovedBy != "u1" {
 		t.Fatalf("驳回后状态错误: %+v", updated)
 	}
 	// 驳回后不可领取
-	if m.ClaimTask(a.AgentID) != nil {
+	if m.ClaimTask(context.Background(), a.AgentID) != nil {
 		t.Fatal("rejected 任务不应被领取")
 	}
 	// 重复驳回返回 false
-	if m.RejectTask(tk.TaskID, "t1", "u1") {
+	if m.RejectTask(context.Background(), tk.TaskID, "t1", "u1") {
 		t.Fatal("重复驳回应返回 false")
 	}
 	// 不存在
-	if m.RejectTask("nope", "", "") {
+	if m.RejectTask(context.Background(), "nope", "", "") {
 		t.Fatal("RejectTask 不存在应返回 false")
 	}
 }
@@ -289,33 +289,33 @@ func TestMemoryStore_RejectTask_Flow(t *testing.T) {
 // TestMemoryStore_CancelTask_AlreadyDone 验证 CancelTask 对已 done 任务返回 false。
 func TestMemoryStore_CancelTask_AlreadyDone(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := m.ClaimTask(a.AgentID)
+	claimed := m.ClaimTask(context.Background(), a.AgentID)
 	// 防双跑：携带领取时颁发的 ClaimEpoch（与 internal/agent/agent.go execute() 同源）。
-	m.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
+	m.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
 
 	// 已 done 不可取消
-	if m.CancelTask(tk.TaskID, "t1") {
+	if m.CancelTask(context.Background(), tk.TaskID, "t1") {
 		t.Fatal("CancelTask 对 done 任务应返回 false")
 	}
 	// 不存在
-	if m.CancelTask("nope", "") {
+	if m.CancelTask(context.Background(), "nope", "") {
 		t.Fatal("CancelTask 不存在应返回 false")
 	}
 	// 越租户
-	tk2, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo2"})
+	tk2, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo2"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	if m.CancelTask(tk2.TaskID, "t2") {
+	if m.CancelTask(context.Background(), tk2.TaskID, "t2") {
 		t.Fatal("CancelTask 跨租户应返回 false")
 	}
 	// 正常取消 pending
-	if !m.CancelTask(tk2.TaskID, "t1") {
+	if !m.CancelTask(context.Background(), tk2.TaskID, "t1") {
 		t.Fatal("CancelTask pending 应返回 true")
 	}
 }
@@ -323,22 +323,22 @@ func TestMemoryStore_CancelTask_AlreadyDone(t *testing.T) {
 // TestMemoryStore_RetireDevice_TenantGuard 验证 RetireDevice 退役设备 + 租户校验。
 func TestMemoryStore_RetireDevice_TenantGuard(t *testing.T) {
 	m := NewMemoryStore()
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-1", Segment: "seg-a", TenantID: "t1", State: "online"})
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-1", Segment: "seg-a", TenantID: "t1", State: "online"})
 
 	// 越权
-	if m.RetireDevice("dev-1", "t2") {
+	if m.RetireDevice(context.Background(), "dev-1", "t2") {
 		t.Fatal("RetireDevice 跨租户应返回 false")
 	}
 	// 正常退役
-	if !m.RetireDevice("dev-1", "t1") {
+	if !m.RetireDevice(context.Background(), "dev-1", "t1") {
 		t.Fatal("RetireDevice 应返回 true")
 	}
-	dev := m.Device("dev-1")
+	dev := m.Device(context.Background(), "dev-1")
 	if !dev.Retired || dev.State != "offline" {
 		t.Fatalf("退役后状态错误: %+v", dev)
 	}
 	// 退役后不出现在 Snapshot
-	snap := m.Snapshot("t1")
+	snap := m.Snapshot(context.Background(), "t1")
 	for _, devs := range snap {
 		for _, d := range devs {
 			if d.DeviceID == "dev-1" {
@@ -347,12 +347,12 @@ func TestMemoryStore_RetireDevice_TenantGuard(t *testing.T) {
 		}
 	}
 	// 不存在
-	if m.RetireDevice("nope", "") {
+	if m.RetireDevice(context.Background(), "nope", "") {
 		t.Fatal("RetireDevice 不存在应返回 false")
 	}
 	// 空租户可退役
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-2", Segment: "seg-a", TenantID: "t2", State: "online"})
-	if !m.RetireDevice("dev-2", "") {
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-2", Segment: "seg-a", TenantID: "t2", State: "online"})
+	if !m.RetireDevice(context.Background(), "dev-2", "") {
 		t.Fatal("RetireDevice 空租户应可退役")
 	}
 }
@@ -506,11 +506,11 @@ func TestMemoryStore_Quota_GetSet(t *testing.T) {
 func TestMemoryStore_AlertRule_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if m.CreateAlertRule(nil) != nil {
+	if m.CreateAlertRule(context.Background(), nil) != nil {
 		t.Fatal("CreateAlertRule(nil) 应返回 nil")
 	}
 	// 创建（ID 自动分配，TenantID 归一 default）
-	r1 := m.CreateAlertRule(&AlertRule{Metric: "cpu_usage", Op: ">", Threshold: 90, Severity: "critical", Enabled: true})
+	r1 := m.CreateAlertRule(context.Background(), &AlertRule{Metric: "cpu_usage", Op: ">", Threshold: 90, Severity: "critical", Enabled: true})
 	if r1 == nil || r1.ID == "" {
 		t.Fatal("CreateAlertRule 应分配 ID")
 	}
@@ -521,69 +521,69 @@ func TestMemoryStore_AlertRule_CRUD(t *testing.T) {
 		t.Fatal("CreatedAt 应被填充")
 	}
 	// 指定 ID + TenantID
-	r2 := m.CreateAlertRule(&AlertRule{ID: "rule-2", TenantID: "t1", Metric: "disk_usage", Op: ">", Threshold: 85, Enabled: true})
+	r2 := m.CreateAlertRule(context.Background(), &AlertRule{ID: "rule-2", TenantID: "t1", Metric: "disk_usage", Op: ">", Threshold: 85, Enabled: true})
 
 	// Get 命中
-	got := m.GetAlertRule(r1.ID)
+	got := m.GetAlertRule(context.Background(), r1.ID)
 	if got == nil || got.Metric != "cpu_usage" {
 		t.Fatalf("GetAlertRule 命中失败: %+v", got)
 	}
 	// Get 未命中
-	if m.GetAlertRule("nope") != nil {
+	if m.GetAlertRule(context.Background(), "nope") != nil {
 		t.Fatal("GetAlertRule(nope) should be nil")
 	}
 	// Get 深拷贝
 	got.Threshold = 0
-	if m.GetAlertRule(r1.ID).Threshold != 90 {
+	if m.GetAlertRule(context.Background(), r1.ID).Threshold != 90 {
 		t.Fatal("GetAlertRule 未深拷贝")
 	}
 
 	// List 全量
-	if list := m.ListAlertRules(""); len(list) != 2 {
+	if list := m.ListAlertRules(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListAlertRules 全量 = %d, want 2", len(list))
 	}
 	// List 租户过滤
-	if list := m.ListAlertRules("t1"); len(list) != 1 || list[0].ID != "rule-2" {
+	if list := m.ListAlertRules(context.Background(), "t1"); len(list) != 1 || list[0].ID != "rule-2" {
 		t.Fatalf("ListAlertRules(t1) = %+v, want rule-2", list)
 	}
 
 	// Update
 	r2.Threshold = 95
-	if !m.UpdateAlertRule(r2) {
+	if !m.UpdateAlertRule(context.Background(), r2) {
 		t.Fatal("UpdateAlertRule 应返回 true")
 	}
-	if got := m.GetAlertRule("rule-2"); got.Threshold != 95 {
+	if got := m.GetAlertRule(context.Background(), "rule-2"); got.Threshold != 95 {
 		t.Fatalf("更新后 Threshold = %v, want 95", got.Threshold)
 	}
 	// 保留原 CreatedAt
 	origCreatedAt := r2.CreatedAt
 	r2.CreatedAt = time.Time{}
-	m.UpdateAlertRule(r2)
-	if got := m.GetAlertRule("rule-2"); !got.CreatedAt.Equal(origCreatedAt) {
+	m.UpdateAlertRule(context.Background(), r2)
+	if got := m.GetAlertRule(context.Background(), "rule-2"); !got.CreatedAt.Equal(origCreatedAt) {
 		t.Fatal("UpdateAlertRule 应保留原 CreatedAt")
 	}
 	// Update 不存在
-	if m.UpdateAlertRule(&AlertRule{ID: "nope"}) {
+	if m.UpdateAlertRule(context.Background(), &AlertRule{ID: "nope"}) {
 		t.Fatal("UpdateAlertRule 不存在应返回 false")
 	}
 	// Update nil
-	if m.UpdateAlertRule(nil) {
+	if m.UpdateAlertRule(context.Background(), nil) {
 		t.Fatal("UpdateAlertRule(nil) 应返回 false")
 	}
 
 	// Delete
-	if !m.DeleteAlertRule(r1.ID, "default") {
+	if !m.DeleteAlertRule(context.Background(), r1.ID, "default") {
 		t.Fatal("DeleteAlertRule 应返回 true")
 	}
-	if m.GetAlertRule(r1.ID) != nil {
+	if m.GetAlertRule(context.Background(), r1.ID) != nil {
 		t.Fatal("删除后 GetAlertRule 应返回 nil")
 	}
 	// Delete 不存在
-	if m.DeleteAlertRule("nope", "default") {
+	if m.DeleteAlertRule(context.Background(), "nope", "default") {
 		t.Fatal("DeleteAlertRule 不存在应返回 false")
 	}
 	// Delete 越权
-	if m.DeleteAlertRule(r2.ID, "default") {
+	if m.DeleteAlertRule(context.Background(), r2.ID, "default") {
 		t.Fatal("DeleteAlertRule 越权应返回 false")
 	}
 }
@@ -598,19 +598,19 @@ func TestMemoryStore_SeedDemoTopology(t *testing.T) {
 	m.WithDemo(true)
 	m.SeedDemoTopology()
 
-	agents := m.Agents("")
+	agents := m.Agents(context.Background(), "")
 	if len(agents) != 3 {
 		t.Fatalf("SeedDemoTopology agents = %d, want 3", len(agents))
 	}
 	// 幂等：再次调用不重复播种
 	m.SeedDemoTopology()
-	if len(m.Agents("")) != 3 {
+	if len(m.Agents(context.Background(), "")) != 3 {
 		t.Fatal("SeedDemoTopology 应幂等")
 	}
 	// 非 demo 模式不播种
 	m2 := NewMemoryStore()
 	m2.SeedDemoTopology()
-	if len(m2.Agents("")) != 0 {
+	if len(m2.Agents(context.Background(), "")) != 0 {
 		t.Fatal("非 demo 模式不应播种")
 	}
 }
@@ -618,26 +618,26 @@ func TestMemoryStore_SeedDemoTopology(t *testing.T) {
 // TestMemoryStore_FireDueSchedules 验证定时任务派生实例。
 func TestMemoryStore_FireDueSchedules(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// 模板任务：每分钟触发
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron", Schedule: "* * * * *"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "cron", Schedule: "* * * * *"})
 
 	now := time.Now()
-	n := m.FireDueSchedules(now)
+	n := m.FireDueSchedules(context.Background(), now)
 	if n != 1 {
 		t.Fatalf("FireDueSchedules = %d, want 1", n)
 	}
 	// 同一分钟内再次触发不应重复派生
-	if n := m.FireDueSchedules(now); n != 0 {
+	if n := m.FireDueSchedules(context.Background(), now); n != 0 {
 		t.Fatalf("同一分钟二次 FireDueSchedules = %d, want 0", n)
 	}
 	// 下一分钟可再次触发
 	nextMin := now.Add(time.Minute)
-	if n := m.FireDueSchedules(nextMin); n != 1 {
+	if n := m.FireDueSchedules(context.Background(), nextMin); n != 1 {
 		t.Fatalf("下一分钟 FireDueSchedules = %d, want 1", n)
 	}
 	// 派生实例可被领取
-	if m.ClaimTask(a.AgentID) == nil {
+	if m.ClaimTask(context.Background(), a.AgentID) == nil {
 		t.Fatal("派生实例应可领取")
 	}
 }
@@ -650,12 +650,12 @@ func TestMemoryStore_FireDueSchedules(t *testing.T) {
 func TestMemoryStore_User_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// 预填充用户存在
-	if got := m.GetUserByUsername("admin"); got == nil {
+	if got := m.GetUserByUsername(context.Background(), "admin"); got == nil {
 		t.Fatal("预填充 admin 用户应存在")
 	}
 
 	// CreateUser
-	u := m.CreateUser(&User{Username: "newuser", Email: "new@test.com", PasswordHash: "hash", RoleIDs: []string{"role-viewer"}})
+	u := m.CreateUser(context.Background(), &User{Username: "newuser", Email: "new@test.com", PasswordHash: "hash", RoleIDs: []string{"role-viewer"}})
 	if u == nil || u.ID == "" {
 		t.Fatal("CreateUser 应分配 ID")
 	}
@@ -663,32 +663,32 @@ func TestMemoryStore_User_CRUD(t *testing.T) {
 		t.Fatalf("默认 Status = %q, want active", u.Status)
 	}
 	// GetUser
-	got := m.GetUser(u.ID)
+	got := m.GetUser(context.Background(), u.ID)
 	if got == nil || got.Username != "newuser" {
 		t.Fatalf("GetUser 失败: %+v", got)
 	}
 	// GetUser 深拷贝 RoleIDs
 	got.RoleIDs[0] = "MUTATED"
-	if inner := m.GetUser(u.ID); inner.RoleIDs[0] != "role-viewer" {
+	if inner := m.GetUser(context.Background(), u.ID); inner.RoleIDs[0] != "role-viewer" {
 		t.Fatal("GetUser 未深拷贝 RoleIDs")
 	}
 	// GetUserByUsername
-	if got := m.GetUserByUsername("newuser"); got == nil || got.ID != u.ID {
+	if got := m.GetUserByUsername(context.Background(), "newuser"); got == nil || got.ID != u.ID {
 		t.Fatalf("GetUserByUsername 失败: %+v", got)
 	}
 	// GetUser 未命中
-	if m.GetUser("nope") != nil {
+	if m.GetUser(context.Background(), "nope") != nil {
 		t.Fatal("GetUser(nope) should be nil")
 	}
-	if m.GetUserByUsername("nope") != nil {
+	if m.GetUserByUsername(context.Background(), "nope") != nil {
 		t.Fatal("GetUserByUsername(nope) should be nil")
 	}
 
 	// UpdateUser
-	if !m.UpdateUser(&User{ID: u.ID, Email: "updated@test.com", Status: "disabled", RoleIDs: []string{"role-admin"}}) {
+	if !m.UpdateUser(context.Background(), &User{ID: u.ID, Email: "updated@test.com", Status: "disabled", RoleIDs: []string{"role-admin"}}) {
 		t.Fatal("UpdateUser 应返回 true")
 	}
-	updated := m.GetUser(u.ID)
+	updated := m.GetUser(context.Background(), u.ID)
 	if updated.Email != "updated@test.com" || updated.Status != "disabled" {
 		t.Fatalf("UpdateUser 失败: %+v", updated)
 	}
@@ -697,45 +697,45 @@ func TestMemoryStore_User_CRUD(t *testing.T) {
 		t.Fatalf("Username 被误改: %q", updated.Username)
 	}
 	// UpdateUser 不存在
-	if m.UpdateUser(&User{ID: "nope"}) {
+	if m.UpdateUser(context.Background(), &User{ID: "nope"}) {
 		t.Fatal("UpdateUser 不存在应返回 false")
 	}
 	// UpdateUser nil
-	if m.UpdateUser(nil) {
+	if m.UpdateUser(context.Background(), nil) {
 		t.Fatal("UpdateUser(nil) 应返回 false")
 	}
 
 	// ChangePassword
-	if !m.ChangePassword(u.ID, "newhash") {
+	if !m.ChangePassword(context.Background(), u.ID, "newhash") {
 		t.Fatal("ChangePassword 应返回 true")
 	}
-	if got := m.GetUser(u.ID); got.PasswordHash != "newhash" || got.MustChangePassword {
+	if got := m.GetUser(context.Background(), u.ID); got.PasswordHash != "newhash" || got.MustChangePassword {
 		t.Fatalf("ChangePassword 失败: hash=%q mcp=%v", got.PasswordHash, got.MustChangePassword)
 	}
 	// ChangePassword 不存在
-	if m.ChangePassword("nope", "x") {
+	if m.ChangePassword(context.Background(), "nope", "x") {
 		t.Fatal("ChangePassword 不存在应返回 false")
 	}
 
 	// ListUsers（含预填充 3 + 新建 1 = 4）
-	list := m.ListUsers()
+	list := m.ListUsers(context.Background())
 	if len(list) < 4 {
 		t.Fatalf("ListUsers = %d, want >= 4", len(list))
 	}
 
 	// DeleteUser
-	if !m.DeleteUser(u.ID) {
+	if !m.DeleteUser(context.Background(), u.ID) {
 		t.Fatal("DeleteUser 应返回 true")
 	}
-	if m.GetUser(u.ID) != nil {
+	if m.GetUser(context.Background(), u.ID) != nil {
 		t.Fatal("删除后 GetUser 应返回 nil")
 	}
 	// 删除后同名用户可重新创建
-	if m.CreateUser(&User{Username: "newuser", PasswordHash: "h"}) == nil {
+	if m.CreateUser(context.Background(), &User{Username: "newuser", PasswordHash: "h"}) == nil {
 		t.Fatal("删除后应可重新创建同名用户")
 	}
 	// DeleteUser 不存在
-	if m.DeleteUser("nope") {
+	if m.DeleteUser(context.Background(), "nope") {
 		t.Fatal("DeleteUser 不存在应返回 false")
 	}
 }
@@ -744,16 +744,16 @@ func TestMemoryStore_User_CRUD(t *testing.T) {
 func TestMemoryStore_User_DuplicateName(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if m.CreateUser(nil) != nil {
+	if m.CreateUser(context.Background(), nil) != nil {
 		t.Fatal("CreateUser(nil) 应返回 nil")
 	}
 	// 空用户名
-	if m.CreateUser(&User{Username: ""}) != nil {
+	if m.CreateUser(context.Background(), &User{Username: ""}) != nil {
 		t.Fatal("CreateUser 空用户名应返回 nil")
 	}
 	// 重复用户名
-	m.CreateUser(&User{Username: "dup", PasswordHash: "h"})
-	if m.CreateUser(&User{Username: "dup", PasswordHash: "h2"}) != nil {
+	m.CreateUser(context.Background(), &User{Username: "dup", PasswordHash: "h"})
+	if m.CreateUser(context.Background(), &User{Username: "dup", PasswordHash: "h2"}) != nil {
 		t.Fatal("CreateUser 重复用户名应返回 nil")
 	}
 }
@@ -876,12 +876,12 @@ func TestMemoryStore_ListPermissions(t *testing.T) {
 func TestMemoryStore_OSTemplate_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if err := m.SaveOSTemplate(nil); err != nil {
+	if err := m.SaveOSTemplate(context.Background(), nil); err != nil {
 		t.Fatal("SaveOSTemplate(nil) 应返回 nil")
 	}
 	// 创建（ID 自动分配，TenantID 归一 default）
 	t1 := &OSTemplate{Name: "centos-7", OS: "centos", Version: "7", Arch: "amd64", InstallURL: "http://ks"}
-	if err := m.SaveOSTemplate(t1); err != nil {
+	if err := m.SaveOSTemplate(context.Background(), t1); err != nil {
 		t.Fatalf("SaveOSTemplate err = %v", err)
 	}
 	if t1.ID == "" || t1.TenantID != "default" {
@@ -892,47 +892,47 @@ func TestMemoryStore_OSTemplate_CRUD(t *testing.T) {
 	}
 	// 指定 ID + TenantID
 	t2 := &OSTemplate{ID: "os-2", TenantID: "t1", Name: "ubuntu-22", OS: "ubuntu", Version: "22.04"}
-	m.SaveOSTemplate(t2)
+	m.SaveOSTemplate(context.Background(), t2)
 
 	// Get 命中
-	got := m.GetOSTemplate(t1.ID)
+	got := m.GetOSTemplate(context.Background(), t1.ID)
 	if got == nil || got.Name != "centos-7" {
 		t.Fatalf("GetOSTemplate 命中失败: %+v", got)
 	}
 	// Get 未命中
-	if m.GetOSTemplate("nope") != nil {
+	if m.GetOSTemplate(context.Background(), "nope") != nil {
 		t.Fatal("GetOSTemplate(nope) should be nil")
 	}
 	// Get 深拷贝
 	got.Name = "MUTATED"
-	if m.GetOSTemplate(t1.ID).Name != "centos-7" {
+	if m.GetOSTemplate(context.Background(), t1.ID).Name != "centos-7" {
 		t.Fatal("GetOSTemplate 未深拷贝")
 	}
 
 	// List 全量
-	if list := m.ListOSTemplates(""); len(list) != 2 {
+	if list := m.ListOSTemplates(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListOSTemplates 全量 = %d, want 2", len(list))
 	}
 	// List 租户过滤
-	if list := m.ListOSTemplates("t1"); len(list) != 1 || list[0].ID != "os-2" {
+	if list := m.ListOSTemplates(context.Background(), "t1"); len(list) != 1 || list[0].ID != "os-2" {
 		t.Fatalf("ListOSTemplates(t1) = %+v, want os-2", list)
 	}
 
 	// 更新（按 ID 幂等）
 	t1.Version = "7.9"
-	m.SaveOSTemplate(t1)
-	if got := m.GetOSTemplate(t1.ID); got.Version != "7.9" {
+	m.SaveOSTemplate(context.Background(), t1)
+	if got := m.GetOSTemplate(context.Background(), t1.ID); got.Version != "7.9" {
 		t.Fatalf("更新后 Version = %q, want 7.9", got.Version)
 	}
 
 	// Delete
-	if !m.DeleteOSTemplate(t1.ID) {
+	if !m.DeleteOSTemplate(context.Background(), t1.ID) {
 		t.Fatal("DeleteOSTemplate 应返回 true")
 	}
-	if m.GetOSTemplate(t1.ID) != nil {
+	if m.GetOSTemplate(context.Background(), t1.ID) != nil {
 		t.Fatal("删除后 GetOSTemplate 应返回 nil")
 	}
-	if m.DeleteOSTemplate("nope") {
+	if m.DeleteOSTemplate(context.Background(), "nope") {
 		t.Fatal("DeleteOSTemplate 不存在应返回 false")
 	}
 }
@@ -944,57 +944,57 @@ func TestMemoryStore_OSTemplate_CRUD(t *testing.T) {
 // TestMemoryStore_MiddlewareTemplate_CRUD 验证中间件部署模板完整 CRUD。
 func TestMemoryStore_MiddlewareTemplate_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if err := m.SaveMiddlewareTemplate(nil); err != nil {
+	if err := m.SaveMiddlewareTemplate(context.Background(), nil); err != nil {
 		t.Fatal("SaveMiddlewareTemplate(nil) 应返回 nil")
 	}
 	// 创建
 	t1 := &MiddlewareTemplate{Name: "mysql-single", Type: "mysql", Version: "8.0", Config: "{\"port\":3306}"}
-	if err := m.SaveMiddlewareTemplate(t1); err != nil {
+	if err := m.SaveMiddlewareTemplate(context.Background(), t1); err != nil {
 		t.Fatalf("SaveMiddlewareTemplate err = %v", err)
 	}
 	if t1.ID == "" || t1.TenantID != "default" {
 		t.Fatalf("ID/TenantID 未填充: %+v", t1)
 	}
 	t2 := &MiddlewareTemplate{ID: "mw-2", TenantID: "t1", Name: "redis-cluster", Type: "redis", Version: "7.0"}
-	m.SaveMiddlewareTemplate(t2)
+	m.SaveMiddlewareTemplate(context.Background(), t2)
 
 	// Get
-	got := m.GetMiddlewareTemplate(t1.ID)
+	got := m.GetMiddlewareTemplate(context.Background(), t1.ID)
 	if got == nil || got.Name != "mysql-single" {
 		t.Fatalf("GetMiddlewareTemplate 命中失败: %+v", got)
 	}
-	if m.GetMiddlewareTemplate("nope") != nil {
+	if m.GetMiddlewareTemplate(context.Background(), "nope") != nil {
 		t.Fatal("GetMiddlewareTemplate(nope) should be nil")
 	}
 	// 深拷贝
 	got.Config = "MUTATED"
-	if m.GetMiddlewareTemplate(t1.ID).Config != "{\"port\":3306}" {
+	if m.GetMiddlewareTemplate(context.Background(), t1.ID).Config != "{\"port\":3306}" {
 		t.Fatal("GetMiddlewareTemplate 未深拷贝")
 	}
 
 	// List
-	if list := m.ListMiddlewareTemplates(""); len(list) != 2 {
+	if list := m.ListMiddlewareTemplates(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListMiddlewareTemplates 全量 = %d, want 2", len(list))
 	}
-	if list := m.ListMiddlewareTemplates("t1"); len(list) != 1 || list[0].ID != "mw-2" {
+	if list := m.ListMiddlewareTemplates(context.Background(), "t1"); len(list) != 1 || list[0].ID != "mw-2" {
 		t.Fatalf("ListMiddlewareTemplates(t1) = %+v, want mw-2", list)
 	}
 
 	// 更新
 	t1.Version = "8.0.35"
-	m.SaveMiddlewareTemplate(t1)
-	if got := m.GetMiddlewareTemplate(t1.ID); got.Version != "8.0.35" {
+	m.SaveMiddlewareTemplate(context.Background(), t1)
+	if got := m.GetMiddlewareTemplate(context.Background(), t1.ID); got.Version != "8.0.35" {
 		t.Fatalf("更新后 Version = %q, want 8.0.35", got.Version)
 	}
 
 	// Delete
-	if !m.DeleteMiddlewareTemplate(t1.ID) {
+	if !m.DeleteMiddlewareTemplate(context.Background(), t1.ID) {
 		t.Fatal("DeleteMiddlewareTemplate 应返回 true")
 	}
-	if m.GetMiddlewareTemplate(t1.ID) != nil {
+	if m.GetMiddlewareTemplate(context.Background(), t1.ID) != nil {
 		t.Fatal("删除后应返回 nil")
 	}
-	if m.DeleteMiddlewareTemplate("nope") {
+	if m.DeleteMiddlewareTemplate(context.Background(), "nope") {
 		t.Fatal("DeleteMiddlewareTemplate 不存在应返回 false")
 	}
 }

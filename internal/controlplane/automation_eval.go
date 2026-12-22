@@ -61,7 +61,7 @@ func (s *Server) processAutomationRules() {
 	if s.store == nil {
 		return
 	}
-	rules := s.store.ListAutomationRules("")
+	rules := s.store.ListAutomationRules(context.Background(), "")
 	for _, rule := range rules {
 		if rule == nil || !rule.Enabled {
 			continue
@@ -109,7 +109,7 @@ func (s *Server) processAutomationRules() {
 		}
 		storeExec := automationExecToStore(exec, rule.TenantID)
 		if storeExec != nil {
-			s.store.CreateAutomationExecution(rule.TenantID, storeExec)
+			s.store.CreateAutomationExecution(context.Background(), rule.TenantID, storeExec)
 		}
 	}
 }
@@ -137,7 +137,7 @@ func (s *Server) buildAutomationEvalContext(rule *automation.Rule) map[string]st
 	}
 	switch rule.Trigger.Type {
 	case automation.TriggerTypeAlert:
-		alerts := s.store.Alerts(tenantID)
+		alerts := s.store.Alerts(context.Background(), tenantID)
 		if len(alerts) > 0 {
 			ctx["alert"] = alerts[0].AlertID
 		}
@@ -167,10 +167,10 @@ func (s *Server) deviceMetricValue(tenantID, metric string) (float64, bool) {
 	if metric == "" {
 		return 0, false
 	}
-	devices := s.store.Snapshot(tenantID)
+	devices := s.store.Snapshot(context.Background(), tenantID)
 	for _, list := range devices {
 		for _, d := range list {
-			m := s.store.DeviceMetrics(d.DeviceID)
+			m := s.store.DeviceMetrics(context.Background(), d.DeviceID)
 			if m == nil {
 				continue
 			}
@@ -192,7 +192,7 @@ func (s *Server) findAlertByID(tenantID, alertID string) *proto.Alert {
 	if s.store == nil || alertID == "" {
 		return nil
 	}
-	for _, a := range s.store.Alerts(tenantID) {
+	for _, a := range s.store.Alerts(context.Background(), tenantID) {
 		if a != nil && a.AlertID == alertID {
 			return a
 		}
@@ -205,7 +205,7 @@ func (s *Server) buildDeviceContext(deviceID string) *aiops.DeviceContext {
 	if s.store == nil || deviceID == "" {
 		return nil
 	}
-	m := s.store.DeviceMetrics(deviceID)
+	m := s.store.DeviceMetrics(context.Background(), deviceID)
 	if m == nil {
 		return nil
 	}
@@ -294,7 +294,7 @@ func (s *Server) submitRemediationProposal(rule *model.AutomationRule, plan *aio
 		detail += fmt.Sprintf("；剧本执行序=%s；解释=%s", expl.Decision, strings.Join(expl.Evidence, "；"))
 	}
 	if s.store != nil {
-		s.store.CreateAutomationExecution(tenantID, &model.AutomationExecution{
+		s.store.CreateAutomationExecution(context.Background(), tenantID, &model.AutomationExecution{
 			ID:        fmt.Sprintf("aiprop-%d", time.Now().UnixNano()),
 			TenantID:  tenantID,
 			RuleID:    ruleID,

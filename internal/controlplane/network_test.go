@@ -76,7 +76,7 @@ func TestHandleListNetworkDevices_AfterCreate(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "core-switch-01",
 		Type: "switch",
 		IP:   "10.0.0.1",
@@ -179,7 +179,7 @@ func TestHandleGetNetworkDevice_Success(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	created := s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "fw-01",
 		Type: "firewall",
 	})
@@ -227,7 +227,7 @@ func TestHandleDeleteNetworkDevice_Success(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	created := s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "to-delete",
 		Type: "switch",
 	})
@@ -252,11 +252,11 @@ func TestHandleNetworkDeviceMetrics_Success(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	created := s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "metric-dev",
 		Type: "router",
 	})
-	s.store.StoreNetworkMetrics(created.ID, &store.NetworkMetrics{
+	s.store.StoreNetworkMetrics(context.Background(), created.ID, &store.NetworkMetrics{
 		CPUUsage:    45.2,
 		MemoryUsage: 60.0,
 	})
@@ -281,7 +281,7 @@ func TestHandleNetworkDeviceConfig_Success(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	created := s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "cfg-dev",
 		Type: "switch",
 	})
@@ -310,7 +310,7 @@ func TestHandleNetworkDeviceConfig_EmptyConfig(t *testing.T) {
 	s := newNetworkDeviceTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateNetworkDevice("default", &store.NetworkDevice{
+	created := s.store.CreateNetworkDevice(context.Background(), "default", &store.NetworkDevice{
 		Name: "cfg-dev2",
 		Type: "switch",
 	})

@@ -26,7 +26,7 @@ func newMockTaskEngine() *mockTaskEngine {
 
 // CreateTask 契约随 store 层一起改（2026-10-12 缺口 3）：返回 error。
 // failIDs 非空时对指定 TaskID 返回失败，供失败路径测试注入。
-func (m *mockTaskEngine) CreateTask(t *proto.Task) (*proto.Task, error) {
+func (m *mockTaskEngine) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.failIDs[t.TaskID] {
@@ -39,7 +39,7 @@ func (m *mockTaskEngine) CreateTask(t *proto.Task) (*proto.Task, error) {
 	return t, nil
 }
 
-func (m *mockTaskEngine) TasksByParent(parentID string) []*proto.Task {
+func (m *mockTaskEngine) TasksByParent(ctx context.Context, parentID string) []*proto.Task {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []*proto.Task

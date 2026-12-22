@@ -53,7 +53,7 @@ const alertRuleColumns = `id, tenant_id, metric, op, threshold, for_duration, se
 
 // CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-func (s *SQLStore) CreateAlertRule(r *AlertRule) *AlertRule {
+func (s *SQLStore) CreateAlertRule(ctx context.Context, r *AlertRule) *AlertRule {
 	if r == nil {
 		return nil
 	}
@@ -66,7 +66,7 @@ func (s *SQLStore) CreateAlertRule(r *AlertRule) *AlertRule {
 	if r.CreatedAt.IsZero() {
 		r.CreatedAt = time.Now().UTC()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"alert_rules",
@@ -86,8 +86,8 @@ func (s *SQLStore) CreateAlertRule(r *AlertRule) *AlertRule {
 }
 
 // ListAlertRules 返回告警规则；tenantID 非空时按租户过滤。按创建时间升序返回。
-func (s *SQLStore) ListAlertRules(tenantID string) []*AlertRule {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListAlertRules(ctx context.Context, tenantID string) []*AlertRule {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + alertRuleColumns + ` FROM alert_rules`
 	var args []interface{}
@@ -115,8 +115,8 @@ func (s *SQLStore) ListAlertRules(tenantID string) []*AlertRule {
 }
 
 // DeleteAlertRule 删除告警规则，按 tenantID 校验归属，不存在或越权返回 false。
-func (s *SQLStore) DeleteAlertRule(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteAlertRule(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM alert_rules WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -150,8 +150,8 @@ func (s *SQLStore) addAlert(ctx context.Context, a *proto.Alert) {
 
 // Snapshot 返回 segment -> 设备列表（SELECT devices GROUP BY segment 在应用层分组）。
 
-func (s *SQLStore) Alerts(tenantID string) []*proto.Alert {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Alerts(ctx context.Context, tenantID string) []*proto.Alert {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT tenant_id, device_id, agent_id, severity, message, created_at, alert_id, status, acknowledged_by, silenced_until, comment, updated_at FROM alerts`
 	var args []interface{}
@@ -204,14 +204,14 @@ func (s *SQLStore) Alerts(tenantID string) []*proto.Alert {
 
 // AddAlert 记录一条告警（M7）。
 
-func (s *SQLStore) AddAlert(a *proto.Alert) {
+func (s *SQLStore) AddAlert(ctx context.Context, a *proto.Alert) {
 	s.addAlert(context.Background(), a)
 }
 
 // Alert 按 alertID 返回单条告警（M7；供 ack/silence 定位）。
 
-func (s *SQLStore) Alert(id string) *proto.Alert {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Alert(ctx context.Context, id string) *proto.Alert {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		`SELECT tenant_id, device_id, agent_id, severity, message, created_at, alert_id, status, acknowledged_by, silenced_until, comment, updated_at FROM alerts WHERE alert_id=?`,
@@ -249,8 +249,8 @@ func (s *SQLStore) Alert(id string) *proto.Alert {
 
 // AckAlert 确认告警（M7）；tenantID 非空时校验归属，越权返回 false。
 
-func (s *SQLStore) AckAlert(id, tenantID, by string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) AckAlert(ctx context.Context, id, tenantID, by string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE alerts SET status=?, acknowledged_by=?, updated_at=? WHERE alert_id=? AND (tenant_id=? OR ?='')`,
@@ -268,8 +268,8 @@ func (s *SQLStore) AckAlert(id, tenantID, by string) bool {
 
 // SilenceAlert 静默告警（M7）；until 为零值默认静默 24h；tenantID 非空时校验归属，越权返回 false。
 
-func (s *SQLStore) SilenceAlert(id, tenantID, by string, until time.Time, comment string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) SilenceAlert(ctx context.Context, id, tenantID, by string, until time.Time, comment string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if until.IsZero() {
 		until = time.Now().UTC().Add(24 * time.Hour)

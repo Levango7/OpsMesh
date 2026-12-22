@@ -73,7 +73,7 @@ func scriptEnabledInt(b bool) int {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id 仅插入不更新，防 upsert 改写归属；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateScript(tenantID string, sc *Script) *Script {
+func (s *SQLStore) CreateScript(ctx context.Context, tenantID string, sc *Script) *Script {
 	if sc == nil {
 		return nil
 	}
@@ -115,7 +115,7 @@ func (s *SQLStore) CreateScript(tenantID string, sc *Script) *Script {
 }
 
 // GetScript 按 (tenantID, id) 返回单个脚本（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (s *SQLStore) GetScript(tenantID, id string) (*Script, bool) {
+func (s *SQLStore) GetScript(ctx context.Context, tenantID, id string) (*Script, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, name, language, content, params, timeout_sec, enabled, created_at, updated_at
 		  FROM scripts WHERE id=? AND tenant_id=?`, id, tenantID)
@@ -134,12 +134,12 @@ func (s *SQLStore) GetScript(tenantID, id string) (*Script, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的脚本（深拷贝）。
-func (s *SQLStore) UpdateScript(tenantID string, sc *Script) (*Script, bool) {
+func (s *SQLStore) UpdateScript(ctx context.Context, tenantID string, sc *Script) (*Script, bool) {
 	if sc == nil || sc.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetScript(tenantID, sc.ID)
+	existing, ok := s.GetScript(ctx, tenantID, sc.ID)
 	if !ok {
 		return nil, false
 	}
@@ -160,7 +160,7 @@ func (s *SQLStore) UpdateScript(tenantID string, sc *Script) (*Script, bool) {
 }
 
 // ListScripts 返回指定租户的全部脚本（按创建时间降序；深拷贝）。
-func (s *SQLStore) ListScripts(tenantID string) []*Script {
+func (s *SQLStore) ListScripts(ctx context.Context, tenantID string) []*Script {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, tenant_id, name, language, content, params, timeout_sec, enabled, created_at, updated_at
 		  FROM scripts WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
@@ -182,7 +182,7 @@ func (s *SQLStore) ListScripts(tenantID string) []*Script {
 }
 
 // DeleteScript 删除脚本，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteScript(tenantID, id string) bool {
+func (s *SQLStore) DeleteScript(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM scripts WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -231,9 +231,9 @@ func scriptFinishedAtValue(ft *time.Time) sql.NullTime {
 
 // ListScriptExecutions 返回指定脚本的执行记录（按开始时间降序；深拷贝）。
 // 先校验 scriptID 归属（GetScript），不存在或租户不匹配返回空 slice。
-func (s *SQLStore) ListScriptExecutions(tenantID, scriptID string) []*ScriptExecution {
+func (s *SQLStore) ListScriptExecutions(ctx context.Context, tenantID, scriptID string) []*ScriptExecution {
 	// 校验脚本归属。
-	if _, ok := s.GetScript(tenantID, scriptID); !ok {
+	if _, ok := s.GetScript(ctx, tenantID, scriptID); !ok {
 		return []*ScriptExecution{}
 	}
 	rows, err := s.db.QueryContext(context.Background(),
@@ -265,7 +265,7 @@ func (s *SQLStore) ListScriptExecutions(tenantID, scriptID string) []*ScriptExec
 //   - StartedAt 零值时填当前时间；
 //   - FinishedAt 为 nil 时落 NULL（未结束）；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) RecordScriptExecution(tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
+func (s *SQLStore) RecordScriptExecution(ctx context.Context, tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
 	if tenantID == "" {
 		tenantID = "default"
 	}

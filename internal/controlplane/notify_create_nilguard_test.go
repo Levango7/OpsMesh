@@ -40,7 +40,7 @@ func (n *nilCreateStore) CreateNotifyTemplate(ctx context.Context, _ *store.Noti
 	return nil
 }
 
-func (n *nilCreateStore) CreateAlertRule(_ *store.AlertRule) *store.AlertRule {
+func (n *nilCreateStore) CreateAlertRule(ctx context.Context, _ *store.AlertRule) *store.AlertRule {
 	return nil
 }
 

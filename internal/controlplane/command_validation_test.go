@@ -4,6 +4,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -171,13 +172,13 @@ func TestRequireProd_GatewayRolesIgnoredFallsBackToDemo(t *testing.T) {
 func TestRequireProd_BearerTokenStillWorks(t *testing.T) {
 	s := newP02TestServer(false) // TrustGatewayHeaders=false
 	// 构造 admin JWT token
-	u := s.store.GetUserByUsername("admin")
+	u := s.store.GetUserByUsername(context.Background(), "admin")
 	if u == nil {
 		t.Fatal("预置 admin 用户不存在")
 	}
 	u.RoleIDs = []string{"role-admin"}
-	s.store.UpdateUser(u)
-	s.store.ChangePassword(u.ID, u.PasswordHash) // 清除改密标记
+	s.store.UpdateUser(context.Background(), u)
+	s.store.ChangePassword(context.Background(), u.ID, u.PasswordHash) // 清除改密标记
 	token, err := s.issueUserToken(u)
 	if err != nil {
 		t.Fatalf("issueUserToken: %v", err)

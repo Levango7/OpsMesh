@@ -21,6 +21,7 @@ package controlplane
 // 路径会把 502 变成 401 + 清 Cookie——本组测试即刻判红。
 
 import (
+	"context"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -120,7 +121,7 @@ func TestCutoverPeerDown_LoginDoesNotAccrueLockout(t *testing.T) {
 func TestCutoverPeerDown_RefreshKeepsSession(t *testing.T) {
 	s := outageTestServer(t, "alice")
 	rosterUser(t, s, "alice") // 名册含 alice ⇒ 本地持有的 rt 也要送对侧（必须先建用户）
-	aliceID := s.store.GetUserByUsername("alice").ID
+	aliceID := s.store.GetUserByUsername(context.Background(), "alice").ID
 	aliceRT, err := s.createRefreshToken(aliceID, "default", "")
 	if err != nil {
 		t.Fatalf("createRefreshToken: %v", err)
@@ -156,7 +157,7 @@ func TestCutoverPeerDown_RefreshKeepsSession(t *testing.T) {
 func TestCutoverPeerDown_MeFailsClosed(t *testing.T) {
 	s := outageTestServer(t, "alice")
 	rosterUser(t, s, "alice")
-	u := s.store.GetUserByUsername("alice")
+	u := s.store.GetUserByUsername(context.Background(), "alice")
 	token, err := s.issueUserToken(u)
 	if err != nil {
 		t.Fatalf("issueUserToken: %v", err)

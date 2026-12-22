@@ -36,8 +36,8 @@ func (s *SQLStore) agentTenant(ctx context.Context, agentID string) (string, boo
 	return tenant, true
 }
 
-func (s *SQLStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Register(ctx context.Context, a *proto.AgentInfo) *proto.AgentInfo {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	if a.AgentID == "" {
@@ -199,8 +199,8 @@ func (s *SQLStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 
 // Heartbeat 更新 agents 状态/负载；并同步写 Redis 缓存（MVP 仅写）。
 
-func (s *SQLStore) Heartbeat(agentID, status string, load int) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Heartbeat(ctx context.Context, agentID, status string, load int) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	res, err := s.db.ExecContext(ctx,
@@ -233,8 +233,8 @@ func (s *SQLStore) Heartbeat(agentID, status string, load int) bool {
 
 // GetTasks 返回指定 agent 的待执行任务（SELECT tasks WHERE agent_id）。
 
-func (s *SQLStore) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	q := `SELECT device_id, segment, tenant_id, ip, agent_id, state, task_state, managed, last_result, last_result_at, retired, hostname, os, arch, environment FROM devices`
@@ -269,8 +269,8 @@ func (s *SQLStore) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
 
 // AllTasks 返回全部任务（tenantID 非空时按租户过滤；供任务列表端点）。
 
-func (s *SQLStore) Device(id string) *proto.DeviceInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Device(ctx context.Context, id string) *proto.DeviceInfo {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		`SELECT device_id, segment, tenant_id, ip, agent_id, state, task_state, managed, last_result, last_result_at, retired, hostname, os, arch, environment FROM devices WHERE device_id=?`, id)
@@ -322,8 +322,8 @@ func scanDeviceRow(row deviceRowScanner, d *proto.DeviceInfo) error {
 
 // Results 返回某 agent 的上报结果（供设备详情端点）。
 
-func (s *SQLStore) Agents(tenantID string) []*proto.AgentInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Agents(ctx context.Context, tenantID string) []*proto.AgentInfo {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	q := "SELECT agent_id, hostname, segment, tenant_id, addr, grpc_port, metrics_port, status, `load`, last_seen FROM agents"
@@ -356,8 +356,8 @@ func (s *SQLStore) Agents(tenantID string) []*proto.AgentInfo {
 
 // Agent 按 agentID 直接返回单台 agent。
 
-func (s *SQLStore) Agent(id string) *proto.AgentInfo {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Agent(ctx context.Context, id string) *proto.AgentInfo {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		"SELECT agent_id, hostname, segment, tenant_id, addr, grpc_port, metrics_port, status, `load`, last_seen FROM agents WHERE agent_id=?", id)
@@ -411,7 +411,7 @@ func scanAgentRow(row agentRowScanner, a *proto.AgentInfo) error {
 // 优先查内存缓存（Register 时已填充），未命中则查 MySQL agents.secret 列。
 // agent 不存在或密钥为空时返回空串（调用方据此判断是否需要签名验证）。
 
-func (s *SQLStore) AgentSecret(agentID string) string {
+func (s *SQLStore) AgentSecret(ctx context.Context, agentID string) string {
 	s.mu.Lock()
 	if sec, ok := s.agentSecretCache[agentID]; ok {
 		s.mu.Unlock()
@@ -419,7 +419,7 @@ func (s *SQLStore) AgentSecret(agentID string) string {
 	}
 	s.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var sec string
 	if err := s.db.QueryRowContext(ctx, `SELECT secret FROM agents WHERE agent_id=?`, agentID).Scan(&sec); err != nil {
@@ -433,11 +433,11 @@ func (s *SQLStore) AgentSecret(agentID string) string {
 
 // CreateTask 下发任务给指定 agent（agentID 必填；TaskID 为空时分配；status=pending）。
 
-func (s *SQLStore) UpsertDevice(d *proto.DeviceInfo) {
+func (s *SQLStore) UpsertDevice(ctx context.Context, d *proto.DeviceInfo) {
 	if d == nil || d.DeviceID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"devices",
@@ -456,8 +456,8 @@ func (s *SQLStore) UpsertDevice(d *proto.DeviceInfo) {
 
 // PendingDepth 返回当前 pending 任务总数（观测队列深度）。
 
-func (s *SQLStore) RetireDevice(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) RetireDevice(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE devices SET retired=1, state='offline' WHERE device_id=? AND (tenant_id=? OR ?='')`,
@@ -477,11 +477,11 @@ func (s *SQLStore) RetireDevice(id, tenantID string) bool {
 // （HMAC 签名，密钥来自 store 构造时注入的 ProvisionSecret），标记设备 provisioning，
 // 并返回 token 与 bootstrap 提示。deviceID 不存在或租户不符时返回错误。
 
-func (s *SQLStore) RetireStaleDevices(maxAge time.Duration) int {
+func (s *SQLStore) RetireStaleDevices(ctx context.Context, maxAge time.Duration) int {
 	if maxAge <= 0 {
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// leader fencing：非有效租约持有者跳过，防双主同时归档。
 	if !s.checkLeaderFence(ctx, "RetireStaleDevices") {
@@ -508,7 +508,7 @@ func (s *SQLStore) RetireStaleDevices(maxAge time.Duration) int {
 // StoreDeviceMetrics 缓存设备监控指标（agent 心跳上报，追加到环形缓冲保留最近 N 条历史）。
 // 高频时序数据落库应由 Prometheus 承担，控制面仅缓存最近 2h 历史供 GET /api/v1/devices/{id}/metrics?range=2h 查询。
 // 设备条目总数受 storekit.MaxTrackedDeviceMetrics 约束（P1-4）：超限淘汰最久未更新设备，防 agent 伪造 DeviceID 撑爆 map。
-func (s *SQLStore) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics) {
+func (s *SQLStore) StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics) {
 	if deviceID == "" || metrics == nil {
 		return
 	}
@@ -525,7 +525,7 @@ func (s *SQLStore) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetr
 
 // DeviceMetrics 返回设备最新监控指标缓存（无数据时返回 nil）。
 
-func (s *SQLStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
+func (s *SQLStore) DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.deviceMetrics[deviceID]
@@ -539,7 +539,7 @@ func (s *SQLStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
 // since 为零值时返回全部已存储历史；否则返回 CollectedAt >= since 的快照（按时间升序）。
 // 无数据时返回 nil。
 
-func (s *SQLStore) DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics {
+func (s *SQLStore) DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	r, ok := s.deviceMetrics[deviceID]

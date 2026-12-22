@@ -293,7 +293,7 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 			})
 			continue
 		}
-		task, err := s.store.CreateTask(&proto.Task{
+		task, err := s.store.CreateTask(r.Context(), &proto.Task{
 			AgentID:    agent.AgentID,
 			TenantID:   tenant,
 			Type:       body.TaskType,
@@ -346,7 +346,7 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 	s.batches.batches[batchID] = bt
 	s.batches.mu.Unlock()
 	if s.metrics != nil {
-		s.metrics.SetQueueDepth(s.store.PendingDepth())
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
 	}
 	// R6：写穿记录（重启后 batchID 仍可查）。失败只留痕不阻断——任务实例已落库，
 	// 此时返 5xx 会让客户端重试并**再建一批任务**（见 batch_records.go 头注释）。
@@ -389,7 +389,7 @@ func (s *Server) handleBatchStatus(w http.ResponseWriter, r *http.Request, id st
 		if it.TaskID == "" {
 			continue
 		}
-		t := s.store.TaskByID(it.TaskID)
+		t := s.store.TaskByID(r.Context(), it.TaskID)
 		if t != nil {
 			items[i].Status = t.Status
 		}
@@ -609,7 +609,7 @@ func (s *Server) execCanaryPhase(canary *canaryRelease, phase *canaryPhase, task
 			})
 			continue
 		}
-		task, err := s.store.CreateTask(&proto.Task{
+		task, err := s.store.CreateTask(r.Context(), &proto.Task{
 			AgentID:    agent.AgentID,
 			TenantID:   tenant,
 			Type:       taskType,
@@ -731,7 +731,7 @@ func (s *Server) handleCanaryStatus(w http.ResponseWriter, r *http.Request, id s
 			if taskID == "" {
 				continue
 			}
-			t := s.store.TaskByID(taskID)
+			t := s.store.TaskByID(r.Context(), taskID)
 			if t != nil {
 				tasks[j].Status = t.Status
 			}

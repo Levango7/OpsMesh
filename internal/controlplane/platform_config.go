@@ -193,13 +193,13 @@ func (s *Server) handlePlatformMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	metrics := PlatformMetrics{
 		Tenants:       len(s.store.ListTenants(r.Context())),
-		Devices:       len(s.store.Snapshot("")),
-		Tasks:         s.store.PendingDepth(),
-		Alerts:        len(s.store.Alerts("")),
+		Devices:       len(s.store.Snapshot(r.Context(), "")),
+		Tasks:         s.store.PendingDepth(r.Context()),
+		Alerts:        len(s.store.Alerts(r.Context(), "")),
 		APIKeys:       len(s.store.ListAPIKeys(r.Context(), "")),
 		Plugins:       len(s.store.ListPlugins(r.Context())),
-		Subscriptions: len(s.store.ListSubscriptions("")),
-		Invoices:      len(s.store.ListInvoices("")),
+		Subscriptions: len(s.store.ListSubscriptions(r.Context(), "")),
+		Invoices:      len(s.store.ListInvoices(r.Context(), "")),
 	}
 	paginate.WriteJSON(w, http.StatusOK, metrics)
 }

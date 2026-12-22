@@ -2,6 +2,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -10,7 +11,7 @@ import (
 // SaveMiddlewareTemplate 创建或更新中间件部署模板（按 ID 幂等）。
 // ID 为空时分配随机 ID；TenantID 为空时归一为 default；
 // CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-func (m *MemoryStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
+func (m *MemoryStore) SaveMiddlewareTemplate(ctx context.Context, t *MiddlewareTemplate) error {
 	if t == nil {
 		return nil
 	}
@@ -35,7 +36,7 @@ func (m *MemoryStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
 }
 
 // ListMiddlewareTemplates 返回中间件部署模板（按创建时间升序；深拷贝）；tenantID 非空时按租户过滤。
-func (m *MemoryStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplate {
+func (m *MemoryStore) ListMiddlewareTemplates(ctx context.Context, tenantID string) []*MiddlewareTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*MiddlewareTemplate, 0, len(m.middlewareTemplates))
@@ -57,7 +58,7 @@ func (m *MemoryStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemp
 }
 
 // GetMiddlewareTemplate 按 ID 返回单个中间件部署模板（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetMiddlewareTemplate(id string) *MiddlewareTemplate {
+func (m *MemoryStore) GetMiddlewareTemplate(ctx context.Context, id string) *MiddlewareTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.middlewareTemplates[id]
@@ -69,7 +70,7 @@ func (m *MemoryStore) GetMiddlewareTemplate(id string) *MiddlewareTemplate {
 }
 
 // DeleteMiddlewareTemplate 删除中间件部署模板，返回是否删除成功（不存在返回 false）。
-func (m *MemoryStore) DeleteMiddlewareTemplate(id string) bool {
+func (m *MemoryStore) DeleteMiddlewareTemplate(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.middlewareTemplates[id]; !ok {

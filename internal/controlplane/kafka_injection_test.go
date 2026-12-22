@@ -503,7 +503,7 @@ func TestB10RejectedByWhitelist(t *testing.T) {
 				t.Errorf("%s：非法值应 400 拒收，实得 %d：%s", c.name, rec.Code, rec.Body.String())
 				continue
 			}
-			if tasks := s.store.GetTasks(dev); len(tasks) != 0 {
+			if tasks := s.store.GetTasks(context.Background(), dev); len(tasks) != 0 {
 				t.Errorf("%s：被拒收的请求不应下发任何脚本，却下发了 %d 个任务", c.name, len(tasks))
 			}
 		}
@@ -653,7 +653,7 @@ func TestB10CommandNameRejected(t *testing.T) {
 			t.Errorf("req.Type=%q 应 400 拒收（命令名白名单），实得 %d：%s", payload, rec.Code, rec.Body.String())
 			continue
 		}
-		if tasks := s.store.GetTasks(dev); len(tasks) != 0 {
+		if tasks := s.store.GetTasks(context.Background(), dev); len(tasks) != 0 {
 			t.Errorf("req.Type=%q 被拒收却下发了 %d 个任务", payload, len(tasks))
 		}
 	}
@@ -678,7 +678,7 @@ func TestB10HeredocEarlyCloseRejected(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("heredoc 内容含一行恰好 EOF 时应 400 拒收，实得 %d：%s", rec.Code, rec.Body.String())
 	}
-	if tasks := s.store.GetTasks(dev); len(tasks) != 0 {
+	if tasks := s.store.GetTasks(context.Background(), dev); len(tasks) != 0 {
 		t.Errorf("被拒收的请求不应下发任何脚本，却下发了 %d 个任务", len(tasks))
 	}
 }

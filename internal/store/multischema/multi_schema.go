@@ -324,7 +324,7 @@ func (m *MultiSchemaStore) setTaskTenant(taskID, tenantID string) {
 // ============================================================================
 
 // Register 注册 agent：从 a.TenantID 路由到对应 schema，并填充 agent 反查索引。
-func (m *MultiSchemaStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
+func (m *MultiSchemaStore) Register(ctx context.Context, a *proto.AgentInfo) *proto.AgentInfo {
 	s, err := m.storeFor(a.TenantID)
 	if err != nil {
 		storefail.Record("[multi-schema] Register 路由失败 tenant=%q: %v", a.TenantID, err)
@@ -332,7 +332,7 @@ func (m *MultiSchemaStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 	}
 	// 先注册成功再写反查索引：子 store 拒绝（跨租户重绑定防护，P1-2）时不得把索引
 	// 指向新租户，否则该 agent 的后续操作会被路由到错误的 schema（查无此人）。
-	reg := s.Register(a)
+	reg := s.Register(ctx, a)
 	if reg == nil {
 		return nil
 	}
@@ -341,7 +341,7 @@ func (m *MultiSchemaStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 }
 
 // Heartbeat 更新 agent 状态：经 agentTenant 反查租户路由。
-func (m *MultiSchemaStore) Heartbeat(agentID, status string, load int) bool {
+func (m *MultiSchemaStore) Heartbeat(ctx context.Context, agentID, status string, load int) bool {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return false
@@ -350,11 +350,11 @@ func (m *MultiSchemaStore) Heartbeat(agentID, status string, load int) bool {
 	if err != nil {
 		return false
 	}
-	return s.Heartbeat(agentID, status, load)
+	return s.Heartbeat(ctx, agentID, status, load)
 }
 
 // Device 按 deviceID 返回单台设备：经 deviceTenant 反查租户路由。
-func (m *MultiSchemaStore) Device(id string) *proto.DeviceInfo {
+func (m *MultiSchemaStore) Device(ctx context.Context, id string) *proto.DeviceInfo {
 	tenant := m.lookupDeviceTenant(id)
 	if tenant == "" {
 		return nil
@@ -363,11 +363,11 @@ func (m *MultiSchemaStore) Device(id string) *proto.DeviceInfo {
 	if err != nil {
 		return nil
 	}
-	return s.Device(id)
+	return s.Device(ctx, id)
 }
 
 // Results 返回某 agent 的上报结果：经 agentTenant 反查租户路由。
-func (m *MultiSchemaStore) Results(agentID string) []*proto.TaskResult {
+func (m *MultiSchemaStore) Results(ctx context.Context, agentID string) []*proto.TaskResult {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return nil
@@ -376,11 +376,11 @@ func (m *MultiSchemaStore) Results(agentID string) []*proto.TaskResult {
 	if err != nil {
 		return nil
 	}
-	return s.Results(agentID)
+	return s.Results(ctx, agentID)
 }
 
 // UpsertDevice 写入/更新设备：从 d.TenantID 路由，并填充 device 反查索引。
-func (m *MultiSchemaStore) UpsertDevice(d *proto.DeviceInfo) {
+func (m *MultiSchemaStore) UpsertDevice(ctx context.Context, d *proto.DeviceInfo) {
 	if d == nil || d.DeviceID == "" {
 		return
 	}
@@ -390,38 +390,38 @@ func (m *MultiSchemaStore) UpsertDevice(d *proto.DeviceInfo) {
 		return
 	}
 	m.setDeviceTenant(d.DeviceID, d.TenantID)
-	s.UpsertDevice(d)
+	s.UpsertDevice(ctx, d)
 }
 
 // RetireDevice 退役设备：直接用 tenantID 路由。
-func (m *MultiSchemaStore) RetireDevice(id, tenantID string) bool {
+func (m *MultiSchemaStore) RetireDevice(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.RetireDevice(id, tenantID)
+	return s.RetireDevice(ctx, id, tenantID)
 }
 
 // Snapshot 返回设备视图：直接用 tenantID 路由。
-func (m *MultiSchemaStore) Snapshot(tenantID string) map[string][]proto.DeviceInfo {
+func (m *MultiSchemaStore) Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.Snapshot(tenantID)
+	return s.Snapshot(ctx, tenantID)
 }
 
 // Agents 返回已注册 agent：直接用 tenantID 路由。
-func (m *MultiSchemaStore) Agents(tenantID string) []*proto.AgentInfo {
+func (m *MultiSchemaStore) Agents(ctx context.Context, tenantID string) []*proto.AgentInfo {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.Agents(tenantID)
+	return s.Agents(ctx, tenantID)
 }
 
 // Agent 按 agentID 返回单台 agent：经 agentTenant 反查租户路由。
-func (m *MultiSchemaStore) Agent(id string) *proto.AgentInfo {
+func (m *MultiSchemaStore) Agent(ctx context.Context, id string) *proto.AgentInfo {
 	tenant := m.lookupAgentTenant(id)
 	if tenant == "" {
 		return nil
@@ -430,13 +430,13 @@ func (m *MultiSchemaStore) Agent(id string) *proto.AgentInfo {
 	if err != nil {
 		return nil
 	}
-	return s.Agent(id)
+	return s.Agent(ctx, id)
 }
 
 // AgentSecret 返回该 agent 的 HMAC 签名密钥（gRPC 身份绑定）。
 // 经 agentTenant 反查租户路由到对应 schema 的 store，再委托其 AgentSecret。
 // agent 不存在或未生成密钥时返回空串。
-func (m *MultiSchemaStore) AgentSecret(agentID string) string {
+func (m *MultiSchemaStore) AgentSecret(ctx context.Context, agentID string) string {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return ""
@@ -445,21 +445,21 @@ func (m *MultiSchemaStore) AgentSecret(agentID string) string {
 	if err != nil {
 		return ""
 	}
-	return s.AgentSecret(agentID)
+	return s.AgentSecret(ctx, agentID)
 }
 
 // RetireStaleDevices F5 离线超龄自动归档：遍历所有 schema 求和（leader 周期执行）。
-func (m *MultiSchemaStore) RetireStaleDevices(maxAge time.Duration) int {
+func (m *MultiSchemaStore) RetireStaleDevices(ctx context.Context, maxAge time.Duration) int {
 	total := 0
 	for _, s := range m.allStores() {
-		total += s.RetireStaleDevices(maxAge)
+		total += s.RetireStaleDevices(ctx, maxAge)
 	}
 	return total
 }
 
 // StoreDeviceMetrics 存储设备最新监控指标：经 deviceTenant 反查租户路由。
 // deviceID 未知（无租户索引）时尝试用 metrics.TenantID 兜底（agent 首次上报时索引可能未建）。
-func (m *MultiSchemaStore) StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics) {
+func (m *MultiSchemaStore) StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics) {
 	if deviceID == "" || metrics == nil {
 		return
 	}
@@ -471,11 +471,11 @@ func (m *MultiSchemaStore) StoreDeviceMetrics(deviceID string, metrics *proto.De
 	if err != nil {
 		return
 	}
-	s.StoreDeviceMetrics(deviceID, metrics)
+	s.StoreDeviceMetrics(ctx, deviceID, metrics)
 }
 
 // DeviceMetrics 返回设备最新监控指标：经 deviceTenant 反查租户路由。
-func (m *MultiSchemaStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
+func (m *MultiSchemaStore) DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics {
 	tenant := m.lookupDeviceTenant(deviceID)
 	if tenant == "" {
 		return nil
@@ -484,12 +484,12 @@ func (m *MultiSchemaStore) DeviceMetrics(deviceID string) *proto.DeviceMetrics {
 	if err != nil {
 		return nil
 	}
-	return s.DeviceMetrics(deviceID)
+	return s.DeviceMetrics(ctx, deviceID)
 }
 
 // DeviceMetricsHistory 返回设备监控指标历史时序（环形缓冲查询）：
 // 经 deviceTenant 反查租户路由后转发到子 store。
-func (m *MultiSchemaStore) DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics {
+func (m *MultiSchemaStore) DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics {
 	tenant := m.lookupDeviceTenant(deviceID)
 	if tenant == "" {
 		return nil
@@ -498,7 +498,7 @@ func (m *MultiSchemaStore) DeviceMetricsHistory(deviceID string, since time.Time
 	if err != nil {
 		return nil
 	}
-	return s.DeviceMetricsHistory(deviceID, since)
+	return s.DeviceMetricsHistory(ctx, deviceID, since)
 }
 
 // ============================================================================
@@ -506,7 +506,7 @@ func (m *MultiSchemaStore) DeviceMetricsHistory(deviceID string, since time.Time
 // ============================================================================
 
 // GetTasks 返回指定 agent 的待执行任务：经 agentTenant 反查租户路由。
-func (m *MultiSchemaStore) GetTasks(agentID string) []*proto.Task {
+func (m *MultiSchemaStore) GetTasks(ctx context.Context, agentID string) []*proto.Task {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return nil
@@ -515,11 +515,11 @@ func (m *MultiSchemaStore) GetTasks(agentID string) []*proto.Task {
 	if err != nil {
 		return nil
 	}
-	return s.GetTasks(agentID)
+	return s.GetTasks(ctx, agentID)
 }
 
 // TasksByParent 返回指定 parent_id 的全部任务：经 taskTenant 反查租户路由。
-func (m *MultiSchemaStore) TasksByParent(parentID string) []*proto.Task {
+func (m *MultiSchemaStore) TasksByParent(ctx context.Context, parentID string) []*proto.Task {
 	tenant := m.lookupTaskTenant(parentID)
 	if tenant == "" {
 		return nil
@@ -528,11 +528,11 @@ func (m *MultiSchemaStore) TasksByParent(parentID string) []*proto.Task {
 	if err != nil {
 		return nil
 	}
-	return s.TasksByParent(parentID)
+	return s.TasksByParent(ctx, parentID)
 }
 
 // ClaimTask 原子领取任务：经 agentTenant 反查租户路由，领取成功后填充 task 反查索引。
-func (m *MultiSchemaStore) ClaimTask(agentID string) *proto.Task {
+func (m *MultiSchemaStore) ClaimTask(ctx context.Context, agentID string) *proto.Task {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return nil
@@ -541,7 +541,7 @@ func (m *MultiSchemaStore) ClaimTask(agentID string) *proto.Task {
 	if err != nil {
 		return nil
 	}
-	t := s.ClaimTask(agentID)
+	t := s.ClaimTask(ctx, agentID)
 	if t != nil {
 		m.setTaskTenant(t.TaskID, tenant)
 	}
@@ -553,13 +553,13 @@ func (m *MultiSchemaStore) ClaimTask(agentID string) *proto.Task {
 //
 // 2026-10-12 缺口 3：租户库路由失败从"记 storefail 后返回入参装作成功"改为**返回 error**。
 // 旧行为的后果：控制面给客户端 201，任务却从未进入任何库，agent 永远领不到。
-func (m *MultiSchemaStore) CreateTask(t *proto.Task) (*proto.Task, error) {
+func (m *MultiSchemaStore) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	s, err := m.storeFor(t.TenantID)
 	if err != nil {
 		storefail.Record("[multi-schema] CreateTask 路由失败 tenant=%q: %v", t.TenantID, err)
 		return nil, fmt.Errorf("[multi-schema] CreateTask 路由失败 tenant=%q: %w", t.TenantID, err)
 	}
-	ret, err := s.CreateTask(t)
+	ret, err := s.CreateTask(ctx, t)
 	if err != nil {
 		return nil, err
 	}
@@ -570,7 +570,7 @@ func (m *MultiSchemaStore) CreateTask(t *proto.Task) (*proto.Task, error) {
 }
 
 // SubmitResult 接收 agent 上报结果：经 taskTenant 反查租户路由（兜底用 agentTenant）。
-func (m *MultiSchemaStore) SubmitResult(res *proto.TaskResult) {
+func (m *MultiSchemaStore) SubmitResult(ctx context.Context, res *proto.TaskResult) {
 	tenant := m.lookupTaskTenant(res.TaskID)
 	if tenant == "" {
 		tenant = m.lookupAgentTenant(res.AgentID)
@@ -583,20 +583,20 @@ func (m *MultiSchemaStore) SubmitResult(res *proto.TaskResult) {
 	if err != nil {
 		return
 	}
-	s.SubmitResult(res)
+	s.SubmitResult(ctx, res)
 }
 
 // AllTasks 返回全部任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) AllTasks(tenantID string) []*proto.Task {
+func (m *MultiSchemaStore) AllTasks(ctx context.Context, tenantID string) []*proto.Task {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.AllTasks(tenantID)
+	return s.AllTasks(ctx, tenantID)
 }
 
 // TaskByID 按 taskID 返回单条任务：经 taskTenant 反查租户路由后直查。
-func (m *MultiSchemaStore) TaskByID(taskID string) *proto.Task {
+func (m *MultiSchemaStore) TaskByID(ctx context.Context, taskID string) *proto.Task {
 	tenant := m.lookupTaskTenant(taskID)
 	if tenant == "" {
 		return nil
@@ -605,11 +605,11 @@ func (m *MultiSchemaStore) TaskByID(taskID string) *proto.Task {
 	if err != nil {
 		return nil
 	}
-	return s.TaskByID(taskID)
+	return s.TaskByID(ctx, taskID)
 }
 
 // TaskResult 按 taskID 返回单条结果：经 taskTenant 反查租户路由。
-func (m *MultiSchemaStore) TaskResult(taskID string) *proto.TaskResult {
+func (m *MultiSchemaStore) TaskResult(ctx context.Context, taskID string) *proto.TaskResult {
 	tenant := m.lookupTaskTenant(taskID)
 	if tenant == "" {
 		return nil
@@ -618,38 +618,38 @@ func (m *MultiSchemaStore) TaskResult(taskID string) *proto.TaskResult {
 	if err != nil {
 		return nil
 	}
-	return s.TaskResult(taskID)
+	return s.TaskResult(ctx, taskID)
 }
 
 // CancelTask 取消任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) CancelTask(id, tenantID string) bool {
+func (m *MultiSchemaStore) CancelTask(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.CancelTask(id, tenantID)
+	return s.CancelTask(ctx, id, tenantID)
 }
 
 // PendingDepth 返回 pending 任务总数：遍历所有 schema 求和。
-func (m *MultiSchemaStore) PendingDepth() int {
+func (m *MultiSchemaStore) PendingDepth(ctx context.Context) int {
 	total := 0
 	for _, s := range m.allStores() {
-		total += s.PendingDepth()
+		total += s.PendingDepth(ctx)
 	}
 	return total
 }
 
 // ReclaimStaleTasks 复位超期 running 任务：遍历所有 schema 求和（leader 周期执行）。
-func (m *MultiSchemaStore) ReclaimStaleTasks(maxAge time.Duration) int {
+func (m *MultiSchemaStore) ReclaimStaleTasks(ctx context.Context, maxAge time.Duration) int {
 	total := 0
 	for _, s := range m.allStores() {
-		total += s.ReclaimStaleTasks(maxAge)
+		total += s.ReclaimStaleTasks(ctx, maxAge)
 	}
 	return total
 }
 
 // CancelledTaskIDs 返回 cancelled 任务 ID：经 agentTenant 反查租户路由。
-func (m *MultiSchemaStore) CancelledTaskIDs(agentID string) []string {
+func (m *MultiSchemaStore) CancelledTaskIDs(ctx context.Context, agentID string) []string {
 	tenant := m.lookupAgentTenant(agentID)
 	if tenant == "" {
 		return nil
@@ -658,14 +658,14 @@ func (m *MultiSchemaStore) CancelledTaskIDs(agentID string) []string {
 	if err != nil {
 		return nil
 	}
-	return s.CancelledTaskIDs(agentID)
+	return s.CancelledTaskIDs(ctx, agentID)
 }
 
 // FireDueSchedules 评估定时模板并派生实例：遍历所有 schema 求和（leader 周期执行）。
-func (m *MultiSchemaStore) FireDueSchedules(now time.Time) int {
+func (m *MultiSchemaStore) FireDueSchedules(ctx context.Context, now time.Time) int {
 	total := 0
 	for _, s := range m.allStores() {
-		total += s.FireDueSchedules(now)
+		total += s.FireDueSchedules(ctx, now)
 	}
 	return total
 }
@@ -675,16 +675,16 @@ func (m *MultiSchemaStore) FireDueSchedules(now time.Time) int {
 // ============================================================================
 
 // Alerts 返回活跃告警：直接用 tenantID 路由。
-func (m *MultiSchemaStore) Alerts(tenantID string) []*proto.Alert {
+func (m *MultiSchemaStore) Alerts(ctx context.Context, tenantID string) []*proto.Alert {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.Alerts(tenantID)
+	return s.Alerts(ctx, tenantID)
 }
 
 // AddAlert 记录告警：从 a.TenantID 路由。
-func (m *MultiSchemaStore) AddAlert(a *proto.Alert) {
+func (m *MultiSchemaStore) AddAlert(ctx context.Context, a *proto.Alert) {
 	if a == nil {
 		return
 	}
@@ -693,13 +693,13 @@ func (m *MultiSchemaStore) AddAlert(a *proto.Alert) {
 		storefail.Record("[multi-schema] AddAlert 路由失败 tenant=%q: %v", a.TenantID, err)
 		return
 	}
-	s.AddAlert(a)
+	s.AddAlert(ctx, a)
 }
 
 // Alert 按 alertID 返回单条告警：遍历所有 schema 查找，任一找到即返回。
-func (m *MultiSchemaStore) Alert(id string) *proto.Alert {
+func (m *MultiSchemaStore) Alert(ctx context.Context, id string) *proto.Alert {
 	for _, s := range m.allStores() {
-		if a := s.Alert(id); a != nil {
+		if a := s.Alert(ctx, id); a != nil {
 			return a
 		}
 	}
@@ -707,25 +707,25 @@ func (m *MultiSchemaStore) Alert(id string) *proto.Alert {
 }
 
 // AckAlert 确认告警：直接用 tenantID 路由。
-func (m *MultiSchemaStore) AckAlert(id, tenantID, by string) bool {
+func (m *MultiSchemaStore) AckAlert(ctx context.Context, id, tenantID, by string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.AckAlert(id, tenantID, by)
+	return s.AckAlert(ctx, id, tenantID, by)
 }
 
 // SilenceAlert 静默告警：直接用 tenantID 路由。
-func (m *MultiSchemaStore) SilenceAlert(id, tenantID, by string, until time.Time, comment string) bool {
+func (m *MultiSchemaStore) SilenceAlert(ctx context.Context, id, tenantID, by string, until time.Time, comment string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.SilenceAlert(id, tenantID, by, until, comment)
+	return s.SilenceAlert(ctx, id, tenantID, by, until, comment)
 }
 
 // RecordResolution 按 Resolution.TenantID 路由到对应 schema。
-func (m *MultiSchemaStore) RecordResolution(r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
+func (m *MultiSchemaStore) RecordResolution(ctx context.Context, r *proto.AlertResolution) (*proto.ResolutionReceipt, error) {
 	if r == nil {
 		return nil, fmt.Errorf("resolution is required")
 	}
@@ -733,25 +733,25 @@ func (m *MultiSchemaStore) RecordResolution(r *proto.AlertResolution) (*proto.Re
 	if err != nil {
 		return nil, err
 	}
-	return s.RecordResolution(r)
+	return s.RecordResolution(ctx, r)
 }
 
 // Resolution 按 tenant+alert+change 查询处理结果。
-func (m *MultiSchemaStore) Resolution(alertID, changeID, tenantID string) *proto.AlertResolution {
+func (m *MultiSchemaStore) Resolution(ctx context.Context, alertID, changeID, tenantID string) *proto.AlertResolution {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.Resolution(alertID, changeID, tenantID)
+	return s.Resolution(ctx, alertID, changeID, tenantID)
 }
 
 // LatestResolution 按 tenant 路由到对应 schema，返回该告警跨 Change 的最新结果。
-func (m *MultiSchemaStore) LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error) {
+func (m *MultiSchemaStore) LatestResolution(ctx context.Context, alertID, tenantID string) (*proto.AlertResolution, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return s.LatestResolution(alertID, tenantID)
+	return s.LatestResolution(ctx, alertID, tenantID)
 }
 
 // ============================================================================
@@ -1041,21 +1041,21 @@ func (m *MultiSchemaStore) IsLeader(ctx context.Context) bool {
 // ============================================================================
 
 // QueryNetworkMetrics 查询指定租户最近时间窗口内的聚合指标均值。
-func (m *MultiSchemaStore) QueryNetworkMetrics(tenantID string, since time.Time) map[string]float64 {
+func (m *MultiSchemaStore) QueryNetworkMetrics(ctx context.Context, tenantID string, since time.Time) map[string]float64 {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return map[string]float64{"cpu_usage": 0, "memory_usage": 0, "temperature": 0}
 	}
-	return s.QueryNetworkMetrics(tenantID, since)
+	return s.QueryNetworkMetrics(ctx, tenantID, since)
 }
 
 // CalculateUsage 计算指定租户的资源用量统计。
-func (m *MultiSchemaStore) CalculateUsage(tenantID string) (*Usage, bool) {
+func (m *MultiSchemaStore) CalculateUsage(ctx context.Context, tenantID string) (*Usage, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.CalculateUsage(tenantID)
+	return s.CalculateUsage(ctx, tenantID)
 }
 
 // 编译期断言：MultiSchemaStore 实现 Store 接口。
@@ -1107,66 +1107,66 @@ func (m *MultiSchemaStore) globalStore() (Store, error) {
 }
 
 // GetUser 按 ID 返回单用户（路由到全局 store）。
-func (m *MultiSchemaStore) GetUser(id string) *User {
+func (m *MultiSchemaStore) GetUser(ctx context.Context, id string) *User {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetUser(id)
+	return s.GetUser(ctx, id)
 }
 
 // GetUserByUsername 按用户名返回单用户（路由到全局 store）。
-func (m *MultiSchemaStore) GetUserByUsername(username string) *User {
+func (m *MultiSchemaStore) GetUserByUsername(ctx context.Context, username string) *User {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetUserByUsername(username)
+	return s.GetUserByUsername(ctx, username)
 }
 
 // ListUsers 返回全部用户（路由到全局 store）。
-func (m *MultiSchemaStore) ListUsers() []*User {
+func (m *MultiSchemaStore) ListUsers(ctx context.Context) []*User {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListUsers()
+	return s.ListUsers(ctx)
 }
 
 // CreateUser 创建用户（路由到全局 store）。
-func (m *MultiSchemaStore) CreateUser(u *User) *User {
+func (m *MultiSchemaStore) CreateUser(ctx context.Context, u *User) *User {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.CreateUser(u)
+	return s.CreateUser(ctx, u)
 }
 
 // UpdateUser 更新用户（路由到全局 store）。
-func (m *MultiSchemaStore) UpdateUser(u *User) bool {
+func (m *MultiSchemaStore) UpdateUser(ctx context.Context, u *User) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.UpdateUser(u)
+	return s.UpdateUser(ctx, u)
 }
 
 // DeleteUser 删除用户（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteUser(id string) bool {
+func (m *MultiSchemaStore) DeleteUser(ctx context.Context, id string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteUser(id)
+	return s.DeleteUser(ctx, id)
 }
 
 // ChangePassword 改密（安全债，路由到全局 store）。
-func (m *MultiSchemaStore) ChangePassword(userID, newPasswordHash string) bool {
+func (m *MultiSchemaStore) ChangePassword(ctx context.Context, userID, newPasswordHash string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.ChangePassword(userID, newPasswordHash)
+	return s.ChangePassword(ctx, userID, newPasswordHash)
 }
 
 // GetRole 按 ID 返回单角色（路由到全局 store）。
@@ -1268,21 +1268,21 @@ func (m *MultiSchemaStore) DeleteK8sCluster(ctx context.Context, id string) bool
 // ============================================================================
 
 // ApproveTask 审批通过任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) ApproveTask(id, tenantID, approvedBy string) bool {
+func (m *MultiSchemaStore) ApproveTask(ctx context.Context, id, tenantID, approvedBy string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.ApproveTask(id, tenantID, approvedBy)
+	return s.ApproveTask(ctx, id, tenantID, approvedBy)
 }
 
 // RejectTask 驳回任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) RejectTask(id, tenantID, approvedBy string) bool {
+func (m *MultiSchemaStore) RejectTask(ctx context.Context, id, tenantID, approvedBy string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.RejectTask(id, tenantID, approvedBy)
+	return s.RejectTask(ctx, id, tenantID, approvedBy)
 }
 
 // CreateTaskWithIdempotency 下发任务并做 (tenantID, idempotencyKey) 去重：从 t.TenantID 路由。
@@ -1303,39 +1303,39 @@ func (m *MultiSchemaStore) CreateTaskWithIdempotency(ctx context.Context, t *pro
 }
 
 // GetTaskByIdempotencyKey 按 (tenantID, idempotencyKey) 查已存在任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
+func (m *MultiSchemaStore) GetTaskByIdempotencyKey(ctx context.Context, tenantID, key string) *proto.Task {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.GetTaskByIdempotencyKey(tenantID, key)
+	return s.GetTaskByIdempotencyKey(ctx, tenantID, key)
 }
 
 // ListTasksByPriority 按优先级降序分页列出任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*proto.Task, int, error) {
+func (m *MultiSchemaStore) ListTasksByPriority(ctx context.Context, tenantID string, offset, limit int) ([]*proto.Task, int, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.ListTasksByPriority(tenantID, offset, limit)
+	return s.ListTasksByPriority(ctx, tenantID, offset, limit)
 }
 
 // RetryDeadLetterTask 重新入队死信任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) RetryDeadLetterTask(id, tenantID string) bool {
+func (m *MultiSchemaStore) RetryDeadLetterTask(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.RetryDeadLetterTask(id, tenantID)
+	return s.RetryDeadLetterTask(ctx, id, tenantID)
 }
 
 // DeleteTask 删除任务：直接用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteTask(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteTask(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteTask(id, tenantID)
+	return s.DeleteTask(ctx, id, tenantID)
 }
 
 // ============================================================================
@@ -1343,7 +1343,7 @@ func (m *MultiSchemaStore) DeleteTask(id, tenantID string) bool {
 // ============================================================================
 
 // CreateAlertRule 创建告警规则：从 r.TenantID 路由（与 AddAlert 同模式）。
-func (m *MultiSchemaStore) CreateAlertRule(r *AlertRule) *AlertRule {
+func (m *MultiSchemaStore) CreateAlertRule(ctx context.Context, r *AlertRule) *AlertRule {
 	if r == nil {
 		return nil
 	}
@@ -1352,32 +1352,32 @@ func (m *MultiSchemaStore) CreateAlertRule(r *AlertRule) *AlertRule {
 		storefail.Record("[multi-schema] CreateAlertRule 路由失败 tenant=%q: %v", r.TenantID, err)
 		return nil
 	}
-	return s.CreateAlertRule(r)
+	return s.CreateAlertRule(ctx, r)
 }
 
 // ListAlertRules 返回告警规则：直接用 tenantID 路由（与 Alerts 同模式）。
-func (m *MultiSchemaStore) ListAlertRules(tenantID string) []*AlertRule {
+func (m *MultiSchemaStore) ListAlertRules(ctx context.Context, tenantID string) []*AlertRule {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListAlertRules(tenantID)
+	return s.ListAlertRules(ctx, tenantID)
 }
 
 // DeleteAlertRule 删除告警规则：按 tenantID 路由到对应 schema，校验归属。
-func (m *MultiSchemaStore) DeleteAlertRule(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteAlertRule(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteAlertRule(id, tenantID)
+	return s.DeleteAlertRule(ctx, id, tenantID)
 }
 
 // GetAlertRule 按 ID 返回单个告警规则（M2 持久化补全）。
 // 遍历所有 schema 查找（与 DeleteAlertRule 同模式：规则 ID 跨 schema 唯一性弱）。
-func (m *MultiSchemaStore) GetAlertRule(id string) *AlertRule {
+func (m *MultiSchemaStore) GetAlertRule(ctx context.Context, id string) *AlertRule {
 	for _, s := range m.allStores() {
-		if r := s.GetAlertRule(id); r != nil {
+		if r := s.GetAlertRule(ctx, id); r != nil {
 			return r
 		}
 	}
@@ -1386,12 +1386,12 @@ func (m *MultiSchemaStore) GetAlertRule(id string) *AlertRule {
 
 // UpdateAlertRule 更新告警规则（M2 持久化补全）。
 // 遍历所有 schema 尝试更新（与 DeleteAlertRule 同模式）。
-func (m *MultiSchemaStore) UpdateAlertRule(r *AlertRule) bool {
+func (m *MultiSchemaStore) UpdateAlertRule(ctx context.Context, r *AlertRule) bool {
 	if r == nil {
 		return false
 	}
 	for _, s := range m.allStores() {
-		if s.UpdateAlertRule(r) {
+		if s.UpdateAlertRule(ctx, r) {
 			return true
 		}
 	}
@@ -1403,75 +1403,75 @@ func (m *MultiSchemaStore) UpdateAlertRule(r *AlertRule) bool {
 // ============================================================================
 
 // SaveOSTemplate 创建或更新 OS 安装模板（路由到全局 store）。
-func (m *MultiSchemaStore) SaveOSTemplate(t *OSTemplate) error {
+func (m *MultiSchemaStore) SaveOSTemplate(ctx context.Context, t *OSTemplate) error {
 	s, err := m.globalStore()
 	if err != nil {
 		return err
 	}
-	return s.SaveOSTemplate(t)
+	return s.SaveOSTemplate(ctx, t)
 }
 
 // ListOSTemplates 返回 OS 安装模板（路由到全局 store；tenantID 过滤）。
-func (m *MultiSchemaStore) ListOSTemplates(tenantID string) []*OSTemplate {
+func (m *MultiSchemaStore) ListOSTemplates(ctx context.Context, tenantID string) []*OSTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListOSTemplates(tenantID)
+	return s.ListOSTemplates(ctx, tenantID)
 }
 
 // GetOSTemplate 按 ID 返回单个 OS 安装模板（路由到全局 store）。
-func (m *MultiSchemaStore) GetOSTemplate(id string) *OSTemplate {
+func (m *MultiSchemaStore) GetOSTemplate(ctx context.Context, id string) *OSTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetOSTemplate(id)
+	return s.GetOSTemplate(ctx, id)
 }
 
 // DeleteOSTemplate 删除 OS 安装模板（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteOSTemplate(id string) bool {
+func (m *MultiSchemaStore) DeleteOSTemplate(ctx context.Context, id string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteOSTemplate(id)
+	return s.DeleteOSTemplate(ctx, id)
 }
 
 // SaveMiddlewareTemplate 创建或更新中间件部署模板（路由到全局 store）。
-func (m *MultiSchemaStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
+func (m *MultiSchemaStore) SaveMiddlewareTemplate(ctx context.Context, t *MiddlewareTemplate) error {
 	s, err := m.globalStore()
 	if err != nil {
 		return err
 	}
-	return s.SaveMiddlewareTemplate(t)
+	return s.SaveMiddlewareTemplate(ctx, t)
 }
 
 // ListMiddlewareTemplates 返回中间件部署模板（路由到全局 store；tenantID 过滤）。
-func (m *MultiSchemaStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplate {
+func (m *MultiSchemaStore) ListMiddlewareTemplates(ctx context.Context, tenantID string) []*MiddlewareTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListMiddlewareTemplates(tenantID)
+	return s.ListMiddlewareTemplates(ctx, tenantID)
 }
 
 // GetMiddlewareTemplate 按 ID 返回单个中间件部署模板（路由到全局 store）。
-func (m *MultiSchemaStore) GetMiddlewareTemplate(id string) *MiddlewareTemplate {
+func (m *MultiSchemaStore) GetMiddlewareTemplate(ctx context.Context, id string) *MiddlewareTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetMiddlewareTemplate(id)
+	return s.GetMiddlewareTemplate(ctx, id)
 }
 
 // DeleteMiddlewareTemplate 删除中间件部署模板（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteMiddlewareTemplate(id string) bool {
+func (m *MultiSchemaStore) DeleteMiddlewareTemplate(ctx context.Context, id string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteMiddlewareTemplate(id)
+	return s.DeleteMiddlewareTemplate(ctx, id)
 }
 
 // ============================================================================

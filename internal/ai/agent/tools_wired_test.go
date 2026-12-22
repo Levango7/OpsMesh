@@ -22,11 +22,15 @@ type fakeDeviceStore struct {
 	history map[string][]proto.DeviceMetrics
 }
 
-func (f *fakeDeviceStore) Device(id string) *proto.DeviceInfo { return f.devices[id] }
+func (f *fakeDeviceStore) Device(ctx context.Context, id string) *proto.DeviceInfo {
+	return f.devices[id]
+}
 
-func (f *fakeDeviceStore) DeviceMetrics(id string) *proto.DeviceMetrics { return f.latest[id] }
+func (f *fakeDeviceStore) DeviceMetrics(ctx context.Context, id string) *proto.DeviceMetrics {
+	return f.latest[id]
+}
 
-func (f *fakeDeviceStore) DeviceMetricsHistory(id string, since time.Time) []proto.DeviceMetrics {
+func (f *fakeDeviceStore) DeviceMetricsHistory(ctx context.Context, id string, since time.Time) []proto.DeviceMetrics {
 	var out []proto.DeviceMetrics
 	for _, m := range f.history[id] {
 		if m.CollectedAt.After(since) {

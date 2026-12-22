@@ -70,8 +70,8 @@ func (s *SQLStore) checkLeaderFence(ctx context.Context, op string) bool {
 // ApproveTask 审批通过任务：将 pending_approval 状态翻转回 pending，
 // 记录审批人/审批时间。仅 pending_approval 状态可审批；其他状态返回 false。
 // tenantID 非空时校验任务归属，越权返回 false。
-func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ApproveTask(ctx context.Context, id, tenantID, approvedBy string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -138,8 +138,8 @@ func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 // RejectTask 驳回任务：将 pending_approval 状态置为 rejected，
 // 记录审批人/审批时间。被驳回任务永不进入 ClaimTask 队列。仅 pending_approval 状态可驳回。
 // tenantID 非空时校验任务归属，越权返回 false。
-func (s *SQLStore) RejectTask(id, tenantID, approvedBy string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) RejectTask(ctx context.Context, id, tenantID, approvedBy string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	q := `UPDATE tasks SET status='rejected', approved_by=?, approved_at=? WHERE task_id=? AND status='pending_approval'`
@@ -167,8 +167,8 @@ func (s *SQLStore) RejectTask(id, tenantID, approvedBy string) bool {
 // RetryDeadLetterTask 重新入队死信任务：DeadLetter=false, status=pending, retry_count=0，
 // 清除 ClaimedBy/ClaimedAt，使任务可再次被 ClaimTask 领取。仅 DeadLetter=true 且 status=failed 的
 // 任务且 tenant 匹配时生效，返回是否更新。
-func (s *SQLStore) RetryDeadLetterTask(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) RetryDeadLetterTask(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `UPDATE tasks SET dead_letter=0, status='pending', retry_count=0, claimed_by=NULL, claimed_at=NULL
 		WHERE task_id=? AND dead_letter=1 AND status='failed'`
@@ -194,8 +194,8 @@ func (s *SQLStore) RetryDeadLetterTask(id, tenantID string) bool {
 }
 
 // DeleteTask 删除任务（死信清理等）：仅 tenant 匹配时生效，返回是否删除。
-func (s *SQLStore) DeleteTask(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteTask(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `DELETE FROM tasks WHERE task_id=?`
 	args := []interface{}{id}
@@ -222,16 +222,16 @@ func (s *SQLStore) DeleteTask(id, tenantID string) bool {
 // CreateTaskWithIdempotency 下发任务并做 (tenantID, idempotencyKey) 去重（Wave 4-B）。
 func (s *SQLStore) CreateTaskWithIdempotency(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	if t == nil || t.IdempotencyKey == "" {
-		return s.CreateTask(t)
+		return s.CreateTask(ctx, t)
 	}
-	if existing := s.GetTaskByIdempotencyKey(t.TenantID, t.IdempotencyKey); existing != nil {
+	if existing := s.GetTaskByIdempotencyKey(ctx, t.TenantID, t.IdempotencyKey); existing != nil {
 		return existing, nil
 	}
-	return s.CreateTask(t)
+	return s.CreateTask(ctx, t)
 }
 
-func (s *SQLStore) GetTasks(agentID string) []*proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetTasks(ctx context.Context, agentID string) []*proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// 列清单必须与 scanTaskListRow 的 13 个 Scan 目标逐一对应（claimed_at/approval_required 列，TD-90 列数对账门禁）。
@@ -262,8 +262,8 @@ func (s *SQLStore) GetTasks(agentID string) []*proto.Task {
 
 // TasksByParent 返回指定 parent_id 的全部任务（跨状态），用于 M5 工作流运行归组 / F4 模板血缘。
 
-func (s *SQLStore) TasksByParent(parentID string) []*proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) TasksByParent(ctx context.Context, parentID string) []*proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, agent_id, tenant_id, type, command, status, parent_id FROM tasks WHERE parent_id=?`, parentID)
@@ -297,8 +297,8 @@ func (s *SQLStore) TasksByParent(parentID string) []*proto.Task {
 // SubmitResult 写入 task_results，按成功/失败处理任务终态（F2 重试/死信）并回写设备看板。
 // 状态守卫（幂等）：仅接受任务处于 running 时的上报，防止迟到/重复上报破坏终态。
 
-func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) SubmitResult(ctx context.Context, res *proto.TaskResult) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	query := s.dialect.Upsert(
@@ -508,8 +508,8 @@ func (s *SQLStore) releaseDeps(ctx context.Context, agentID, doneTaskID string) 
 
 // addAlert 写入一条告警（M7）。
 
-func (s *SQLStore) AllTasks(tenantID string) []*proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) AllTasks(ctx context.Context, tenantID string) []*proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks`
 	var args []interface{}
@@ -540,8 +540,8 @@ func (s *SQLStore) AllTasks(tenantID string) []*proto.Task {
 
 // TaskByID 按 taskID 返回单条任务（不存在返回 nil）。供按 ID 直查场景（如租户归属校验）。
 
-func (s *SQLStore) TaskByID(taskID string) *proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) TaskByID(ctx context.Context, taskID string) *proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		`SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks WHERE task_id=?`, taskID)
@@ -556,8 +556,8 @@ func (s *SQLStore) TaskByID(taskID string) *proto.Task {
 }
 
 // GetTaskByIdempotencyKey 按 (tenant_id, idempotency_key) 返回已存在任务（不存在返回 nil）（Wave 4-B）。
-func (s *SQLStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetTaskByIdempotencyKey(ctx context.Context, tenantID, key string) *proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		`SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks WHERE tenant_id=? AND idempotency_key=? LIMIT 1`,
@@ -573,8 +573,8 @@ func (s *SQLStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
 }
 
 // ListTasksByPriority 按优先级降序分页列出任务（tenantID 非空时按租户过滤；返回列表与总数）（Wave 4-B）。
-func (s *SQLStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*proto.Task, int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListTasksByPriority(ctx context.Context, tenantID string, offset, limit int) ([]*proto.Task, int, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var total int
 	if err := s.db.QueryRowContext(ctx,
@@ -662,8 +662,8 @@ func scanTaskListRow(row taskRowScanner, t *proto.Task) error {
 
 // Device 按 deviceID 返回单台设备（供设备详情端点）。
 
-func (s *SQLStore) Results(agentID string) []*proto.TaskResult {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Results(ctx context.Context, agentID string) []*proto.TaskResult {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, agent_id, exit_code, stdout, stderr, finished_at FROM task_results WHERE agent_id=? ORDER BY finished_at DESC`, agentID)
@@ -695,8 +695,8 @@ func (s *SQLStore) Results(agentID string) []*proto.TaskResult {
 // 旧行为的后果：handler 给客户端 201，库里没有这条任务，agent 永远领不到——客户端
 // 拿着一个不存在的 taskID 轮询结果，只会得到永远的 404，而服务端日志里那行
 // storefail 没人看。失败必须响亮地传到调用方。
-func (s *SQLStore) CreateTask(t *proto.Task) (*proto.Task, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if t.AgentID == "" {
 		return t, nil // 调用方需保证 agentID 非空（既有契约，不在此收紧）
@@ -763,12 +763,12 @@ func (s *SQLStore) CreateTask(t *proto.Task) (*proto.Task, error) {
 // 下发侧已在各 HTTP/执行器路径校验目标 agent 归属（tenant_guard.go），此处是数据层兜底——
 // 即便未来新增的下发路径漏校验，跨租户任务也永远领不出去（不会落到对方 agent 上执行）。
 // 容忍任务侧 tenant_id 为空/NULL（迁移 011 之前的存量任务），避免历史任务被静默饿死。
-func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ClaimTask(ctx context.Context, agentID string) *proto.Task {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// agent 自身租户（agent 未注册/无租户时为空 → 跳过租户过滤，保持既有行为）。
 	agentTenant := ""
-	if a := s.Agent(agentID); a != nil {
+	if a := s.Agent(ctx, agentID); a != nil {
 		agentTenant = a.TenantID
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -858,11 +858,11 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 // failed + dead_letter（毒任务有限次复活后进死信，可被 dead-letter 端点看到并人工重试）。
 // leader fencing：仅当前 leader_lease 持有者可执行回收，防 HA 双主窗口下重复回收。
 
-func (s *SQLStore) ReclaimStaleTasks(maxAge time.Duration) int {
+func (s *SQLStore) ReclaimStaleTasks(ctx context.Context, maxAge time.Duration) int {
 	if maxAge <= 0 {
 		return 0
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// leader fencing：非有效租约持有者跳过，防双主同时回收。
 	if !s.checkLeaderFence(ctx, "ReclaimStaleTasks") {
@@ -905,8 +905,8 @@ func (s *SQLStore) ReclaimStaleTasks(maxAge time.Duration) int {
 // 避免派生实例已写入但 last_fired_at 未回写导致下一轮重复派生。
 // leader fencing：仅当前 leader_lease 持有者可派生，防 HA 双主窗口下重复派生。
 
-func (s *SQLStore) FireDueSchedules(now time.Time) int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) FireDueSchedules(ctx context.Context, now time.Time) int {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	// leader fencing：非有效租约持有者跳过，防双主同时派生。
 	if !s.checkLeaderFence(ctx, "FireDueSchedules") {
@@ -1015,8 +1015,8 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 
 // UpsertDevice 写入/更新一台纳管设备（真实网段发现 用；按 device_id 幂等）。
 
-func (s *SQLStore) PendingDepth() int {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) PendingDepth(ctx context.Context) int {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var n int
 	if err := s.db.QueryRowContext(ctx,
@@ -1029,8 +1029,8 @@ func (s *SQLStore) PendingDepth() int {
 
 // TaskResult 按 taskID 返回单条执行结果（A5/F7 结果查询 API）。
 
-func (s *SQLStore) TaskResult(taskID string) *proto.TaskResult {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) TaskResult(ctx context.Context, taskID string) *proto.TaskResult {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx,
 		`SELECT task_id, agent_id, exit_code, stdout, stderr, finished_at FROM task_results WHERE task_id=?`, taskID)
@@ -1067,8 +1067,8 @@ func scanTaskResultRow(row taskRowScanner, r *proto.TaskResult) error {
 
 // CancelTask 取消任务（F3）：pending/running -> cancelled；已 done/failed/cancelled 不可取消。
 
-func (s *SQLStore) CancelTask(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) CancelTask(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE tasks SET status='cancelled' WHERE task_id=? AND (status='pending' OR status='running')
@@ -1096,8 +1096,8 @@ func (s *SQLStore) CancelTask(id, tenantID string) bool {
 
 // RetireDevice 退役/下线设备（F5）：标记 retired；tenantID 非空时校验租户。
 
-func (s *SQLStore) CancelledTaskIDs(agentID string) []string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) CancelledTaskIDs(ctx context.Context, agentID string) []string {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id FROM tasks WHERE agent_id=? AND status='cancelled'`, agentID)

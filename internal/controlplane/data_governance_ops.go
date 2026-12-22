@@ -308,12 +308,12 @@ func (s *Server) handleGovernancePII(w http.ResponseWriter, r *http.Request) {
 		}
 		deviceID := strings.TrimSpace(r.URL.Query().Get("deviceID"))
 		if deviceID != "" {
-			dev := s.store.Device(deviceID)
+			dev := s.store.Device(r.Context(), deviceID)
 			if dev != nil && dev.TenantID != "" && actx.TenantID != "" && dev.TenantID != actx.TenantID {
 				paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 				return
 			}
-			ag := s.store.Agent(deviceID)
+			ag := s.store.Agent(r.Context(), deviceID)
 			if ag != nil && ag.TenantID != "" && actx.TenantID != "" && ag.TenantID != actx.TenantID {
 				paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 				return
@@ -489,12 +489,12 @@ func (s *Server) handleGovernanceRetention(w http.ResponseWriter, r *http.Reques
 			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "apply requires deviceID"})
 			return
 		}
-		dev := s.store.Device(deviceID)
+		dev := s.store.Device(r.Context(), deviceID)
 		if dev != nil && dev.TenantID != "" && actx.TenantID != "" && dev.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
 		}
-		ag := s.store.Agent(deviceID)
+		ag := s.store.Agent(r.Context(), deviceID)
 		if ag != nil && ag.TenantID != "" && actx.TenantID != "" && ag.TenantID != actx.TenantID {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return

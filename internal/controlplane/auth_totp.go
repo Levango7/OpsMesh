@@ -97,7 +97,7 @@ func (s *Server) forward2FAWithAudit(w http.ResponseWriter, r *http.Request, end
 	if rec.status >= 200 && rec.status < 300 {
 		uid := s.tokenUsername(r)
 		tenant := ""
-		if u := s.store.GetUserByUsername(uid); u != nil {
+		if u := s.store.GetUserByUsername(r.Context(), uid); u != nil {
 			uid, tenant = u.ID, tenantOrDefault(u.TenantID)
 		}
 		// 携带 ctx 的 trace_id，使审计日志与链路追踪关联（与 auth_login.go 同风格）。

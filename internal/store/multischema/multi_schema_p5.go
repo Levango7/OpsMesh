@@ -1,6 +1,9 @@
 package multischema
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // multi_schema_p5.go MultiSchemaStore 对 Phase 5 两个新接口（WebhookStore / ScriptStore）的委托实现。
 //
@@ -17,7 +20,7 @@ import "time"
 // ============================================================================
 
 // CreateWebhook 创建 Webhook：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook {
+func (m *MultiSchemaStore) CreateWebhook(ctx context.Context, tenantID string, wh *Webhook) *Webhook {
 	if wh == nil {
 		return nil
 	}
@@ -28,20 +31,20 @@ func (m *MultiSchemaStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook 
 	if err != nil {
 		return nil
 	}
-	return s.CreateWebhook(tenantID, wh)
+	return s.CreateWebhook(ctx, tenantID, wh)
 }
 
 // GetWebhook 按 (tenantID, id) 返回单个 Webhook：用 tenantID 路由。
-func (m *MultiSchemaStore) GetWebhook(tenantID, id string) (*Webhook, bool) {
+func (m *MultiSchemaStore) GetWebhook(ctx context.Context, tenantID, id string) (*Webhook, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetWebhook(tenantID, id)
+	return s.GetWebhook(ctx, tenantID, id)
 }
 
 // UpdateWebhook 更新 Webhook：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, bool) {
+func (m *MultiSchemaStore) UpdateWebhook(ctx context.Context, tenantID string, wh *Webhook) (*Webhook, bool) {
 	if wh == nil {
 		return nil, false
 	}
@@ -49,44 +52,44 @@ func (m *MultiSchemaStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateWebhook(tenantID, wh)
+	return s.UpdateWebhook(ctx, tenantID, wh)
 }
 
 // ListWebhooks 返回指定租户的全部 Webhook：用 tenantID 路由。
-func (m *MultiSchemaStore) ListWebhooks(tenantID string) []*Webhook {
+func (m *MultiSchemaStore) ListWebhooks(ctx context.Context, tenantID string) []*Webhook {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListWebhooks(tenantID)
+	return s.ListWebhooks(ctx, tenantID)
 }
 
 // DeleteWebhook 删除 Webhook：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteWebhook(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteWebhook(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteWebhook(tenantID, id)
+	return s.DeleteWebhook(ctx, tenantID, id)
 }
 
 // ListWebhookDeliveries 返回指定 Webhook 的投递记录：用 tenantID 路由。
-func (m *MultiSchemaStore) ListWebhookDeliveries(tenantID, webhookID string) []*WebhookDelivery {
+func (m *MultiSchemaStore) ListWebhookDeliveries(ctx context.Context, tenantID, webhookID string) []*WebhookDelivery {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListWebhookDeliveries(tenantID, webhookID)
+	return s.ListWebhookDeliveries(ctx, tenantID, webhookID)
 }
 
 // RecordWebhookDelivery 记录一条 Webhook 投递记录：用 tenantID 路由到对应 schema 的 store。
 // 路由失败或底层 store 返回 nil 时返回 nil（controlplane 据此降级为模拟响应）。
-func (m *MultiSchemaStore) RecordWebhookDelivery(tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
+func (m *MultiSchemaStore) RecordWebhookDelivery(ctx context.Context, tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.RecordWebhookDelivery(tenantID, webhookID, event, payload, statusCode, response, errStr)
+	return s.RecordWebhookDelivery(ctx, tenantID, webhookID, event, payload, statusCode, response, errStr)
 }
 
 // ============================================================================
@@ -94,7 +97,7 @@ func (m *MultiSchemaStore) RecordWebhookDelivery(tenantID, webhookID, event, pay
 // ============================================================================
 
 // CreateScript 创建脚本：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateScript(tenantID string, sc *Script) *Script {
+func (m *MultiSchemaStore) CreateScript(ctx context.Context, tenantID string, sc *Script) *Script {
 	if sc == nil {
 		return nil
 	}
@@ -105,20 +108,20 @@ func (m *MultiSchemaStore) CreateScript(tenantID string, sc *Script) *Script {
 	if err != nil {
 		return nil
 	}
-	return s.CreateScript(tenantID, sc)
+	return s.CreateScript(ctx, tenantID, sc)
 }
 
 // GetScript 按 (tenantID, id) 返回单个脚本：用 tenantID 路由。
-func (m *MultiSchemaStore) GetScript(tenantID, id string) (*Script, bool) {
+func (m *MultiSchemaStore) GetScript(ctx context.Context, tenantID, id string) (*Script, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetScript(tenantID, id)
+	return s.GetScript(ctx, tenantID, id)
 }
 
 // UpdateScript 更新脚本：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateScript(tenantID string, sc *Script) (*Script, bool) {
+func (m *MultiSchemaStore) UpdateScript(ctx context.Context, tenantID string, sc *Script) (*Script, bool) {
 	if sc == nil {
 		return nil, false
 	}
@@ -126,42 +129,42 @@ func (m *MultiSchemaStore) UpdateScript(tenantID string, sc *Script) (*Script, b
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateScript(tenantID, sc)
+	return s.UpdateScript(ctx, tenantID, sc)
 }
 
 // ListScripts 返回指定租户的全部脚本：用 tenantID 路由。
-func (m *MultiSchemaStore) ListScripts(tenantID string) []*Script {
+func (m *MultiSchemaStore) ListScripts(ctx context.Context, tenantID string) []*Script {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListScripts(tenantID)
+	return s.ListScripts(ctx, tenantID)
 }
 
 // DeleteScript 删除脚本：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteScript(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteScript(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteScript(tenantID, id)
+	return s.DeleteScript(ctx, tenantID, id)
 }
 
 // ListScriptExecutions 返回指定脚本的执行记录：用 tenantID 路由。
-func (m *MultiSchemaStore) ListScriptExecutions(tenantID, scriptID string) []*ScriptExecution {
+func (m *MultiSchemaStore) ListScriptExecutions(ctx context.Context, tenantID, scriptID string) []*ScriptExecution {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListScriptExecutions(tenantID, scriptID)
+	return s.ListScriptExecutions(ctx, tenantID, scriptID)
 }
 
 // RecordScriptExecution 记录一条脚本执行记录：用 tenantID 路由到对应 schema 的 store。
 // 路由失败或底层 store 返回 nil 时返回 nil（controlplane 据此降级为模拟响应）。
-func (m *MultiSchemaStore) RecordScriptExecution(tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
+func (m *MultiSchemaStore) RecordScriptExecution(ctx context.Context, tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.RecordScriptExecution(tenantID, scriptID, deviceID, status, stdout, stderr, startedAt, finishedAt)
+	return s.RecordScriptExecution(ctx, tenantID, scriptID, deviceID, status, stdout, stderr, startedAt, finishedAt)
 }

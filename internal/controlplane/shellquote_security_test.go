@@ -10,6 +10,7 @@ package controlplane
 // 只在执行时见分晓。本文件把「转义后无可展开结构」钉成构建期红。
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -177,7 +178,7 @@ func TestCloudManagedParamsQuotedInScript(t *testing.T) {
 		t.Fatalf("status 载荷应被受理（引号层保护）：%d %s", rec.Code, rec.Body.String())
 	}
 	var cmd string
-	for _, tk := range s.store.GetTasks("sq-cli-dev") {
+	for _, tk := range s.store.GetTasks(context.Background(), "sq-cli-dev") {
 		if tk != nil {
 			cmd = tk.Command
 			break
@@ -219,7 +220,7 @@ func TestCloudManagedAllProvidersQuote(t *testing.T) {
 		}
 		dev, _ := c.body["deviceID"].(string)
 		var cmd string
-		for _, tk := range s.store.GetTasks(dev) {
+		for _, tk := range s.store.GetTasks(context.Background(), dev) {
 			if tk != nil {
 				cmd = tk.Command
 				break
@@ -240,7 +241,7 @@ func TestCloudManagedAllProvidersQuote(t *testing.T) {
 // sqDispatchScript 取某设备第一条已派发任务的脚本体（本批 handler 均经 dispatchKafkaTask）。
 func sqDispatchScript(t *testing.T, s *Server, dev string) string {
 	t.Helper()
-	for _, tk := range s.store.GetTasks(dev) {
+	for _, tk := range s.store.GetTasks(context.Background(), dev) {
 		if tk != nil && tk.Command != "" {
 			return tk.Command
 		}

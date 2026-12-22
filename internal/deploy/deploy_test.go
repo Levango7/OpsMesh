@@ -21,7 +21,7 @@ func newFakeDisp() *fakeDisp {
 }
 
 // CreateTask 契约随 Dispatcher 一起改（2026-10-12 缺口 3）：返回 error。
-func (f *fakeDisp) CreateTask(t *proto.Task) (*proto.Task, error) {
+func (f *fakeDisp) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	if f.failCreate {
 		return nil, fmt.Errorf("fakeDisp: 派发失败")
 	}
@@ -31,7 +31,7 @@ func (f *fakeDisp) CreateTask(t *proto.Task) (*proto.Task, error) {
 	return &cp, nil
 }
 
-func (f *fakeDisp) Device(id string) *proto.DeviceInfo { return f.devices[id] }
+func (f *fakeDisp) Device(ctx context.Context, id string) *proto.DeviceInfo { return f.devices[id] }
 
 func (f *fakeDisp) TaskStates(ids []string, _ string) map[string]string {
 	out := make(map[string]string)

@@ -71,8 +71,8 @@ func loginAsAdmin(t *testing.T, s *Server) string {
 // clearMustChangeFlag 清除指定用户的 MustChangePassword 标记（密码哈希不变），
 // 用于需要"已改密"状态的测试用例。安全债回归适配。
 func clearMustChangeFlag(s *Server, username string) {
-	if u := s.store.GetUserByUsername(username); u != nil && u.MustChangePassword {
-		s.store.ChangePassword(u.ID, u.PasswordHash)
+	if u := s.store.GetUserByUsername(context.Background(), username); u != nil && u.MustChangePassword {
+		s.store.ChangePassword(context.Background(), u.ID, u.PasswordHash)
 	}
 }
 
@@ -153,7 +153,7 @@ func TestPredefinedData(t *testing.T) {
 
 	// 预定义用户：admin / operator / viewer。
 	for _, name := range []string{"admin", "operator", "viewer"} {
-		u := s.store.GetUserByUsername(name)
+		u := s.store.GetUserByUsername(context.Background(), name)
 		if u == nil {
 			t.Fatalf("predefined user %q missing", name)
 		}
@@ -456,7 +456,7 @@ func TestDeleteUser(t *testing.T) {
 		t.Fatalf("delete user = %d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
 	// 验证已删除。
-	if s.store.GetUser(created.ID) != nil {
+	if s.store.GetUser(context.Background(), created.ID) != nil {
 		t.Fatal("user still exists after delete")
 	}
 }
@@ -643,7 +643,7 @@ func TestAuthRegisterPending(t *testing.T) {
 		t.Fatal("message is empty")
 	}
 	// 验证用户确实处于 pending 状态。
-	u := s.store.GetUserByUsername("pendinguser")
+	u := s.store.GetUserByUsername(context.Background(), "pendinguser")
 	if u == nil || u.Status != "pending" {
 		t.Fatalf("user status = %v, want pending", u)
 	}
@@ -683,7 +683,7 @@ func TestAuthRegisterDemoPending(t *testing.T) {
 		t.Fatal("message is empty")
 	}
 	// 验证用户确实处于 pending 状态。
-	u := s.store.GetUserByUsername("demopending")
+	u := s.store.GetUserByUsername(context.Background(), "demopending")
 	if u == nil || u.Status != "pending" {
 		t.Fatalf("user status = %v, want pending", u)
 	}
@@ -776,7 +776,7 @@ func TestApproveUser(t *testing.T) {
 	if regRec.Code != http.StatusCreated {
 		t.Fatalf("setup register failed: %d %s", regRec.Code, regRec.Body.String())
 	}
-	pendingUser := s.store.GetUserByUsername("toapprove")
+	pendingUser := s.store.GetUserByUsername(context.Background(), "toapprove")
 	if pendingUser == nil {
 		t.Fatal("pending user not found")
 	}
@@ -816,7 +816,7 @@ func TestRejectUser(t *testing.T) {
 	if regRec.Code != http.StatusCreated {
 		t.Fatalf("setup register failed: %d %s", regRec.Code, regRec.Body.String())
 	}
-	pendingUser := s.store.GetUserByUsername("toreject")
+	pendingUser := s.store.GetUserByUsername(context.Background(), "toreject")
 	if pendingUser == nil {
 		t.Fatal("pending user not found")
 	}
@@ -873,7 +873,7 @@ func TestApproveUserNoPermission(t *testing.T) {
 func TestPresetUsersMustChangePassword(t *testing.T) {
 	s := newAuthTestServer(t)
 	for _, username := range []string{"admin", "operator", "viewer"} {
-		u := s.store.GetUserByUsername(username)
+		u := s.store.GetUserByUsername(context.Background(), username)
 		if u == nil {
 			t.Fatalf("preset user %s not found", username)
 		}
@@ -914,7 +914,7 @@ func TestChangePasswordSuccess(t *testing.T) {
 		t.Fatalf("change password = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	// 验证标记已清除。
-	u := s.store.GetUserByUsername("admin")
+	u := s.store.GetUserByUsername(context.Background(), "admin")
 	if u.MustChangePassword {
 		t.Fatal("after change password, mustChangePassword still true, want false")
 	}
@@ -1105,12 +1105,12 @@ func TestMustChangePasswordCanChangeThenAccess(t *testing.T) {
 func TestUserFromTokenRevokesNonActive(t *testing.T) {
 	s := newAuthTestServer(t)
 	// 取预置 viewer（active），置为 disabled 后签发 token，再经 userFromToken 验签应被拒。
-	v := s.store.GetUserByUsername("viewer")
+	v := s.store.GetUserByUsername(context.Background(), "viewer")
 	if v == nil {
 		t.Fatal("preset viewer not found")
 	}
 	v.Status = "disabled"
-	if !s.store.UpdateUser(v) {
+	if !s.store.UpdateUser(context.Background(), v) {
 		t.Fatal("update viewer status failed")
 	}
 	token, err := s.issueUserToken(v)

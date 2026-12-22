@@ -47,7 +47,7 @@ func DefaultAutoAdvanceConfig() AutoAdvanceConfig {
 // TaskResultProvider 提供任务结果查询（store.Store 实现之）。
 // 仅依赖最小方法集，避免引入 store 大接口耦合。
 type TaskResultProvider interface {
-	TaskResult(taskID string) *proto.TaskResult
+	TaskResult(ctx context.Context, taskID string) *proto.TaskResult
 }
 
 // AdvanceFunc 扩大灰度比例回调：更新 CanaryWeight 并派发新增目标。
@@ -245,7 +245,7 @@ func (m *AutoAdvanceManager) recordAction(st *monitorState, action string, gate 
 //   - 当前比例 + AdvanceRatio >= MaxRatio → 全量晋级（promote）
 //   - 否则 → 扩大灰度比例（advance）
 func (m *AutoAdvanceManager) checkAndAdvance(ctx context.Context, deployID int64, st *monitorState) error {
-	gate, err := m.evaluateGate(deployID)
+	gate, err := m.evaluateGate(ctx, deployID)
 	if err != nil {
 		m.recordError(st, err)
 		return err
@@ -325,7 +325,7 @@ func (m *AutoAdvanceManager) checkAndAdvance(ctx context.Context, deployID int64
 //
 // 返回的 GateResult.SampleSize 为已上报结果的任务数（未完成的不计入）。
 // 若部署不存在或非金丝雀阶段，返回错误。
-func (m *AutoAdvanceManager) evaluateGate(deployID int64) (*GateResult, error) {
+func (m *AutoAdvanceManager) evaluateGate(ctx context.Context, deployID int64) (*GateResult, error) {
 	dt, err := m.deploys.Get(context.Background(), deployID, "")
 	if err != nil {
 		return nil, err
@@ -345,7 +345,7 @@ func (m *AutoAdvanceManager) evaluateGate(deployID int64) (*GateResult, error) {
 
 	total, failed, sumDurationMs := 0, 0, int64(0)
 	for _, tid := range taskIDs {
-		r := m.tasks.TaskResult(tid)
+		r := m.tasks.TaskResult(ctx, tid)
 		if r == nil {
 			continue // 任务未上报结果，不计入样本。
 		}

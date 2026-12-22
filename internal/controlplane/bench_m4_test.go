@@ -15,6 +15,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -40,7 +41,7 @@ func seedDevices(st *store.MemoryStore, n int) []string {
 	ids := make([]string, 0, n)
 	for i := 0; i < n; i++ {
 		id := fmt.Sprintf("dev-bench-%d", i)
-		st.UpsertDevice(&proto.DeviceInfo{
+		st.UpsertDevice(context.Background(), &proto.DeviceInfo{
 			DeviceID:  id,
 			Segment:   "seg-a",
 			TenantID:  "t1",
@@ -99,7 +100,7 @@ func BenchmarkHandleListDevices_Concurrent(b *testing.B) {
 // 单线程下创建任务的吞吐（含 JSON 解码 + store.CreateTask + 审计 + SSE 广播）。
 func BenchmarkHandleCreateTask(b *testing.B) {
 	s, st := newBenchServer()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	body, _ := json.Marshal(map[string]string{
 		"agentID":  a.AgentID,
 		"command":  "echo bench",
@@ -122,7 +123,7 @@ func BenchmarkHandleCreateTask(b *testing.B) {
 // 模拟多控制面副本/多 API 客户端并发下发任务。
 func BenchmarkHandleCreateTask_Concurrent(b *testing.B) {
 	s, st := newBenchServer()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	body, _ := json.Marshal(map[string]string{
 		"agentID":  a.AgentID,
 		"command":  "echo bench",
@@ -144,10 +145,10 @@ func BenchmarkHandleCreateTask_Concurrent(b *testing.B) {
 // 单设备最新指标查询吞吐。
 func BenchmarkHandleDeviceMetrics(b *testing.B) {
 	s, st := newBenchServer()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
 	deviceID := "dev-" + a.AgentID
 	// 注入指标
-	st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+	st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 		DeviceID: deviceID,
 		CPU:      proto.CPUMetrics{Cores: 4, Usage: 50.0},
 		Memory:   proto.MemMetrics{Total: 8192, Used: 4096},
@@ -168,12 +169,12 @@ func BenchmarkHandleDeviceMetrics(b *testing.B) {
 // 历史时序查询吞吐（环形缓冲遍历 + JSON 序列化）。
 func BenchmarkHandleDeviceMetrics_Range(b *testing.B) {
 	s, st := newBenchServer()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
 	deviceID := "dev-" + a.AgentID
 	// 注入 100 条历史指标
 	base := time.Now().Add(-2 * time.Hour)
 	for i := 0; i < 100; i++ {
-		st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+		st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 			DeviceID:    deviceID,
 			CPU:         proto.CPUMetrics{Cores: 4, Usage: float64(i)},
 			CollectedAt: base.Add(time.Duration(i) * time.Minute),
@@ -195,9 +196,9 @@ func BenchmarkHandleDeviceMetrics_Range(b *testing.B) {
 // 模拟多前端面板并发拉取设备指标。
 func BenchmarkHandleDeviceMetrics_Concurrent(b *testing.B) {
 	s, st := newBenchServer()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
 	deviceID := "dev-" + a.AgentID
-	st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+	st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 		DeviceID: deviceID,
 		CPU:      proto.CPUMetrics{Cores: 4, Usage: 50.0},
 	})

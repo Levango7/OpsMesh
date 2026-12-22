@@ -16,6 +16,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -74,7 +75,7 @@ func TestHandleListPipelineTemplates_AfterCreate(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateTemplate("default", &store.PipelineTemplate{
+	s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{
 		Name: "build-pipeline",
 		Type: "tekton",
 	})
@@ -189,7 +190,7 @@ func TestHandleGetPipelineTemplate(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{Name: "get-test", Type: "jenkins"})
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{Name: "get-test", Type: "jenkins"})
 	if created == nil {
 		t.Fatal("CreateTemplate returned nil")
 	}
@@ -238,7 +239,7 @@ func TestHandleUpdatePipelineTemplate(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{Name: "update-test", Type: "tekton"})
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{Name: "update-test", Type: "tekton"})
 	if created == nil {
 		t.Fatal("CreateTemplate returned nil")
 	}
@@ -291,7 +292,7 @@ func TestHandleDeletePipelineTemplate(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{Name: "delete-test"})
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{Name: "delete-test"})
 	if created == nil {
 		t.Fatal("CreateTemplate returned nil")
 	}
@@ -304,7 +305,7 @@ func TestHandleDeletePipelineTemplate(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
-	if _, ok := s.store.GetTemplate("default", created.ID); ok {
+	if _, ok := s.store.GetTemplate(context.Background(), "default", created.ID); ok {
 		t.Fatal("template still exists after delete")
 	}
 }
@@ -333,7 +334,7 @@ func TestHandleRunPipelineTemplate(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{Name: "run-test", Type: "tekton"})
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{Name: "run-test", Type: "tekton"})
 	if created == nil {
 		t.Fatal("CreateTemplate returned nil")
 	}
@@ -387,8 +388,8 @@ func TestHandleListPipelineRuns(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	tpl := s.store.CreateTemplate("default", &store.PipelineTemplate{Name: "list-run-test"})
-	s.store.CreateRun("default", &store.PipelineRun{TemplateID: tpl.ID, TemplateName: tpl.Name, Status: "running"})
+	tpl := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{Name: "list-run-test"})
+	s.store.CreateRun(context.Background(), "default", &store.PipelineRun{TemplateID: tpl.ID, TemplateName: tpl.Name, Status: "running"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/pipeline/runs", nil)
 	req.Header.Set("Authorization", auth)
@@ -414,7 +415,7 @@ func TestHandleGetPipelineRun(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateRun("default", &store.PipelineRun{Status: "succeeded"})
+	created := s.store.CreateRun(context.Background(), "default", &store.PipelineRun{Status: "succeeded"})
 	if created == nil {
 		t.Fatal("CreateRun returned nil")
 	}
@@ -462,10 +463,10 @@ func TestHandleRunPipelineTemplate_WithAgentID(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 租户隔离（P0-6）：运行期会校验模板 AgentID 归属 run 所属租户，故执行 agent 须真实注册。
-	if s.store.Register(&proto.AgentInfo{AgentID: "agent-claim-01", Segment: "seg-a", TenantID: "default"}) == nil {
+	if s.store.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-claim-01", Segment: "seg-a", TenantID: "default"}) == nil {
 		t.Fatal("Register agent-claim-01 failed")
 	}
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{
 		Name:    "claim-test",
 		Type:    "tekton",
 		YAML:    "echo hello",
@@ -493,7 +494,7 @@ func TestHandleRunPipelineTemplate_WithAgentID(t *testing.T) {
 	s.processPendingPipelineRuns()
 
 	// 派生任务应写入 AgentID=模板 AgentID + ParentID=run.ID。
-	tasks := s.store.TasksByParent(run.ID)
+	tasks := s.store.TasksByParent(context.Background(), run.ID)
 	if len(tasks) != 1 {
 		t.Fatalf("TasksByParent(run=%s) = %d, want 1", run.ID, len(tasks))
 	}
@@ -506,7 +507,7 @@ func TestHandleRunPipelineTemplate_WithAgentID(t *testing.T) {
 	}
 
 	// run 应保持 running（不再立即 succeeded）。
-	stored, ok := s.store.GetRun("default", run.ID)
+	stored, ok := s.store.GetRun(context.Background(), "default", run.ID)
 	if !ok {
 		t.Fatal("run not found in store")
 	}
@@ -533,7 +534,7 @@ func TestRunPipeline_AgentIDMissing(t *testing.T) {
 	s := newPipelineTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTemplate("default", &store.PipelineTemplate{
+	created := s.store.CreateTemplate(context.Background(), "default", &store.PipelineTemplate{
 		Name: "no-agent-test",
 		Type: "tekton",
 	})
@@ -546,7 +547,7 @@ func TestRunPipeline_AgentIDMissing(t *testing.T) {
 
 	s.processPendingPipelineRuns()
 
-	stored, ok := s.store.GetRun("default", run.ID)
+	stored, ok := s.store.GetRun(context.Background(), "default", run.ID)
 	if !ok {
 		t.Fatal("run not found in store")
 	}
@@ -563,28 +564,28 @@ func TestReconcileRunStatus(t *testing.T) {
 	s := newPipelineTestServer()
 
 	newRun := func(status string) *store.PipelineRun {
-		r := s.store.CreateRun("default", &store.PipelineRun{Status: "running"})
+		r := s.store.CreateRun(context.Background(), "default", &store.PipelineRun{Status: "running"})
 		return r
 	}
 
 	// 1) 子任务全部 done → succeeded。
 	runOK := newRun("running")
-	s.store.CreateTask(&proto.Task{TaskID: "t-ok-1", AgentID: "a", ParentID: runOK.ID, Status: "done"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "t-ok-1", AgentID: "a", ParentID: runOK.ID, Status: "done"})
 	if got := s.reconcileRunStatus(runOK.ID); got != "succeeded" {
 		t.Fatalf("全部 done 应 succeeded，got=%q", got)
 	}
 
 	// 2) 任一子任务 failed → failed。
 	runFail := newRun("running")
-	s.store.CreateTask(&proto.Task{TaskID: "t-fail-1", AgentID: "a", ParentID: runFail.ID, Status: "done"})
-	s.store.CreateTask(&proto.Task{TaskID: "t-fail-2", AgentID: "a", ParentID: runFail.ID, Status: "failed"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "t-fail-1", AgentID: "a", ParentID: runFail.ID, Status: "done"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "t-fail-2", AgentID: "a", ParentID: runFail.ID, Status: "failed"})
 	if got := s.reconcileRunStatus(runFail.ID); got != "failed" {
 		t.Fatalf("含 failed 子任务应 failed，got=%q", got)
 	}
 
 	// 3) 子任务未全部 done → running。
 	runRun := newRun("running")
-	s.store.CreateTask(&proto.Task{TaskID: "t-run-1", AgentID: "a", ParentID: runRun.ID, Status: "pending"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "t-run-1", AgentID: "a", ParentID: runRun.ID, Status: "pending"})
 	if got := s.reconcileRunStatus(runRun.ID); got != "running" {
 		t.Fatalf("子任务 pending 应 running，got=%q", got)
 	}

@@ -78,7 +78,7 @@ func (s *Server) handleListScripts(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	scripts := s.store.ListScripts(actx.TenantID)
+	scripts := s.store.ListScripts(r.Context(), actx.TenantID)
 	// 分页（opt-in，向后兼容）：不传 page/pageSize 保持 {"scripts":[…]}；
 	// 任一存在则返回统一信封，按自然 ID 升序保证跨页顺序稳定。
 	page, pageSize, paged, err := paginate.ParsePaginationOptIn(r.URL.Query())
@@ -135,7 +135,7 @@ func (s *Server) handleCreateScript(w http.ResponseWriter, r *http.Request) {
 	// 新建脚本默认启用（Enabled=true）：用户创建脚本即为可执行，
 	// 禁用需显式 PUT 更新 Enabled=false。避免零值 false 导致 execute 全 409。
 	body.Enabled = true
-	created := s.store.CreateScript(actx.TenantID, &body)
+	created := s.store.CreateScript(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create script failed"})
 		return
@@ -201,7 +201,7 @@ func (s *Server) handleGetScript(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	sc, ok := s.store.GetScript(actx.TenantID, id)
+	sc, ok := s.store.GetScript(r.Context(), actx.TenantID, id)
 	if !ok || sc == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "script not found"})
 		return
@@ -231,7 +231,7 @@ func (s *Server) handleUpdateScript(w http.ResponseWriter, r *http.Request, id s
 	body.ID = id
 	// L1 输入校验：timeoutSec clamp 至 [1,600] 秒（与 create 路径一致）。
 	body.TimeoutSec = clampScriptTimeout(body.TimeoutSec)
-	updated, ok := s.store.UpdateScript(actx.TenantID, &body)
+	updated, ok := s.store.UpdateScript(r.Context(), actx.TenantID, &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "script not found"})
 		return
@@ -256,7 +256,7 @@ func (s *Server) handleDeleteScript(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteScript(actx.TenantID, id) {
+	if !s.store.DeleteScript(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "script not found"})
 		return
 	}
@@ -282,7 +282,7 @@ func (s *Server) handleScriptExecute(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	sc, ok := s.store.GetScript(actx.TenantID, id)
+	sc, ok := s.store.GetScript(r.Context(), actx.TenantID, id)
 	if !ok || sc == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "script not found"})
 		return
@@ -334,7 +334,7 @@ func (s *Server) handleScriptExecute(w http.ResponseWriter, r *http.Request, id 
 		TenantID: actx.TenantID,
 		Status:   "pending",
 	}
-	created, err := s.store.CreateTask(task)
+	created, err := s.store.CreateTask(r.Context(), task)
 	if err != nil {
 		// 缺口 3：执行任务没落库 = 脚本不会被执行，不能记一条"已执行"的执行记录。
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create execution task"})
@@ -347,7 +347,7 @@ func (s *Server) handleScriptExecute(w http.ResponseWriter, r *http.Request, id 
 
 	// 记录执行记录（初始状态 pending，agent 执行完毕后回写）。
 	now := time.Now()
-	exec := s.store.RecordScriptExecution(actx.TenantID, id, body.DeviceID, "pending",
+	exec := s.store.RecordScriptExecution(r.Context(), actx.TenantID, id, body.DeviceID, "pending",
 		"task created: "+created.TaskID, "", now, nil)
 	if exec == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to record execution"})
@@ -384,6 +384,6 @@ func (s *Server) handleScriptExecutions(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	executions := s.store.ListScriptExecutions(actx.TenantID, id)
+	executions := s.store.ListScriptExecutions(r.Context(), actx.TenantID, id)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"executions": executions})
 }

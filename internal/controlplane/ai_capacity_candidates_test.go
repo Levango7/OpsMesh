@@ -8,6 +8,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -32,13 +33,13 @@ func newAICandidateTestServer(enabled bool) *Server {
 
 // seedAICandidateMetrics 预置设备 + n 条线性上升的 CPU 指标历史（1 分钟间隔）。
 func seedAICandidateMetrics(s *Server, deviceID string, n int) {
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: deviceID, Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.9", State: "online", Managed: true,
 	})
 	base := time.Now().Add(-time.Hour)
 	for i := 0; i < n; i++ {
-		s.store.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+		s.store.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 			DeviceID:    deviceID,
 			CPU:         proto.CPUMetrics{Cores: 4, Usage: 10 + float64(i)*2},
 			CollectedAt: base.Add(time.Duration(i) * time.Minute),
@@ -138,7 +139,7 @@ func TestAICapacityForecastEnabled(t *testing.T) {
 func TestAICapacityForecastDoesNotMutateStore(t *testing.T) {
 	s := newAICandidateTestServer(true)
 	seedAICandidateMetrics(s, "ai-dev", 12)
-	snapHist := s.store.DeviceMetricsHistory("ai-dev", time.Time{})
+	snapHist := s.store.DeviceMetricsHistory(context.Background(), "ai-dev", time.Time{})
 	type snap struct {
 		usage float64
 		at    time.Time
@@ -150,7 +151,7 @@ func TestAICapacityForecastDoesNotMutateStore(t *testing.T) {
 
 	aiCandidateServe(t, s, "/api/v1/ai/capacity-forecast?device=ai-dev")
 
-	got := s.store.DeviceMetricsHistory("ai-dev", time.Time{})
+	got := s.store.DeviceMetricsHistory(context.Background(), "ai-dev", time.Time{})
 	if len(got) != len(orig) {
 		t.Fatalf("store 历史条数被改: %d, want %d", len(got), len(orig))
 	}

@@ -19,10 +19,10 @@ import (
 // TestMemoryStore_UpdateUser_NotFound 验证 UpdateUser 不存在时返回 false。
 func TestMemoryStore_UpdateUser_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.UpdateUser(&User{ID: "no-exist", Email: "x@y.z"}) {
+	if m.UpdateUser(context.Background(), &User{ID: "no-exist", Email: "x@y.z"}) {
 		t.Fatal("UpdateUser 不存在 ID 应返回 false")
 	}
-	if m.UpdateUser(nil) {
+	if m.UpdateUser(context.Background(), nil) {
 		t.Fatal("UpdateUser nil 应返回 false")
 	}
 }
@@ -30,7 +30,7 @@ func TestMemoryStore_UpdateUser_NotFound(t *testing.T) {
 // TestMemoryStore_ChangePassword_NotFound 验证 ChangePassword 不存在时返回 false。
 func TestMemoryStore_ChangePassword_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.ChangePassword("no-exist", "newhash") {
+	if m.ChangePassword(context.Background(), "no-exist", "newhash") {
 		t.Fatal("ChangePassword 不存在 ID 应返回 false")
 	}
 }
@@ -38,7 +38,7 @@ func TestMemoryStore_ChangePassword_NotFound(t *testing.T) {
 // TestMemoryStore_DeleteUser_NotFound 验证 DeleteUser 不存在时返回 false。
 func TestMemoryStore_DeleteUser_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteUser("no-exist") {
+	if m.DeleteUser(context.Background(), "no-exist") {
 		t.Fatal("DeleteUser 不存在 ID 应返回 false")
 	}
 }
@@ -65,10 +65,10 @@ func TestMemoryStore_DeleteRole_NotFound(t *testing.T) {
 // TestMemoryStore_GetUser_GetRole_NotFound 验证 GetUser/GetRole 不存在返回 nil。
 func TestMemoryStore_GetUser_GetRole_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetUser("no-exist") != nil {
+	if m.GetUser(context.Background(), "no-exist") != nil {
 		t.Fatal("GetUser 不存在应返回 nil")
 	}
-	if m.GetUserByUsername("no-exist") != nil {
+	if m.GetUserByUsername(context.Background(), "no-exist") != nil {
 		t.Fatal("GetUserByUsername 不存在应返回 nil")
 	}
 	if m.GetRole(context.Background(), "no-exist") != nil {
@@ -79,10 +79,10 @@ func TestMemoryStore_GetUser_GetRole_NotFound(t *testing.T) {
 // TestMemoryStore_CreateUser_EmptyUsername 验证 CreateUser 用户名为空返回 nil。
 func TestMemoryStore_CreateUser_EmptyUsername(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateUser(&User{ID: "u1"}) != nil {
+	if m.CreateUser(context.Background(), &User{ID: "u1"}) != nil {
 		t.Fatal("CreateUser 空用户名应返回 nil")
 	}
-	if m.CreateUser(nil) != nil {
+	if m.CreateUser(context.Background(), nil) != nil {
 		t.Fatal("CreateUser nil 应返回 nil")
 	}
 }
@@ -101,10 +101,10 @@ func TestMemoryStore_CreateRole_EmptyName(t *testing.T) {
 // TestMemoryStore_UpdateAlertRule_NotFound 验证 UpdateAlertRule 不存在返回 false。
 func TestMemoryStore_UpdateAlertRule_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.UpdateAlertRule(&AlertRule{ID: "no-exist"}) {
+	if m.UpdateAlertRule(context.Background(), &AlertRule{ID: "no-exist"}) {
 		t.Fatal("UpdateAlertRule 不存在应返回 false")
 	}
-	if m.UpdateAlertRule(nil) {
+	if m.UpdateAlertRule(context.Background(), nil) {
 		t.Fatal("UpdateAlertRule nil 应返回 false")
 	}
 }
@@ -112,7 +112,7 @@ func TestMemoryStore_UpdateAlertRule_NotFound(t *testing.T) {
 // TestMemoryStore_DeleteAlertRule_NotFound 验证 DeleteAlertRule 不存在返回 false。
 func TestMemoryStore_DeleteAlertRule_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteAlertRule("no-exist", "default") {
+	if m.DeleteAlertRule(context.Background(), "no-exist", "default") {
 		t.Fatal("DeleteAlertRule 不存在应返回 false")
 	}
 }
@@ -120,7 +120,7 @@ func TestMemoryStore_DeleteAlertRule_NotFound(t *testing.T) {
 // TestMemoryStore_GetAlertRule_NotFound 验证 GetAlertRule 不存在返回 nil。
 func TestMemoryStore_GetAlertRule_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetAlertRule("no-exist") != nil {
+	if m.GetAlertRule(context.Background(), "no-exist") != nil {
 		t.Fatal("GetAlertRule 不存在应返回 nil")
 	}
 }
@@ -128,7 +128,7 @@ func TestMemoryStore_GetAlertRule_NotFound(t *testing.T) {
 // TestMemoryStore_CreateAlertRule_Nil 验证 CreateAlertRule nil 返回 nil。
 func TestMemoryStore_CreateAlertRule_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateAlertRule(nil) != nil {
+	if m.CreateAlertRule(context.Background(), nil) != nil {
 		t.Fatal("CreateAlertRule nil 应返回 nil")
 	}
 }
@@ -272,13 +272,13 @@ func TestMemoryStore_SaveK8sCluster_Nil(t *testing.T) {
 // TestMemoryStore_OS_Template_NotFound 验证 OS 模板 not found 路径。
 func TestMemoryStore_OS_Template_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetOSTemplate("no-exist") != nil {
+	if m.GetOSTemplate(context.Background(), "no-exist") != nil {
 		t.Fatal("GetOSTemplate 不存在应返回 nil")
 	}
-	if m.DeleteOSTemplate("no-exist") {
+	if m.DeleteOSTemplate(context.Background(), "no-exist") {
 		t.Fatal("DeleteOSTemplate 不存在应返回 false")
 	}
-	if err := m.SaveOSTemplate(nil); err != nil {
+	if err := m.SaveOSTemplate(context.Background(), nil); err != nil {
 		t.Fatalf("SaveOSTemplate nil 应返回 nil, got %v", err)
 	}
 }
@@ -286,13 +286,13 @@ func TestMemoryStore_OS_Template_NotFound(t *testing.T) {
 // TestMemoryStore_Middleware_Template_NotFound 验证中间件模板 not found 路径。
 func TestMemoryStore_Middleware_Template_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetMiddlewareTemplate("no-exist") != nil {
+	if m.GetMiddlewareTemplate(context.Background(), "no-exist") != nil {
 		t.Fatal("GetMiddlewareTemplate 不存在应返回 nil")
 	}
-	if m.DeleteMiddlewareTemplate("no-exist") {
+	if m.DeleteMiddlewareTemplate(context.Background(), "no-exist") {
 		t.Fatal("DeleteMiddlewareTemplate 不存在应返回 false")
 	}
-	if err := m.SaveMiddlewareTemplate(nil); err != nil {
+	if err := m.SaveMiddlewareTemplate(context.Background(), nil); err != nil {
 		t.Fatalf("SaveMiddlewareTemplate nil 应返回 nil, got %v", err)
 	}
 }
@@ -350,7 +350,7 @@ func TestMemoryStore_Quota_EmptyTenant(t *testing.T) {
 // TestMemoryStore_RetireDevice_NotFound 验证 RetireDevice 不存在返回 false。
 func TestMemoryStore_RetireDevice_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.RetireDevice("no-exist", "") {
+	if m.RetireDevice(context.Background(), "no-exist", "") {
 		t.Fatal("RetireDevice 不存在应返回 false")
 	}
 }
@@ -358,10 +358,10 @@ func TestMemoryStore_RetireDevice_NotFound(t *testing.T) {
 // TestMemoryStore_Device_NotFound 验证 Device 不存在返回 nil。
 func TestMemoryStore_Device_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.Device("no-exist") != nil {
+	if m.Device(context.Background(), "no-exist") != nil {
 		t.Fatal("Device 不存在应返回 nil")
 	}
-	if m.Agent("no-exist") != nil {
+	if m.Agent(context.Background(), "no-exist") != nil {
 		t.Fatal("Agent 不存在应返回 nil")
 	}
 }
@@ -369,14 +369,14 @@ func TestMemoryStore_Device_NotFound(t *testing.T) {
 // TestMemoryStore_UpsertDevice_NilOrEmpty 验证 UpsertDevice nil 或空 DeviceID 不 panic。
 func TestMemoryStore_UpsertDevice_NilOrEmpty(t *testing.T) {
 	m := NewMemoryStore()
-	m.UpsertDevice(nil) // 不应 panic
-	m.UpsertDevice(&proto.DeviceInfo{DeviceID: ""})
+	m.UpsertDevice(context.Background(), nil) // 不应 panic
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: ""})
 }
 
 // TestMemoryStore_Heartbeat_Unknown 验证 Heartbeat 未知 agent 返回 false。
 func TestMemoryStore_Heartbeat_Unknown(t *testing.T) {
 	m := NewMemoryStore()
-	if m.Heartbeat("no-exist", "online", 1) {
+	if m.Heartbeat(context.Background(), "no-exist", "online", 1) {
 		t.Fatal("Heartbeat 未知 agent 应返回 false")
 	}
 }
@@ -384,7 +384,7 @@ func TestMemoryStore_Heartbeat_Unknown(t *testing.T) {
 // TestMemoryStore_CancelTask_NotFound 验证 CancelTask 不存在返回 false。
 func TestMemoryStore_CancelTask_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CancelTask("no-exist", "") {
+	if m.CancelTask(context.Background(), "no-exist", "") {
 		t.Fatal("CancelTask 不存在应返回 false")
 	}
 }
@@ -392,10 +392,10 @@ func TestMemoryStore_CancelTask_NotFound(t *testing.T) {
 // TestMemoryStore_ApproveTask_RejectTask_NotFound 验证 ApproveTask/RejectTask 不存在返回 false。
 func TestMemoryStore_ApproveTask_RejectTask_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.ApproveTask("no-exist", "", "u1") {
+	if m.ApproveTask(context.Background(), "no-exist", "", "u1") {
 		t.Fatal("ApproveTask 不存在应返回 false")
 	}
-	if m.RejectTask("no-exist", "", "u1") {
+	if m.RejectTask(context.Background(), "no-exist", "", "u1") {
 		t.Fatal("RejectTask 不存在应返回 false")
 	}
 }
@@ -454,12 +454,12 @@ func TestMemoryStore_AgentLogs_Nil(t *testing.T) {
 func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 	m := NewMemoryStore()
 	// 创建多租户数据
-	m.CreateAlertRule(&AlertRule{TenantID: "t1", Metric: "cpu"})
-	m.CreateAlertRule(&AlertRule{TenantID: "t2", Metric: "mem"})
-	if got := m.ListAlertRules("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.CreateAlertRule(context.Background(), &AlertRule{TenantID: "t1", Metric: "cpu"})
+	m.CreateAlertRule(context.Background(), &AlertRule{TenantID: "t2", Metric: "mem"})
+	if got := m.ListAlertRules(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListAlertRules(t1) = %+v, want t1", got)
 	}
-	if got := m.ListAlertRules(""); len(got) != 2 {
+	if got := m.ListAlertRules(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("ListAlertRules(全部) = %d, want 2", len(got))
 	}
 
@@ -487,15 +487,15 @@ func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 		t.Fatalf("ListK8sClusters(t1) = %+v, want t1", got)
 	}
 
-	m.SaveOSTemplate(&OSTemplate{TenantID: "t1", Name: "os1"})
-	m.SaveOSTemplate(&OSTemplate{TenantID: "t2", Name: "os2"})
-	if got := m.ListOSTemplates("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.SaveOSTemplate(context.Background(), &OSTemplate{TenantID: "t1", Name: "os1"})
+	m.SaveOSTemplate(context.Background(), &OSTemplate{TenantID: "t2", Name: "os2"})
+	if got := m.ListOSTemplates(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListOSTemplates(t1) = %+v, want t1", got)
 	}
 
-	m.SaveMiddlewareTemplate(&MiddlewareTemplate{TenantID: "t1", Name: "m1"})
-	m.SaveMiddlewareTemplate(&MiddlewareTemplate{TenantID: "t2", Name: "m2"})
-	if got := m.ListMiddlewareTemplates("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.SaveMiddlewareTemplate(context.Background(), &MiddlewareTemplate{TenantID: "t1", Name: "m1"})
+	m.SaveMiddlewareTemplate(context.Background(), &MiddlewareTemplate{TenantID: "t2", Name: "m2"})
+	if got := m.ListMiddlewareTemplates(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListMiddlewareTemplates(t1) = %+v, want t1", got)
 	}
 }
@@ -503,12 +503,12 @@ func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 // TestMemoryStore_Agents_TenantFilter 验证 Agents 租户过滤。
 func TestMemoryStore_Agents_TenantFilter(t *testing.T) {
 	m := NewMemoryStore()
-	m.Register(&proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: "t1"})
-	m.Register(&proto.AgentInfo{AgentID: "a2", Segment: "s1", TenantID: "t2"})
-	if got := m.Agents("t1"); len(got) != 1 || got[0].AgentID != "a1" {
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "a2", Segment: "s1", TenantID: "t2"})
+	if got := m.Agents(context.Background(), "t1"); len(got) != 1 || got[0].AgentID != "a1" {
 		t.Fatalf("Agents(t1) = %+v, want a1", got)
 	}
-	if got := m.Agents(""); len(got) != 2 {
+	if got := m.Agents(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("Agents(全部) = %d, want 2", len(got))
 	}
 }
@@ -516,12 +516,12 @@ func TestMemoryStore_Agents_TenantFilter(t *testing.T) {
 // TestMemoryStore_AllTasks_TenantFilter 验证 AllTasks 租户过滤。
 func TestMemoryStore_AllTasks_TenantFilter(t *testing.T) {
 	m := NewMemoryStore()
-	m.CreateTask(&proto.Task{AgentID: "a1", TenantID: "t1", Command: "c1"})
-	m.CreateTask(&proto.Task{AgentID: "a2", TenantID: "t2", Command: "c2"})
-	if got := m.AllTasks("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "a1", TenantID: "t1", Command: "c1"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: "a2", TenantID: "t2", Command: "c2"})
+	if got := m.AllTasks(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("AllTasks(t1) = %+v, want t1", got)
 	}
-	if got := m.AllTasks(""); len(got) != 2 {
+	if got := m.AllTasks(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("AllTasks(全部) = %d, want 2", len(got))
 	}
 }
@@ -529,17 +529,17 @@ func TestMemoryStore_AllTasks_TenantFilter(t *testing.T) {
 // TestMemoryStore_Snapshot_TenantFilter 验证 Snapshot 租户过滤与 retired 过滤。
 func TestMemoryStore_Snapshot_TenantFilter(t *testing.T) {
 	m := NewMemoryStore()
-	m.Register(&proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: "t1"})
-	m.Register(&proto.AgentInfo{AgentID: "a2", Segment: "s1", TenantID: "t2"})
-	if got := m.Snapshot("t1"); len(got["s1"]) != 1 {
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Segment: "s1", TenantID: "t1"})
+	m.Register(context.Background(), &proto.AgentInfo{AgentID: "a2", Segment: "s1", TenantID: "t2"})
+	if got := m.Snapshot(context.Background(), "t1"); len(got["s1"]) != 1 {
 		t.Fatalf("Snapshot(t1)[s1] = %d, want 1", len(got["s1"]))
 	}
-	if got := m.Snapshot(""); len(got["s1"]) != 2 {
+	if got := m.Snapshot(context.Background(), ""); len(got["s1"]) != 2 {
 		t.Fatalf("Snapshot(全部)[s1] = %d, want 2", len(got["s1"]))
 	}
 	// retired 设备不出现
-	m.RetireDevice("dev-a1", "")
-	if got := m.Snapshot(""); len(got["s1"]) != 1 {
+	m.RetireDevice(context.Background(), "dev-a1", "")
+	if got := m.Snapshot(context.Background(), ""); len(got["s1"]) != 1 {
 		t.Fatalf("Snapshot after retire [s1] = %d, want 1", len(got["s1"]))
 	}
 }
@@ -547,12 +547,12 @@ func TestMemoryStore_Snapshot_TenantFilter(t *testing.T) {
 // TestMemoryStore_Alerts_TenantFilter 验证 Alerts 租户过滤。
 func TestMemoryStore_Alerts_TenantFilter(t *testing.T) {
 	m := NewMemoryStore()
-	m.AddAlert(&proto.Alert{AlertID: "al1", TenantID: "t1"})
-	m.AddAlert(&proto.Alert{AlertID: "al2", TenantID: "t2"})
-	if got := m.Alerts("t1"); len(got) != 1 || got[0].AlertID != "al1" {
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "al1", TenantID: "t1"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "al2", TenantID: "t2"})
+	if got := m.Alerts(context.Background(), "t1"); len(got) != 1 || got[0].AlertID != "al1" {
 		t.Fatalf("Alerts(t1) = %+v, want al1", got)
 	}
-	if got := m.Alerts(""); len(got) != 2 {
+	if got := m.Alerts(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("Alerts(全部) = %d, want 2", len(got))
 	}
 }
@@ -560,10 +560,10 @@ func TestMemoryStore_Alerts_TenantFilter(t *testing.T) {
 // TestMemoryStore_AckSilenceAlert_NotFound 验证 AckAlert/SilenceAlert 不存在返回 false。
 func TestMemoryStore_AckSilenceAlert_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.AckAlert("no-exist", "", "u1") {
+	if m.AckAlert(context.Background(), "no-exist", "", "u1") {
 		t.Fatal("AckAlert 不存在应返回 false")
 	}
-	if m.SilenceAlert("no-exist", "", "u1", time.Time{}, "c") {
+	if m.SilenceAlert(context.Background(), "no-exist", "", "u1", time.Time{}, "c") {
 		t.Fatal("SilenceAlert 不存在应返回 false")
 	}
 }
@@ -571,12 +571,12 @@ func TestMemoryStore_AckSilenceAlert_NotFound(t *testing.T) {
 // TestMemoryStore_SilenceAlert_Default24h 验证 SilenceAlert until 零值默认 24h。
 func TestMemoryStore_SilenceAlert_Default24h_Boundary(t *testing.T) {
 	m := NewMemoryStore()
-	m.AddAlert(&proto.Alert{AlertID: "al1", TenantID: "t1"})
+	m.AddAlert(context.Background(), &proto.Alert{AlertID: "al1", TenantID: "t1"})
 	before := time.Now()
-	if !m.SilenceAlert("al1", "t1", "u1", time.Time{}, "comment") {
+	if !m.SilenceAlert(context.Background(), "al1", "t1", "u1", time.Time{}, "comment") {
 		t.Fatal("SilenceAlert 应返回 true")
 	}
-	a := m.Alert("al1")
+	a := m.Alert(context.Background(), "al1")
 	if a.Status != proto.AlertStatusSilenced {
 		t.Fatalf("status = %q, want silenced", a.Status)
 	}
@@ -588,12 +588,12 @@ func TestMemoryStore_SilenceAlert_Default24h_Boundary(t *testing.T) {
 // TestMemoryStore_DeviceMetrics_Nil 验证 StoreDeviceMetrics 边界。
 func TestMemoryStore_DeviceMetrics_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	m.StoreDeviceMetrics("", &proto.DeviceMetrics{DeviceID: "d1"}) // 空 deviceID
-	m.StoreDeviceMetrics("d1", nil)                                // nil metrics
-	if m.DeviceMetrics("no-exist") != nil {
+	m.StoreDeviceMetrics(context.Background(), "", &proto.DeviceMetrics{DeviceID: "d1"}) // 空 deviceID
+	m.StoreDeviceMetrics(context.Background(), "d1", nil)                                // nil metrics
+	if m.DeviceMetrics(context.Background(), "no-exist") != nil {
 		t.Fatal("DeviceMetrics 不存在应返回 nil")
 	}
-	if m.DeviceMetricsHistory("no-exist", time.Time{}) != nil {
+	if m.DeviceMetricsHistory(context.Background(), "no-exist", time.Time{}) != nil {
 		t.Fatal("DeviceMetricsHistory 不存在应返回 nil")
 	}
 }
@@ -603,13 +603,13 @@ func TestMemoryStore_DeviceMetricsHistory_SinceFilter(t *testing.T) {
 	m := NewMemoryStore()
 	base := time.Now()
 	for i := 0; i < 3; i++ {
-		m.StoreDeviceMetrics("d1", &proto.DeviceMetrics{
+		m.StoreDeviceMetrics(context.Background(), "d1", &proto.DeviceMetrics{
 			DeviceID:    "d1",
 			CPU:         proto.CPUMetrics{Cores: i + 1},
 			CollectedAt: base.Add(time.Duration(i) * time.Minute),
 		})
 	}
-	got := m.DeviceMetricsHistory("d1", base.Add(time.Minute))
+	got := m.DeviceMetricsHistory(context.Background(), "d1", base.Add(time.Minute))
 	if len(got) != 2 {
 		t.Fatalf("History since filter len = %d, want 2", len(got))
 	}

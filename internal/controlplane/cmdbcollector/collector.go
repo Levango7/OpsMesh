@@ -194,13 +194,13 @@ func (c *Collector) upsertCI(ctx context.Context, id, ciType, name, deviceID str
 //
 // 无指标的设备跳过（agent 未上报过指标，可能是刚注册尚未到首个采集周期），不计 failed。
 func (c *Collector) CollectAll() (collected, failed int, err error) {
-	snap := c.store.Snapshot(c.tenantID)
+	snap := c.store.Snapshot(context.Background(), c.tenantID)
 	for _, devices := range snap {
 		for _, d := range devices {
 			if d.Retired {
 				continue
 			}
-			metrics := c.store.DeviceMetrics(d.DeviceID)
+			metrics := c.store.DeviceMetrics(context.Background(), d.DeviceID)
 			if metrics == nil {
 				// 无指标：跳过（不报错，不计数）。
 				continue

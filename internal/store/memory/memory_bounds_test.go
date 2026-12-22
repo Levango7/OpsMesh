@@ -88,14 +88,14 @@ func TestStoreDeviceMetrics_EvictsOldest(t *testing.T) {
 	m := NewMemoryStore()
 	// 先写 3 个「老」设备。
 	for i := 0; i < 3; i++ {
-		m.StoreDeviceMetrics(fmt.Sprintf("old-%d", i), &proto.DeviceMetrics{DeviceID: fmt.Sprintf("old-%d", i)})
+		m.StoreDeviceMetrics(context.Background(), fmt.Sprintf("old-%d", i), &proto.DeviceMetrics{DeviceID: fmt.Sprintf("old-%d", i)})
 	}
 	// 无需人为造旧：写入序号是单调递增计数器（严格全序），old-* 先写入，天然是最旧的 3 条。
 
 	// 再灌入超限设备，逐个写入（每次只会淘汰 1 个最旧条目）。
 	for i := 0; i < storekit.MaxTrackedDeviceMetrics+2; i++ {
 		id := fmt.Sprintf("dev-%d", i)
-		m.StoreDeviceMetrics(id, &proto.DeviceMetrics{DeviceID: id})
+		m.StoreDeviceMetrics(context.Background(), id, &proto.DeviceMetrics{DeviceID: id})
 	}
 
 	m.mu.Lock()
@@ -125,7 +125,7 @@ func TestStoreDeviceMetrics_EvictsOldest(t *testing.T) {
 		t.Error("最新写入的设备条目必须保留")
 	}
 	// 最新设备的最新指标仍可查（淘汰不破坏保留条目的可读性）。
-	if got := m.DeviceMetrics(fmt.Sprintf("dev-%d", storekit.MaxTrackedDeviceMetrics+1)); got == nil {
+	if got := m.DeviceMetrics(context.Background(), fmt.Sprintf("dev-%d", storekit.MaxTrackedDeviceMetrics+1)); got == nil {
 		t.Error("保留条目应仍可查询最新指标")
 	}
 }
@@ -145,15 +145,15 @@ func TestStoreDeviceMetrics_EvictsOldest(t *testing.T) {
 func TestStoreDeviceMetrics_RecentlyWrittenSurvives(t *testing.T) {
 	m := NewMemoryStore()
 	preload := storekit.MaxTrackedDeviceMetrics - 10
-	m.StoreDeviceMetrics("veteran", &proto.DeviceMetrics{DeviceID: "veteran"})
+	m.StoreDeviceMetrics(context.Background(), "veteran", &proto.DeviceMetrics{DeviceID: "veteran"})
 	for i := 0; i < preload; i++ {
 		id := fmt.Sprintf("d-%d", i)
-		m.StoreDeviceMetrics(id, &proto.DeviceMetrics{DeviceID: id})
+		m.StoreDeviceMetrics(context.Background(), id, &proto.DeviceMetrics{DeviceID: id})
 	}
-	m.StoreDeviceMetrics("veteran", &proto.DeviceMetrics{DeviceID: "veteran"}) // 刷新：比全部 d-* 新
+	m.StoreDeviceMetrics(context.Background(), "veteran", &proto.DeviceMetrics{DeviceID: "veteran"}) // 刷新：比全部 d-* 新
 	for i := preload; i < storekit.MaxTrackedDeviceMetrics+10; i++ {
 		id := fmt.Sprintf("d-%d", i)
-		m.StoreDeviceMetrics(id, &proto.DeviceMetrics{DeviceID: id})
+		m.StoreDeviceMetrics(context.Background(), id, &proto.DeviceMetrics{DeviceID: id})
 	}
 	m.mu.Lock()
 	_, ok := m.deviceMetrics["veteran"]

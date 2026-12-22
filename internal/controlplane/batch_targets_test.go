@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,7 @@ import (
 
 func batchTargetTestAgent(t *testing.T, s *Server, id, tenant string) *proto.AgentInfo {
 	t.Helper()
-	a := s.store.Register(&proto.AgentInfo{AgentID: id, Segment: "seg-batch", TenantID: tenant})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{AgentID: id, Segment: "seg-batch", TenantID: tenant})
 	if a == nil {
 		t.Fatal("register agent failed")
 	}
@@ -23,7 +24,7 @@ func TestBatchExec_ResolvesDeviceToBoundAgent(t *testing.T) {
 	s := newBatchTestServer()
 	const tenant = "tenant-batch-bind"
 	a := batchTargetTestAgent(t, s, "agent-batch-bind", tenant)
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-10.20.0.5", Segment: "seg-batch", TenantID: tenant,
 		AgentID: a.AgentID, State: "online", Managed: true,
 	})
@@ -46,7 +47,7 @@ func TestBatchExec_ResolvesDeviceToBoundAgent(t *testing.T) {
 	if len(resp.Tasks) != 1 || resp.Tasks[0].TaskID == "" || resp.Tasks[0].Status == "failed" {
 		t.Fatalf("device was not dispatched: %+v", resp.Tasks)
 	}
-	task := s.store.TaskByID(resp.Tasks[0].TaskID)
+	task := s.store.TaskByID(context.Background(), resp.Tasks[0].TaskID)
 	if task == nil || task.AgentID != a.AgentID {
 		t.Fatalf("task AgentID=%v, want bound agent %q (device ID must not become agent ID)", task, a.AgentID)
 	}
@@ -59,13 +60,13 @@ func TestBatchExec_RejectsUnmanagedRetiredAndCrossTenantDevices(t *testing.T) {
 	s := newBatchTestServer()
 	const tenant = "tenant-batch-check"
 	a := batchTargetTestAgent(t, s, "agent-batch-check", tenant)
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-unmanaged", TenantID: tenant, State: "discovered", Managed: false,
 	})
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-retired", TenantID: tenant, AgentID: a.AgentID, Managed: true, Retired: true,
 	})
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-other-tenant", TenantID: "tenant-other", AgentID: a.AgentID, Managed: true,
 	})
 	body := `{"deviceIDs":["dev-unmanaged","dev-retired","dev-other-tenant"],"command":"echo hi","taskType":"shell"}`
@@ -91,7 +92,7 @@ func TestBatchExec_RejectsUnmanagedRetiredAndCrossTenantDevices(t *testing.T) {
 			t.Errorf("device %q should fail without a task: %+v", item.DeviceID, item)
 		}
 	}
-	if tasks := s.store.AllTasks(tenant); len(tasks) != 0 {
+	if tasks := s.store.AllTasks(context.Background(), tenant); len(tasks) != 0 {
 		t.Fatalf("invalid devices created tasks: %+v", tasks)
 	}
 }
@@ -100,7 +101,7 @@ func TestBatchCanary_ResolvesDeviceToBoundAgent(t *testing.T) {
 	s := newBatchTestServer()
 	const tenant = "tenant-canary-bind"
 	a := batchTargetTestAgent(t, s, "agent-canary-bind", tenant)
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-canary-1", TenantID: tenant, AgentID: a.AgentID, Managed: true, State: "online",
 	})
 	body := `{"deviceIDs":["dev-canary-1"],"command":"echo hi","taskType":"shell","strategy":"percentage","percentage":100}`
@@ -112,7 +113,7 @@ func TestBatchCanary_ResolvesDeviceToBoundAgent(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, want 201; body=%s", rec.Code, rec.Body.String())
 	}
-	tasks := s.store.AllTasks(tenant)
+	tasks := s.store.AllTasks(context.Background(), tenant)
 	if len(tasks) != 1 {
 		t.Fatalf("canary created %d tasks, want 1", len(tasks))
 	}
@@ -125,7 +126,7 @@ func TestBatchCreateTasks_ResolvesDeviceToBoundAgent(t *testing.T) {
 	s := newBatchTestServer()
 	const tenant = "tenant-batch-create"
 	a := batchTargetTestAgent(t, s, "agent-batch-create", tenant)
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-create-1", TenantID: tenant, AgentID: a.AgentID, Managed: true, State: "online",
 	})
 	body := `{"targets":["dev-create-1"],"type":"shell","command":"echo hi"}`
@@ -137,7 +138,7 @@ func TestBatchCreateTasks_ResolvesDeviceToBoundAgent(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, want 201; body=%s", rec.Code, rec.Body.String())
 	}
-	tasks := s.store.AllTasks(tenant)
+	tasks := s.store.AllTasks(context.Background(), tenant)
 	if len(tasks) != 1 || tasks[0].AgentID != a.AgentID {
 		t.Fatalf("batch-create task AgentID mismatch: %+v, want %q", tasks, a.AgentID)
 	}

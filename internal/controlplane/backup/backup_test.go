@@ -28,19 +28,19 @@ import (
 func SeedBackupStore() *store.MemoryStore {
 	st := store.NewMemoryStore()
 	// 注册 2 个 agent（不同租户）
-	st.Register(&proto.AgentInfo{AgentID: "agent-1", Hostname: "h1", Segment: "seg-a", TenantID: "t1", Status: "online"})
-	st.Register(&proto.AgentInfo{AgentID: "agent-2", Hostname: "h2", Segment: "seg-b", TenantID: "t2", Status: "online"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Hostname: "h1", Segment: "seg-a", TenantID: "t1", Status: "online"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-2", Hostname: "h2", Segment: "seg-b", TenantID: "t2", Status: "online"})
 	// 2 台设备
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-1", Segment: "seg-a", TenantID: "t1", AgentID: "agent-1", Hostname: "h1", State: "online", Managed: true})
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-2", Segment: "seg-b", TenantID: "t2", AgentID: "agent-2", Hostname: "h2", State: "online", Managed: true})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-1", Segment: "seg-a", TenantID: "t1", AgentID: "agent-1", Hostname: "h1", State: "online", Managed: true})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-2", Segment: "seg-b", TenantID: "t2", AgentID: "agent-2", Hostname: "h2", State: "online", Managed: true})
 	// 2 个任务（最近 1 天内）
 	now := time.Now()
-	st.CreateTask(&proto.Task{TaskID: "task-1", AgentID: "agent-1", TenantID: "t1", Command: "echo 1", CreatedAt: now})
-	st.CreateTask(&proto.Task{TaskID: "task-2", AgentID: "agent-2", TenantID: "t2", Command: "echo 2", CreatedAt: now})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-1", AgentID: "agent-1", TenantID: "t1", Command: "echo 1", CreatedAt: now})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-2", AgentID: "agent-2", TenantID: "t2", Command: "echo 2", CreatedAt: now})
 	// 1 条告警
-	st.AddAlert(&proto.Alert{AlertID: "alert-1", TenantID: "t1", DeviceID: "dev-1", Severity: "warning", Message: "test", CreatedAt: now})
+	st.AddAlert(context.Background(), &proto.Alert{AlertID: "alert-1", TenantID: "t1", DeviceID: "dev-1", Severity: "warning", Message: "test", CreatedAt: now})
 	// 1 条告警规则
-	st.CreateAlertRule(&store.AlertRule{ID: "rule-1", TenantID: "t1", Metric: "cpu_usage", Op: ">", Threshold: 90, Enabled: true, CreatedAt: now})
+	st.CreateAlertRule(context.Background(), &store.AlertRule{ID: "rule-1", TenantID: "t1", Metric: "cpu_usage", Op: ">", Threshold: 90, Enabled: true, CreatedAt: now})
 	// 1 条审计
 	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", UserID: "u1", Action: "test", Target: "t1", CreatedAt: now})
 	return st
@@ -190,11 +190,11 @@ func TestImportBackup_DryRun(t *testing.T) {
 		t.Fatalf("dry-run Tasks = %d, want %d", res.Tasks, data.Meta.Counts.Tasks)
 	}
 	// dry-run 不应写入任何数据
-	if len(dst.Agents("")) != 0 {
-		t.Fatalf("dry-run 后 dst 不应有 agent, got %d", len(dst.Agents("")))
+	if len(dst.Agents(context.Background(), "")) != 0 {
+		t.Fatalf("dry-run 后 dst 不应有 agent, got %d", len(dst.Agents(context.Background(), "")))
 	}
-	if len(dst.AllTasks("")) != 0 {
-		t.Fatalf("dry-run 后 dst 不应有 task, got %d", len(dst.AllTasks("")))
+	if len(dst.AllTasks(context.Background(), "")) != 0 {
+		t.Fatalf("dry-run 后 dst 不应有 task, got %d", len(dst.AllTasks(context.Background(), "")))
 	}
 }
 
@@ -227,8 +227,8 @@ func TestImportBackup_Normal(t *testing.T) {
 		t.Fatalf("导入 Alerts = %d, want 1", res.Alerts)
 	}
 	// 验证 dst 实际有数据
-	if len(dst.Agents("")) < 2 {
-		t.Fatalf("dst.Agents = %d, want >=2", len(dst.Agents("")))
+	if len(dst.Agents(context.Background(), "")) < 2 {
+		t.Fatalf("dst.Agents = %d, want >=2", len(dst.Agents(context.Background(), "")))
 	}
 }
 
@@ -242,7 +242,7 @@ func TestImportBackup_Overwrite(t *testing.T) {
 	}
 	// dst 预先有同 ID 的 agent
 	dst := store.NewMemoryStore()
-	dst.Register(&proto.AgentInfo{AgentID: "agent-1", Hostname: "old", Segment: "old", TenantID: "old", Status: "offline"})
+	dst.Register(context.Background(), &proto.AgentInfo{AgentID: "agent-1", Hostname: "old", Segment: "old", TenantID: "old", Status: "offline"})
 	// 非 overwrite：agent-1 应跳过
 	opts := ImportOptions{Overwrite: false}
 	_, res1, err := ImportBackup(context.Background(), dst, opts, bytes.NewReader(buf.Bytes()))
@@ -258,7 +258,7 @@ func TestImportBackup_Overwrite(t *testing.T) {
 		t.Fatalf("ImportBackup(overwrite=true) 失败: %v", err)
 	}
 	// 验证 agent-1 状态被更新（Heartbeat 更新 status）
-	a := dst.Agent("agent-1")
+	a := dst.Agent(context.Background(), "agent-1")
 	if a == nil {
 		t.Fatalf("agent-1 不存在")
 	}
@@ -282,19 +282,19 @@ func TestExportImport_Roundtrip(t *testing.T) {
 		t.Fatalf("ImportBackup 失败: %v", err)
 	}
 	// 验证 agent 数量一致
-	if got := len(dst.Agents("")); got != data.Meta.Counts.Agents {
+	if got := len(dst.Agents(context.Background(), "")); got != data.Meta.Counts.Agents {
 		t.Fatalf("roundtrip Agents = %d, want %d", got, data.Meta.Counts.Agents)
 	}
 	// 验证 task 数量一致
-	if got := len(dst.AllTasks("")); got != data.Meta.Counts.Tasks {
+	if got := len(dst.AllTasks(context.Background(), "")); got != data.Meta.Counts.Tasks {
 		t.Fatalf("roundtrip Tasks = %d, want %d", got, data.Meta.Counts.Tasks)
 	}
 	// 验证 alert 数量一致
-	if got := len(dst.Alerts("")); got != data.Meta.Counts.Alerts {
+	if got := len(dst.Alerts(context.Background(), "")); got != data.Meta.Counts.Alerts {
 		t.Fatalf("roundtrip Alerts = %d, want %d", got, data.Meta.Counts.Alerts)
 	}
 	// 验证 alert rule 数量一致
-	if got := len(dst.ListAlertRules("")); got != data.Meta.Counts.AlertRules {
+	if got := len(dst.ListAlertRules(context.Background(), "")); got != data.Meta.Counts.AlertRules {
 		t.Fatalf("roundtrip AlertRules = %d, want %d", got, data.Meta.Counts.AlertRules)
 	}
 }

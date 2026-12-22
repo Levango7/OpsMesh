@@ -63,7 +63,7 @@ func (s *Server) handleListPipelineTemplates(w http.ResponseWriter, r *http.Requ
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	templates := s.store.ListTemplates(actx.TenantID)
+	templates := s.store.ListTemplates(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"templates": templates})
 }
 
@@ -98,7 +98,7 @@ func (s *Server) handleCreatePipelineTemplate(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
-	created := s.store.CreateTemplate(actx.TenantID, &body)
+	created := s.store.CreateTemplate(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create template failed"})
 		return
@@ -161,7 +161,7 @@ func (s *Server) handleGetPipelineTemplate(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	t, ok := s.store.GetTemplate(actx.TenantID, id)
+	t, ok := s.store.GetTemplate(r.Context(), actx.TenantID, id)
 	if !ok || t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
@@ -184,7 +184,7 @@ func (s *Server) handleUpdatePipelineTemplate(w http.ResponseWriter, r *http.Req
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	existing, ok := s.store.GetTemplate(actx.TenantID, id)
+	existing, ok := s.store.GetTemplate(r.Context(), actx.TenantID, id)
 	if !ok || existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
@@ -204,11 +204,11 @@ func (s *Server) handleUpdatePipelineTemplate(w http.ResponseWriter, r *http.Req
 	body.ID = id
 	body.TenantID = actx.TenantID
 	body.CreatedAt = existing.CreatedAt
-	if !s.store.DeleteTemplate(actx.TenantID, id) {
+	if !s.store.DeleteTemplate(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "update template failed (delete step)"})
 		return
 	}
-	updated := s.store.CreateTemplate(actx.TenantID, &body)
+	updated := s.store.CreateTemplate(r.Context(), actx.TenantID, &body)
 	if updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "update template failed (create step)"})
 		return
@@ -233,7 +233,7 @@ func (s *Server) handleDeletePipelineTemplate(w http.ResponseWriter, r *http.Req
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteTemplate(actx.TenantID, id) {
+	if !s.store.DeleteTemplate(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
 	}
@@ -262,7 +262,7 @@ func (s *Server) handleRunPipelineTemplate(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	tpl, ok := s.store.GetTemplate(actx.TenantID, id)
+	tpl, ok := s.store.GetTemplate(r.Context(), actx.TenantID, id)
 	if !ok || tpl == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
@@ -283,7 +283,7 @@ func (s *Server) handleRunPipelineTemplate(w http.ResponseWriter, r *http.Reques
 		Parameters:   body.Parameters,
 		StartedAt:    &now,
 	}
-	created := s.store.CreateRun(actx.TenantID, run)
+	created := s.store.CreateRun(r.Context(), actx.TenantID, run)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create run failed"})
 		return
@@ -317,7 +317,7 @@ func (s *Server) startPipelineExecutor(ctx context.Context, interval time.Durati
 // processPendingPipelineRuns 扫描并推进所有 pending 状态的 pipeline 运行记录。
 func (s *Server) processPendingPipelineRuns() {
 	// 扫描所有租户的 pending 运行记录。
-	allRuns := s.store.ListRuns("", "")
+	allRuns := s.store.ListRuns(context.Background(), "", "")
 	for _, run := range allRuns {
 		if run.Status != "pending" {
 			continue
@@ -330,18 +330,18 @@ func (s *Server) processPendingPipelineRuns() {
 		now := time.Now()
 		run.Status = "running"
 		run.StartedAt = &now
-		if _, ok := s.store.UpdateRun(tenantID, run); !ok {
+		if _, ok := s.store.UpdateRun(context.Background(), tenantID, run); !ok {
 			continue
 		}
 
 		// 读取模板，创建执行任务。
-		tpl, ok := s.store.GetTemplate(tenantID, run.TemplateID)
+		tpl, ok := s.store.GetTemplate(context.Background(), tenantID, run.TemplateID)
 		if !ok || tpl == nil {
 			run.Status = "failed"
 			finished := time.Now()
 			run.FinishedAt = &finished
 			run.Logs = "template not found"
-			s.store.UpdateRun(tenantID, run)
+			s.store.UpdateRun(context.Background(), tenantID, run)
 			continue
 		}
 		// 模板须指定执行 agent（AgentID 非空），否则任务无法认领下发。
@@ -350,7 +350,7 @@ func (s *Server) processPendingPipelineRuns() {
 			finished := time.Now()
 			run.FinishedAt = &finished
 			run.Logs = "template agentID not set"
-			s.store.UpdateRun(tenantID, run)
+			s.store.UpdateRun(context.Background(), tenantID, run)
 			continue
 		}
 		// 租户隔离（P0-6）：模板 AgentID 必须属于运行所属租户。
@@ -362,7 +362,7 @@ func (s *Server) processPendingPipelineRuns() {
 			finished := time.Now()
 			run.FinishedAt = &finished
 			run.Logs = "template agentID rejected: " + err.Error()
-			s.store.UpdateRun(tenantID, run)
+			s.store.UpdateRun(context.Background(), tenantID, run)
 			continue
 		}
 
@@ -376,7 +376,7 @@ func (s *Server) processPendingPipelineRuns() {
 			Status:   "pending",
 			ParentID: run.ID,
 		}
-		created, err := s.store.CreateTask(task)
+		created, err := s.store.CreateTask(context.Background(), task)
 		if err != nil {
 			// 缺口 3：执行任务没落库 = 这次 pipeline 运行实际不存在，标 failed 并把
 			// store 的错误写进 logs（此前 created==nil 分支够不着真实失败：失败时
@@ -385,7 +385,7 @@ func (s *Server) processPendingPipelineRuns() {
 			finished := time.Now()
 			run.FinishedAt = &finished
 			run.Logs = "failed to create execution task: " + err.Error()
-			s.store.UpdateRun(tenantID, run)
+			s.store.UpdateRun(context.Background(), tenantID, run)
 			continue
 		}
 		if created == nil || created.TaskID == "" {
@@ -393,13 +393,13 @@ func (s *Server) processPendingPipelineRuns() {
 			finished := time.Now()
 			run.FinishedAt = &finished
 			run.Logs = "failed to create execution task"
-			s.store.UpdateRun(tenantID, run)
+			s.store.UpdateRun(context.Background(), tenantID, run)
 			continue
 		}
 
 		// 任务已下发，run 保持 running（终态由 reconcileRunStatus 按子任务状态推导，不再立即 succeeded）。
 		run.Logs = "execution task created: " + opsSQLString(created.TaskID)
-		s.store.UpdateRun(tenantID, run)
+		s.store.UpdateRun(context.Background(), tenantID, run)
 	}
 }
 
@@ -412,7 +412,7 @@ func (s *Server) reconcileRunStatus(runID string) string {
 	if s.store == nil || runID == "" {
 		return "running"
 	}
-	tasks := s.store.TasksByParent(runID)
+	tasks := s.store.TasksByParent(context.Background(), runID)
 	if len(tasks) == 0 {
 		return "running"
 	}
@@ -654,7 +654,7 @@ func (s *Server) handleListPipelineRuns(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	templateID := r.URL.Query().Get("templateID")
-	runs := s.store.ListRuns(actx.TenantID, templateID)
+	runs := s.store.ListRuns(r.Context(), actx.TenantID, templateID)
 	// 查询时按子任务状态对账：派生 run.Status（failed/succeeded/running）。
 	for _, run := range runs {
 		if run == nil {
@@ -697,7 +697,7 @@ func (s *Server) handlePipelineRun(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	run, ok := s.store.GetRun(actx.TenantID, id)
+	run, ok := s.store.GetRun(r.Context(), actx.TenantID, id)
 	if !ok || run == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
 		return

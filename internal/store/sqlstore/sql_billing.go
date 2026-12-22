@@ -104,7 +104,7 @@ func marshalPlanResourceLimits(q TenantQuota) string {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     created_at 仅插入不更新，防 upsert 改写创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPlan {
+func (s *SQLStore) CreateBillingPlan(ctx context.Context, plan *SubscriptionPlan) *SubscriptionPlan {
 	if plan == nil {
 		return nil
 	}
@@ -133,7 +133,7 @@ func (s *SQLStore) CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPlan {
 }
 
 // GetBillingPlan 按 ID 返回单个订阅计划（深拷贝；不存在返回 (nil, false)）。
-func (s *SQLStore) GetBillingPlan(id string) (*SubscriptionPlan, bool) {
+func (s *SQLStore) GetBillingPlan(ctx context.Context, id string) (*SubscriptionPlan, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, name, price, interval_spec, features, resource_limits, created_at
 		  FROM billing_plans WHERE id=?`, id)
@@ -145,7 +145,7 @@ func (s *SQLStore) GetBillingPlan(id string) (*SubscriptionPlan, bool) {
 }
 
 // ListBillingPlans 返回全部订阅计划（按创建时间升序；深拷贝）。
-func (s *SQLStore) ListBillingPlans() []*SubscriptionPlan {
+func (s *SQLStore) ListBillingPlans(ctx context.Context) []*SubscriptionPlan {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, name, price, interval_spec, features, resource_limits, created_at
 		  FROM billing_plans ORDER BY created_at ASC`)
@@ -173,12 +173,12 @@ func (s *SQLStore) ListBillingPlans() []*SubscriptionPlan {
 //   - 先 GetBillingPlan 校验存在，不存在返回 (nil, false)；
 //   - CreatedAt 不可改（保留原值）；ID 不可改；
 //   - 返回更新后的 SubscriptionPlan（深拷贝）。
-func (s *SQLStore) UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
+func (s *SQLStore) UpdateBillingPlan(ctx context.Context, plan *SubscriptionPlan) (*SubscriptionPlan, bool) {
 	if plan == nil || plan.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在。
-	existing, ok := s.GetBillingPlan(plan.ID)
+	existing, ok := s.GetBillingPlan(ctx, plan.ID)
 	if !ok {
 		return nil, false
 	}
@@ -198,7 +198,7 @@ func (s *SQLStore) UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPlan,
 }
 
 // DeleteBillingPlan 按 ID 删除订阅计划。不存在返回 false。
-func (s *SQLStore) DeleteBillingPlan(id string) bool {
+func (s *SQLStore) DeleteBillingPlan(ctx context.Context, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM billing_plans WHERE id=?`, id)
 	if err != nil {
@@ -244,7 +244,7 @@ func scanSubscription(row rowScanner) *Subscription {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id / created_at 仅插入不更新，防 upsert 改写归属/创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateSubscription(sub *Subscription) *Subscription {
+func (s *SQLStore) CreateSubscription(ctx context.Context, sub *Subscription) *Subscription {
 	if sub == nil {
 		return nil
 	}
@@ -279,7 +279,7 @@ func (s *SQLStore) CreateSubscription(sub *Subscription) *Subscription {
 
 // GetSubscription 按 ID 返回单个订阅（深拷贝；不存在返回 (nil, false)）。
 // 不带 tenant_id 条件（与 memory 一致，按 ID 全局唯一）。
-func (s *SQLStore) GetSubscription(id string) (*Subscription, bool) {
+func (s *SQLStore) GetSubscription(ctx context.Context, id string) (*Subscription, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, plan_id, status, started_at, expires_at, created_at
 		  FROM subscriptions WHERE id=?`, id)
@@ -292,7 +292,7 @@ func (s *SQLStore) GetSubscription(id string) (*Subscription, bool) {
 
 // ListSubscriptions 返回指定租户的全部订阅（按创建时间降序；深拷贝）。
 // tenantID 为空串时返回全部租户的订阅（与 memory 一致）。
-func (s *SQLStore) ListSubscriptions(tenantID string) []*Subscription {
+func (s *SQLStore) ListSubscriptions(ctx context.Context, tenantID string) []*Subscription {
 	var rows interface {
 		Next() bool
 		Scan(dest ...interface{}) error
@@ -333,12 +333,12 @@ func (s *SQLStore) ListSubscriptions(tenantID string) []*Subscription {
 //   - 先 GetSubscription 校验存在，不存在返回 (nil, false)；
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；ID 不可改；
 //   - 返回更新后的 Subscription（深拷贝）。
-func (s *SQLStore) UpdateSubscription(sub *Subscription) (*Subscription, bool) {
+func (s *SQLStore) UpdateSubscription(ctx context.Context, sub *Subscription) (*Subscription, bool) {
 	if sub == nil || sub.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在。
-	existing, ok := s.GetSubscription(sub.ID)
+	existing, ok := s.GetSubscription(ctx, sub.ID)
 	if !ok {
 		return nil, false
 	}
@@ -357,7 +357,7 @@ func (s *SQLStore) UpdateSubscription(sub *Subscription) (*Subscription, bool) {
 }
 
 // DeleteSubscription 按 ID 删除订阅，按 tenantID 校验归属，不存在或越权返回 false。
-func (s *SQLStore) DeleteSubscription(id, tenantID string) bool {
+func (s *SQLStore) DeleteSubscription(ctx context.Context, id, tenantID string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM subscriptions WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -373,7 +373,7 @@ func (s *SQLStore) DeleteSubscription(id, tenantID string) bool {
 }
 
 // DeleteInvoice 按 ID 删除账单，按 tenantID 校验归属，不存在或越权返回 false。
-func (s *SQLStore) DeleteInvoice(id, tenantID string) bool {
+func (s *SQLStore) DeleteInvoice(ctx context.Context, id, tenantID string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM invoices WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -439,7 +439,7 @@ func marshalInvoiceItems(items []InvoiceItem) string {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id / created_at 仅插入不更新，防 upsert 改写归属/创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateInvoice(inv *Invoice) *Invoice {
+func (s *SQLStore) CreateInvoice(ctx context.Context, inv *Invoice) *Invoice {
 	if inv == nil {
 		return nil
 	}
@@ -475,7 +475,7 @@ func (s *SQLStore) CreateInvoice(inv *Invoice) *Invoice {
 
 // GetInvoice 按 ID 返回单个账单（深拷贝；不存在返回 (nil, false)）。
 // 不带 tenant_id 条件（与 memory 一致，按 ID 全局唯一）。
-func (s *SQLStore) GetInvoice(id string) (*Invoice, bool) {
+func (s *SQLStore) GetInvoice(ctx context.Context, id string) (*Invoice, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, subscription_id, amount, period_start, period_end, status, items, created_at
 		  FROM invoices WHERE id=?`, id)
@@ -488,7 +488,7 @@ func (s *SQLStore) GetInvoice(id string) (*Invoice, bool) {
 
 // ListInvoices 返回指定租户的全部账单（按创建时间降序；深拷贝）。
 // tenantID 为空串时返回全部租户的账单（与 memory 一致）。
-func (s *SQLStore) ListInvoices(tenantID string) []*Invoice {
+func (s *SQLStore) ListInvoices(ctx context.Context, tenantID string) []*Invoice {
 	var rows interface {
 		Next() bool
 		Scan(dest ...interface{}) error
@@ -523,7 +523,7 @@ func (s *SQLStore) ListInvoices(tenantID string) []*Invoice {
 }
 
 // CalculateUsage 计算指定租户的资源用量统计。
-func (s *SQLStore) CalculateUsage(tenantID string) (*Usage, bool) {
+func (s *SQLStore) CalculateUsage(ctx context.Context, tenantID string) (*Usage, bool) {
 	if s.db == nil {
 		return nil, false
 	}

@@ -137,7 +137,7 @@ func (s *Server) handleAlertResolution(w http.ResponseWriter, r *http.Request, i
 		writeResolutionError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "tenant_id does not match authenticated identity", false)
 		return
 	}
-	alert := s.store.Alert(id)
+	alert := s.store.Alert(r.Context(), id)
 	if alert == nil {
 		writeResolutionError(w, http.StatusNotFound, "not_found", "alert_id", "alert not found", false)
 		return
@@ -150,7 +150,7 @@ func (s *Server) handleAlertResolution(w http.ResponseWriter, r *http.Request, i
 		writeResolutionError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "alert not found or tenant mismatch", false)
 		return
 	}
-	receipt, err := s.store.RecordResolution(resolution)
+	receipt, err := s.store.RecordResolution(r.Context(), resolution)
 	if errors.Is(err, proto.ErrResolutionConflict) {
 		writeResolutionError(w, http.StatusConflict, "idempotency_conflict", "", "resolution identity, content or sequence conflicts with an existing receipt", false)
 		return
@@ -212,7 +212,7 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 		return
 	}
 	changeID := strings.TrimSpace(r.URL.Query().Get("change_id"))
-	alert := s.store.Alert(id)
+	alert := s.store.Alert(r.Context(), id)
 	if alert == nil {
 		writeResolutionError(w, http.StatusNotFound, "not_found", "alert_id", "alert not found", false)
 		return
@@ -230,7 +230,7 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if changeID != "" {
-		resolution := s.store.Resolution(id, changeID, tenant)
+		resolution := s.store.Resolution(r.Context(), id, changeID, tenant)
 		if resolution == nil {
 			writeResolutionError(w, http.StatusNotFound, "not_found", "change_id", "resolution not found", false)
 			return
@@ -243,7 +243,7 @@ func (s *Server) handleGetAlertResolution(w http.ResponseWriter, r *http.Request
 	// drawer projection (not the raw resolution) so the UI can show
 	// "result pending delivery"; the pinned change_id mode above keeps its raw
 	// response for the governance lab.
-	resolution, err := s.store.LatestResolution(id, tenant)
+	resolution, err := s.store.LatestResolution(r.Context(), id, tenant)
 	if err != nil {
 		writeResolutionError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "resolution store unavailable", true)
 		return

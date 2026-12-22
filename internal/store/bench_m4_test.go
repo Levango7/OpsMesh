@@ -14,6 +14,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -63,7 +64,7 @@ func BenchmarkMemoryStore_UpsertDevice(b *testing.B) {
 		var i int64
 		for pb.Next() {
 			idx := atomic.AddInt64(&i, 1)
-			m.UpsertDevice(makeDeviceInfo(int(idx)))
+			m.UpsertDevice(context.Background(), makeDeviceInfo(int(idx)))
 		}
 	})
 }
@@ -75,11 +76,11 @@ func BenchmarkMemoryStore_ListDevices(b *testing.B) {
 		b.Run(fmt.Sprintf("devices=%d", n), func(b *testing.B) {
 			m := NewMemoryStore()
 			for i := 0; i < n; i++ {
-				m.UpsertDevice(makeDeviceInfo(i))
+				m.UpsertDevice(context.Background(), makeDeviceInfo(i))
 			}
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				_ = m.Snapshot("")
+				_ = m.Snapshot(context.Background(), "")
 			}
 		})
 	}
@@ -90,12 +91,12 @@ func BenchmarkMemoryStore_ListDevices(b *testing.B) {
 func BenchmarkMemoryStore_ListDevices_Concurrent(b *testing.B) {
 	m := NewMemoryStore()
 	for i := 0; i < 10000; i++ {
-		m.UpsertDevice(makeDeviceInfo(i))
+		m.UpsertDevice(context.Background(), makeDeviceInfo(i))
 	}
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_ = m.Snapshot("")
+			_ = m.Snapshot(context.Background(), "")
 		}
 	})
 }
@@ -104,11 +105,11 @@ func BenchmarkMemoryStore_ListDevices_Concurrent(b *testing.B) {
 // 模拟多控制面副本/多 API 请求并发下发任务到同一 agent。
 func BenchmarkMemoryStore_CreateTask(b *testing.B) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			m.CreateTask(&proto.Task{
+			m.CreateTask(context.Background(), &proto.Task{
 				AgentID:  a.AgentID,
 				TenantID: "t1",
 				Type:     "shell",
@@ -124,14 +125,14 @@ func BenchmarkMemoryStore_DeviceMetrics(b *testing.B) {
 	m := NewMemoryStore()
 	const deviceID = "dev-metrics-bench"
 	// 预创建设备
-	m.UpsertDevice(&proto.DeviceInfo{
+	m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: deviceID, Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.1", State: "online", Managed: true,
 	})
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		m.StoreDeviceMetrics(deviceID, makeMetrics(deviceID, i))
-		_ = m.DeviceMetrics(deviceID)
+		m.StoreDeviceMetrics(context.Background(), deviceID, makeMetrics(deviceID, i))
+		_ = m.DeviceMetrics(context.Background(), deviceID)
 	}
 }
 
@@ -143,7 +144,7 @@ func BenchmarkMemoryStore_DeviceMetrics_Concurrent(b *testing.B) {
 	const numDevices = 100
 	for i := 0; i < numDevices; i++ {
 		id := fmt.Sprintf("dev-concurrent-%d", i)
-		m.UpsertDevice(&proto.DeviceInfo{
+		m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 			DeviceID: id, Segment: "seg-a", TenantID: "t1",
 			IP: "10.0.0.1", State: "online", Managed: true,
 		})
@@ -154,8 +155,8 @@ func BenchmarkMemoryStore_DeviceMetrics_Concurrent(b *testing.B) {
 		for pb.Next() {
 			idx := atomic.AddInt64(&counter, 1)
 			id := fmt.Sprintf("dev-concurrent-%d", idx%numDevices)
-			m.StoreDeviceMetrics(id, makeMetrics(id, int(idx)))
-			_ = m.DeviceMetrics(id)
+			m.StoreDeviceMetrics(context.Background(), id, makeMetrics(id, int(idx)))
+			_ = m.DeviceMetrics(context.Background(), id)
 		}
 	})
 }
@@ -178,9 +179,9 @@ func BenchmarkMemoryStore_AlertRule(b *testing.B) {
 				Message:   "cpu high",
 				Enabled:   true,
 			}
-			created := m.CreateAlertRule(rule)
-			_ = m.ListAlertRules("t1")
-			m.DeleteAlertRule(created.ID, "t1")
+			created := m.CreateAlertRule(context.Background(), rule)
+			_ = m.ListAlertRules(context.Background(), "t1")
+			m.DeleteAlertRule(context.Background(), created.ID, "t1")
 		}
 	})
 }
@@ -192,7 +193,7 @@ func BenchmarkMemoryStore_AlertRule_List(b *testing.B) {
 		b.Run(fmt.Sprintf("rules=%d", n), func(b *testing.B) {
 			m := NewMemoryStore()
 			for i := 0; i < n; i++ {
-				m.CreateAlertRule(&AlertRule{
+				m.CreateAlertRule(context.Background(), &AlertRule{
 					TenantID:  "t1",
 					Metric:    "cpu.usage",
 					Op:        ">",
@@ -204,7 +205,7 @@ func BenchmarkMemoryStore_AlertRule_List(b *testing.B) {
 			}
 			b.ResetTimer()
 			for i := 0; i < b.N; i++ {
-				_ = m.ListAlertRules("t1")
+				_ = m.ListAlertRules(context.Background(), "t1")
 			}
 		})
 	}
@@ -220,7 +221,7 @@ func BenchmarkMemoryStore_Snapshot_TenantFilter(b *testing.B) {
 	for t := 0; t < numTenants; t++ {
 		tenant := fmt.Sprintf("tenant-%d", t)
 		for i := 0; i < devicesPerTenant; i++ {
-			m.UpsertDevice(&proto.DeviceInfo{
+			m.UpsertDevice(context.Background(), &proto.DeviceInfo{
 				DeviceID: fmt.Sprintf("dev-t%d-%d", t, i),
 				Segment:  "seg-a",
 				TenantID: tenant,
@@ -232,6 +233,6 @@ func BenchmarkMemoryStore_Snapshot_TenantFilter(b *testing.B) {
 	}
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = m.Snapshot("tenant-5")
+		_ = m.Snapshot(context.Background(), "tenant-5")
 	}
 }

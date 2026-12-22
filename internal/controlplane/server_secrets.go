@@ -313,21 +313,21 @@ func dedupSecretKeys(entries []secretsKeyEntry) []secretsKeyEntry {
 
 // secretLister 是启动扫描所需的最小接口面（便于用替身单测，不造整个 store.Store）。
 type secretLister interface {
-	ListSecrets(tenantID string) []*store.SecretMeta
-	GetSecret(tenantID, key string) (*store.SecretItem, bool)
+	ListSecrets(ctx context.Context, tenantID string) []*store.SecretMeta
+	GetSecret(ctx context.Context, tenantID, key string) (*store.SecretItem, bool)
 }
 
 // plaintextSecretKeys 返回 secrets 表里**明文存量**的 "tenant/key" 列表（升序），供启动告警使用。
 //
 // 抽成纯函数是为了可测：告警文案与「什么叫明文」的判据容易随演进漂移（与 notify 的
 // PlaintextSensitiveFields 同一先例）——用替身 store 的表驱动用例把两侧边界钉住。
-func plaintextSecretKeys(st secretLister) []string {
+func plaintextSecretKeys(ctx context.Context, st secretLister) []string {
 	var plain []string
-	for _, meta := range st.ListSecrets("") {
+	for _, meta := range st.ListSecrets(ctx, "") {
 		if meta == nil {
 			continue
 		}
-		item, ok := st.GetSecret(meta.TenantID, meta.Key)
+		item, ok := st.GetSecret(ctx, meta.TenantID, meta.Key)
 		if !ok || item == nil || secrets.IsReference(item.Value) {
 			continue
 		}
@@ -342,8 +342,8 @@ func plaintextSecretKeys(st secretLister) []string {
 // 为什么不阻断启动：存量明文是历史数据，阻断会让升级直接失败；而该表生产消费方为零，
 // 风险面有限——告警把「该迁移」变成可观测事件即可。新写入侧已在 store 契约上拒绝明文
 // （model.RequireSecretReference），故本扫描只会随时间收敛（人工轮换为引用后归零）。
-func warnPlaintextSecrets(st secretLister) {
-	plain := plaintextSecretKeys(st)
+func warnPlaintextSecrets(ctx context.Context, st secretLister) {
+	plain := plaintextSecretKeys(ctx, st)
 	if len(plain) == 0 {
 		return
 	}
@@ -352,7 +352,7 @@ func warnPlaintextSecrets(st secretLister) {
 	if len(shown) > maxShown {
 		shown = shown[:maxShown]
 	}
-	logx.Warn(context.Background(), "secrets 表存在明文存量（建议改为 ${provider:key} 引用并轮换）",
+	logx.Warn(ctx, "secrets 表存在明文存量（建议改为 ${provider:key} 引用并轮换）",
 		"count", len(plain), "sample", strings.Join(shown, ","))
 }
 
@@ -399,7 +399,7 @@ func (s *Server) handleRotateSecret(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "newValue is required"})
 		return
 	}
-	meta, err := s.store.RotateSecret(tenantID, key, req.NewValue, req.KeyType, req.RotatedBy)
+	meta, err := s.store.RotateSecret(r.Context(), tenantID, key, req.NewValue, req.KeyType, req.RotatedBy)
 	if err != nil {
 		writeSanitizedError(r.Context(), w, http.StatusBadRequest, "rotate secret", "rotate failed: "+err.Error(), err)
 		return

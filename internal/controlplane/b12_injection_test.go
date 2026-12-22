@@ -275,7 +275,7 @@ func TestB12RejectedByWhitelist(t *testing.T) {
 			t.Errorf("%s：应拒收：%d", c.name, rec.Code)
 		}
 		dev := c.body["deviceID"].(string)
-		for _, tk := range s.store.GetTasks(dev) {
+		for _, tk := range s.store.GetTasks(context.Background(), dev) {
 			if tk != nil && tk.Command != "" {
 				t.Errorf("%s：载荷被拒收但脚本仍被下发：\n%s", c.name, tk.Command)
 			}

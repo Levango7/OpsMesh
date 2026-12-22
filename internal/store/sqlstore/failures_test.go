@@ -5,6 +5,7 @@
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"testing"
@@ -32,7 +33,7 @@ func TestUpsertDevice_WriteFailureIsRecorded(t *testing.T) {
 	storefail.ResetStoreFailures()
 	s := &SQLStore{db: closedDB(t), dialect: mysqlDialect{}}
 
-	s.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-fault-1", TenantID: "t-1"})
+	s.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-fault-1", TenantID: "t-1"})
 
 	total, byOp := storefail.StoreFailureStats()
 	if total != 1 {
@@ -70,7 +71,7 @@ func TestRetireDevice_WriteFailureIsRecorded(t *testing.T) {
 	storefail.ResetStoreFailures()
 	s := &SQLStore{db: closedDB(t)}
 
-	if got := s.RetireDevice("dev-fault-2", "t-1"); got {
+	if got := s.RetireDevice(context.Background(), "dev-fault-2", "t-1"); got {
 		t.Error("RetireDevice 在写失败时返回 true，期望 false")
 	}
 
@@ -86,8 +87,8 @@ func TestUpsertDevice_NoFailureOnEmptyInput(t *testing.T) {
 	storefail.ResetStoreFailures()
 	s := &SQLStore{db: closedDB(t)}
 
-	s.UpsertDevice(nil)
-	s.UpsertDevice(&proto.DeviceInfo{DeviceID: ""})
+	s.UpsertDevice(context.Background(), nil)
+	s.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: ""})
 
 	if total, _ := storefail.StoreFailureStats(); total != 0 {
 		t.Fatalf("空入参路径产生了 %d 条失败样本，期望 0", total)

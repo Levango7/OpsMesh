@@ -151,16 +151,16 @@ func (m *MultiSchemaStore) PublishConfig(ctx context.Context, tenantID, key stri
 // ============================================================================
 
 // GetSecret 按 (tenantID, key) 返回密钥明文：用 tenantID 路由。
-func (m *MultiSchemaStore) GetSecret(tenantID, key string) (*SecretItem, bool) {
+func (m *MultiSchemaStore) GetSecret(ctx context.Context, tenantID, key string) (*SecretItem, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetSecret(tenantID, key)
+	return s.GetSecret(ctx, tenantID, key)
 }
 
 // SetSecret 写入/轮换密钥：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) SetSecret(item *SecretItem, tenantID string) *SecretMeta {
+func (m *MultiSchemaStore) SetSecret(ctx context.Context, item *SecretItem, tenantID string) *SecretMeta {
 	if item == nil {
 		return nil
 	}
@@ -171,59 +171,59 @@ func (m *MultiSchemaStore) SetSecret(item *SecretItem, tenantID string) *SecretM
 	if err != nil {
 		return nil
 	}
-	return s.SetSecret(item, tenantID)
+	return s.SetSecret(ctx, item, tenantID)
 }
 
 // DeleteSecret 删除密钥：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteSecret(tenantID, key string) bool {
+func (m *MultiSchemaStore) DeleteSecret(ctx context.Context, tenantID, key string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteSecret(tenantID, key)
+	return s.DeleteSecret(ctx, tenantID, key)
 }
 
 // ListSecrets 列出指定租户的全部密钥元信息：用 tenantID 路由。
-func (m *MultiSchemaStore) ListSecrets(tenantID string) []*SecretMeta {
+func (m *MultiSchemaStore) ListSecrets(ctx context.Context, tenantID string) []*SecretMeta {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListSecrets(tenantID)
+	return s.ListSecrets(ctx, tenantID)
 }
 
 // RotateSecret 轮换密钥：用 tenantID 路由。
-func (m *MultiSchemaStore) RotateSecret(tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
+func (m *MultiSchemaStore) RotateSecret(ctx context.Context, tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, err
 	}
-	return s.RotateSecret(tenantID, key, newValue, keyType, rotatedBy)
+	return s.RotateSecret(ctx, tenantID, key, newValue, keyType, rotatedBy)
 }
 
 // AddSecretAccessLog 记录访问审计：用 tenantID 路由。
-func (m *MultiSchemaStore) AddSecretAccessLog(tenantID, key, accessedBy, action string) error {
+func (m *MultiSchemaStore) AddSecretAccessLog(ctx context.Context, tenantID, key, accessedBy, action string) error {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return err
 	}
-	return s.AddSecretAccessLog(tenantID, key, accessedBy, action)
+	return s.AddSecretAccessLog(ctx, tenantID, key, accessedBy, action)
 }
 
 // GetSecretAccessLog 查询访问审计日志：用 tenantID 路由。
-func (m *MultiSchemaStore) GetSecretAccessLog(tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
+func (m *MultiSchemaStore) GetSecretAccessLog(ctx context.Context, tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, 0, err
 	}
-	return s.GetSecretAccessLog(tenantID, key, offset, limit)
+	return s.GetSecretAccessLog(ctx, tenantID, key, offset, limit)
 }
 
 // SecretVersions 返回密钥全部版本元信息：用 tenantID 路由。
-func (m *MultiSchemaStore) SecretVersions(tenantID, key string) []*SecretMeta {
+func (m *MultiSchemaStore) SecretVersions(ctx context.Context, tenantID, key string) []*SecretMeta {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.SecretVersions(tenantID, key)
+	return s.SecretVersions(ctx, tenantID, key)
 }

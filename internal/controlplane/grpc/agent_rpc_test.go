@@ -74,7 +74,7 @@ func signedCtx(t *testing.T, agentID, secret string, payload any, skew time.Dura
 // 租户 t1 的凭证不得操作属于 t2 的 agent。这是跨租户越权的主防线。
 func TestCheckAgentTenant_CrossTenantDenied(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
 
 	err := g.CheckAgentTenant(tenantCtx("t1"), "a-t2")
 	if status.Code(err) != codes.PermissionDenied {
@@ -86,7 +86,7 @@ func TestCheckAgentTenant_CrossTenantDenied(t *testing.T) {
 // 防止把上一条实现成"一律拒绝"。
 func TestCheckAgentTenant_SameTenantAllowed(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t1", TenantID: "t1", Segment: "seg"})
 
 	if err := g.CheckAgentTenant(tenantCtx("t1"), "a-t1"); err != nil {
 		t.Fatalf("同租户访问应放行: %v", err)
@@ -114,7 +114,7 @@ func TestCheckAgentTenant_AuthDisabledPasses(t *testing.T) {
 // agent 重启后自报值可能为空，但库内归属必须继续生效，否则 agent 会失联。
 func TestCheckAgentTenant_FallsBackToStoredTenant(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
 
 	// 无任何租户头：应回退到库内 t2 并放行（而不是因"缺上下文"拒绝）。
 	if err := g.CheckAgentTenant(context.Background(), "a-t2"); err != nil {
@@ -141,10 +141,10 @@ func TestCheckAgentTenant_EmptyAgentIDDeferred(t *testing.T) {
 // 密钥不匹配都必须 Unauthenticated；而合法 v2 签名必须放行。
 func TestVerifyAgentSignature_Matrix(t *testing.T) {
 	g, st := newTestServer(t, false, true)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 	// per-agent 密钥在 Register 时自动生成（store memory.go:569），验签优先取它。
 	// 这里用预共享密钥路径以外的方式断言：读回库内密钥再签名。
-	agentSecret := st.AgentSecret("a1")
+	agentSecret := st.AgentSecret(context.Background(), "a1")
 	if agentSecret == "" {
 		t.Fatal("Register 后应自动生成 per-agent 签名密钥")
 	}
@@ -183,7 +183,7 @@ func TestVerifyAgentSignature_Matrix(t *testing.T) {
 func TestVerifyAgentSignature_PresharedKeyFallback(t *testing.T) {
 	const shared = "fleet-wide-shared-secret"
 	g, st := newTestServer(t, false, true)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 	g.SignatureKey = shared
 
 	req := &grpcx.HeartbeatReq{AgentID: "a1", Status: "online"}
@@ -217,7 +217,7 @@ func TestVerifyAgentSignature_DisabledPasses(t *testing.T) {
 // 且随心跳上报的监控指标被缓存（供控制面 API 查询）。
 func TestHeartbeat_StoresStatusAndMetrics(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 
 	req := &grpcx.HeartbeatReq{
 		AgentID: "a1", Status: "busy", Load: 77,
@@ -227,14 +227,14 @@ func TestHeartbeat_StoresStatusAndMetrics(t *testing.T) {
 		t.Fatalf("Heartbeat: %v", err)
 	}
 
-	got := st.Agent("a1")
+	got := st.Agent(context.Background(), "a1")
 	if got == nil {
 		t.Fatal("心跳后 agent 应仍存在")
 	}
 	if got.Status != "busy" {
 		t.Errorf("Status=%q, want busy（心跳状态未落库）", got.Status)
 	}
-	if m := st.DeviceMetrics("dev-1"); m == nil {
+	if m := st.DeviceMetrics(context.Background(), "dev-1"); m == nil {
 		t.Error("心跳携带的 metrics 未被缓存")
 	} else if m.CPU.Usage != 42 {
 		t.Errorf("metrics CPU=%v, want 42", m.CPU.Usage)
@@ -245,13 +245,13 @@ func TestHeartbeat_StoresStatusAndMetrics(t *testing.T) {
 // 与 Register 创建的占位设备 ID 对齐（否则指标落到一个查不到的设备上）。
 func TestHeartbeat_MetricsDeviceIDFallback(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a9", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a9", TenantID: "t1", Segment: "seg"})
 
 	req := &grpcx.HeartbeatReq{AgentID: "a9", Status: "online", Metrics: &proto.DeviceMetrics{CPU: proto.CPUMetrics{Usage: 7}}}
 	if _, err := g.Heartbeat(context.Background(), req); err != nil {
 		t.Fatalf("Heartbeat: %v", err)
 	}
-	if m := st.DeviceMetrics("dev-a9"); m == nil {
+	if m := st.DeviceMetrics(context.Background(), "dev-a9"); m == nil {
 		t.Fatal("兜底设备 ID dev-<agentID> 下未缓存到指标")
 	} else if m.CPU.Usage != 7 {
 		t.Errorf("CPU=%v, want 7", m.CPU.Usage)
@@ -261,13 +261,13 @@ func TestHeartbeat_MetricsDeviceIDFallback(t *testing.T) {
 // TestHeartbeat_CrossTenantDenied 验证跨租户心跳在入口即被拒，且不污染库内状态。
 func TestHeartbeat_CrossTenantDenied(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg", Status: "online"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg", Status: "online"})
 
 	_, err := g.Heartbeat(tenantCtx("t1"), &grpcx.HeartbeatReq{AgentID: "a-t2", Status: "hijacked"})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("code=%v, want PermissionDenied", status.Code(err))
 	}
-	if got := st.Agent("a-t2"); got.Status == "hijacked" {
+	if got := st.Agent(context.Background(), "a-t2"); got.Status == "hijacked" {
 		t.Error("被拒的心跳不应修改库内状态")
 	}
 }
@@ -281,8 +281,8 @@ func TestHeartbeat_CrossTenantDenied(t *testing.T) {
 // 这是多副本控制面的 HA 协调点：同一任务只应被一个副本领走。
 func TestPullTasks_ClaimsPendingTask(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-1", TenantID: "t1", AgentID: "a1", Status: "pending", Command: "uptime"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-1", TenantID: "t1", AgentID: "a1", Status: "pending", Command: "uptime"})
 
 	resp, err := g.PullTasks(context.Background(), &grpcx.PullTasksReq{AgentID: "a1"})
 	if err != nil {
@@ -294,7 +294,7 @@ func TestPullTasks_ClaimsPendingTask(t *testing.T) {
 	if resp.Tasks[0].TaskID != "task-1" {
 		t.Errorf("领到任务 %q, want task-1", resp.Tasks[0].TaskID)
 	}
-	if got := st.TaskByID("task-1"); got == nil || got.Status != "running" {
+	if got := st.TaskByID(context.Background(), "task-1"); got == nil || got.Status != "running" {
 		t.Errorf("领取后状态应为 running，实际 %+v", got)
 	}
 }
@@ -303,7 +303,7 @@ func TestPullTasks_ClaimsPendingTask(t *testing.T) {
 // 这是 agent 侧轮询的正常稳态，报错会导致无谓的重连与告警噪声。
 func TestPullTasks_EmptyWhenNoPending(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 
 	resp, err := g.PullTasks(context.Background(), &grpcx.PullTasksReq{AgentID: "a1"})
 	if err != nil {
@@ -318,8 +318,8 @@ func TestPullTasks_EmptyWhenNoPending(t *testing.T) {
 // （多副本并发领取时的正确性锚点）。
 func TestPullTasks_NotRepeatSameTask(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "only-one", TenantID: "t1", AgentID: "a1", Status: "pending"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "only-one", TenantID: "t1", AgentID: "a1", Status: "pending"})
 
 	first, err := g.PullTasks(context.Background(), &grpcx.PullTasksReq{AgentID: "a1"})
 	if err != nil {
@@ -340,7 +340,7 @@ func TestPullTasks_NotRepeatSameTask(t *testing.T) {
 // TestPullTasks_CrossTenantDenied 验证跨租户领取被拒。
 func TestPullTasks_CrossTenantDenied(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
 
 	_, err := g.PullTasks(tenantCtx("t1"), &grpcx.PullTasksReq{AgentID: "a-t2"})
 	if status.Code(err) != codes.PermissionDenied {
@@ -355,18 +355,18 @@ func TestPullTasks_CrossTenantDenied(t *testing.T) {
 // TestReportResult_UpdatesTaskOutcome 验证上报结果写回任务终态与输出。
 func TestReportResult_UpdatesTaskOutcome(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-9", TenantID: "t1", AgentID: "a1", Status: "running"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-9", TenantID: "t1", AgentID: "a1", Status: "running"})
 
 	res := &proto.TaskResult{TaskID: "task-9", AgentID: "a1", ExitCode: 0, Stdout: "hello"}
 	if _, err := g.ReportResult(context.Background(), res); err != nil {
 		t.Fatalf("ReportResult: %v", err)
 	}
-	if got := st.TaskByID("task-9"); got == nil || got.Status != "done" {
+	if got := st.TaskByID(context.Background(), "task-9"); got == nil || got.Status != "done" {
 		t.Errorf("Status=%+v, want done（exitCode=0 应判成功终态）", got)
 	}
 	// 输出不回写 Task 本体，而是存进独立的执行结果记录。
-	if tr := st.TaskResult("task-9"); tr == nil || tr.Stdout != "hello" {
+	if tr := st.TaskResult(context.Background(), "task-9"); tr == nil || tr.Stdout != "hello" {
 		t.Errorf("执行结果未记录 stdout: %+v", tr)
 	}
 }
@@ -375,17 +375,17 @@ func TestReportResult_UpdatesTaskOutcome(t *testing.T) {
 // agent 上报语义的核心判据，判反了会让所有失败任务被记成成功。
 func TestReportResult_NonZeroExitIsFailure(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
 	// MaxRetries=0：失败时直接判 failed。
 	// 若留默认值（0）与 MaxRetries 相同，store 的重试分支会把任务打回 pending
 	// 而不是 failed——那正是"失败被记成待重试"的语义，此处要锚定的是终态判定本身。
-	st.CreateTask(&proto.Task{TaskID: "task-f", TenantID: "t1", AgentID: "a1", Status: "running", MaxRetries: 0})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-f", TenantID: "t1", AgentID: "a1", Status: "running", MaxRetries: 0})
 
 	res := &proto.TaskResult{TaskID: "task-f", AgentID: "a1", ExitCode: 2, Stderr: "boom"}
 	if _, err := g.ReportResult(context.Background(), res); err != nil {
 		t.Fatalf("ReportResult: %v", err)
 	}
-	if got := st.TaskByID("task-f"); got == nil || got.Status != "failed" {
+	if got := st.TaskByID(context.Background(), "task-f"); got == nil || got.Status != "failed" {
 		t.Errorf("Status=%+v, want failed（exitCode≠0 且无重试余量应判失败）", got)
 	}
 }
@@ -394,13 +394,13 @@ func TestReportResult_NonZeroExitIsFailure(t *testing.T) {
 // 失败但仍有重试余量时，任务回到 pending 而非 failed（这是"完整任务生命周期"的核心）。
 func TestReportResult_FailureRetriesWhenBudgetRemains(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-r", TenantID: "t1", AgentID: "a1", Status: "running", MaxRetries: 3})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-r", TenantID: "t1", AgentID: "a1", Status: "running", MaxRetries: 3})
 
 	if _, err := g.ReportResult(context.Background(), &proto.TaskResult{TaskID: "task-r", AgentID: "a1", ExitCode: 1}); err != nil {
 		t.Fatalf("ReportResult: %v", err)
 	}
-	got := st.TaskByID("task-r")
+	got := st.TaskByID(context.Background(), "task-r")
 	if got == nil || got.Status != "pending" {
 		t.Errorf("Status=%+v, want pending（失败应回队重试）", got)
 	}
@@ -412,14 +412,14 @@ func TestReportResult_FailureRetriesWhenBudgetRemains(t *testing.T) {
 // TestReportResult_CrossTenantDenied 验证跨租户上报被拒。
 func TestReportResult_CrossTenantDenied(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-x", TenantID: "t2", AgentID: "a-t2", Status: "running"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-x", TenantID: "t2", AgentID: "a-t2", Status: "running"})
 
 	_, err := g.ReportResult(tenantCtx("t1"), &proto.TaskResult{TaskID: "task-x", AgentID: "a-t2", ExitCode: 0})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("code=%v, want PermissionDenied", status.Code(err))
 	}
-	if got := st.TaskByID("task-x"); got == nil || got.Status != "running" {
+	if got := st.TaskByID(context.Background(), "task-x"); got == nil || got.Status != "running" {
 		t.Errorf("被拒的上报不应改变任务状态: %+v", got)
 	}
 }
@@ -432,8 +432,8 @@ func TestReportResult_CrossTenantDenied(t *testing.T) {
 // 控制面标记取消 → agent 轮询能看到该 taskID。这是"取消"功能闭环的判定点。
 func TestCancelTask_AndPollCancels(t *testing.T) {
 	g, st := newTestServer(t, false, false)
-	st.Register(&proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-c", TenantID: "t1", AgentID: "a1", Status: "running"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-c", TenantID: "t1", AgentID: "a1", Status: "running"})
 
 	if _, err := g.CancelTask(tenantCtx("t1"), &grpcx.CancelTaskReq{TaskID: "task-c", TenantID: "t1"}); err != nil {
 		t.Fatalf("CancelTask: %v", err)
@@ -460,23 +460,23 @@ func TestCancelTask_AndPollCancels(t *testing.T) {
 // 得不到任何错误反馈。故断言 PermissionDenied。
 func TestCancelTask_RejectsSpoofedTenantID(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t1", TenantID: "t1", Segment: "seg"})
-	st.CreateTask(&proto.Task{TaskID: "task-t1", TenantID: "t1", AgentID: "a-t1", Status: "running"})
-	st.CreateTask(&proto.Task{TaskID: "task-t2", TenantID: "t2", AgentID: "a-x", Status: "running"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t1", TenantID: "t1", Segment: "seg"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-t1", TenantID: "t1", AgentID: "a-t1", Status: "running"})
+	st.CreateTask(context.Background(), &proto.Task{TaskID: "task-t2", TenantID: "t2", AgentID: "a-x", Status: "running"})
 
 	// 自报 tenantID=t2，但凭证是 t1。
 	_, err := g.CancelTask(tenantCtx("t1"), &grpcx.CancelTaskReq{TaskID: "task-t2", TenantID: "t2"})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("code=%v, want PermissionDenied（自报他租户应被显式拒绝）", status.Code(err))
 	}
-	if got := st.TaskByID("task-t2"); got != nil && got.Status == "cancelled" {
+	if got := st.TaskByID(context.Background(), "task-t2"); got != nil && got.Status == "cancelled" {
 		t.Error("自报他租户 ID 取消了他人任务（越权）")
 	}
 	// 顺带确认：租户自报一致时取消正常生效，避免把上一条实现成"一律拒绝"。
 	if _, err := g.CancelTask(tenantCtx("t1"), &grpcx.CancelTaskReq{TaskID: "task-t1", TenantID: "t1"}); err != nil {
 		t.Fatalf("同租户取消应成功: %v", err)
 	}
-	if got := st.TaskByID("task-t1"); got == nil || got.Status != "cancelled" {
+	if got := st.TaskByID(context.Background(), "task-t1"); got == nil || got.Status != "cancelled" {
 		t.Errorf("同租户取消未生效: %+v", got)
 	}
 }
@@ -485,7 +485,7 @@ func TestCancelTask_RejectsSpoofedTenantID(t *testing.T) {
 // 取消 taskID 列表本身也是情报（可推断他租户任务存在与 ID）。
 func TestPollCancels_CrossTenantDenied(t *testing.T) {
 	g, st := newTestServer(t, true, false)
-	st.Register(&proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-t2", TenantID: "t2", Segment: "seg"})
 
 	_, err := g.PollCancels(tenantCtx("t1"), &grpcx.PollCancelsReq{AgentID: "a-t2"})
 	if status.Code(err) != codes.PermissionDenied {
@@ -516,7 +516,7 @@ func TestRegister_WithValidInstallToken(t *testing.T) {
 	if resp == nil || resp.AgentID == "" {
 		t.Fatalf("Register 未返回 agentID: %+v", resp)
 	}
-	got := st.Agent(resp.AgentID)
+	got := st.Agent(context.Background(), resp.AgentID)
 	if got == nil {
 		t.Fatal("注册后 agent 未落库")
 	}
@@ -545,7 +545,7 @@ func TestRegister_InvalidTokenRejected(t *testing.T) {
 func TestRegister_StaleTokenReregisterKeepsTenant(t *testing.T) {
 	g, st := newTestServer(t, false, false)
 	// 库内既有 agent，租户为 t1。
-	st.Register(&proto.AgentInfo{AgentID: "a-known", TenantID: "t1", Segment: "seg"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a-known", TenantID: "t1", Segment: "seg"})
 
 	// 携带一个无效（视为已消费）的 token 重注册，且自报另一个租户。
 	resp, err := g.Register(context.Background(), &proto.AgentInfo{
@@ -554,7 +554,7 @@ func TestRegister_StaleTokenReregisterKeepsTenant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("已知 agent 重注册不应被拒: %v", err)
 	}
-	got := st.Agent(resp.AgentID)
+	got := st.Agent(context.Background(), resp.AgentID)
 	if got == nil {
 		t.Fatal("agent 丢失")
 	}
@@ -574,7 +574,7 @@ func TestRegister_NoTokenClearsOnboardDeviceID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	got := st.Agent(resp.AgentID)
+	got := st.Agent(context.Background(), resp.AgentID)
 	if got == nil {
 		t.Fatal("agent 未落库")
 	}

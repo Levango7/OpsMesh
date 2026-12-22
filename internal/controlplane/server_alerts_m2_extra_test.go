@@ -764,7 +764,7 @@ func TestEvaluateAlertsOnce_NoRules(t *testing.T) {
 func TestEvaluateAlertsOnce_WithDevice(t *testing.T) {
 	s := newAlertsTestServer()
 	// 注册一台设备
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// 无规则 → Evaluate 返回空 → 不触发通知
 	s.evaluateAlertsOnce(context.Background())
 }
@@ -792,7 +792,7 @@ func TestNotifyAlertGroup_WithEvents(t *testing.T) {
 	}
 	// 应写入 store.AddAlert 并尝试通知（通知可能失败但不影响）
 	s.notifyAlertGroup(context.Background(), g)
-	alerts := s.store.Alerts("t1")
+	alerts := s.store.Alerts(context.Background(), "t1")
 	if len(alerts) != 1 {
 		t.Fatalf("alerts = %d, want 1", len(alerts))
 	}

@@ -62,7 +62,7 @@ func (s *Server) handleListNetworkDevices(w http.ResponseWriter, r *http.Request
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	devices := s.store.ListNetworkDevices(actx.TenantID)
+	devices := s.store.ListNetworkDevices(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"devices": devices})
 }
 
@@ -93,7 +93,7 @@ func (s *Server) handleCreateNetworkDevice(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid device type: " + body.Type})
 		return
 	}
-	created := s.store.CreateNetworkDevice(actx.TenantID, &body)
+	created := s.store.CreateNetworkDevice(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create network device failed"})
 		return
@@ -157,7 +157,7 @@ func (s *Server) handleGetNetworkDevice(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	d, ok := s.store.GetNetworkDevice(actx.TenantID, id)
+	d, ok := s.store.GetNetworkDevice(r.Context(), actx.TenantID, id)
 	if !ok || d == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "network device not found"})
 		return
@@ -179,7 +179,7 @@ func (s *Server) handleDeleteNetworkDevice(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteNetworkDevice(actx.TenantID, id) {
+	if !s.store.DeleteNetworkDevice(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "network device not found"})
 		return
 	}
@@ -208,12 +208,12 @@ func (s *Server) handleNetworkDeviceMetrics(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	// 校验设备存在
-	d, ok := s.store.GetNetworkDevice(actx.TenantID, id)
+	d, ok := s.store.GetNetworkDevice(r.Context(), actx.TenantID, id)
 	if !ok || d == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "network device not found"})
 		return
 	}
-	metrics := s.store.GetNetworkMetrics(id)
+	metrics := s.store.GetNetworkMetrics(r.Context(), id)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"deviceID": id, "metrics": metrics})
 }
 
@@ -244,7 +244,7 @@ func (s *Server) handleNetworkDeviceConfig(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	updated, ok := s.store.UpdateNetworkConfig(actx.TenantID, id, body.Config)
+	updated, ok := s.store.UpdateNetworkConfig(r.Context(), actx.TenantID, id, body.Config)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "network device not found"})
 		return

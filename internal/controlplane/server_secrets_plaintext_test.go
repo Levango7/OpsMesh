@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -12,7 +13,7 @@ type fakeSecretStore struct {
 	items map[string]store.SecretItem // "tenant/key" -> item（Value 为存储值）
 }
 
-func (f *fakeSecretStore) ListSecrets(string) []*store.SecretMeta {
+func (f *fakeSecretStore) ListSecrets(context.Context, string) []*store.SecretMeta {
 	var out []*store.SecretMeta
 	for k := range f.items {
 		tenant, key := splitTenantKey(k)
@@ -21,7 +22,7 @@ func (f *fakeSecretStore) ListSecrets(string) []*store.SecretMeta {
 	return out
 }
 
-func (f *fakeSecretStore) GetSecret(tenantID, key string) (*store.SecretItem, bool) {
+func (f *fakeSecretStore) GetSecret(ctx context.Context, tenantID, key string) (*store.SecretItem, bool) {
 	it, ok := f.items[tenantID+"/"+key]
 	if !ok {
 		return nil, false
@@ -69,7 +70,7 @@ func TestPlaintextSecretKeys(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		got := plaintextSecretKeys(&fakeSecretStore{items: c.items})
+		got := plaintextSecretKeys(context.Background(), &fakeSecretStore{items: c.items})
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: plaintextSecretKeys = %v, want %v", c.name, got, c.want)
 		}

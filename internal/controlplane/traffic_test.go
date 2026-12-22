@@ -15,6 +15,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -71,7 +72,7 @@ func TestHandleListTrafficPolicies_AfterCreate(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreatePolicy("default", &store.TrafficPolicy{
+	s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{
 		Name:        "canary-test",
 		ServiceName: "my-service",
 		Type:        "canary",
@@ -187,7 +188,7 @@ func TestHandleGetTrafficPolicy(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreatePolicy("default", &store.TrafficPolicy{Name: "get-test", Type: "timeout"})
+	created := s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{Name: "get-test", Type: "timeout"})
 	if created == nil {
 		t.Fatal("CreatePolicy returned nil")
 	}
@@ -236,7 +237,7 @@ func TestHandleUpdateTrafficPolicy(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreatePolicy("default", &store.TrafficPolicy{Name: "update-test", Type: "retry", Retries: 1})
+	created := s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{Name: "update-test", Type: "retry", Retries: 1})
 	if created == nil {
 		t.Fatal("CreatePolicy returned nil")
 	}
@@ -289,7 +290,7 @@ func TestHandleDeleteTrafficPolicy(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreatePolicy("default", &store.TrafficPolicy{Name: "delete-test"})
+	created := s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{Name: "delete-test"})
 	if created == nil {
 		t.Fatal("CreatePolicy returned nil")
 	}
@@ -303,7 +304,7 @@ func TestHandleDeleteTrafficPolicy(t *testing.T) {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
 	// 确认已删除
-	if _, ok := s.store.GetPolicy("default", created.ID); ok {
+	if _, ok := s.store.GetPolicy(context.Background(), "default", created.ID); ok {
 		t.Fatal("policy still exists after delete")
 	}
 }
@@ -332,7 +333,7 @@ func TestHandleEnableTrafficPolicy(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreatePolicy("default", &store.TrafficPolicy{Name: "enable-test", Status: "inactive"})
+	created := s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{Name: "enable-test", Status: "inactive"})
 	if created == nil {
 		t.Fatal("CreatePolicy returned nil")
 	}
@@ -359,7 +360,7 @@ func TestHandleDisableTrafficPolicy(t *testing.T) {
 	s := newTrafficTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreatePolicy("default", &store.TrafficPolicy{Name: "disable-test", Status: "active"})
+	created := s.store.CreatePolicy(context.Background(), "default", &store.TrafficPolicy{Name: "disable-test", Status: "active"})
 	if created == nil {
 		t.Fatal("CreatePolicy returned nil")
 	}

@@ -131,7 +131,7 @@ func TestMultiSchemaSmoke_ListSubscriptionsCrossTenant(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenantA 建订阅。
-	subA := m.CreateSubscription(&Subscription{
+	subA := m.CreateSubscription(context.Background(), &Subscription{
 		ID:       "sub-smoke-a",
 		TenantID: "tenantA",
 		PlanID:   "plan-1",
@@ -142,7 +142,7 @@ func TestMultiSchemaSmoke_ListSubscriptionsCrossTenant(t *testing.T) {
 	}
 
 	// tenantB 建订阅。
-	subB := m.CreateSubscription(&Subscription{
+	subB := m.CreateSubscription(context.Background(), &Subscription{
 		ID:       "sub-smoke-b",
 		TenantID: "tenantB",
 		PlanID:   "plan-1",
@@ -153,7 +153,7 @@ func TestMultiSchemaSmoke_ListSubscriptionsCrossTenant(t *testing.T) {
 	}
 
 	// ListSubscriptions("") 空串跨租户聚合，应含两者。
-	all := m.ListSubscriptions("")
+	all := m.ListSubscriptions(context.Background(), "")
 	if all == nil {
 		t.Fatal("ListSubscriptions(\"\") 返回 nil，M5 回归：空串应跨租户聚合")
 	}
@@ -171,7 +171,7 @@ func TestMultiSchemaSmoke_ListSubscriptionsCrossTenant(t *testing.T) {
 	}
 
 	// ListSubscriptions("tenantA") 只返回 tenantA 的订阅。
-	onlyA := m.ListSubscriptions("tenantA")
+	onlyA := m.ListSubscriptions(context.Background(), "tenantA")
 	for _, s := range onlyA {
 		if s.TenantID != "tenantA" {
 			t.Errorf("ListSubscriptions(tenantA) 返回了非 tenantA 的订阅: %+v", s)
@@ -256,7 +256,7 @@ func TestMultiSchemaSmoke_RecordScriptExecutionDelegation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenantA 创建脚本。
-	sc := m.CreateScript("tenantA", &Script{Name: "smoke-script", Content: "echo hi"})
+	sc := m.CreateScript(context.Background(), "tenantA", &Script{Name: "smoke-script", Content: "echo hi"})
 	if sc == nil {
 		t.Fatal("CreateScript(tenantA) 返回 nil，应成功")
 	}
@@ -264,7 +264,7 @@ func TestMultiSchemaSmoke_RecordScriptExecutionDelegation(t *testing.T) {
 	// tenantA 记录一条执行。
 	now := time.Now()
 	finishedAt := now
-	exec := m.RecordScriptExecution("tenantA", sc.ID, "dev-01", "succeeded", "ok", "", now, &finishedAt)
+	exec := m.RecordScriptExecution(context.Background(), "tenantA", sc.ID, "dev-01", "succeeded", "ok", "", now, &finishedAt)
 	if exec == nil {
 		t.Fatal("RecordScriptExecution(tenantA) 返回 nil，应经委托路由落库并返回记录")
 	}
@@ -276,7 +276,7 @@ func TestMultiSchemaSmoke_RecordScriptExecutionDelegation(t *testing.T) {
 	}
 
 	// tenantA ListScriptExecutions 应含该记录。
-	listA := m.ListScriptExecutions("tenantA", sc.ID)
+	listA := m.ListScriptExecutions(context.Background(), "tenantA", sc.ID)
 	if len(listA) != 1 {
 		t.Fatalf("ListScriptExecutions(tenantA) 返回 %d 条，want 1", len(listA))
 	}
@@ -285,7 +285,7 @@ func TestMultiSchemaSmoke_RecordScriptExecutionDelegation(t *testing.T) {
 	}
 
 	// tenantB ListScriptExecutions 不应含该记录（跨租户隔离）。
-	listB := m.ListScriptExecutions("tenantB", sc.ID)
+	listB := m.ListScriptExecutions(context.Background(), "tenantB", sc.ID)
 	for _, e := range listB {
 		if e.ID == exec.ID {
 			t.Error("ListScriptExecutions(tenantB) 含 tenantA 的执行记录，应跨租户隔离")
@@ -308,13 +308,13 @@ func TestMultiSchemaSmoke_RecordWebhookDeliveryDelegation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenantA 创建 webhook。
-	wh := m.CreateWebhook("tenantA", &Webhook{Name: "smoke-wh", URL: "http://example.com/hook"})
+	wh := m.CreateWebhook(context.Background(), "tenantA", &Webhook{Name: "smoke-wh", URL: "http://example.com/hook"})
 	if wh == nil {
 		t.Fatal("CreateWebhook(tenantA) 返回 nil，应成功")
 	}
 
 	// tenantA 记录一条投递。
-	delivery := m.RecordWebhookDelivery("tenantA", wh.ID, "test.event", "{}", 200, "ok", "")
+	delivery := m.RecordWebhookDelivery(context.Background(), "tenantA", wh.ID, "test.event", "{}", 200, "ok", "")
 	if delivery == nil {
 		t.Fatal("RecordWebhookDelivery(tenantA) 返回 nil，应经委托路由落库并返回记录")
 	}
@@ -326,7 +326,7 @@ func TestMultiSchemaSmoke_RecordWebhookDeliveryDelegation(t *testing.T) {
 	}
 
 	// tenantA ListWebhookDeliveries 应含该记录。
-	listA := m.ListWebhookDeliveries("tenantA", wh.ID)
+	listA := m.ListWebhookDeliveries(context.Background(), "tenantA", wh.ID)
 	if len(listA) != 1 {
 		t.Fatalf("ListWebhookDeliveries(tenantA) 返回 %d 条，want 1", len(listA))
 	}
@@ -335,7 +335,7 @@ func TestMultiSchemaSmoke_RecordWebhookDeliveryDelegation(t *testing.T) {
 	}
 
 	// tenantB ListWebhookDeliveries 不应含该记录（跨租户隔离）。
-	listB := m.ListWebhookDeliveries("tenantB", wh.ID)
+	listB := m.ListWebhookDeliveries(context.Background(), "tenantB", wh.ID)
 	for _, d := range listB {
 		if d.ID == delivery.ID {
 			t.Error("ListWebhookDeliveries(tenantB) 含 tenantA 的投递记录，应跨租户隔离")

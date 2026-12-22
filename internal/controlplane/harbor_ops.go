@@ -98,7 +98,7 @@ func (s *Server) handleHarbor(w http.ResponseWriter, r *http.Request, deviceID s
 	if _, ok := s.requireProd(w, r, "device:read"); !ok {
 		return
 	}
-	dev := s.store.Device(deviceID)
+	dev := s.store.Device(r.Context(), deviceID)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
@@ -107,7 +107,7 @@ func (s *Server) handleHarbor(w http.ResponseWriter, r *http.Request, deviceID s
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
-	metrics := s.store.DeviceMetrics(deviceID)
+	metrics := s.store.DeviceMetrics(r.Context(), deviceID)
 	if metrics == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no metrics yet"})
 		return

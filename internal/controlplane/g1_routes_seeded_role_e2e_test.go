@@ -9,6 +9,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -51,7 +52,7 @@ func newG1E2EServer(t *testing.T) (*Server, *http.ServeMux) {
 		{"g1-e2e-operator", "role-operator"},
 		{"g1-e2e-viewer", "role-viewer"},
 	} {
-		if u := s.store.CreateUser(&store.User{ID: spec.id, Username: spec.id, PasswordHash: "unused-token-only", Status: "active", RoleIDs: []string{spec.roleID}, TenantID: g1Tenant}); u == nil {
+		if u := s.store.CreateUser(context.Background(), &store.User{ID: spec.id, Username: spec.id, PasswordHash: "unused-token-only", Status: "active", RoleIDs: []string{spec.roleID}, TenantID: g1Tenant}); u == nil {
 			t.Fatalf("建测试用户 %s 失败", spec.id)
 		}
 	}
@@ -70,7 +71,7 @@ func newG1E2EServer(t *testing.T) (*Server, *http.ServeMux) {
 // g1Token 用服务端同一把 jwtSecret 签发，身份落在 store 的真实用户记录上。
 func g1Token(t *testing.T, s *Server, userID string) string {
 	t.Helper()
-	u := s.store.GetUser(userID)
+	u := s.store.GetUser(context.Background(), userID)
 	if u == nil {
 		t.Fatalf("用户 %s 不存在", userID)
 	}

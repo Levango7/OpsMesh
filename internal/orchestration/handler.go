@@ -23,8 +23,8 @@ type TaskEngine interface {
 	// CreateTask 展开节点时下发底层任务。
 	// 2026-10-12 缺口 3：返回 error——节点任务没落库必须让工作流展开失败，
 	// 而不是半展开后运行一个缺节点的工作流。
-	CreateTask(t *proto.Task) (*proto.Task, error)
-	TasksByParent(parentID string) []*proto.Task
+	CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error)
+	TasksByParent(ctx context.Context, parentID string) []*proto.Task
 }
 
 // Handler 是 M5 作业编排中心的 HTTP 处理器。
@@ -281,7 +281,7 @@ func (h *Handler) trigger(ctx context.Context, id int64, tenantID string, origin
 	// 收集已存在节点任务状态（用于 condition 求值），key 为节点 ID（去掉 prefix）。
 	// 首次 Trigger 时无历史任务，nodeStatuses 为空，condition 表达式引用未完成节点时按 false 处理。
 	nodeStatuses := make(map[string]string)
-	for _, t := range h.eng.TasksByParent(parent) {
+	for _, t := range h.eng.TasksByParent(ctx, parent) {
 		if strings.HasPrefix(t.TaskID, prefix) {
 			nodeStatuses[strings.TrimPrefix(t.TaskID, prefix)] = t.Status
 		}
@@ -302,7 +302,7 @@ func (h *Handler) trigger(ctx context.Context, id int64, tenantID string, origin
 	// 创建一条 WorkflowRun 记录本次运行（执行历史与回放）。
 	// NodeStates 从已创建任务中收集：TaskID 去掉 prefix 得到 nodeID，value 为节点任务状态。
 	nodeStates := make(map[string]string)
-	for _, t := range h.eng.TasksByParent(parent) {
+	for _, t := range h.eng.TasksByParent(ctx, parent) {
 		if strings.HasPrefix(t.TaskID, prefix) {
 			nodeStates[strings.TrimPrefix(t.TaskID, prefix)] = t.Status
 		}
@@ -398,7 +398,7 @@ func (h *Handler) expandNodes(ctx context.Context, wf *WorkflowDef, nodes []Work
 			if len(deps) == 0 && len(inheritedDeps) > 0 {
 				deps = inheritedDeps
 			}
-			if _, err := h.eng.CreateTask(&proto.Task{
+			if _, err := h.eng.CreateTask(ctx, &proto.Task{
 				TaskID:     prefix + n.ID,
 				AgentID:    wf.AgentID,
 				TenantID:   wf.TenantID,
@@ -651,7 +651,7 @@ func (h *Handler) statusWorkflow(w http.ResponseWriter, r *http.Request, id int6
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
 	}
-	tasks := h.eng.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10))
+	tasks := h.eng.TasksByParent(r.Context(), "wf:"+strconv.FormatInt(wf.ID, 10))
 	nodeTasks := make(map[string]string, len(tasks))
 	for _, t := range tasks {
 		nodeTasks[t.TaskID] = t.Status
@@ -716,7 +716,7 @@ func (h *Handler) Reconcile(ctx context.Context, id int64, tenantID string) erro
 	if err != nil {
 		return err
 	}
-	tasks := h.eng.TasksByParent("wf:" + strconv.FormatInt(wf.ID, 10))
+	tasks := h.eng.TasksByParent(ctx, "wf:"+strconv.FormatInt(wf.ID, 10))
 	if len(tasks) == 0 {
 		return nil
 	}

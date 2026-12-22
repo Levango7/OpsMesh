@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -16,9 +17,11 @@ type fakeMetricsSource struct {
 	history []proto.DeviceMetrics
 }
 
-func (f fakeMetricsSource) DeviceMetrics(string) *proto.DeviceMetrics { return f.latest }
+func (f fakeMetricsSource) DeviceMetrics(ctx context.Context, _ string) *proto.DeviceMetrics {
+	return f.latest
+}
 
-func (f fakeMetricsSource) DeviceMetricsHistory(_ string, since time.Time) []proto.DeviceMetrics {
+func (f fakeMetricsSource) DeviceMetricsHistory(ctx context.Context, _ string, since time.Time) []proto.DeviceMetrics {
 	if since.IsZero() {
 		return f.history
 	}
@@ -136,7 +139,7 @@ func TestAlertMetricsProvider_UnknownMetric(t *testing.T) {
 
 func TestNewAlertEngineFiresOnDeviceMetrics(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.StoreDeviceMetrics("dev-1", &proto.DeviceMetrics{DeviceID: "dev-1", CPU: proto.CPUMetrics{Usage: 95}})
+	st.StoreDeviceMetrics(context.Background(), "dev-1", &proto.DeviceMetrics{DeviceID: "dev-1", CPU: proto.CPUMetrics{Usage: 95}})
 	eng := newAlertEngine(st)
 	if err := eng.AddRule(&alertengine.AlertRule{
 		ID:         "r-cpu",
@@ -169,11 +172,11 @@ func TestNewAlertEngineFiresOnDeviceMetrics(t *testing.T) {
 func TestNewAlertEngineFiresOnNetRateRule(t *testing.T) {
 	st := store.NewMemoryStore()
 	now := time.Now()
-	st.StoreDeviceMetrics("dev-2", &proto.DeviceMetrics{
+	st.StoreDeviceMetrics(context.Background(), "dev-2", &proto.DeviceMetrics{
 		DeviceID: "dev-2", CollectedAt: now.Add(-20 * time.Second),
 		Network: []proto.NetMetrics{{Name: "eth0", Status: "up", RxBytes: 1_000_000}},
 	})
-	st.StoreDeviceMetrics("dev-2", &proto.DeviceMetrics{
+	st.StoreDeviceMetrics(context.Background(), "dev-2", &proto.DeviceMetrics{
 		DeviceID: "dev-2", CollectedAt: now.Add(-10 * time.Second),
 		Network: []proto.NetMetrics{{Name: "eth0", Status: "up", RxBytes: 6_000_000}},
 	})
@@ -203,7 +206,7 @@ func TestNewAlertEngineFiresOnNetRateRule(t *testing.T) {
 
 func TestNoopProviderWouldNotFire(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.StoreDeviceMetrics("dev-1", &proto.DeviceMetrics{DeviceID: "dev-1", CPU: proto.CPUMetrics{Usage: 95}})
+	st.StoreDeviceMetrics(context.Background(), "dev-1", &proto.DeviceMetrics{DeviceID: "dev-1", CPU: proto.CPUMetrics{Usage: 95}})
 	// 形态与接线前逐字相同（NewEngine(nil, nil, nil)）——证明钉子绑的是「接不接线」，而非判据恒真。
 	noop := alertengine.NewEngine(nil, nil, nil)
 	if err := noop.AddRule(&alertengine.AlertRule{

@@ -145,9 +145,9 @@ func (g *GrpcServerImpl) appendWarnOnce(backend string) {
 
 // signingSecrets 返回验签候选密钥，按优先级排列：per-agent 密钥优先，预共享密钥兜底。
 // 每个候选带 fleet 标记，命中 fleet 时调用方按降级路径告警（全舰队共用密钥的弱化）。
-func (g *GrpcServerImpl) signingSecrets(agentID string) []signingSecret {
+func (g *GrpcServerImpl) signingSecrets(ctx context.Context, agentID string) []signingSecret {
 	var out []signingSecret
-	if s := g.svc().AgentSecret(agentID); s != "" {
+	if s := g.svc().AgentSecret(ctx, agentID); s != "" {
 		out = append(out, signingSecret{secret: s, fleet: false})
 	}
 	if g.SignatureKey != "" {
@@ -207,7 +207,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	tokenAuthenticated := false
 	tokenStale := false
 	if info.InstallToken != "" {
-		devID, tokTenant, tokOK := g.svc().ConsumeToken(info.InstallToken)
+		devID, tokTenant, tokOK := g.svc().ConsumeToken(ctx, info.InstallToken)
 		if tokOK {
 			tokenAuthenticated = true
 			dom.OnboardDeviceID = devID
@@ -227,7 +227,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	// 且租户一律沿用库内既有值——token 与 agent 自报值都不能改写归属。
 	// agentID 不在库（或为空）= 拿失效 token 做首次纳管，仍然拒绝。
 	if tokenStale {
-		existing := g.svc().Agent(info.AgentID)
+		existing := g.svc().Agent(ctx, info.AgentID)
 		if info.AgentID == "" || existing == nil {
 			// 认证失败也要留痕（B1 token 校验失败属认证事件）。
 			// 携带 ctx 的 trace_id，使审计日志与链路追踪关联。
@@ -246,7 +246,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 		dom.OnboardDeviceID = "" // 安全：无 token 时显式清空，agent 自报该字段一律不信任
 		if actx.TenantID != "" {
 			dom.TenantID = actx.TenantID // 网关注入租户盖章（agent 不可伪造）
-		} else if existing := g.svc().Agent(dom.AgentID); existing != nil && existing.TenantID != "" {
+		} else if existing := g.svc().Agent(ctx, dom.AgentID); existing != nil && existing.TenantID != "" {
 			// 已知 agent 且调用方未声明任何租户（无 token、无网关注入）：沿用库内租户。
 			// 只做「填空」不改归属——否则既有租户会被写成空，既造成数据损坏（agent 从原租户
 			// 视图消失），也会被 store 的跨租户保护拒绝导致 agent 重启后 fail-fast 失联。
@@ -294,7 +294,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	// 存量设备不受影响（只拦新增，不做破坏性锁死），口径与闸门语义见
 	// internal/licensing 与 internal/controlplane/license_quota.go。
 	if g.DeviceQuota != nil && g.DeviceQuota.Limit() > 0 {
-		known := dom.AgentID != "" && g.svc().Agent(dom.AgentID) != nil
+		known := dom.AgentID != "" && g.svc().Agent(ctx, dom.AgentID) != nil
 		if !known {
 			if err := g.DeviceQuota.Admit(); err != nil {
 				g.Audit(ctx, &proto.AuditEvent{
@@ -307,7 +307,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 			}
 		}
 	}
-	registered := g.svc().Register(domain.AgentToProto(dom))
+	registered := g.svc().Register(ctx, domain.AgentToProto(dom))
 	if registered == nil {
 		// store 拒绝注册（跨租户重绑定已有 agentID，见 store.Register 租户锁定）。
 		// 注册不硬时任何人可注册，若允许改租户则等于把他人 agent 连设备/任务一起偷走，
@@ -327,7 +327,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 				// 短期：网段发现的开放端口主机只是"候选"，不是已纳管设备。
 				// 发现 ≠ 纳管（该主机上尚无 agent，无法注册/执行任务）。
 				// 故标 State="discovered"、Managed=false、AgentID=""（待 provision 推送 agent 才真正纳管）。
-				g.svc().UpsertDevice(&proto.DeviceInfo{
+				g.svc().UpsertDevice(ctx, &proto.DeviceInfo{
 					DeviceID: "dev-" + ip, Segment: dom.Segment, TenantID: dom.TenantID,
 					IP: ip, AgentID: "", State: "discovered", Managed: false, TaskState: "idle",
 				})
@@ -339,7 +339,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	// 注册审计与事件总线发布已统一在 store.Register 产出（等保三级 +），此处不再重复。
 	// 观测：更新 agent 数与队列深度。
 	if g.Metrics != nil {
-		g.Metrics.SetAgents(len(g.svc().Agents("")))
+		g.Metrics.SetAgents(len(g.svc().Agents(ctx, "")))
 	}
 
 	// SSE：通知前端新 agent/设备已上线（设备表实时追加）
@@ -372,7 +372,7 @@ func (g *GrpcServerImpl) Register(ctx context.Context, info *proto.AgentInfo) (*
 	deliveredSecret := ""
 	if tokenAuthenticated {
 		if g.transportIsTLS(ctx) {
-			deliveredSecret = g.svc().AgentSecret(registered.AgentID)
+			deliveredSecret = g.svc().AgentSecret(ctx, registered.AgentID)
 		} else {
 			g.sigWarnOnce("secret-plaintext:"+registered.AgentID,
 				"install token 认证通过但 gRPC 连接非 TLS，拒绝下发 per-agent 签名密钥（防明文信道泄漏）；"+
@@ -434,7 +434,7 @@ func (g *GrpcServerImpl) CheckAgentTenant(ctx context.Context, agentID string) e
 	}
 	var a *proto.AgentInfo
 	if agentID != "" {
-		a = g.svc().Agent(agentID)
+		a = g.svc().Agent(ctx, agentID)
 	}
 	if actx.TenantID == "" {
 		if a == nil || a.TenantID == "" {
@@ -528,7 +528,7 @@ func (g *GrpcServerImpl) verifyAgentSignature(ctx context.Context, agentID strin
 	}
 
 	// 密钥选择（P1-2）：per-agent 密钥优先，预共享密钥兜底（命中即告警）。
-	candidates := g.signingSecrets(agentID)
+	candidates := g.signingSecrets(ctx, agentID)
 	if len(candidates) == 0 {
 		g.incSig(alg, "rejected")
 		return status.Error(codes.Unauthenticated, fmt.Sprintf("agent %q has no signing secret (not registered, secret not generated, and no pre-shared --grpc-signature-key configured)", agentID))
@@ -584,7 +584,7 @@ func (g *GrpcServerImpl) Audit(ctx context.Context, e *proto.AuditEvent) {
 	if e.TraceID == "" {
 		e.TraceID = otelx.TraceIDFromContext(ctx)
 	}
-	g.svc().Audit(e)
+	g.svc().Audit(ctx, e)
 }
 
 // Heartbeat 心跳：转发到 store.Heartbeat；若携带监控指标则缓存到 store。
@@ -595,7 +595,7 @@ func (g *GrpcServerImpl) Heartbeat(ctx context.Context, req *grpcx.HeartbeatReq)
 	if err := g.verifyAgentSignature(ctx, req.AgentID, req); err != nil {
 		return nil, err
 	}
-	g.svc().Heartbeat(req.AgentID, req.Status, req.Load)
+	g.svc().Heartbeat(ctx, req.AgentID, req.Status, req.Load)
 	// 监控指标上报：agent 每 30s 采集一次系统指标随心跳上报，控制面缓存最新值供 API 查询。
 	if req.Metrics != nil {
 		// 若 metrics.DeviceID 为空，用 dev-<agentID> 兜底（与 Register 创建占位设备的 ID 对齐）。
@@ -604,7 +604,7 @@ func (g *GrpcServerImpl) Heartbeat(ctx context.Context, req *grpcx.HeartbeatReq)
 			deviceID = "dev-" + req.AgentID
 			req.Metrics.DeviceID = deviceID
 		}
-		g.svc().StoreDeviceMetrics(deviceID, req.Metrics)
+		g.svc().StoreDeviceMetrics(ctx, deviceID, req.Metrics)
 	}
 	return &grpcx.Empty{}, nil
 }
@@ -632,9 +632,9 @@ func (g *GrpcServerImpl) PullTasks(ctx context.Context, req *grpcx.PullTasksReq)
 		// 与本地路径同一防腐层出站变换，响应形状逐字节一致。
 		return &grpcx.PullTasksResp{Tasks: []proto.Task{*domain.TaskToProto(domain.TaskFromProto(t))}}, nil
 	}
-	t := g.svc().ClaimTask(req.AgentID)
+	t := g.svc().ClaimTask(ctx, req.AgentID)
 	if g.Metrics != nil {
-		g.Metrics.SetQueueDepth(g.svc().PendingDepth())
+		g.Metrics.SetQueueDepth(g.svc().PendingDepth(ctx))
 	}
 	if t == nil {
 		return &grpcx.PullTasksResp{}, nil
@@ -668,13 +668,13 @@ func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult
 			return err
 		}
 	} else {
-		g.svc().SubmitResult(res)
+		g.svc().SubmitResult(ctx, res)
 	}
 
 	// M6 日志检索：任务执行结果（stdout/stderr）自动落地为可检索日志。
 	// 租户取自 agent 归属（g.svc().Agent 返回 *proto.AgentInfo.TenantID），强制隔离不可伪造。
 	if g.Logs != nil && res.AgentID != "" {
-		if a := g.svc().Agent(res.AgentID); a != nil {
+		if a := g.svc().Agent(ctx, res.AgentID); a != nil {
 			g.Logs.RecordTaskResult(ctx, a.TenantID, res.AgentID, res.TaskID, res.ExitCode, res.Stdout, res.Stderr)
 		}
 	}
@@ -688,7 +688,7 @@ func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult
 		}
 		g.Metrics.IncTask(status)
 		g.Metrics.ObserveDuration(float64(dr.DurationMs) / 1000.0)
-		g.Metrics.SetQueueDepth(g.svc().PendingDepth())
+		g.Metrics.SetQueueDepth(g.svc().PendingDepth(ctx))
 	}
 	if g.Bus != nil {
 		lvl := events.LevelInfo
@@ -710,7 +710,7 @@ func (g *GrpcServerImpl) recordResult(ctx context.Context, res *proto.TaskResult
 	// 携带 ctx 的 trace_id，使 SSE 事件与链路追踪关联。
 	if g.Publisher != nil {
 		agentTenant := ""
-		if a := g.svc().Agent(res.AgentID); a != nil {
+		if a := g.svc().Agent(ctx, res.AgentID); a != nil {
 			agentTenant = a.TenantID
 		}
 		status := "done"
@@ -765,7 +765,7 @@ func (g *GrpcServerImpl) CancelTask(ctx context.Context, req *grpcx.CancelTaskRe
 	if req.TaskID == "" {
 		return nil, status.Error(codes.InvalidArgument, "taskID required")
 	}
-	ok := g.svc().CancelTask(req.TaskID, tenant)
+	ok := g.svc().CancelTask(ctx, req.TaskID, tenant)
 	if !ok {
 		return nil, status.Error(codes.NotFound, "task not cancellable (not found / not pending|running / tenant mismatch)")
 	}
@@ -796,7 +796,7 @@ func (g *GrpcServerImpl) PollCancels(ctx context.Context, req *grpcx.PollCancels
 	if err := g.CheckAgentTenant(ctx, req.AgentID); err != nil {
 		return nil, err
 	}
-	ids := g.svc().CancelledTaskIDs(req.AgentID)
+	ids := g.svc().CancelledTaskIDs(ctx, req.AgentID)
 	return &grpcx.PollCancelsResp{CancelledTaskIDs: ids}, nil
 }
 
@@ -824,13 +824,13 @@ func (g *GrpcServerImpl) ReportLogs(ctx context.Context, req *grpcx.ReportLogsRe
 	// 按 agent 归属回填 TenantID（agent 自报不信任，行级隔离由控制面盖章）。
 	// agent 不存在时 tenant 留空（兼容无网关降级 / 旧数据）。
 	tenantID := req.Report.TenantID
-	if a := g.svc().Agent(agentID); a != nil {
+	if a := g.svc().Agent(ctx, agentID); a != nil {
 		tenantID = a.TenantID
 	}
 	// 落库到 store（MemoryStore/SQLStore 内存暂存，供 GET /api/v1/agent-logs 检索）。
 	report := req.Report
 	report.TenantID = tenantID
-	if err := g.svc().SaveLogs(tenantID, &report); err != nil {
+	if err := g.svc().SaveLogs(ctx, tenantID, &report); err != nil {
 		logx.Error(ctx, "agent 日志落库失败", err, "agentID", agentID, "logName", req.Report.LogName)
 		return nil, status.Error(codes.Internal, "save logs failed: "+err.Error())
 	}

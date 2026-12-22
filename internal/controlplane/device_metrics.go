@@ -40,7 +40,7 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	// 先校验设备存在 + 租户归属，避免泄露他租户设备指标。
-	dev := s.store.Device(id)
+	dev := s.store.Device(r.Context(), id)
 	if dev == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
@@ -53,7 +53,7 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id 
 	rangeStr := strings.TrimSpace(r.URL.Query().Get("range"))
 	if rangeStr == "" {
 		// 不带 range：保持现有行为，返回最新值。
-		metrics := s.store.DeviceMetrics(id)
+		metrics := s.store.DeviceMetrics(r.Context(), id)
 		if metrics == nil {
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "no metrics yet (agent may not have reported)"})
 			return
@@ -70,7 +70,7 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id 
 		})
 		return
 	}
-	samples := s.store.DeviceMetricsHistory(id, since)
+	samples := s.store.DeviceMetricsHistory(r.Context(), id, since)
 	if len(samples) == 0 {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{
 			"error": "no metrics history in range " + rangeStr + " (agent may not have reported or history expired)",

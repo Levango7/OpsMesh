@@ -19,8 +19,8 @@ import (
 func TestHandleCreateTask_TenantIsolation(t *testing.T) {
 	st := store.NewMemoryStore()
 	// 注册两个不同租户的 agent
-	a1 := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	a2 := st.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
+	a1 := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a2 := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
 	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头，聚焦租户隔离验证
 
 	post := func(tenant, agentID, cmd string) *httptest.ResponseRecorder {
@@ -135,8 +135,8 @@ func TestHandleAlerts_DeadLetter(t *testing.T) {
 	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 0, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 注册 agent + 创建一条 MaxRetries=0 的任务（一次失败即死信）
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := st.CreateTask(&proto.Task{
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := st.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "false",
 		MaxRetries: 0, Status: "running",
 	})
@@ -145,9 +145,9 @@ func TestHandleAlerts_DeadLetter(t *testing.T) {
 	}
 
 	// 上报失败结果（exitCode=1，已达上限 -> 死信 + critical 告警）
-	st.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
+	st.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 1})
 
-	alerts := st.Alerts("")
+	alerts := st.Alerts(context.Background(), "")
 	if len(alerts) != 1 {
 		t.Fatalf("alerts = %d, want 1 (dead-letter critical)", len(alerts))
 	}
@@ -192,9 +192,9 @@ func TestHandleProvision_ReturnsToken(t *testing.T) {
 	s := &Server{store: st, requireAuth: false, cfg: &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}} // 信任网关注入头
 
 	// 先创建一个候选手动注册的设备
-	st.Register(&proto.AgentInfo{AgentID: "a1", Hostname: "h1", Segment: "seg-a", Addr: "10.0.0.6", TenantID: "t1"})
+	st.Register(context.Background(), &proto.AgentInfo{AgentID: "a1", Hostname: "h1", Segment: "seg-a", Addr: "10.0.0.6", TenantID: "t1"})
 	// 通过 UpsertDevice 创建一个 discovered 候选（Managed=false）以测试 provision 返回 token
-	st.UpsertDevice(&proto.DeviceInfo{
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-provision-test", Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.7", State: "discovered", Managed: false,
 	})
@@ -226,7 +226,7 @@ func TestHandleProvision_ReturnsToken(t *testing.T) {
 		t.Fatalf("bootstrap missing --token=: %s", resp["bootstrap"])
 	}
 	// 验证设备状态变为 provisioning
-	dev := st.Device("dev-provision-test")
+	dev := st.Device(context.Background(), "dev-provision-test")
 	if dev == nil || dev.State != "provisioning" {
 		t.Fatalf("device state = %q, want provisioning", dev.State)
 	}
@@ -237,10 +237,10 @@ func TestHandleProvision_ReturnsToken(t *testing.T) {
 func TestHandleDeviceMetrics_GET(t *testing.T) {
 	st := store.NewMemoryStore()
 	// 注册一台 agent，控制面创建占位设备 dev-<agentID>
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01", OS: "linux", Arch: "amd64"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01", OS: "linux", Arch: "amd64"})
 	deviceID := "dev-" + a.AgentID
 	// 注入监控指标
-	st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+	st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 		DeviceID: deviceID,
 		CPU:      proto.CPUMetrics{Cores: 4, Usage: 50.0},
 		Memory:   proto.MemMetrics{Total: 8192, Used: 4096},
@@ -274,7 +274,7 @@ func TestHandleDeviceMetrics_GET(t *testing.T) {
 	}
 
 	// 设备存在但无指标 -> 404
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-no-metrics", Segment: "seg-a", TenantID: "t1", State: "online"})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-no-metrics", Segment: "seg-a", TenantID: "t1", State: "online"})
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/devices/dev-no-metrics/metrics", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
 	rec = httptest.NewRecorder()
@@ -289,9 +289,9 @@ func TestHandleDeviceMetrics_GET(t *testing.T) {
 // requireAuth 下裸头默认 401（越权修复），显式信任网关才直通（隔离语义不变）。
 func TestHandleDeviceMetrics_TenantIsolation(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	deviceID := "dev-" + a.AgentID
-	st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{DeviceID: deviceID, Hostname: "h1"})
+	st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{DeviceID: deviceID, Hostname: "h1"})
 
 	s := &Server{store: st, requireAuth: true, cfg: &config.Config{Demo: true, TrustGatewayHeaders: true}} // Demo 放行 RBAC；信任网关注入头，聚焦租户隔离验证
 
@@ -318,12 +318,12 @@ func TestHandleDeviceMetrics_TenantIsolation(t *testing.T) {
 // 覆盖：合法 range 返回 MetricsSeries、非法 range 400、无历史 404、不带 range 保持现有行为。
 func TestHandleDeviceMetrics_RangeQuery(t *testing.T) {
 	st := store.NewMemoryStore()
-	a := st.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
+	a := st.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1", Hostname: "web-01"})
 	deviceID := "dev-" + a.AgentID
 	// 注入 3 条历史指标（最近 10 分钟内，确保 range=15m 能查到）。
 	base := time.Now().Add(-10 * time.Minute) // 最早一条在 10 分钟前
 	for i := 0; i < 3; i++ {
-		st.StoreDeviceMetrics(deviceID, &proto.DeviceMetrics{
+		st.StoreDeviceMetrics(context.Background(), deviceID, &proto.DeviceMetrics{
 			DeviceID:    deviceID,
 			CPU:         proto.CPUMetrics{Cores: 4, Usage: float64(10 + i*5)},
 			CollectedAt: base.Add(time.Duration(i) * 5 * time.Minute),

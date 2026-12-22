@@ -17,6 +17,7 @@ package controlplane
 //   ⑤ 拒绝留痕          → authz_denied 审计事件
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,7 +152,7 @@ func TestDispatchTasks_CreatePendingShellTask(t *testing.T) {
 		// 正向回归：admin 派发必须成功；失败是 bug 而不是「环境不满足」，不得跳过。
 		t.Fatalf("admin 派发应成功（响应 %d：%s）", rec.Code, rec.Body.String())
 	}
-	tasks := s.store.GetTasks(foundAgentID)
+	tasks := s.store.GetTasks(context.Background(), foundAgentID)
 	var found *proto.Task
 	for _, tk := range tasks {
 		if tk != nil && tk.TaskID == taskID {

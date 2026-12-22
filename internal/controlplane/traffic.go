@@ -53,7 +53,7 @@ func (s *Server) handleListTrafficPolicies(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	policies := s.store.ListPolicies(actx.TenantID)
+	policies := s.store.ListPolicies(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"policies": policies})
 }
 
@@ -80,7 +80,7 @@ func (s *Server) handleCreateTrafficPolicy(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
-	created := s.store.CreatePolicy(actx.TenantID, &body)
+	created := s.store.CreatePolicy(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create policy failed"})
 		return
@@ -145,7 +145,7 @@ func (s *Server) handleGetTrafficPolicy(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	p, ok := s.store.GetPolicy(actx.TenantID, id)
+	p, ok := s.store.GetPolicy(r.Context(), actx.TenantID, id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 		return
@@ -172,7 +172,7 @@ func (s *Server) handleUpdateTrafficPolicy(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	body.ID = id
-	updated, ok := s.store.UpdatePolicy(actx.TenantID, &body)
+	updated, ok := s.store.UpdatePolicy(r.Context(), actx.TenantID, &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 		return
@@ -193,7 +193,7 @@ func (s *Server) handleDeleteTrafficPolicy(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeletePolicy(actx.TenantID, id) {
+	if !s.store.DeletePolicy(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 		return
 	}
@@ -217,7 +217,7 @@ func (s *Server) handleEnableTrafficPolicy(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	p, ok := s.store.EnablePolicy(actx.TenantID, id)
+	p, ok := s.store.EnablePolicy(r.Context(), actx.TenantID, id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 		return
@@ -242,7 +242,7 @@ func (s *Server) handleDisableTrafficPolicy(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	p, ok := s.store.DisablePolicy(actx.TenantID, id)
+	p, ok := s.store.DisablePolicy(r.Context(), actx.TenantID, id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
 		return

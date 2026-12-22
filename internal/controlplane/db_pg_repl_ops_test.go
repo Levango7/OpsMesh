@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -63,7 +64,7 @@ func TestDBPGRepl(t *testing.T) {
 		}
 	}
 
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-ct", TenantID: "other", State: "online"})
 	rec = dbpgPost(t, s, "/api/v1/db/postgresql/repl", s.handleDBPGRepl, map[string]interface{}{
 		"deviceID": "dev-ct", "action": "slots-list",
 	}, "default")

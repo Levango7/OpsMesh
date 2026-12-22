@@ -11,6 +11,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -35,7 +36,7 @@ func rfServer(t *testing.T, agentN int) *Server {
 	stubClient := NewStubTaskServiceClient()
 	s.taskServiceClient = stubClient
 	for i := 0; i < agentN; i++ {
-		s.store.Register(&proto.AgentInfo{
+		s.store.Register(context.Background(), &proto.AgentInfo{
 			AgentID:  fmt.Sprintf("dev-rf-%d", i),
 			Hostname: fmt.Sprintf("host-rf-%d", i),
 			TenantID: rfTenant,
@@ -204,7 +205,7 @@ func TestEmbeddedTaskServiceIgnoresProxyFlag(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.store.TaskByID(created.TaskID); got == nil {
+	if got := s.store.TaskByID(context.Background(), created.TaskID); got == nil {
 		t.Fatalf("本机创建未落入控制面共享 store: %s", created.TaskID)
 	}
 }
@@ -263,7 +264,7 @@ func TestFix2b_DefaultModeRoutesToLocalHandlers(t *testing.T) {
 	t.Setenv("TASK_SVC_PROXY_ENABLED", "false") // 显式关闭总闸（默认行为）
 	s := rfServer(t, 1)
 	// 本地 store 预置任务（走与真实下发同一条 CreateTask 路径）。
-	tk, err := s.store.CreateTask(&proto.Task{
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID:  "dev-rf-0",
 		Type:     "shell",
 		Command:  "echo routed-to-local",
@@ -292,10 +293,10 @@ func TestFix2b_DefaultModeRoutesToLocalHandlers(t *testing.T) {
 		t.Fatalf("GET /tasks/{id}/result = %d, want 404（结果未上报）; body=%s", rec.Code, rec.Body.String())
 	}
 	// 上报结果前先让 agent 领取（memory store 状态机：pending→running→done；跳过则 SubmitResult 被判非法转移拒绝）。
-	if claimed := s.store.ClaimTask("dev-rf-0"); claimed == nil {
+	if claimed := s.store.ClaimTask(context.Background(), "dev-rf-0"); claimed == nil {
 		t.Fatalf("ClaimTask: 未能领取任务 %s", tk.TaskID)
 	}
-	s.store.SubmitResult(&proto.TaskResult{
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID: tk.TaskID, AgentID: "dev-rf-0", ExitCode: 0,
 		Stdout: "local-stdout-e2e", Stderr: "", DurationMs: 42,
 	})

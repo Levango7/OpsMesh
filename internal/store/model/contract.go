@@ -25,53 +25,53 @@ import (
 // 共 12 个方法，覆盖 真实网段发现、agent 直查、F5 离线归档、监控指标采集。
 type DeviceStore interface {
 	// Register 注册一个 agent，返回（可能被分配了 agentID 的）agent 信息。
-	Register(*proto.AgentInfo) *proto.AgentInfo
+	Register(ctx context.Context, _ *proto.AgentInfo) *proto.AgentInfo
 	// Heartbeat 更新 agent 在线状态/负载，返回是否已知该 agent。
-	Heartbeat(agentID, status string, load int) bool
+	Heartbeat(ctx context.Context, agentID, status string, load int) bool
 	// Device 按 deviceID 返回单台设备（供设备详情端点）。
-	Device(id string) *proto.DeviceInfo
+	Device(ctx context.Context, id string) *proto.DeviceInfo
 	// Results 返回某 agent 的上报结果（供设备详情端点）。
-	Results(agentID string) []*proto.TaskResult
+	Results(ctx context.Context, agentID string) []*proto.TaskResult
 	// UpsertDevice 写入/更新一台纳管设备（真实网段发现 用；按 deviceID 幂等）。
-	UpsertDevice(*proto.DeviceInfo)
+	UpsertDevice(ctx context.Context, _ *proto.DeviceInfo)
 	// RetireDevice 退役/下线设备（F5）：标记 retired，退出活跃清单但仍可查归档；租户隔离。
-	RetireDevice(id, tenantID string) bool
+	RetireDevice(ctx context.Context, id, tenantID string) bool
 	// Snapshot 返回 segment -> 设备列表 的当前视图（tenantID 非空时按租户过滤）。
-	Snapshot(tenantID string) map[string][]proto.DeviceInfo
+	Snapshot(ctx context.Context, tenantID string) map[string][]proto.DeviceInfo
 	// Agents 返回已注册 agent（tenantID 非空时按租户过滤；空串=全部）。
-	Agents(tenantID string) []*proto.AgentInfo
+	Agents(ctx context.Context, tenantID string) []*proto.AgentInfo
 	// Agent 按 agentID 直接返回单台 agent（下发入口校验租户归属用，O(1) 直查）。
-	Agent(id string) *proto.AgentInfo
+	Agent(ctx context.Context, id string) *proto.AgentInfo
 	// RetireStaleDevices F5 离线超龄自动归档：扫描最后心跳早于 maxAge 的 agent 所对应设备
 	// （或已无 agent 的孤儿设备），批量标记 retired（退出活跃清单但仍可查归档）。返回归档数。
 	// 仅 leader 周期执行（归档属协调任务，避免多副本重复）。
-	RetireStaleDevices(maxAge time.Duration) int
+	RetireStaleDevices(ctx context.Context, maxAge time.Duration) int
 	// StoreDeviceMetrics 存储设备最新监控指标（agent 心跳上报，仅保留最新值）。
 	// deviceID 为空或 metrics 为 nil 时直接返回。控制面缓存最新值供 GET /api/v1/devices/{id}/metrics 查询。
-	StoreDeviceMetrics(deviceID string, metrics *proto.DeviceMetrics)
+	StoreDeviceMetrics(ctx context.Context, deviceID string, metrics *proto.DeviceMetrics)
 	// DeviceMetrics 返回设备最新监控指标（无数据时返回 nil）。
-	DeviceMetrics(deviceID string) *proto.DeviceMetrics
+	DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics
 	// DeviceMetricsHistory 返回设备监控指标历史时序（环形缓冲查询）。
 	// since 为零值时返回全部已存储历史；否则返回 CollectedAt >= since 的快照（按时间升序）。
 	// 无数据时返回 nil。控制面 GET /api/v1/devices/{id}/metrics?range=2h 调用此方法。
-	DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics
+	DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics
 	// AgentSecret 返回该 agent 的 HMAC 签名密钥（gRPC 身份绑定）。
 	// 由 Register 时为每个 agent 随机生成 32 字节 hex 串并落库；agent 拉任务/上报/轮询取消时
 	// 用此密钥计算 HMAC-SHA256(secret, timestamp+agentID) 签名，控制面据此验证 agent 身份，
 	// 不再纯信任 agent 自报的 AgentID（防冒领任务/伪造上报）。agent 不存在或未生成密钥时返回空串。
-	AgentSecret(agentID string) string
+	AgentSecret(ctx context.Context, agentID string) string
 }
 
 // TaskStore 任务调度领域：下发、领取、上报、取消、定时派生、失联复位。
 // 共 12 个方法，覆盖 任务必达、HA 领取、F3 取消、F4 定时调度、队列深度。
 type TaskStore interface {
 	// GetTasks 返回指定 agent 的待执行任务（仅 pending；只读，不改动状态，用于检视/调试）。
-	GetTasks(agentID string) []*proto.Task
+	GetTasks(ctx context.Context, agentID string) []*proto.Task
 	// TasksByParent 返回指定 parent_id 的全部任务（跨状态，用于 M5 工作流运行归组 / F4 模板血缘）。
-	TasksByParent(parentID string) []*proto.Task
+	TasksByParent(ctx context.Context, parentID string) []*proto.Task
 	// ClaimTask 原子领取该 agent 的下一条 pending 任务：翻转 pending→running 并返回。
 	// 多副本控制面并发调用时，同一任务只会被一个副本领取（HA 协调）。
-	ClaimTask(agentID string) *proto.Task
+	ClaimTask(ctx context.Context, agentID string) *proto.Task
 	// CreateTask 下发一个任务给指定 agent（agentID 必填，TaskID 为空时由 store 分配）。
 	//
 	// 2026-10-12 缺口 3 收口：改为返回 error。此前三个实现的失败路径都是
@@ -81,89 +81,89 @@ type TaskStore interface {
 	// 显式传到调用方，由调用方决定 500/跳过/记账。
 	//
 	// 内存后端（MemoryStore）无 I/O，恒返回 nil error；持久后端把真实失败传出来。
-	CreateTask(*proto.Task) (*proto.Task, error)
+	CreateTask(ctx context.Context, _ *proto.Task) (*proto.Task, error)
 	// SubmitResult 接收 agent 上报的执行结果，并把对应 task 标记为 done。
-	SubmitResult(*proto.TaskResult)
+	SubmitResult(ctx context.Context, _ *proto.TaskResult)
 	// AllTasks 返回全部任务（tenantID 非空时按租户过滤；供任务列表端点，功能补全）。
-	AllTasks(tenantID string) []*proto.Task
+	AllTasks(ctx context.Context, tenantID string) []*proto.Task
 	// TaskByID 按 taskID 返回单条任务（不存在返回 nil）。
 	// 用于按 ID 直查场景（如结果查询的租户归属校验），避免遍历 AllTasks（O(N) → O(1)）。
 	// 返回深拷贝避免外部并发修改破坏内部状态。
-	TaskByID(taskID string) *proto.Task
+	TaskByID(ctx context.Context, taskID string) *proto.Task
 	// TaskResult 按 taskID 返回单条执行结果（A5/F7 结果查询 API；供 GET /api/v1/tasks/{id}/result）。
-	TaskResult(taskID string) *proto.TaskResult
+	TaskResult(ctx context.Context, taskID string) *proto.TaskResult
 	// CancelTask 取消任务（F3）：pending/running -> cancelled；已 done/failed 不可取消。返回是否生效。
-	CancelTask(id, tenantID string) bool
+	CancelTask(ctx context.Context, id, tenantID string) bool
 	// PendingDepth 返回当前 pending 任务总数（观测队列深度）。
-	PendingDepth() int
+	PendingDepth(ctx context.Context) int
 	// ReclaimStaleTasks 复位超期未完成的 running 任务为 pending（任务必达）：
 	// agent 领取后超过 maxAge 仍未上报结果，视为失联，重新进入调度队列。返回被复位的任务数。
-	ReclaimStaleTasks(maxAge time.Duration) int
+	ReclaimStaleTasks(ctx context.Context, maxAge time.Duration) int
 	// CancelledTaskIDs 返回该 agent 当前处于 cancelled 状态的任务 ID 列表（F3 取消信号下发用）。
 	// agent 侧 cancelLoop 轮询此接口，命中正在执行的任务即中止本地执行（不回写 store，避免误触重试/死信）。
-	CancelledTaskIDs(agentID string) []string
+	CancelledTaskIDs(ctx context.Context, agentID string) []string
 	// FireDueSchedules 评估所有模板任务（ParentID=="" 且 Schedule!=""），
 	// 对到点（cron 匹配 now 且 LastFiredAt 早于本分钟）的模板派生一个 pending 实例并回写 LastFiredAt。
 	// 返回本批次派生的实例数（F4 定时/周期调度；控制面 scheduleLoop 周期调用）。
-	FireDueSchedules(now time.Time) int
+	FireDueSchedules(ctx context.Context, now time.Time) int
 	// ApproveTask 审批通过任务：将 pending_approval 状态翻转回 pending，
 	// 记录审批人/审批时间。仅 pending_approval 状态可审批；其他状态返回 false。
 	// tenantID 非空时校验任务归属，越权返回 false。
-	ApproveTask(id, tenantID, approvedBy string) bool
+	ApproveTask(ctx context.Context, id, tenantID, approvedBy string) bool
 	// RejectTask 驳回任务：将 pending_approval 状态置为 rejected，
 	// 记录审批人/审批时间。被驳回任务永不进入 ClaimTask 队列。仅 pending_approval 状态可驳回。
 	// tenantID 非空时校验任务归属，越权返回 false。
-	RejectTask(id, tenantID, approvedBy string) bool
+	RejectTask(ctx context.Context, id, tenantID, approvedBy string) bool
 	// RetryDeadLetterTask 重新入队死信任务：DeadLetter=false, status=pending, retry_count=0，
 	// 清除 ClaimedBy/ClaimedAt，使任务可再次被 ClaimTask 领取。仅 DeadLetter=true 且 status=failed 的
 	// 任务且 tenant 匹配时生效，返回是否更新。
-	RetryDeadLetterTask(id, tenantID string) bool
+	RetryDeadLetterTask(ctx context.Context, id, tenantID string) bool
 	// DeleteTask 删除任务（死信清理等）：仅 tenant 匹配时生效，返回是否删除。
-	DeleteTask(id, tenantID string) bool
+	DeleteTask(ctx context.Context, id, tenantID string) bool
 	// CreateTaskWithIdempotency 下发任务并做 (tenantID, idempotencyKey) 去重（Wave 4-B）。
 	// IdempotencyKey 为空时退化为 CreateTask；有值且（tenantID, key）已存在则返回已有任务，
 	// 不重复下发（调用方据此返回 200 而非 201）。幂等键映射 TTL 24h（具体清理由后端实现）。
 	CreateTaskWithIdempotency(ctx context.Context, t *proto.Task) (*proto.Task, error)
 	// GetTaskByIdempotencyKey 按 (tenantID, idempotencyKey) 查已存在任务（不存在返回 nil）。
-	GetTaskByIdempotencyKey(tenantID, key string) *proto.Task
+	GetTaskByIdempotencyKey(ctx context.Context, tenantID, key string) *proto.Task
 	// ListTasksByPriority 按优先级降序分页列出任务（tenantID 非空时按租户过滤；
 	// offset/limit 为分页，返回任务列表与总数）。
-	ListTasksByPriority(tenantID string, offset, limit int) ([]*proto.Task, int, error)
+	ListTasksByPriority(ctx context.Context, tenantID string, offset, limit int) ([]*proto.Task, int, error)
 }
 
 // AlertStore 告警领域（M7）：列表、记录、单查、确认、静默。
 type AlertStore interface {
 	// Alerts 返回活跃告警（M7）；tenantID 非空时按租户过滤。
-	Alerts(tenantID string) []*proto.Alert
+	Alerts(ctx context.Context, tenantID string) []*proto.Alert
 	// AddAlert 记录一条告警（M7）。
-	AddAlert(*proto.Alert)
+	AddAlert(ctx context.Context, _ *proto.Alert)
 	// Alert 按 alertID 返回单条告警（M7；供 ack/silence 定位）。id 为空或不存在时返回 nil。
-	Alert(id string) *proto.Alert
+	Alert(ctx context.Context, id string) *proto.Alert
 	// AckAlert 确认告警（M7）：置 acknowledged 并记录确认人；tenantID 非空时校验归属，越权返回 false。
-	AckAlert(id, tenantID, by string) bool
+	AckAlert(ctx context.Context, id, tenantID, by string) bool
 	// SilenceAlert 静默告警（M7）：置 silenced 并记录静默截止与备注；tenantID 非空时校验归属，越权返回 false。
 	// until 为零值时由存储层默认静默 24h。
-	SilenceAlert(id, tenantID, by string, until time.Time, comment string) bool
+	SilenceAlert(ctx context.Context, id, tenantID, by string, until time.Time, comment string) bool
 	// RecordResolution 校验并保存完整 v1 回执。resolution_id/idempotency_key
 	// 同内容重放返回首次接收结果；不同内容或同 Change 同 sequence 返回冲突。
-	RecordResolution(*proto.AlertResolution) (*proto.ResolutionReceipt, error)
+	RecordResolution(ctx context.Context, _ *proto.AlertResolution) (*proto.ResolutionReceipt, error)
 	// Resolution 返回 tenant+alert+change 下 sequence 最高的处理结果；
 	// 不存在或租户不匹配返回 nil。ack/silence 与该记录互不改写。
-	Resolution(alertID, changeID, tenantID string) *proto.AlertResolution
+	Resolution(ctx context.Context, alertID, changeID, tenantID string) *proto.AlertResolution
 	// LatestResolution 返回 tenant+alert 下跨 Change 最近完成（completed_at）
 	// 的处理结果，供告警详情读取；不存在返回 (nil, nil)，存储不可用返回 error。
-	LatestResolution(alertID, tenantID string) (*proto.AlertResolution, error)
+	LatestResolution(ctx context.Context, alertID, tenantID string) (*proto.AlertResolution, error)
 	// CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-	CreateAlertRule(*AlertRule) *AlertRule
+	CreateAlertRule(ctx context.Context, _ *AlertRule) *AlertRule
 	// ListAlertRules 返回告警规则；tenantID 非空时按租户过滤。
-	ListAlertRules(tenantID string) []*AlertRule
+	ListAlertRules(ctx context.Context, tenantID string) []*AlertRule
 	// DeleteAlertRule 删除告警规则，按 tenantID 校验归属，不存在或越权返回 false。
-	DeleteAlertRule(id, tenantID string) bool
+	DeleteAlertRule(ctx context.Context, id, tenantID string) bool
 	// GetAlertRule 按 ID 返回单个告警规则（M2 持久化补全；不存在返回 nil）。
-	GetAlertRule(id string) *AlertRule
+	GetAlertRule(ctx context.Context, id string) *AlertRule
 	// UpdateAlertRule 更新告警规则（M2 持久化补全）。不存在返回 false。
-	UpdateAlertRule(*AlertRule) bool
+	UpdateAlertRule(ctx context.Context, _ *AlertRule) bool
 }
 
 // AuditStore 审计领域（等保三级留痕）：记录、全量、按条件检索。
@@ -221,22 +221,22 @@ type LeaderStore interface {
 // 密码以 bcrypt 哈希存储（CreateUser 入参 u.PasswordHash 已哈希，store 不再二次哈希）。
 type UserStore interface {
 	// GetUser 按 ID 返回单用户（不存在返回 nil）。
-	GetUser(id string) *User
+	GetUser(ctx context.Context, id string) *User
 	// GetUserByUsername 按用户名返回单用户（登录用；不存在返回 nil）。
-	GetUserByUsername(username string) *User
+	GetUserByUsername(ctx context.Context, username string) *User
 	// ListUsers 返回全部用户（按创建时间升序）。
-	ListUsers() []*User
+	ListUsers(ctx context.Context) []*User
 	// CreateUser 创建用户。调用方须先 bcrypt 哈希密码填入 u.PasswordHash。
 	// 用户名重复时返回 nil（调用方据此判断冲突）。
-	CreateUser(u *User) *User
+	CreateUser(ctx context.Context, u *User) *User
 	// UpdateUser 更新用户 email/roles/status（按 u.ID 定位）。不存在返回 false。
-	UpdateUser(u *User) bool
+	UpdateUser(ctx context.Context, u *User) bool
 	// DeleteUser 按 ID 删除用户。不存在返回 false。
-	DeleteUser(id string) bool
+	DeleteUser(ctx context.Context, id string) bool
 	// ChangePassword 改密（安全债）：按 userID 定位，写入新的 bcrypt 哈希，
 	// 并清除 MustChangePassword 标记。返回是否成功（用户不存在/哈希失败为 false）。
 	// 与 UpdateUser 分离，避免 UpdateUser 误覆盖 PasswordHash。
-	ChangePassword(userID, newPasswordHash string) bool
+	ChangePassword(ctx context.Context, userID, newPasswordHash string) bool
 }
 
 // RoleStore 角色领域：CRUD。
@@ -287,23 +287,23 @@ type TemplateStore interface {
 	// SaveOSTemplate 创建或更新 OS 安装模板（按 ID 幂等）。
 	// ID 为空时由 store 分配随机 ID；TenantID 为空时归一为 default；
 	// CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-	SaveOSTemplate(*OSTemplate) error
+	SaveOSTemplate(ctx context.Context, _ *OSTemplate) error
 	// ListOSTemplates 返回 OS 安装模板（按创建时间升序）；tenantID 非空时按租户过滤。
-	ListOSTemplates(tenantID string) []*OSTemplate
+	ListOSTemplates(ctx context.Context, tenantID string) []*OSTemplate
 	// GetOSTemplate 按 ID 返回单个 OS 安装模板（不存在返回 nil）。
-	GetOSTemplate(id string) *OSTemplate
+	GetOSTemplate(ctx context.Context, id string) *OSTemplate
 	// DeleteOSTemplate 删除 OS 安装模板，返回是否删除成功（不存在返回 false）。
-	DeleteOSTemplate(id string) bool
+	DeleteOSTemplate(ctx context.Context, id string) bool
 	// SaveMiddlewareTemplate 创建或更新中间件部署模板（按 ID 幂等）。
 	// ID 为空时由 store 分配随机 ID；TenantID 为空时归一为 default；
 	// CreatedAt 为空时填当前时间；UpdatedAt 始终刷新。
-	SaveMiddlewareTemplate(*MiddlewareTemplate) error
+	SaveMiddlewareTemplate(ctx context.Context, _ *MiddlewareTemplate) error
 	// ListMiddlewareTemplates 返回中间件部署模板（按创建时间升序）；tenantID 非空时按租户过滤。
-	ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplate
+	ListMiddlewareTemplates(ctx context.Context, tenantID string) []*MiddlewareTemplate
 	// GetMiddlewareTemplate 按 ID 返回单个中间件部署模板（不存在返回 nil）。
-	GetMiddlewareTemplate(id string) *MiddlewareTemplate
+	GetMiddlewareTemplate(ctx context.Context, id string) *MiddlewareTemplate
 	// DeleteMiddlewareTemplate 删除中间件部署模板，返回是否删除成功（不存在返回 false）。
-	DeleteMiddlewareTemplate(id string) bool
+	DeleteMiddlewareTemplate(ctx context.Context, id string) bool
 }
 
 // RefreshTokenStore 刷新令牌领域：access token 过期后的无感续期。
@@ -537,23 +537,23 @@ type ConfigStore interface {
 // GetSecret 返回明文值（仅在内部流转；API 层须转为 SecretMeta 脱敏视图）。
 type SecretStore interface {
 	// GetSecret 按 (tenantID, key) 返回当前版本密钥明文项；不存在返回 (nil, false)。
-	GetSecret(tenantID, key string) (*SecretItem, bool)
+	GetSecret(ctx context.Context, tenantID, key string) (*SecretItem, bool)
 	// SetSecret 写入/轮换密钥（按 key 幂等）。已存在则 Version+1；不存在则 Version=1。
 	// 返回更新后的密钥元信息（脱敏视图，不含 Value）。
-	SetSecret(item *SecretItem, tenantID string) *SecretMeta
+	SetSecret(ctx context.Context, item *SecretItem, tenantID string) *SecretMeta
 	// DeleteSecret 删除密钥（按 tenantID + key，含全部历史版本）。返回是否删除成功。
-	DeleteSecret(tenantID, key string) bool
+	DeleteSecret(ctx context.Context, tenantID, key string) bool
 	// ListSecrets 列出指定租户的全部密钥元信息（脱敏视图，按 key 升序）。
-	ListSecrets(tenantID string) []*SecretMeta
+	ListSecrets(ctx context.Context, tenantID string) []*SecretMeta
 	// RotateSecret 轮换密钥：用新值产生新版本，保留已有 KeyType（入参 keyType 优先）。
 	// 不存在则等价于 SetSecret（Version=1）。返回新版本元信息；audit 记录 rotate 动作。
-	RotateSecret(tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error)
+	RotateSecret(ctx context.Context, tenantID, key, newValue, keyType, rotatedBy string) (*SecretMeta, error)
 	// SecretVersions 返回指定密钥的全部版本元信息（按 version 升序）。
-	SecretVersions(tenantID, key string) []*SecretMeta
+	SecretVersions(ctx context.Context, tenantID, key string) []*SecretMeta
 	// AddSecretAccessLog 记录一次密钥访问审计（get/rotate/delete）。
-	AddSecretAccessLog(tenantID, key, accessedBy, action string) error
+	AddSecretAccessLog(ctx context.Context, tenantID, key, accessedBy, action string) error
 	// GetSecretAccessLog 查询指定密钥的访问审计日志（按租户隔离，分页，accessed_at 降序）。
-	GetSecretAccessLog(tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error)
+	GetSecretAccessLog(ctx context.Context, tenantID, key string, offset, limit int) ([]*SecretAccessLog, int, error)
 }
 
 // TicketStore 工单管理领域：创建/查询/更新/列表/关闭。
@@ -573,25 +573,25 @@ type TicketStore interface {
 
 // TrafficStore 流量治理领域：CRUD + 启用/禁用。
 type TrafficStore interface {
-	CreatePolicy(tenantID string, p *TrafficPolicy) *TrafficPolicy
-	GetPolicy(tenantID, id string) (*TrafficPolicy, bool)
-	UpdatePolicy(tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool)
-	ListPolicies(tenantID string) []*TrafficPolicy
-	DeletePolicy(tenantID, id string) bool
-	EnablePolicy(tenantID, id string) (*TrafficPolicy, bool)
-	DisablePolicy(tenantID, id string) (*TrafficPolicy, bool)
+	CreatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) *TrafficPolicy
+	GetPolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool)
+	UpdatePolicy(ctx context.Context, tenantID string, p *TrafficPolicy) (*TrafficPolicy, bool)
+	ListPolicies(ctx context.Context, tenantID string) []*TrafficPolicy
+	DeletePolicy(ctx context.Context, tenantID, id string) bool
+	EnablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool)
+	DisablePolicy(ctx context.Context, tenantID, id string) (*TrafficPolicy, bool)
 }
 
 // PipelineStore CI/CD 流水线领域：模板 + 运行记录。
 type PipelineStore interface {
-	CreateTemplate(tenantID string, t *PipelineTemplate) *PipelineTemplate
-	GetTemplate(tenantID, id string) (*PipelineTemplate, bool)
-	ListTemplates(tenantID string) []*PipelineTemplate
-	DeleteTemplate(tenantID, id string) bool
-	CreateRun(tenantID string, r *PipelineRun) *PipelineRun
-	GetRun(tenantID, id string) (*PipelineRun, bool)
-	ListRuns(tenantID string, templateID string) []*PipelineRun
-	UpdateRun(tenantID string, r *PipelineRun) (*PipelineRun, bool)
+	CreateTemplate(ctx context.Context, tenantID string, t *PipelineTemplate) *PipelineTemplate
+	GetTemplate(ctx context.Context, tenantID, id string) (*PipelineTemplate, bool)
+	ListTemplates(ctx context.Context, tenantID string) []*PipelineTemplate
+	DeleteTemplate(ctx context.Context, tenantID, id string) bool
+	CreateRun(ctx context.Context, tenantID string, r *PipelineRun) *PipelineRun
+	GetRun(ctx context.Context, tenantID, id string) (*PipelineRun, bool)
+	ListRuns(ctx context.Context, tenantID string, templateID string) []*PipelineRun
+	UpdateRun(ctx context.Context, tenantID string, r *PipelineRun) (*PipelineRun, bool)
 }
 
 // ArgoCDStore ArgoCD 应用管理领域。
@@ -649,23 +649,23 @@ type BackupStore interface {
 type NetworkStore interface {
 	// CreateNetworkDevice 创建网络设备（ID 为空时由 store 分配随机 ID）。
 	// TenantID 为空时归一为 default。返回持久化后的设备（含分配的 ID）。
-	CreateNetworkDevice(tenantID string, d *NetworkDevice) *NetworkDevice
+	CreateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) *NetworkDevice
 	// GetNetworkDevice 按 (tenantID, id) 返回单个网络设备（不存在返回 (nil, false)）。
-	GetNetworkDevice(tenantID, id string) (*NetworkDevice, bool)
+	GetNetworkDevice(ctx context.Context, tenantID, id string) (*NetworkDevice, bool)
 	// ListNetworkDevices 返回指定租户的全部网络设备（按创建时间降序）。
-	ListNetworkDevices(tenantID string) []*NetworkDevice
+	ListNetworkDevices(ctx context.Context, tenantID string) []*NetworkDevice
 	// UpdateNetworkDevice 更新网络设备（按 d.ID 定位，校验 tenantID 归属）。不存在或越权返回 (nil, false)。
-	UpdateNetworkDevice(tenantID string, d *NetworkDevice) (*NetworkDevice, bool)
+	UpdateNetworkDevice(ctx context.Context, tenantID string, d *NetworkDevice) (*NetworkDevice, bool)
 	// DeleteNetworkDevice 删除网络设备，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteNetworkDevice(tenantID, id string) bool
+	DeleteNetworkDevice(ctx context.Context, tenantID, id string) bool
 	// StoreNetworkMetrics 存储网络设备监控指标（按 deviceID 关联，保留最近 N 条历史）。
-	StoreNetworkMetrics(deviceID string, m *NetworkMetrics)
+	StoreNetworkMetrics(ctx context.Context, deviceID string, m *NetworkMetrics)
 	// GetNetworkMetrics 返回网络设备最近一次监控指标（不存在返回 nil）。
-	GetNetworkMetrics(deviceID string) *NetworkMetrics
+	GetNetworkMetrics(ctx context.Context, deviceID string) *NetworkMetrics
 	// UpdateNetworkConfig 下发网络配置（更新 d.Config 字段，返回更新后的设备）。
-	UpdateNetworkConfig(tenantID, id, config string) (*NetworkDevice, bool)
+	UpdateNetworkConfig(ctx context.Context, tenantID, id, config string) (*NetworkDevice, bool)
 	// QueryNetworkMetrics 查询指定租户最近时间窗口内的聚合指标均值。
-	QueryNetworkMetrics(tenantID string, since time.Time) map[string]float64
+	QueryNetworkMetrics(ctx context.Context, tenantID string, since time.Time) map[string]float64
 }
 
 // AutomationStore 自动化闭环领域（Phase 4）：规则 CRUD + 启用/禁用 + 执行记录。
@@ -675,25 +675,25 @@ type NetworkStore interface {
 type AutomationStore interface {
 	// CreateAutomationRule 创建自动化规则（ID 为空时由 store 分配随机 ID）。
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
-	CreateAutomationRule(tenantID string, r *AutomationRule) *AutomationRule
+	CreateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) *AutomationRule
 	// GetAutomationRule 按 (tenantID, id) 返回单个规则（不存在返回 (nil, false)）。
-	GetAutomationRule(tenantID, id string) (*AutomationRule, bool)
+	GetAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool)
 	// ListAutomationRules 返回指定租户的全部规则（按创建时间降序）。
-	ListAutomationRules(tenantID string) []*AutomationRule
+	ListAutomationRules(ctx context.Context, tenantID string) []*AutomationRule
 	// UpdateAutomationRule 更新规则（按 r.ID 定位，校验 tenantID 归属）。不存在或越权返回 (nil, false)。
-	UpdateAutomationRule(tenantID string, r *AutomationRule) (*AutomationRule, bool)
+	UpdateAutomationRule(ctx context.Context, tenantID string, r *AutomationRule) (*AutomationRule, bool)
 	// DeleteAutomationRule 删除规则，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteAutomationRule(tenantID, id string) bool
+	DeleteAutomationRule(ctx context.Context, tenantID, id string) bool
 	// EnableAutomationRule 启用规则（置 Enabled=true）。不存在或越权返回 (nil, false)。
-	EnableAutomationRule(tenantID, id string) (*AutomationRule, bool)
+	EnableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool)
 	// DisableAutomationRule 禁用规则（置 Enabled=false）。不存在或越权返回 (nil, false)。
-	DisableAutomationRule(tenantID, id string) (*AutomationRule, bool)
+	DisableAutomationRule(ctx context.Context, tenantID, id string) (*AutomationRule, bool)
 	// CreateAutomationExecution 创建执行记录（ID 为空时由 store 分配随机 ID）。
-	CreateAutomationExecution(tenantID string, e *AutomationExecution) *AutomationExecution
+	CreateAutomationExecution(ctx context.Context, tenantID string, e *AutomationExecution) *AutomationExecution
 	// GetAutomationExecution 按 (tenantID, id) 返回单条执行记录（不存在返回 (nil, false)）。
-	GetAutomationExecution(tenantID, id string) (*AutomationExecution, bool)
+	GetAutomationExecution(ctx context.Context, tenantID, id string) (*AutomationExecution, bool)
 	// ListAutomationExecutions 返回指定租户的执行记录列表（按开始时间降序，limit<=0 时返回全部）。
-	ListAutomationExecutions(tenantID string, limit int) []*AutomationExecution
+	ListAutomationExecutions(ctx context.Context, tenantID string, limit int) []*AutomationExecution
 }
 
 // SLOStore SLO 管理领域：CRUD + SLI 状态查询。
@@ -717,45 +717,45 @@ type SLOStore interface {
 type WebhookStore interface {
 	// CreateWebhook 创建 Webhook。ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的 Webhook（含分配的 ID）。
-	CreateWebhook(tenantID string, wh *Webhook) *Webhook
+	CreateWebhook(ctx context.Context, tenantID string, wh *Webhook) *Webhook
 	// GetWebhook 按 (tenantID, id) 返回单个 Webhook（不存在返回 (nil, false)）。
-	GetWebhook(tenantID, id string) (*Webhook, bool)
+	GetWebhook(ctx context.Context, tenantID, id string) (*Webhook, bool)
 	// UpdateWebhook 更新 Webhook（按 wh.ID 定位，校验 tenantID 归属）。不存在或越权返回 (nil, false)。
-	UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, bool)
+	UpdateWebhook(ctx context.Context, tenantID string, wh *Webhook) (*Webhook, bool)
 	// ListWebhooks 返回指定租户的全部 Webhook（按创建时间降序）。
-	ListWebhooks(tenantID string) []*Webhook
+	ListWebhooks(ctx context.Context, tenantID string) []*Webhook
 	// DeleteWebhook 删除 Webhook，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteWebhook(tenantID, id string) bool
+	DeleteWebhook(ctx context.Context, tenantID, id string) bool
 	// ListWebhookDeliveries 返回指定 Webhook 的投递记录（按投递时间降序）。
-	ListWebhookDeliveries(tenantID, webhookID string) []*WebhookDelivery
+	ListWebhookDeliveries(ctx context.Context, tenantID, webhookID string) []*WebhookDelivery
 	// RecordWebhookDelivery 记录一条 Webhook 投递记录（供 controlplane test handler 调用）。
 	// 返回深拷贝的投递记录；后端未持久化时返回 nil（调用方据此降级为模拟响应）。
 	// 提升至接口以消除 controlplane/webhook.go 中对 *MemoryStore 的类型断言，
 	// 让 SQLStore（桩）/MultiSchemaStore（委托路由）均走统一调用路径（M3）。
-	RecordWebhookDelivery(tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery
+	RecordWebhookDelivery(ctx context.Context, tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery
 }
 
 // ScriptStore P5 自定义脚本：CRUD + 执行记录。
 type ScriptStore interface {
 	// CreateScript 创建脚本。ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的脚本（含分配的 ID）。
-	CreateScript(tenantID string, s *Script) *Script
+	CreateScript(ctx context.Context, tenantID string, s *Script) *Script
 	// GetScript 按 (tenantID, id) 返回单个脚本（不存在返回 (nil, false)）。
-	GetScript(tenantID, id string) (*Script, bool)
+	GetScript(ctx context.Context, tenantID, id string) (*Script, bool)
 	// UpdateScript 更新脚本（按 s.ID 定位，校验 tenantID 归属）。不存在或越权返回 (nil, false)。
-	UpdateScript(tenantID string, s *Script) (*Script, bool)
+	UpdateScript(ctx context.Context, tenantID string, s *Script) (*Script, bool)
 	// ListScripts 返回指定租户的全部脚本（按创建时间降序）。
-	ListScripts(tenantID string) []*Script
+	ListScripts(ctx context.Context, tenantID string) []*Script
 	// DeleteScript 删除脚本，返回是否删除成功（不存在或租户不匹配返回 false）。
-	DeleteScript(tenantID, id string) bool
+	DeleteScript(ctx context.Context, tenantID, id string) bool
 	// ListScriptExecutions 返回指定脚本的执行记录（按开始时间降序）。
-	ListScriptExecutions(tenantID, scriptID string) []*ScriptExecution
+	ListScriptExecutions(ctx context.Context, tenantID, scriptID string) []*ScriptExecution
 	// RecordScriptExecution 记录一条脚本执行记录（供 controlplane execute handler 调用）。
 	// ID 为空时由 store 分配随机 ID；StartedAt 为零值时填当前时间。
 	// 返回深拷贝的执行记录；后端未持久化时返回 nil（调用方据此降级为模拟响应）。
 	// 提升至接口以消除 controlplane/script.go 中对 *MemoryStore 的类型断言，
 	// 让 SQLStore（桩）/MultiSchemaStore（委托路由）均走统一调用路径（M3）。
-	RecordScriptExecution(tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution
+	RecordScriptExecution(ctx context.Context, tenantID, scriptID, deviceID, status, stdout, stderr string, startedAt time.Time, finishedAt *time.Time) *ScriptExecution
 }
 
 // TenantStore P6 租户管理：CRUD + 启停。
@@ -807,35 +807,35 @@ type PluginStore interface {
 // BillingStore P6 计费：计划/订阅/账单 CRUD。
 type BillingStore interface {
 	// CreateBillingPlan 创建订阅计划。ID 为空时由 store 分配随机 ID。
-	CreateBillingPlan(plan *SubscriptionPlan) *SubscriptionPlan
+	CreateBillingPlan(ctx context.Context, plan *SubscriptionPlan) *SubscriptionPlan
 	// GetBillingPlan 按 ID 返回单个订阅计划（不存在返回 (nil, false)）。
-	GetBillingPlan(id string) (*SubscriptionPlan, bool)
+	GetBillingPlan(ctx context.Context, id string) (*SubscriptionPlan, bool)
 	// ListBillingPlans 返回全部订阅计划（按创建时间升序）。
-	ListBillingPlans() []*SubscriptionPlan
+	ListBillingPlans(ctx context.Context) []*SubscriptionPlan
 	// UpdateBillingPlan 更新订阅计划（按 plan.ID 定位）。不存在返回 (nil, false)。
-	UpdateBillingPlan(plan *SubscriptionPlan) (*SubscriptionPlan, bool)
+	UpdateBillingPlan(ctx context.Context, plan *SubscriptionPlan) (*SubscriptionPlan, bool)
 	// DeleteBillingPlan 按 ID 删除订阅计划。不存在返回 false。
-	DeleteBillingPlan(id string) bool
+	DeleteBillingPlan(ctx context.Context, id string) bool
 	// CreateSubscription 创建订阅。ID 为空时由 store 分配随机 ID。
-	CreateSubscription(sub *Subscription) *Subscription
+	CreateSubscription(ctx context.Context, sub *Subscription) *Subscription
 	// GetSubscription 按 ID 返回单个订阅（不存在返回 (nil, false)）。
-	GetSubscription(id string) (*Subscription, bool)
+	GetSubscription(ctx context.Context, id string) (*Subscription, bool)
 	// ListSubscriptions 返回指定租户的全部订阅（按创建时间降序）。
-	ListSubscriptions(tenantID string) []*Subscription
+	ListSubscriptions(ctx context.Context, tenantID string) []*Subscription
 	// UpdateSubscription 更新订阅（按 sub.ID 定位）。不存在返回 (nil, false)。
-	UpdateSubscription(sub *Subscription) (*Subscription, bool)
+	UpdateSubscription(ctx context.Context, sub *Subscription) (*Subscription, bool)
 	// DeleteSubscription 按 ID 删除订阅，按 tenantID 校验归属，不存在或越权返回 false。
-	DeleteSubscription(id, tenantID string) bool
+	DeleteSubscription(ctx context.Context, id, tenantID string) bool
 	// CreateInvoice 创建账单。ID 为空时由 store 分配随机 ID。
-	CreateInvoice(inv *Invoice) *Invoice
+	CreateInvoice(ctx context.Context, inv *Invoice) *Invoice
 	// GetInvoice 按 ID 返回单个账单（不存在返回 (nil, false)）。
-	GetInvoice(id string) (*Invoice, bool)
+	GetInvoice(ctx context.Context, id string) (*Invoice, bool)
 	// ListInvoices 返回指定租户的全部账单（按创建时间降序）。
-	ListInvoices(tenantID string) []*Invoice
+	ListInvoices(ctx context.Context, tenantID string) []*Invoice
 	// DeleteInvoice 按 ID 删除账单，按 tenantID 校验归属，不存在或越权返回 false。
-	DeleteInvoice(id, tenantID string) bool
+	DeleteInvoice(ctx context.Context, id, tenantID string) bool
 	// CalculateUsage 计算指定租户的资源用量统计。
-	CalculateUsage(tenantID string) (*Usage, bool)
+	CalculateUsage(ctx context.Context, tenantID string) (*Usage, bool)
 }
 
 // Store 控制面注册表的可插拔持久化组合接口。

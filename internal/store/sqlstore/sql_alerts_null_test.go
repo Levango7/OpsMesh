@@ -62,7 +62,7 @@ func TestAlertsReadBackNullColumns(t *testing.T) {
 		Status:   proto.AlertStatusFiring,
 	})
 
-	list := s.Alerts("")
+	list := s.Alerts(context.Background(), "")
 	var found *proto.Alert
 	for _, a := range list {
 		if a.AlertID == id {
@@ -84,7 +84,7 @@ func TestAlertsReadBackNullColumns(t *testing.T) {
 	}
 
 	// 单条读回：旧代码在这里返回 nil，症状是"确认/静默点了没反应"。
-	if one := s.Alert(id); one == nil {
+	if one := s.Alert(context.Background(), id); one == nil {
 		t.Fatalf("Alert(%q) 返回 nil：可空列读回失败会被记成吞错并静默返回空", id)
 	}
 

@@ -107,7 +107,7 @@ func marshalWebhookHeaders(headers map[string]string) string {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id 仅插入不更新，防 upsert 改写归属；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook {
+func (s *SQLStore) CreateWebhook(ctx context.Context, tenantID string, wh *Webhook) *Webhook {
 	if wh == nil {
 		return nil
 	}
@@ -143,7 +143,7 @@ func (s *SQLStore) CreateWebhook(tenantID string, wh *Webhook) *Webhook {
 }
 
 // GetWebhook 按 (tenantID, id) 返回单个 Webhook（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (s *SQLStore) GetWebhook(tenantID, id string) (*Webhook, bool) {
+func (s *SQLStore) GetWebhook(ctx context.Context, tenantID, id string) (*Webhook, bool) {
 	row := s.db.QueryRowContext(context.Background(),
 		`SELECT id, tenant_id, name, url, events, headers, body_template, enabled, retry_count, retry_interval_sec, created_at, updated_at
 		  FROM webhooks WHERE id=? AND tenant_id=?`, id, tenantID)
@@ -162,12 +162,12 @@ func (s *SQLStore) GetWebhook(tenantID, id string) (*Webhook, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的 Webhook（深拷贝）。
-func (s *SQLStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, bool) {
+func (s *SQLStore) UpdateWebhook(ctx context.Context, tenantID string, wh *Webhook) (*Webhook, bool) {
 	if wh == nil || wh.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetWebhook(tenantID, wh.ID)
+	existing, ok := s.GetWebhook(ctx, tenantID, wh.ID)
 	if !ok {
 		return nil, false
 	}
@@ -191,7 +191,7 @@ func (s *SQLStore) UpdateWebhook(tenantID string, wh *Webhook) (*Webhook, bool) 
 }
 
 // ListWebhooks 返回指定租户的全部 Webhook（按创建时间降序；深拷贝）。
-func (s *SQLStore) ListWebhooks(tenantID string) []*Webhook {
+func (s *SQLStore) ListWebhooks(ctx context.Context, tenantID string) []*Webhook {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, tenant_id, name, url, events, headers, body_template, enabled, retry_count, retry_interval_sec, created_at, updated_at
 		  FROM webhooks WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
@@ -213,7 +213,7 @@ func (s *SQLStore) ListWebhooks(tenantID string) []*Webhook {
 }
 
 // DeleteWebhook 删除 Webhook，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteWebhook(tenantID, id string) bool {
+func (s *SQLStore) DeleteWebhook(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM webhooks WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
@@ -250,7 +250,7 @@ func scanWebhookDelivery(row rowScanner) *WebhookDelivery {
 
 // ListWebhookDeliveries 返回指定 Webhook 的投递记录（按投递时间降序；深拷贝）。
 // 不存在或租户不匹配返回空 slice。
-func (s *SQLStore) ListWebhookDeliveries(tenantID, webhookID string) []*WebhookDelivery {
+func (s *SQLStore) ListWebhookDeliveries(ctx context.Context, tenantID, webhookID string) []*WebhookDelivery {
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT id, tenant_id, webhook_id, event, payload, status_code, response, error, delivered_at
 		  FROM webhook_deliveries WHERE tenant_id=? AND webhook_id=? ORDER BY delivered_at DESC`,
@@ -279,7 +279,7 @@ func (s *SQLStore) ListWebhookDeliveries(tenantID, webhookID string) []*WebhookD
 //   - ID 由 store 分配（model.RandWebhookDeliveryID()，前缀 wh-delivery-）；
 //   - DeliveredAt 填当前时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) RecordWebhookDelivery(tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
+func (s *SQLStore) RecordWebhookDelivery(ctx context.Context, tenantID, webhookID, event, payload string, statusCode int, response, errStr string) *WebhookDelivery {
 	if tenantID == "" {
 		tenantID = "default"
 	}

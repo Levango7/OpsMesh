@@ -492,7 +492,7 @@ type FederatedDevicesResp struct {
 // 容错：peer 不可达时跳过该 peer，最终返回可用部分。
 func (f *FederationManager) FederatedDevices(ctx context.Context, tenantID string, page, pageSize int, search string) FederatedDevicesResp {
 	// 本地设备：聚合所有 segment 的设备列表。
-	localSegments := f.localStore.Snapshot(tenantID)
+	localSegments := f.localStore.Snapshot(ctx, tenantID)
 	localDevices := make([]proto.DeviceInfo, 0)
 	for _, devs := range localSegments {
 		localDevices = append(localDevices, devs...)

@@ -151,15 +151,15 @@ func (s *Server) buildBackupSnapshot(tenantID string, rec *store.BackupRecord) *
 	// 配置中心：default 租户配置（平台配置/配额等 key 均存于 default）。
 	snap.Configs = s.store.ListConfigs(context.Background(), "default")
 	// 设备：Snapshot("") 返回 segment -> []DeviceInfo，展平。
-	for _, list := range s.store.Snapshot("") {
+	for _, list := range s.store.Snapshot(context.Background(), "") {
 		snap.Devices = append(snap.Devices, list...)
 	}
 	// 领域数据：agents/tasks/alertRules/templates/automationRules 全量（跨租户）。
-	snap.Agents = s.store.Agents("")
-	snap.Tasks = s.store.AllTasks("")
-	snap.AlertRules = s.store.ListAlertRules("")
-	snap.Templates = s.store.ListTemplates("")
-	snap.AutomationRules = s.store.ListAutomationRules("")
+	snap.Agents = s.store.Agents(context.Background(), "")
+	snap.Tasks = s.store.AllTasks(context.Background(), "")
+	snap.AlertRules = s.store.ListAlertRules(context.Background(), "")
+	snap.Templates = s.store.ListTemplates(context.Background(), "")
+	snap.AutomationRules = s.store.ListAutomationRules(context.Background(), "")
 	return snap
 }
 
@@ -316,7 +316,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 		if d.Environment == "" {
 			d.Environment = s.environmentName()
 		}
-		s.store.UpsertDevice(&d)
+		s.store.UpsertDevice(context.Background(), &d)
 		counts["devices"]++
 	}
 	// agents：Register 幂等（按 agentID）。
@@ -328,7 +328,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 		}
 		ac := *a
 		ac.Environment = s.environmentName()
-		if s.store.Register(&ac) == nil {
+		if s.store.Register(context.Background(), &ac) == nil {
 			counts["agents_tenant_conflict"]++
 			continue
 		}
@@ -340,7 +340,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 			continue
 		}
 		tc := *t
-		if _, err := s.store.CreateTask(&tc); err != nil {
+		if _, err := s.store.CreateTask(context.Background(), &tc); err != nil {
 			// 缺口 3：与 agents_tenant_conflict 同款处理——失败单独计数，不静默计为成功。
 			counts["tasks_failed"]++
 			continue
@@ -353,7 +353,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 			continue
 		}
 		rc := *r
-		if s.store.CreateAlertRule(&rc) == nil {
+		if s.store.CreateAlertRule(context.Background(), &rc) == nil {
 			// 缺口 3 同款：失败单独计数，不静默计为成功。
 			counts["alertRules_failed"]++
 			continue
@@ -366,7 +366,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 			continue
 		}
 		tc := *t
-		if s.store.CreateTemplate(tc.TenantID, &tc) == nil {
+		if s.store.CreateTemplate(context.Background(), tc.TenantID, &tc) == nil {
 			counts["templates_failed"]++
 			continue
 		}
@@ -378,7 +378,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 			continue
 		}
 		rc := *r
-		if s.store.CreateAutomationRule(rc.TenantID, &rc) == nil {
+		if s.store.CreateAutomationRule(context.Background(), rc.TenantID, &rc) == nil {
 			counts["automationRules_failed"]++
 			continue
 		}

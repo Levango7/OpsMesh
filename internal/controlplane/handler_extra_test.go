@@ -55,8 +55,8 @@ func newExtraTestServer() *Server {
 // TestHandleCancelTask_Happy 验证取消 pending 任务成功，状态翻 cancelled。
 func TestHandleCancelTask_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -77,7 +77,7 @@ func TestHandleCancelTask_Happy(t *testing.T) {
 		t.Fatalf("status=%q, want cancelled", resp["status"])
 	}
 	// 验证任务状态已变 cancelled
-	got := s.store.AllTasks("t1")
+	got := s.store.AllTasks(context.Background(), "t1")
 	if len(got) == 0 || got[0].Status != "cancelled" {
 		t.Fatalf("task status not cancelled: %+v", got)
 	}
@@ -98,17 +98,17 @@ func TestHandleCancelTask_NotFound(t *testing.T) {
 // TestHandleCancelTask_NotCancellable 验证已 done 的任务不可取消，返回 404。
 func TestHandleCancelTask_NotCancellable(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 	// 领取后上报成功结果，任务变 done（状态守卫：仅 running 接受上报）
-	claimed := s.store.ClaimTask(a.AgentID)
+	claimed := s.store.ClaimTask(context.Background(), a.AgentID)
 	if claimed == nil {
 		t.Fatal("ClaimTask returned nil")
 	}
-	s.store.SubmitResult(&proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
+	s.store.SubmitResult(context.Background(), &proto.TaskResult{TaskID: tk.TaskID, AgentID: a.AgentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tasks/"+tk.TaskID+"/cancel", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -135,8 +135,8 @@ func TestHandleCancelTask_RequireAuth(t *testing.T) {
 // TestHandleTaskRouting_CancelDispatch 验证 handleTaskRouting 能正确分派到 cancel 子路径。
 func TestHandleTaskRouting_CancelDispatch(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -169,7 +169,7 @@ func TestHandleTaskRouting_UnknownSubPath(t *testing.T) {
 // TestHandleRetireDevice_Happy 验证退役已纳管设备成功，状态变 retired。
 func TestHandleRetireDevice_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	devID := "dev-" + a.AgentID
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/"+devID, nil)
@@ -187,7 +187,7 @@ func TestHandleRetireDevice_Happy(t *testing.T) {
 	if resp["status"] != "retired" {
 		t.Fatalf("status=%q, want retired", resp["status"])
 	}
-	dev := s.store.Device(devID)
+	dev := s.store.Device(context.Background(), devID)
 	if dev == nil || !dev.Retired {
 		t.Fatalf("device not retired: %+v", dev)
 	}
@@ -208,7 +208,7 @@ func TestHandleRetireDevice_NotFound(t *testing.T) {
 // TestHandleRetireDevice_TenantMismatch 验证跨租户退役被拒（404）。
 func TestHandleRetireDevice_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	devID := "dev-" + a.AgentID
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/"+devID, nil)
@@ -236,7 +236,7 @@ func TestHandleRetireDevice_RequireAuth(t *testing.T) {
 // TestHandleDeviceRouting_RetireDispatch 验证 handleDeviceRouting 能正确分派 DELETE 到退役。
 func TestHandleDeviceRouting_RetireDispatch(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	devID := "dev-" + a.AgentID
 
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/"+devID, nil)
@@ -255,7 +255,7 @@ func TestHandleDeviceRouting_RetireDispatch(t *testing.T) {
 // TestHandleAckAlert_Happy 验证确认告警成功，状态变 acknowledged 并记录确认人。
 func TestHandleAckAlert_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-1/ack", nil)
 	req.Header.Set("X-Tenant-ID", "t1")
@@ -273,7 +273,7 @@ func TestHandleAckAlert_Happy(t *testing.T) {
 	if resp["status"] != "acknowledged" {
 		t.Fatalf("status=%q, want acknowledged", resp["status"])
 	}
-	al := s.store.Alert("al-1")
+	al := s.store.Alert(context.Background(), "al-1")
 	if al == nil || al.Status != proto.AlertStatusAcknowledged || al.AcknowledgedBy != "u1" {
 		t.Fatalf("alert not acked: %+v", al)
 	}
@@ -294,7 +294,7 @@ func TestHandleAckAlert_NotFound(t *testing.T) {
 // TestHandleAckAlert_TenantMismatch 验证越权确认他租户告警返回 403。
 func TestHandleAckAlert_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-1", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-1/ack", nil)
 	req.Header.Set("X-Tenant-ID", "t2") // 越权
@@ -325,7 +325,7 @@ func TestHandleAckAlert_RequireAuth(t *testing.T) {
 // TestHandleSilenceAlert_Happy 验证带 duration + comment 静默告警成功。
 func TestHandleSilenceAlert_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-2", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-2", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
 
 	body := strings.NewReader(`{"durationMinutes":60,"comment":"investigating"}`)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-2/silence", body)
@@ -344,7 +344,7 @@ func TestHandleSilenceAlert_Happy(t *testing.T) {
 	if resp["status"] != "silenced" {
 		t.Fatalf("status=%q, want silenced", resp["status"])
 	}
-	al := s.store.Alert("al-2")
+	al := s.store.Alert(context.Background(), "al-2")
 	if al == nil || al.Status != proto.AlertStatusSilenced || al.Comment != "investigating" {
 		t.Fatalf("alert not silenced: %+v", al)
 	}
@@ -353,7 +353,7 @@ func TestHandleSilenceAlert_Happy(t *testing.T) {
 // TestHandleSilenceAlert_DefaultDuration 验证空 body 时使用默认静默参数仍成功。
 func TestHandleSilenceAlert_DefaultDuration(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-3", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-3", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
 
 	// 空 body：durationMinutes=0 -> until=now（静默截止为当前时刻），仍应 200
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-3/silence", nil)
@@ -380,7 +380,7 @@ func TestHandleSilenceAlert_NotFound(t *testing.T) {
 // TestHandleSilenceAlert_TenantMismatch 验证越权静默他租户告警返回 403。
 func TestHandleSilenceAlert_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-4", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-4", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-4/silence", nil)
 	req.Header.Set("X-Tenant-ID", "t2")
@@ -394,7 +394,7 @@ func TestHandleSilenceAlert_TenantMismatch(t *testing.T) {
 // TestHandleAlertRouting_AckAndSilence 验证 handleAlertRouting 能正确分派 ack/silence 子路径。
 func TestHandleAlertRouting_AckAndSilence(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.AddAlert(&proto.Alert{AlertID: "al-5", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-5", TenantID: "t1", Severity: "critical", Status: proto.AlertStatusFiring})
 
 	// ack via routing
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-5/ack", nil)
@@ -407,7 +407,7 @@ func TestHandleAlertRouting_AckAndSilence(t *testing.T) {
 	}
 
 	// silence via routing
-	s.store.AddAlert(&proto.Alert{AlertID: "al-6", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
+	s.store.AddAlert(context.Background(), &proto.Alert{AlertID: "al-6", TenantID: "t1", Severity: "warning", Status: proto.AlertStatusFiring})
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/alerts/al-6/silence", nil)
 	req2.Header.Set("X-Tenant-ID", "t1")
 	req2.Header.Set("X-User-Id", "u1")
@@ -645,7 +645,7 @@ func TestHandleProvision_NotFound(t *testing.T) {
 // TestHandleProvision_TenantMismatch 验证越权为他租户设备签发返回 403。
 func TestHandleProvision_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
 		DeviceID: "dev-x", Segment: "seg-a", TenantID: "t1",
 		IP: "10.0.0.1", State: "discovered", Managed: false,
 	})
@@ -744,7 +744,7 @@ func TestHandleBatchCreateTasks_EmptyTargets(t *testing.T) {
 // TestHandleBatchCreateTasks_MissingCommand 验证缺 command 返回 400。
 func TestHandleBatchCreateTasks_MissingCommand(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	body, _ := json.Marshal(map[string]interface{}{
 		"targets": []string{a.AgentID},
 	})
@@ -759,7 +759,7 @@ func TestHandleBatchCreateTasks_MissingCommand(t *testing.T) {
 // TestHandleBatchCreateTasks_PartialFailure 验证部分目标不存在时返回 201 + errors 列表。
 func TestHandleBatchCreateTasks_PartialFailure(t *testing.T) {
 	s := newExtraTestServer()
-	a1 := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a1 := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// "ghost-agent" 未注册 -> 进 errors
 	body, _ := json.Marshal(map[string]interface{}{
 		"targets": []string{a1.AgentID, "ghost-agent"},
@@ -838,8 +838,8 @@ func TestHandleAudits_TenantIsolation(t *testing.T) {
 	s := newExtraTestServer()
 	s.requireAuth = true
 	s.cfg.TrustGatewayHeaders = true
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	s.store.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
 	// 手动写一条 t2 的审计
 	s.store.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "create_task", Target: "t2-task"})
 
@@ -866,7 +866,7 @@ func TestHandleAudits_TenantIsolation(t *testing.T) {
 // 注意：时间用 UTC（RFC3339 以 Z 结尾）格式化，避免本地时区的 '+' 在 URL query 中被解析为空格。
 func TestHandleAudits_TimeWindow(t *testing.T) {
 	s := newExtraTestServer()
-	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 
 	future := time.Now().Add(1 * time.Hour).UTC().Format(time.RFC3339)
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?from="+future, nil)
@@ -928,8 +928,8 @@ func TestHandleAudits_MethodNotAllowed(t *testing.T) {
 // TestHandleApproveTask_Happy 验证审批 pending_approval 任务成功，状态翻 pending。
 func TestHandleApproveTask_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "rm -rf /tmp/x",
 		ApprovalRequired: true,
 	})
@@ -957,7 +957,7 @@ func TestHandleApproveTask_Happy(t *testing.T) {
 		t.Fatalf("status=%q, want approved", resp["status"])
 	}
 	// 验证任务状态已翻 pending 且记录审批人
-	got := s.store.AllTasks("t1")
+	got := s.store.AllTasks(context.Background(), "t1")
 	if len(got) == 0 || got[0].Status != "pending" || got[0].ApprovedBy != "approver-1" {
 		t.Fatalf("task not approved: %+v", got)
 	}
@@ -978,9 +978,9 @@ func TestHandleApproveTask_NotFound(t *testing.T) {
 // TestHandleApproveTask_NotApprovable 验证审批非 pending_approval 状态的任务返回 404。
 func TestHandleApproveTask_NotApprovable(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// 普通任务初始为 pending（非 pending_approval），不可审批
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -997,8 +997,8 @@ func TestHandleApproveTask_NotApprovable(t *testing.T) {
 // TestHandleApproveTask_TenantMismatch 验证越权审批他租户任务返回 404。
 func TestHandleApproveTask_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "rm -rf /tmp/x",
 		ApprovalRequired: true,
 	})
@@ -1034,8 +1034,8 @@ func TestHandleApproveTask_RequireAuth(t *testing.T) {
 // TestHandleRejectTask_Happy 验证拒绝 pending_approval 任务成功，状态翻 rejected。
 func TestHandleRejectTask_Happy(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "rm -rf /tmp/x",
 		ApprovalRequired: true,
 	})
@@ -1061,7 +1061,7 @@ func TestHandleRejectTask_Happy(t *testing.T) {
 		t.Fatalf("status=%q, want rejected", resp["status"])
 	}
 	// 验证任务状态已翻 rejected
-	got := s.store.AllTasks("t1")
+	got := s.store.AllTasks(context.Background(), "t1")
 	if len(got) == 0 || got[0].Status != "rejected" || got[0].ApprovedBy != "approver-1" {
 		t.Fatalf("task not rejected: %+v", got)
 	}
@@ -1082,8 +1082,8 @@ func TestHandleRejectTask_NotFound(t *testing.T) {
 // TestHandleRejectTask_NotApprovable 验证拒绝非 pending_approval 状态的任务返回 404。
 func TestHandleRejectTask_NotApprovable(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "echo hi"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
@@ -1100,8 +1100,8 @@ func TestHandleRejectTask_NotApprovable(t *testing.T) {
 // TestHandleRejectTask_TenantMismatch 验证越权拒绝他租户任务返回 404。
 func TestHandleRejectTask_TenantMismatch(t *testing.T) {
 	s := newExtraTestServer()
-	a := s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
-	tk, err := s.store.CreateTask(&proto.Task{
+	a := s.store.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
+	tk, err := s.store.CreateTask(context.Background(), &proto.Task{
 		AgentID: a.AgentID, TenantID: "t1", Type: "shell", Command: "rm -rf /tmp/x",
 		ApprovalRequired: true,
 	})

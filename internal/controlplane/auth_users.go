@@ -48,7 +48,7 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	users := s.store.ListUsers()
+	users := s.store.ListUsers(r.Context())
 	if t := tenantOrDefault(caller.TenantID); t != store.DefaultTenantID {
 		scoped := make([]*store.User, 0, len(users))
 		for _, u := range users {
@@ -160,7 +160,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if s.store.GetUserByUsername(body.Username) != nil {
+	if s.store.GetUserByUsername(r.Context(), body.Username) != nil {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "username already exists"})
 		return
 	}
@@ -185,7 +185,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		// 恰是切流交接口令的关键机制（一次性口令的承重墙）。
 		MustChangePassword: body.MustChangePassword || body.MustChangePasswordSnake,
 	}
-	if s.store.CreateUser(u) == nil {
+	if s.store.CreateUser(r.Context(), u) == nil {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "username already exists"})
 		return
 	}
@@ -200,7 +200,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	// permissions:null ⇒ 管理面建号响应是"请求回显"而不是"落库事实"，客户端据
 	// "建号时间丢了"误判。回读后与 GET /users/{id} 同源，并按 login 同规则展开
 	// 有效权限（authUserWithPerms）。极端并发（建完即删）退回请求体，不 500。
-	stored := s.store.GetUser(u.ID)
+	stored := s.store.GetUser(r.Context(), u.ID)
 	if stored == nil {
 		stored = u
 	}
@@ -291,7 +291,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, id string) {
 	if _, ok := s.requireProd(w, r, "user:read"); !ok {
 		return
 	}
-	u := s.store.GetUser(id)
+	u := s.store.GetUser(r.Context(), id)
 	if u == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
@@ -317,7 +317,7 @@ func (s *Server) handleApproveUser(w http.ResponseWriter, r *http.Request, id st
 	if !ok {
 		return
 	}
-	existing := s.store.GetUser(id)
+	existing := s.store.GetUser(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
@@ -331,7 +331,7 @@ func (s *Server) handleApproveUser(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	existing.Status = "active"
-	if !s.store.UpdateUser(existing) {
+	if !s.store.UpdateUser(r.Context(), existing) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
@@ -339,7 +339,7 @@ func (s *Server) handleApproveUser(w http.ResponseWriter, r *http.Request, id st
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: tenantOrDefault(existing.TenantID), UserID: caller.ID, Action: "user_approve", Target: id, Detail: sanitizeAuditDetail("approved user " + existing.Username),
 	})
-	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(id))
+	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(r.Context(), id))
 }
 
 // handleRejectUser 处理 POST /api/v1/users/{id}/reject：管理员拒绝用户注册（注册安全）。
@@ -363,7 +363,7 @@ func (s *Server) handleRejectUser(w http.ResponseWriter, r *http.Request, id str
 		logx.Error(r.Context(), "controlplane: handleRejectUser 解析请求体失败", err,
 			"userID", caller.ID, "target", id, "action", "user_reject")
 	}
-	existing := s.store.GetUser(id)
+	existing := s.store.GetUser(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
@@ -377,7 +377,7 @@ func (s *Server) handleRejectUser(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	existing.Status = "rejected"
-	if !s.store.UpdateUser(existing) {
+	if !s.store.UpdateUser(r.Context(), existing) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
@@ -389,7 +389,7 @@ func (s *Server) handleRejectUser(w http.ResponseWriter, r *http.Request, id str
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: tenantOrDefault(existing.TenantID), UserID: caller.ID, Action: "user_reject", Target: id, Detail: sanitizeAuditDetail(detail),
 	})
-	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(id))
+	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(r.Context(), id))
 }
 
 // userUpdateFields 是 PUT /api/v1/users/{id} 认可的键集（含 F6 过渡别名 roleIDs）。
@@ -477,7 +477,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, id str
 			return
 		}
 	}
-	existing := s.store.GetUser(id)
+	existing := s.store.GetUser(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
@@ -505,7 +505,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, id str
 	if body.Status != "" {
 		existing.Status = body.Status
 	}
-	if !s.store.UpdateUser(existing) {
+	if !s.store.UpdateUser(r.Context(), existing) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
@@ -513,7 +513,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, id str
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: tenantOrDefault(existing.TenantID), UserID: caller.ID, Action: "user_update", Target: id, Detail: "updated via HTTP",
 	})
-	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(id))
+	paginate.WriteJSON(w, http.StatusOK, s.store.GetUser(r.Context(), id))
 }
 
 // handleDeleteUser 处理 DELETE /api/v1/users/{id}：删除用户（需 user:delete 权限）。
@@ -522,7 +522,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return
 	}
-	target := s.store.GetUser(id)
+	target := s.store.GetUser(r.Context(), id)
 	if target == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
@@ -531,7 +531,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, id str
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
-	if !s.store.DeleteUser(id) {
+	if !s.store.DeleteUser(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}

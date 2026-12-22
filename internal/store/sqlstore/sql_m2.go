@@ -480,8 +480,8 @@ func (s *SQLStore) ListNotifyTemplates(ctx context.Context, tenantID string) []*
 // ============================================================================
 
 // GetAlertRule 按 ID 返回单个告警规则（不存在返回 nil）。
-func (s *SQLStore) GetAlertRule(id string) *AlertRule {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetAlertRule(ctx context.Context, id string) *AlertRule {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+alertRuleColumns+` FROM alert_rules WHERE id=?`, id)
 	return scanAlertRule(row)
@@ -489,11 +489,11 @@ func (s *SQLStore) GetAlertRule(id string) *AlertRule {
 
 // UpdateAlertRule 更新告警规则。不存在返回 false。
 // 保留原 CreatedAt；UpdatedAt 不存在（alert_rules 表无 updated_at 列，向后兼容）。
-func (s *SQLStore) UpdateAlertRule(r *AlertRule) bool {
+func (s *SQLStore) UpdateAlertRule(ctx context.Context, r *AlertRule) bool {
 	if r == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE alert_rules SET tenant_id=?, metric=?, op=?, threshold=?, for_duration=?,

@@ -13,6 +13,7 @@
 package sqlstore
 
 import (
+	"context"
 	"database/sql"
 	"os"
 	"path/filepath"
@@ -137,7 +138,7 @@ func TestAgentsRealDBNullableColumnsRoundTrip(t *testing.T) {
 	t.Cleanup(func() { _, _ = s.db.Exec(`DELETE FROM agents WHERE agent_id=?`, id) })
 
 	// 单行读：可空列不得让 Agent() 返回 nil（那正是「agent 凭空消失」的现场）。
-	got := s.Agent(id)
+	got := s.Agent(context.Background(), id)
 	if got == nil {
 		t.Fatalf("Agent(%s) 返回 nil：agents 可空列把整行吞掉了（TD-74 同源缺陷）", id)
 	}
@@ -157,7 +158,7 @@ func TestAgentsRealDBNullableColumnsRoundTrip(t *testing.T) {
 
 	// 列表读：同一行也必须出现在清单里（Agents 侧同样不得丢行）。
 	found := false
-	for _, a := range s.Agents("") {
+	for _, a := range s.Agents(context.Background(), "") {
 		if a.AgentID == id {
 			found = true
 			break
@@ -169,9 +170,9 @@ func TestAgentsRealDBNullableColumnsRoundTrip(t *testing.T) {
 
 	// 写读闭合：Register 走 upsert 写全列，紧接着要能按 ID 读回。
 	const upserted = "upsert-agent-roundtrip"
-	s.Register(&proto.AgentInfo{AgentID: upserted, Hostname: "h1", GRPCPort: 9090, MetricsPort: 9091, Status: "online"})
+	s.Register(context.Background(), &proto.AgentInfo{AgentID: upserted, Hostname: "h1", GRPCPort: 9090, MetricsPort: 9091, Status: "online"})
 	t.Cleanup(func() { _, _ = s.db.Exec(`DELETE FROM agents WHERE agent_id=?`, upserted) })
-	a := s.Agent(upserted)
+	a := s.Agent(context.Background(), upserted)
 	if a == nil {
 		t.Fatalf("Register 写入的 agent 读不回来（upsert 后仍有列落成 NULL）")
 	}

@@ -3,6 +3,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -24,8 +25,8 @@ func TestHandleCMDBCollect(t *testing.T) {
 	ci := cmdb.NewMemoryCiStore()
 	// 准备 2 台设备 + 指标。
 	for _, id := range []string{"dev-h1", "dev-h2"} {
-		st.UpsertDevice(&proto.DeviceInfo{DeviceID: id, Segment: "seg-1", TenantID: "default"})
-		st.StoreDeviceMetrics(id, makeTestMetrics(id))
+		st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: id, Segment: "seg-1", TenantID: "default"})
+		st.StoreDeviceMetrics(context.Background(), id, makeTestMetrics(id))
 	}
 	s := &Server{
 		store:         st,

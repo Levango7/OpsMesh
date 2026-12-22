@@ -190,10 +190,10 @@ func TestCMDBCollector_CollectAll(t *testing.T) {
 	c, st, ci := newTestCollector()
 	devices := []string{"dev-a", "dev-b", "dev-c"}
 	for _, id := range devices {
-		st.UpsertDevice(&proto.DeviceInfo{
+		st.UpsertDevice(context.Background(), &proto.DeviceInfo{
 			DeviceID: id, Segment: "seg-1", TenantID: "default", State: "online", Managed: true,
 		})
-		st.StoreDeviceMetrics(id, makeTestMetrics(id))
+		st.StoreDeviceMetrics(context.Background(), id, makeTestMetrics(id))
 	}
 
 	collected, failed, err := c.CollectAll()
@@ -221,7 +221,7 @@ func TestCMDBCollector_CollectAll(t *testing.T) {
 func TestCMDBCollector_CollectAll_SkipNoMetrics(t *testing.T) {
 	c, st, _ := newTestCollector()
 	// 注册设备但不存指标。
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-no-metrics", Segment: "seg-1", TenantID: "default"})
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-no-metrics", Segment: "seg-1", TenantID: "default"})
 
 	collected, failed, err := c.CollectAll()
 	if err != nil {
@@ -240,8 +240,8 @@ func TestCMDBCollector_CollectAll_SkipNoMetrics(t *testing.T) {
 // TestCMDBCollector_CollectAll_SkipRetired 验证 retired 设备被跳过。
 func TestCMDBCollector_CollectAll_SkipRetired(t *testing.T) {
 	c, st, _ := newTestCollector()
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-retired", Segment: "seg-1", TenantID: "default", Retired: true})
-	st.StoreDeviceMetrics("dev-retired", makeTestMetrics("dev-retired"))
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-retired", Segment: "seg-1", TenantID: "default", Retired: true})
+	st.StoreDeviceMetrics(context.Background(), "dev-retired", makeTestMetrics("dev-retired"))
 
 	collected, _, err := c.CollectAll()
 	if err != nil {
@@ -286,8 +286,8 @@ func TestCMDBCollector_EmptyMetrics(t *testing.T) {
 func TestCMDBCollector_Run(t *testing.T) {
 	c, st, ci := newTestCollector()
 	// 准备一台设备 + 指标，验证首次立即采集。
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-run", Segment: "seg-1", TenantID: "default"})
-	st.StoreDeviceMetrics("dev-run", makeTestMetrics("dev-run"))
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-run", Segment: "seg-1", TenantID: "default"})
+	st.StoreDeviceMetrics(context.Background(), "dev-run", makeTestMetrics("dev-run"))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -329,8 +329,8 @@ func TestCMDBCollector_Run_PeriodicCollect(t *testing.T) {
 	// 用自定义 collector 计数采集次数（通过审计事件数推断）。
 	c := New(st, ci, 50*time.Millisecond, "")
 
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-periodic", Segment: "seg-1", TenantID: "default"})
-	st.StoreDeviceMetrics("dev-periodic", makeTestMetrics("dev-periodic"))
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-periodic", Segment: "seg-1", TenantID: "default"})
+	st.StoreDeviceMetrics(context.Background(), "dev-periodic", makeTestMetrics("dev-periodic"))
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -387,8 +387,8 @@ func TestNewCMDBCollector_DefaultInterval(t *testing.T) {
 // TestCMDBCollector_ConcurrentCollect 验证并发采集不 panic（-race 下验证无数据竞态）。
 func TestCMDBCollector_ConcurrentCollect(t *testing.T) {
 	c, st, _ := newTestCollector()
-	st.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-concurrent", Segment: "seg-1", TenantID: "default"})
-	st.StoreDeviceMetrics("dev-concurrent", makeTestMetrics("dev-concurrent"))
+	st.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-concurrent", Segment: "seg-1", TenantID: "default"})
+	st.StoreDeviceMetrics(context.Background(), "dev-concurrent", makeTestMetrics("dev-concurrent"))
 
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {

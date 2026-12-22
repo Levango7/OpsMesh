@@ -106,12 +106,12 @@ type StoreDispatcher struct {
 	Store store.Store
 }
 
-func (d *StoreDispatcher) CreateTask(t *proto.Task) (*proto.Task, error) {
-	return d.Store.CreateTask(t)
+func (d *StoreDispatcher) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
+	return d.Store.CreateTask(ctx, t)
 }
 
-func (d *StoreDispatcher) Device(id string) *proto.DeviceInfo {
-	return d.Store.Device(id)
+func (d *StoreDispatcher) Device(ctx context.Context, id string) *proto.DeviceInfo {
+	return d.Store.Device(ctx, id)
 }
 
 func (d *StoreDispatcher) TaskStates(ids []string, tenantID string) map[string]string {
@@ -123,7 +123,7 @@ func (d *StoreDispatcher) TaskStates(ids []string, tenantID string) map[string]s
 	for _, id := range ids {
 		set[id] = true
 	}
-	for _, t := range d.Store.AllTasks(tenantID) {
+	for _, t := range d.Store.AllTasks(context.Background(), tenantID) {
 		if set[t.TaskID] {
 			out[t.TaskID] = t.Status
 		}

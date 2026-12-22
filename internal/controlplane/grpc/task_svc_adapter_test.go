@@ -206,7 +206,7 @@ func newCutoverTestServer(t *testing.T) (*GrpcServerImpl, store.Store) {
 // 返回字段经映射透传；本地 store 的任务不被消费（领取不回落本地）。
 func TestPullTasks_RemoteBranchMappedTask(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	fake := &fakeTaskSvcClient{claimResp: fullTaskSvcTask()}
@@ -220,7 +220,7 @@ func TestPullTasks_RemoteBranchMappedTask(t *testing.T) {
 		t.Fatalf("远端任务未按映射返回: %+v", resp.Tasks)
 	}
 	// 本地 store 任务原封不动：代理路径绝不顺手消费本地队列。
-	if local := st.ClaimTask("agent-1"); local == nil || local.TaskID != "local-1" {
+	if local := st.ClaimTask(context.Background(), "agent-1"); local == nil || local.TaskID != "local-1" {
 		t.Fatalf("本地任务不应被代理路径消费，got %+v", local)
 	}
 }
@@ -229,7 +229,7 @@ func TestPullTasks_RemoteBranchMappedTask(t *testing.T) {
 // 且**不回落**本地 store 直写（本地任务仍在队列，未被动过）。
 func TestPullTasks_RemoteErrorNoFallback(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	g.TaskRPC = NewTaskSvcAgentRPC(&fakeTaskSvcClient{claimErr: status.Error(codes.Unavailable, "task-svc down")})
@@ -239,7 +239,7 @@ func TestPullTasks_RemoteErrorNoFallback(t *testing.T) {
 		t.Fatalf("远端错误须显式透传，got %v", err)
 	}
 	// 本地任务仍在（未被 fallback 领取，也未失败后补偿领取）。
-	if local := st.ClaimTask("agent-1"); local == nil || local.TaskID != "local-1" {
+	if local := st.ClaimTask(context.Background(), "agent-1"); local == nil || local.TaskID != "local-1" {
 		t.Fatalf("task-svc 不可用时不得回落本地领取，got %+v", local)
 	}
 }
@@ -248,7 +248,7 @@ func TestPullTasks_RemoteErrorNoFallback(t *testing.T) {
 // 从本地 store 领取。这是"默认关闭零风险"的锚点测试。
 func TestPullTasks_DefaultPathUnchanged(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "local-1", AgentID: "agent-1", Status: "pending"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	resp, err := g.PullTasks(context.Background(), &grpcx.PullTasksReq{AgentID: "agent-1"})
@@ -264,7 +264,7 @@ func TestPullTasks_DefaultPathUnchanged(t *testing.T) {
 // 本地 store 不落结果。
 func TestReportResult_RemoteBranchMapped(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	fake := &fakeTaskSvcClient{}
@@ -280,7 +280,7 @@ func TestReportResult_RemoteBranchMapped(t *testing.T) {
 		t.Fatalf("结果未按映射代理到 task-svc: %+v", fake.reportReqs)
 	}
 	// 本地 store 未落结果（任务状态未被本地 SubmitResult 改写）。
-	if got := st.TaskByID("tsk-1"); got == nil || got.Status == "done" {
+	if got := st.TaskByID(context.Background(), "tsk-1"); got == nil || got.Status == "done" {
 		t.Fatalf("代理开启时本地 store 不应落结果，got %+v", got)
 	}
 }
@@ -288,7 +288,7 @@ func TestReportResult_RemoteBranchMapped(t *testing.T) {
 // TestReportResult_RemoteErrorNoFallback：task-svc 不可用 ⇒ 错显式透传，本地 store 不落结果。
 func TestReportResult_RemoteErrorNoFallback(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	g.TaskRPC = NewTaskSvcAgentRPC(&fakeTaskSvcClient{reportErr: status.Error(codes.Unavailable, "task-svc down")})
@@ -299,7 +299,7 @@ func TestReportResult_RemoteErrorNoFallback(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "task-svc down") {
 		t.Fatalf("远端错误须显式透传，got %v", err)
 	}
-	if got := st.TaskByID("tsk-1"); got == nil || got.Status == "done" {
+	if got := st.TaskByID(context.Background(), "tsk-1"); got == nil || got.Status == "done" {
 		t.Fatalf("上报失败不得回落本地 store 落结果，got %+v", got)
 	}
 }
@@ -307,7 +307,7 @@ func TestReportResult_RemoteErrorNoFallback(t *testing.T) {
 // TestReportResult_DefaultPathUnchanged：适配层未接线（默认）时上报仍落本地 store。
 func TestReportResult_DefaultPathUnchanged(t *testing.T) {
 	g, st := newCutoverTestServer(t)
-	if _, err := st.CreateTask(&proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
+	if _, err := st.CreateTask(context.Background(), &proto.Task{TaskID: "tsk-1", AgentID: "agent-1", Status: "running"}); err != nil {
 		t.Fatalf("seed local task: %v", err)
 	}
 	if _, err := g.ReportResult(context.Background(), &proto.TaskResult{
@@ -315,7 +315,7 @@ func TestReportResult_DefaultPathUnchanged(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("ReportResult: %v", err)
 	}
-	if got := st.TaskByID("tsk-1"); got == nil || got.Status != "done" {
+	if got := st.TaskByID(context.Background(), "tsk-1"); got == nil || got.Status != "done" {
 		t.Fatalf("默认路径须仍落本地 store（任务置 done），got %+v", got)
 	}
 }

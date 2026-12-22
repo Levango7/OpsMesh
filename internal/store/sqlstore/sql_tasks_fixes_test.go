@@ -50,7 +50,7 @@ func cleanupFixTasks(t *testing.T, s *SQLStore, agentID string) {
 // 要求 claiming agent 失联；Register 会把 last_seen 置为当前时间）。
 func registerFixAgent(t *testing.T, s *SQLStore, agentID, tenantID string) {
 	t.Helper()
-	if s.Register(&proto.AgentInfo{AgentID: agentID, Segment: "seg-a", TenantID: tenantID}) == nil {
+	if s.Register(context.Background(), &proto.AgentInfo{AgentID: agentID, Segment: "seg-a", TenantID: tenantID}) == nil {
 		t.Fatalf("Register agent %s 失败", agentID)
 	}
 	if _, err := s.db.Exec(
@@ -78,7 +78,7 @@ func TestCreateTask_ApprovalRequired_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	created, err := s.CreateTask(&proto.Task{
+	created, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-approval", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "dangerous", ApprovalRequired: true,
 	})
@@ -91,7 +91,7 @@ func TestCreateTask_ApprovalRequired_MySQL(t *testing.T) {
 
 	// 读回（走 scanTaskListRow 的 AllTasks 路径）：列必须真的落库。
 	var got *proto.Task
-	for _, tk := range s.AllTasks(tenantID) {
+	for _, tk := range s.AllTasks(context.Background(), tenantID) {
 		if tk.TaskID == "task-fix-approval" {
 			got = tk
 		}
@@ -107,15 +107,15 @@ func TestCreateTask_ApprovalRequired_MySQL(t *testing.T) {
 	}
 
 	// pending_approval 不可领取。
-	if c := s.ClaimTask(agentID); c != nil {
+	if c := s.ClaimTask(context.Background(), agentID); c != nil {
 		t.Fatalf("pending_approval 任务不应被领取；got %+v", c)
 	}
 
 	// ApproveTask 翻 pending 后才可领取（审批闭环端到端）。
-	if !s.ApproveTask("task-fix-approval", tenantID, "u1") {
+	if !s.ApproveTask(context.Background(), "task-fix-approval", tenantID, "u1") {
 		t.Fatal("ApproveTask 应返回 true")
 	}
-	if c := s.ClaimTask(agentID); c == nil || c.TaskID != "task-fix-approval" {
+	if c := s.ClaimTask(context.Background(), agentID); c == nil || c.TaskID != "task-fix-approval" {
 		t.Fatalf("审批后应可领取；got %+v", c)
 	}
 }
@@ -129,7 +129,7 @@ func TestCreateTask_NonApprovalTask_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	created, err := s.CreateTask(&proto.Task{
+	created, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-normal", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "echo hi",
 	})
@@ -142,7 +142,7 @@ func TestCreateTask_NonApprovalTask_MySQL(t *testing.T) {
 	if created.ApprovalRequired {
 		t.Fatal("普通任务 ApprovalRequired 应为 false")
 	}
-	if c := s.ClaimTask(agentID); c == nil || c.TaskID != "task-fix-normal" {
+	if c := s.ClaimTask(context.Background(), agentID); c == nil || c.TaskID != "task-fix-normal" {
 		t.Fatalf("普通任务应可领取；got %+v", c)
 	}
 }
@@ -161,13 +161,13 @@ func TestAllTasks_CarriesClaimedAt_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-claimedat", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "sleep",
 	}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := s.ClaimTask(agentID)
+	claimed := s.ClaimTask(context.Background(), agentID)
 	if claimed == nil {
 		t.Fatal("ClaimTask 未领到任务")
 	}
@@ -176,7 +176,7 @@ func TestAllTasks_CarriesClaimedAt_MySQL(t *testing.T) {
 	}
 
 	var got *proto.Task
-	for _, tk := range s.AllTasks("") {
+	for _, tk := range s.AllTasks(context.Background(), "") {
 		if tk.TaskID == "task-fix-claimedat" {
 			got = tk
 		}
@@ -188,7 +188,7 @@ func TestAllTasks_CarriesClaimedAt_MySQL(t *testing.T) {
 		t.Fatal("AllTasks 读回 ClaimedAt 为零：超时监控会退化为按 CreatedAt 计时而误杀长排队任务")
 	}
 	// TaskByID 直查路径同样要带出（handleDeadLetterTasks 等按 ID 读）。
-	byID := s.TaskByID("task-fix-claimedat")
+	byID := s.TaskByID(context.Background(), "task-fix-claimedat")
 	if byID == nil || byID.ClaimedAt.IsZero() {
 		t.Fatal("TaskByID 读回 ClaimedAt 为零")
 	}
@@ -208,33 +208,33 @@ func TestSubmitResult_RejectsForgedClaimEpoch_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-forge", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "echo",
 	}); err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
-	claimed := s.ClaimTask(agentID)
+	claimed := s.ClaimTask(context.Background(), agentID)
 	if claimed == nil || claimed.ClaimEpoch != 1 {
 		t.Fatalf("ClaimTask 应得 epoch=1；got %+v", claimed)
 	}
 
 	// 伪造：零值令牌 + 过期令牌都应被拒绝（任务保持 running）。
 	for _, forged := range []int64{0, -1, claimed.ClaimEpoch + 1} {
-		s.SubmitResult(&proto.TaskResult{
+		s.SubmitResult(context.Background(), &proto.TaskResult{
 			TaskID: "task-fix-forge", AgentID: agentID, ExitCode: 0, ClaimEpoch: forged,
 		})
-		got := s.TaskByID("task-fix-forge")
+		got := s.TaskByID(context.Background(), "task-fix-forge")
 		if got == nil || got.Status != "running" {
 			t.Fatalf("越权上报(ClaimEpoch=%d)篡改了状态：%+v", forged, got)
 		}
 	}
 
 	// 合法令牌被接受。
-	s.SubmitResult(&proto.TaskResult{
+	s.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID: "task-fix-forge", AgentID: agentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch,
 	})
-	if got := s.TaskByID("task-fix-forge"); got == nil || got.Status != "done" {
+	if got := s.TaskByID(context.Background(), "task-fix-forge"); got == nil || got.Status != "done" {
 		t.Fatalf("合法上报后应为 done；got %+v", got)
 	}
 }
@@ -254,35 +254,35 @@ func TestDepDownstreamFailedWhenUpstreamFails_MySQL(t *testing.T) {
 	registerFixAgent(t, s, agentID, tenantID)
 
 	// A：MaxRetries=0 ⇒ 一次失败即死信失败。
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-depA", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "boom", MaxRetries: 0,
 	}); err != nil {
 		t.Fatalf("CreateTask A: %v", err)
 	}
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-depB", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "down", DependsOn: []string{"task-fix-depA"},
 	}); err != nil {
 		t.Fatalf("CreateTask B: %v", err)
 	}
-	if got := s.TaskByID("task-fix-depB"); got == nil || got.Status != "blocked" {
+	if got := s.TaskByID(context.Background(), "task-fix-depB"); got == nil || got.Status != "blocked" {
 		t.Fatalf("B 初始应为 blocked；got %+v", got)
 	}
 
-	claimed := s.ClaimTask(agentID)
+	claimed := s.ClaimTask(context.Background(), agentID)
 	if claimed == nil || claimed.TaskID != "task-fix-depA" {
 		t.Fatalf("ClaimTask 未领到 A；got %+v", claimed)
 	}
-	s.SubmitResult(&proto.TaskResult{
+	s.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID: "task-fix-depA", AgentID: agentID, ExitCode: 1,
 		ClaimEpoch: claimed.ClaimEpoch,
 	})
-	if got := s.TaskByID("task-fix-depA"); got == nil || got.Status != "failed" {
+	if got := s.TaskByID(context.Background(), "task-fix-depA"); got == nil || got.Status != "failed" {
 		t.Fatalf("A 应 failed；got %+v", got)
 	}
 
-	b := s.TaskByID("task-fix-depB")
+	b := s.TaskByID(context.Background(), "task-fix-depB")
 	if b == nil || b.Status != "failed" {
 		t.Fatalf("上游失败后 B 应为 failed；got %+v（blocked 即修复未生效）", b)
 	}
@@ -291,7 +291,7 @@ func TestDepDownstreamFailedWhenUpstreamFails_MySQL(t *testing.T) {
 	}
 	// 死信查询（handleDeadLetterTasks 同口径）必须能看见它。
 	found := false
-	for _, tk := range s.AllTasks(tenantID) {
+	for _, tk := range s.AllTasks(context.Background(), tenantID) {
 		if tk.TaskID == "task-fix-depB" && tk.DeadLetter && tk.Status == "failed" {
 			found = true
 		}
@@ -300,7 +300,7 @@ func TestDepDownstreamFailedWhenUpstreamFails_MySQL(t *testing.T) {
 		t.Fatal("B 未出现在死信查询结果中")
 	}
 	// B 不再可被领取。
-	if c := s.ClaimTask(agentID); c != nil && c.TaskID == "task-fix-depB" {
+	if c := s.ClaimTask(context.Background(), agentID); c != nil && c.TaskID == "task-fix-depB" {
 		t.Fatal("failed 的 B 不应可被领取")
 	}
 }
@@ -314,33 +314,33 @@ func TestDepDownstreamReleasedWhenUpstreamDone_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-okA", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "ok", MaxRetries: 0,
 	}); err != nil {
 		t.Fatalf("CreateTask A: %v", err)
 	}
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-okB", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "down", DependsOn: []string{"task-fix-okA"},
 	}); err != nil {
 		t.Fatalf("CreateTask B: %v", err)
 	}
-	claimed := s.ClaimTask(agentID)
+	claimed := s.ClaimTask(context.Background(), agentID)
 	if claimed == nil {
 		t.Fatal("ClaimTask 未领到 A")
 	}
-	s.SubmitResult(&proto.TaskResult{
+	s.SubmitResult(context.Background(), &proto.TaskResult{
 		TaskID: "task-fix-okA", AgentID: agentID, ExitCode: 0, ClaimEpoch: claimed.ClaimEpoch,
 	})
-	b := s.TaskByID("task-fix-okB")
+	b := s.TaskByID(context.Background(), "task-fix-okB")
 	if b == nil || b.Status != "pending" {
 		t.Fatalf("A done 后 B 应为 pending；got %+v", b)
 	}
 	if b.DeadLetter {
 		t.Fatal("happy path 的 B 不应进死信")
 	}
-	if c := s.ClaimTask(agentID); c == nil || c.TaskID != "task-fix-okB" {
+	if c := s.ClaimTask(context.Background(), agentID); c == nil || c.TaskID != "task-fix-okB" {
 		t.Fatalf("A done 后 B 应可领取；got %+v", c)
 	}
 }
@@ -359,7 +359,7 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-poison", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "hang", MaxRetries: 2,
 	}); err != nil {
@@ -379,10 +379,10 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
 	s.RenewLeadership(context.Background(), time.Minute)
-	if n := s.ReclaimStaleTasks(maxAge); n != 1 {
+	if n := s.ReclaimStaleTasks(context.Background(), maxAge); n != 1 {
 		t.Fatalf("第一次 ReclaimStaleTasks = %d, want 1", n)
 	}
-	got := s.TaskByID("task-fix-poison")
+	got := s.TaskByID(context.Background(), "task-fix-poison")
 	if got == nil || got.Status != "pending" || got.RetryCount != 1 {
 		t.Fatalf("第一次回收后应 pending 且 retry_count=1；got %+v", got)
 	}
@@ -399,10 +399,10 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
 	s.RenewLeadership(context.Background(), time.Minute)
-	if n := s.ReclaimStaleTasks(maxAge); n != 1 {
+	if n := s.ReclaimStaleTasks(context.Background(), maxAge); n != 1 {
 		t.Fatalf("第二次 ReclaimStaleTasks = %d, want 1", n)
 	}
-	got = s.TaskByID("task-fix-poison")
+	got = s.TaskByID(context.Background(), "task-fix-poison")
 	if got == nil || got.Status != "failed" || !got.DeadLetter {
 		t.Fatalf("预算耗尽后应 failed + dead_letter；got status=%q deadLetter=%v retryCount=%d",
 			got.Status, got.DeadLetter, got.RetryCount)
@@ -412,11 +412,11 @@ func TestReclaimStaleTasks_DeadLettersAfterBudget_MySQL(t *testing.T) {
 	}
 
 	// 不再可领取 + 出现在死信查询。
-	if c := s.ClaimTask(agentID); c != nil {
+	if c := s.ClaimTask(context.Background(), agentID); c != nil {
 		t.Fatalf("死信任务不应可被领取；got %+v", c)
 	}
 	found := false
-	for _, tk := range s.AllTasks(tenantID) {
+	for _, tk := range s.AllTasks(context.Background(), tenantID) {
 		if tk.TaskID == "task-fix-poison" && tk.DeadLetter && tk.Status == "failed" {
 			found = true
 		}
@@ -436,7 +436,7 @@ func TestReclaimStaleTasks_HeadroomStaysPending_MySQL(t *testing.T) {
 	defer cleanupFixTasks(t, s, agentID)
 	registerFixAgent(t, s, agentID, tenantID)
 
-	if _, err := s.CreateTask(&proto.Task{
+	if _, err := s.CreateTask(context.Background(), &proto.Task{
 		TaskID: "task-fix-roomy", AgentID: agentID, TenantID: tenantID,
 		Type: "shell", Command: "hang", MaxRetries: 5,
 	}); err != nil {
@@ -452,10 +452,10 @@ func TestReclaimStaleTasks_HeadroomStaysPending_MySQL(t *testing.T) {
 		t.Fatalf("拨旧 leader 租约: %v", err)
 	}
 	s.RenewLeadership(context.Background(), time.Minute)
-	if n := s.ReclaimStaleTasks(60); n != 1 {
+	if n := s.ReclaimStaleTasks(context.Background(), 60); n != 1 {
 		t.Fatalf("ReclaimStaleTasks = %d, want 1", n)
 	}
-	got := s.TaskByID("task-fix-roomy")
+	got := s.TaskByID(context.Background(), "task-fix-roomy")
 	if got == nil || got.Status != "pending" || got.DeadLetter {
 		t.Fatalf("有裕量时应回 pending 且不进死信；got %+v", got)
 	}
@@ -467,7 +467,7 @@ func TestReclaimStaleTasks_HeadroomStaysPending_MySQL(t *testing.T) {
 // claimAndAge 领取指定任务并把 claimed_at 拨到 1 小时前，使其满足回收条件。
 func claimAndAge(t *testing.T, s *SQLStore, agentID, taskID string) {
 	t.Helper()
-	claimed := s.ClaimTask(agentID)
+	claimed := s.ClaimTask(context.Background(), agentID)
 	if claimed == nil || claimed.TaskID != taskID {
 		t.Fatalf("ClaimTask 未领到 %s；got %+v", taskID, claimed)
 	}

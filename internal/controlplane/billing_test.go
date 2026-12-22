@@ -2,6 +2,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -84,7 +85,7 @@ func TestHandleCreateBillingPlan_MissingName(t *testing.T) {
 func TestHandleGetBillingPlan(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateBillingPlan(&store.SubscriptionPlan{Name: "basic", Price: 9900})
+	created := s.store.CreateBillingPlan(context.Background(), &store.SubscriptionPlan{Name: "basic", Price: 9900})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/billing/plans/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -98,7 +99,7 @@ func TestHandleGetBillingPlan(t *testing.T) {
 func TestHandleDeleteBillingPlan(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateBillingPlan(&store.SubscriptionPlan{Name: "basic", Price: 9900})
+	created := s.store.CreateBillingPlan(context.Background(), &store.SubscriptionPlan{Name: "basic", Price: 9900})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/billing/plans/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -130,7 +131,7 @@ func TestHandleListSubscriptions_Empty(t *testing.T) {
 func TestHandleCreateSubscription(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	plan := s.store.CreateBillingPlan(&store.SubscriptionPlan{Name: "basic", Price: 9900})
+	plan := s.store.CreateBillingPlan(context.Background(), &store.SubscriptionPlan{Name: "basic", Price: 9900})
 	body := `{"planId":"` + plan.ID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/billing/subscriptions", strings.NewReader(body))
 	req.Header.Set("Authorization", auth)
@@ -147,7 +148,7 @@ func TestHandleCreateSubscription(t *testing.T) {
 func TestHandleGetSubscription(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateSubscription(&store.Subscription{TenantID: "default", PlanID: "p1", Status: "active"})
+	created := s.store.CreateSubscription(context.Background(), &store.Subscription{TenantID: "default", PlanID: "p1", Status: "active"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/billing/subscriptions/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -161,7 +162,7 @@ func TestHandleGetSubscription(t *testing.T) {
 func TestHandleDeleteSubscription(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateSubscription(&store.Subscription{TenantID: "default", PlanID: "p1", Status: "active"})
+	created := s.store.CreateSubscription(context.Background(), &store.Subscription{TenantID: "default", PlanID: "p1", Status: "active"})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/billing/subscriptions/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -193,7 +194,7 @@ func TestHandleListInvoices_Empty(t *testing.T) {
 func TestHandleGetInvoice(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateInvoice(&store.Invoice{TenantID: "default", Amount: 9900, Status: "pending"})
+	created := s.store.CreateInvoice(context.Background(), &store.Invoice{TenantID: "default", Amount: 9900, Status: "pending"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/billing/invoices/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -320,7 +321,7 @@ func TestHandleCreateSubscription_InvalidJSON(t *testing.T) {
 func TestHandleCreateSubscription_TokenFallbackNoHeader(t *testing.T) {
 	s := newBillingTestServer()
 	auth := loginAsAdmin(t, s)
-	plan := s.store.CreateBillingPlan(&store.SubscriptionPlan{Name: "basic", Price: 9900})
+	plan := s.store.CreateBillingPlan(context.Background(), &store.SubscriptionPlan{Name: "basic", Price: 9900})
 	body := `{"planId":"` + plan.ID + `"}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/billing/subscriptions", strings.NewReader(body))
 	req.Header.Set("Authorization", auth)
@@ -413,8 +414,8 @@ func TestHandleBillingUsage(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 创建一些数据（需要 AgentID 才能正确存储）
-	s.store.CreateTask(&proto.Task{TaskID: "task-1", AgentID: "agent-1", TenantID: "default", Status: "pending"})
-	s.store.CreateTask(&proto.Task{TaskID: "task-2", AgentID: "agent-1", TenantID: "default", Status: "running"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "task-1", AgentID: "agent-1", TenantID: "default", Status: "pending"})
+	s.store.CreateTask(context.Background(), &proto.Task{TaskID: "task-2", AgentID: "agent-1", TenantID: "default", Status: "running"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/billing/usage", nil)
 	req.Header.Set("Authorization", auth)

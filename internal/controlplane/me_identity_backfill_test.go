@@ -11,6 +11,7 @@ package controlplane
 //（"头空"分支才回填）。本守卫钉住"两条分支给出同一份身份"。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +28,7 @@ func meFixture(t *testing.T) (*Server, string) {
 	s := newExtraTestServer()
 	s.jwtSecret = secret
 	// userFromToken 会查库（token 有效但用户不存在应 401），故种子一个真实用户。
-	if s.store.CreateUser(&store.User{
+	if s.store.CreateUser(context.Background(), &store.User{
 		ID: "u-42", Username: "alice", Email: "alice@example.com",
 		TenantID: "t9", PasswordHash: "x", Status: "active",
 		RoleIDs: []string{"role-operator"},

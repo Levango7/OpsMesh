@@ -1032,7 +1032,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		}
 	}
 	// TD-88：启动扫描 secrets 表的明文存量并告警（方向=只存引用；新写入已在 store 契约层拒绝明文）。
-	warnPlaintextSecrets(st)
+	warnPlaintextSecrets(context.Background(), st)
 	// TD-88 全链路 + TD-92 第二批：notify-channels 表自本批起真正参与自动外发，
 	// 启动期扫一遍明文存量（写入期那一环在 createNotifyChannel/updateNotifyChannel）。
 	warnPlaintextNotifyChannels(context.Background(), st)

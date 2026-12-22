@@ -18,6 +18,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -78,7 +79,7 @@ func TestHandleListAutomationRules_AfterCreate(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:          "cpu-alert-scale",
 		TriggerType:   "metric_threshold",
 		TriggerParams: map[string]string{"metric": "cpu", "threshold": "90"},
@@ -199,7 +200,7 @@ func TestHandleGetAutomationRule_Success(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateAutomationRule("default", &store.AutomationRule{
+	created := s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "get-rule",
 		TriggerType: "schedule",
 		Actions:     []store.AutomationAction{{Type: "execute_task"}},
@@ -248,7 +249,7 @@ func TestHandleUpdateAutomationRule_Success(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateAutomationRule("default", &store.AutomationRule{
+	created := s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "update-rule",
 		TriggerType: "alert",
 		Actions:     []store.AutomationAction{{Type: "send_notify"}},
@@ -282,7 +283,7 @@ func TestHandleDeleteAutomationRule_Success(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateAutomationRule("default", &store.AutomationRule{
+	created := s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "delete-rule",
 		TriggerType: "alert",
 		Actions:     []store.AutomationAction{{Type: "send_notify"}},
@@ -308,7 +309,7 @@ func TestHandleEnableDisableAutomationRule(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateAutomationRule("default", &store.AutomationRule{
+	created := s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "toggle-rule",
 		TriggerType: "alert",
 		Actions:     []store.AutomationAction{{Type: "send_notify"}},
@@ -359,7 +360,7 @@ func TestHandleTestAutomationRule_Success(t *testing.T) {
 	s := newAutomationTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateAutomationRule("default", &store.AutomationRule{
+	created := s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "test-rule",
 		TriggerType: "alert",
 		Actions:     []store.AutomationAction{{Type: "send_notify"}},
@@ -434,8 +435,8 @@ func newEvalTestServer(t *testing.T) *Server {
 	t.Helper()
 	automationEngine.SetExecutor(nil)
 	s := newAutomationTestServer()
-	s.store.UpsertDevice(&proto.DeviceInfo{DeviceID: "dev-cpu-1", Segment: "default", TenantID: "default", State: "online"})
-	s.store.StoreDeviceMetrics("dev-cpu-1", &proto.DeviceMetrics{
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{DeviceID: "dev-cpu-1", Segment: "default", TenantID: "default", State: "online"})
+	s.store.StoreDeviceMetrics(context.Background(), "dev-cpu-1", &proto.DeviceMetrics{
 		DeviceID: "dev-cpu-1",
 		CPU:      proto.CPUMetrics{Usage: 95},
 		Memory:   proto.MemMetrics{Usage: 80},
@@ -467,7 +468,7 @@ func TestProcessAutomationRules_ScheduleHit(t *testing.T) {
 	defer withFixedAutomationClock(t, fireAt)()
 
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:          "daily-report",
 		TriggerType:   "schedule",
 		TriggerParams: map[string]string{"schedule": "0 9 * * *"},
@@ -475,7 +476,7 @@ func TestProcessAutomationRules_ScheduleHit(t *testing.T) {
 		Enabled:       true,
 	})
 	s.processAutomationRules()
-	execs := s.store.ListAutomationExecutions("default", 10)
+	execs := s.store.ListAutomationExecutions(context.Background(), "default", 10)
 	if len(execs) != 1 {
 		t.Fatalf("executions=%d, want 1（cron 命中应产生执行记录）", len(execs))
 	}
@@ -491,7 +492,7 @@ func TestProcessAutomationRules_ScheduleNoCronNoFire(t *testing.T) {
 	defer withFixedAutomationClock(t, fireAt)()
 
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "no-cron",
 		TriggerType: "schedule",
 		Actions:     []store.AutomationAction{{Type: "send_notify", Params: map[string]string{"channel": "email"}}},
@@ -501,7 +502,7 @@ func TestProcessAutomationRules_ScheduleNoCronNoFire(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		s.processAutomationRules()
 	}
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 0 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 0 {
 		t.Fatalf("executions=%d, want 0（无 cron 表达式不得触发）", len(execs))
 	}
 }
@@ -513,7 +514,7 @@ func TestProcessAutomationRules_ScheduleCronMissNoFire(t *testing.T) {
 	defer withFixedAutomationClock(t, at)()
 
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:          "later",
 		TriggerType:   "schedule",
 		TriggerParams: map[string]string{"schedule": "30 9 * * *"},
@@ -521,7 +522,7 @@ func TestProcessAutomationRules_ScheduleCronMissNoFire(t *testing.T) {
 		Enabled:       true,
 	})
 	s.processAutomationRules()
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 0 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 0 {
 		t.Fatalf("executions=%d, want 0（cron 未命中不得触发）", len(execs))
 	}
 }
@@ -533,7 +534,7 @@ func TestProcessAutomationRules_EventNoContextNoFire(t *testing.T) {
 	defer withFixedAutomationClock(t, fireAt)()
 
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "on-event",
 		TriggerType: "event",
 		Actions:     []store.AutomationAction{{Type: "send_notify", Params: map[string]string{"channel": "email"}}},
@@ -542,7 +543,7 @@ func TestProcessAutomationRules_EventNoContextNoFire(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		s.processAutomationRules()
 	}
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 0 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 0 {
 		t.Fatalf("executions=%d, want 0（评估循环无事件上下文，不得触发）", len(execs))
 	}
 }
@@ -550,14 +551,14 @@ func TestProcessAutomationRules_EventNoContextNoFire(t *testing.T) {
 // TestProcessAutomationRules_DisabledSkipped 验证 disabled 规则不评估不执行。
 func TestProcessAutomationRules_DisabledSkipped(t *testing.T) {
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:        "disabled-rule",
 		TriggerType: "schedule",
 		Actions:     []store.AutomationAction{{Type: "send_notify", Params: map[string]string{"channel": "email"}}},
 		Enabled:     false,
 	})
 	s.processAutomationRules()
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 0 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 0 {
 		t.Fatalf("executions=%d, want 0（disabled 规则跳过）", len(execs))
 	}
 }
@@ -566,7 +567,7 @@ func TestProcessAutomationRules_DisabledSkipped(t *testing.T) {
 // 设备指标越线（cpu_usage=95 >= threshold=90）触发执行。
 func TestProcessAutomationRules_MetricThresholdHit(t *testing.T) {
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:          "cpu-high-scale",
 		TriggerType:   "metric_threshold",
 		TriggerParams: map[string]string{"metric": "cpu_usage", "threshold": "90"},
@@ -574,7 +575,7 @@ func TestProcessAutomationRules_MetricThresholdHit(t *testing.T) {
 		Enabled:       true,
 	})
 	s.processAutomationRules()
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 1 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 1 {
 		t.Fatalf("executions=%d, want 1（cpu_usage=95 >= 90 应触发）", len(execs))
 	}
 }
@@ -582,7 +583,7 @@ func TestProcessAutomationRules_MetricThresholdHit(t *testing.T) {
 // TestProcessAutomationRules_MetricThresholdBelow 验证指标未越线不触发。
 func TestProcessAutomationRules_MetricThresholdBelow(t *testing.T) {
 	s := newEvalTestServer(t)
-	s.store.CreateAutomationRule("default", &store.AutomationRule{
+	s.store.CreateAutomationRule(context.Background(), "default", &store.AutomationRule{
 		Name:          "cpu-low-notrigger",
 		TriggerType:   "metric_threshold",
 		TriggerParams: map[string]string{"metric": "cpu_usage", "threshold": "99"},
@@ -590,7 +591,7 @@ func TestProcessAutomationRules_MetricThresholdBelow(t *testing.T) {
 		Enabled:       true,
 	})
 	s.processAutomationRules()
-	if execs := s.store.ListAutomationExecutions("default", 10); len(execs) != 0 {
+	if execs := s.store.ListAutomationExecutions(context.Background(), "default", 10); len(execs) != 0 {
 		t.Fatalf("executions=%d, want 0（cpu_usage=95 < 99 不应触发）", len(execs))
 	}
 }

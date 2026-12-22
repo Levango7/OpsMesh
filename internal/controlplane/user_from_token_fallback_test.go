@@ -14,6 +14,7 @@ package controlplane
 //  ④ 本侧正常令牌 ⇒ 身份取自自己的 sub（回落分支不生效、不回归）。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -30,7 +31,7 @@ func cutoverFallbackServer(t *testing.T) (*Server, []byte) {
 	secret := []byte("test-jwt-secret-for-cutover-fallback-32b!")
 	s := newExtraTestServer()
 	s.jwtSecret = secret
-	if s.store.CreateUser(&store.User{
+	if s.store.CreateUser(context.Background(), &store.User{
 		ID: "local-u1", Username: "cutover-u1", Email: "u1@example.com",
 		TenantID: "default", PasswordHash: "x", Status: "active",
 		RoleIDs: []string{"role-admin"},
@@ -104,7 +105,7 @@ func TestUserFromToken_DoubleUnknownStillUnauthorized(t *testing.T) {
 // TestUserFromToken_DisabledLocalUserNotRescued ③：username 指向非 active 用户不得放行。
 func TestUserFromToken_DisabledLocalUserNotRescued(t *testing.T) {
 	s, secret := cutoverFallbackServer(t)
-	if s.store.CreateUser(&store.User{
+	if s.store.CreateUser(context.Background(), &store.User{
 		ID: "local-u2", Username: "cutover-disabled", Email: "u2@example.com",
 		TenantID: "default", PasswordHash: "x", Status: "disabled",
 		RoleIDs: []string{"role-admin"},

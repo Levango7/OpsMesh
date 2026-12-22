@@ -11,6 +11,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
@@ -19,15 +20,15 @@ import (
 // TestClaimTask_TenantMismatchSkipped 验证跨租户任务不被领取。
 func TestClaimTask_TenantMismatchSkipped(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
 
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "tenant-b", Type: "shell", Command: "echo cross"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "tenant-b", Type: "shell", Command: "echo cross"})
 
-	if got := m.ClaimTask(a.AgentID); got != nil {
+	if got := m.ClaimTask(context.Background(), a.AgentID); got != nil {
 		t.Fatalf("跨租户任务不应被领取；got=%+v", got)
 	}
 	// 状态未被翻转（仍可被目标租户的 agent 领取）。
-	tasks := m.GetTasks(a.AgentID)
+	tasks := m.GetTasks(context.Background(), a.AgentID)
 	if len(tasks) == 0 || tasks[0].Status == "running" {
 		t.Fatalf("拒绝领取不应翻转状态；got=%+v", tasks)
 	}
@@ -36,13 +37,13 @@ func TestClaimTask_TenantMismatchSkipped(t *testing.T) {
 // TestClaimTask_SameTenantClaimed 验证同租户任务正常领取。
 func TestClaimTask_SameTenantClaimed(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo ok"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo ok"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	got := m.ClaimTask(a.AgentID)
+	got := m.ClaimTask(context.Background(), a.AgentID)
 	if got == nil || got.TaskID != tk.TaskID {
 		t.Fatalf("同租户任务应被领取；got=%+v", got)
 	}
@@ -51,13 +52,13 @@ func TestClaimTask_SameTenantClaimed(t *testing.T) {
 // TestClaimTask_LegacyEmptyTenantClaimed 验证迁移前遗留任务（TenantID 为空）兼容放行。
 func TestClaimTask_LegacyEmptyTenantClaimed(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
-	tk, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo legacy"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
+	tk, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, Type: "shell", Command: "echo legacy"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	if got := m.ClaimTask(a.AgentID); got == nil || got.TaskID != tk.TaskID {
+	if got := m.ClaimTask(context.Background(), a.AgentID); got == nil || got.TaskID != tk.TaskID {
 		t.Fatalf("空租户遗留任务应兼容领取；got=%+v", got)
 	}
 }
@@ -66,15 +67,15 @@ func TestClaimTask_LegacyEmptyTenantClaimed(t *testing.T) {
 // 顺序保证：跨租户任务创建在前，同租户任务在后，领取应拿到后者而非返回 nil。
 func TestClaimTask_TenantMismatchSkipsToClaimable(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a", TenantID: "tenant-a"})
 
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "tenant-b", Type: "shell", Command: "echo cross"})
-	want, err := m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo own"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "tenant-b", Type: "shell", Command: "echo cross"})
+	want, err := m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo own"})
 	if err != nil {
 		t.Fatalf("CreateTask: %v", err)
 	}
 
-	got := m.ClaimTask(a.AgentID)
+	got := m.ClaimTask(context.Background(), a.AgentID)
 	if got == nil || got.TaskID != want.TaskID {
 		t.Fatalf("应跳过跨租户任务领取同租户任务；got=%+v want=%s", got, want.TaskID)
 	}
@@ -83,10 +84,10 @@ func TestClaimTask_TenantMismatchSkipsToClaimable(t *testing.T) {
 // TestClaimTask_AgentWithoutTenant 验证 agent 无租户时按原语义放行（不引入新回归）。
 func TestClaimTask_AgentWithoutTenant(t *testing.T) {
 	m := NewMemoryStore()
-	a := m.Register(&proto.AgentInfo{Segment: "seg-a"})
-	m.CreateTask(&proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo x"})
+	a := m.Register(context.Background(), &proto.AgentInfo{Segment: "seg-a"})
+	m.CreateTask(context.Background(), &proto.Task{AgentID: a.AgentID, TenantID: "tenant-a", Type: "shell", Command: "echo x"})
 
-	if got := m.ClaimTask(a.AgentID); got == nil {
+	if got := m.ClaimTask(context.Background(), a.AgentID); got == nil {
 		t.Fatal("agent 无租户时应保持原行为（可领取）")
 	}
 }

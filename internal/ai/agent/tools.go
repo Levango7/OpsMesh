@@ -55,9 +55,9 @@ func (t *CreateTicketTool) NotWired() bool    { return true }
 // DeviceReader 内置工具所需的设备只读依赖（store.Store 的方法子集；
 // 由 controlplane 装配方注入，工具不自行发现后端）。
 type DeviceReader interface {
-	Device(id string) *proto.DeviceInfo
-	DeviceMetrics(deviceID string) *proto.DeviceMetrics
-	DeviceMetricsHistory(deviceID string, since time.Time) []proto.DeviceMetrics
+	Device(ctx context.Context, id string) *proto.DeviceInfo
+	DeviceMetrics(ctx context.Context, deviceID string) *proto.DeviceMetrics
+	DeviceMetricsHistory(ctx context.Context, deviceID string, since time.Time) []proto.DeviceMetrics
 }
 
 // KnowledgeSearcher 内置工具所需的知识检索依赖（由装配方注入
@@ -163,7 +163,7 @@ func (t *QueryDeviceTool) Execute(ctx context.Context, input map[string]interfac
 	if deviceID == "" {
 		return nil, errors.New("device_id is required")
 	}
-	dev := t.deps.Devices.Device(deviceID)
+	dev := t.deps.Devices.Device(ctx, deviceID)
 	if dev == nil {
 		return nil, fmt.Errorf("设备不存在: %s", deviceID)
 	}
@@ -175,7 +175,7 @@ func (t *QueryDeviceTool) Execute(ctx context.Context, input map[string]interfac
 	// metrics 为 nil（显式 nil interface，JSON null）表示该设备尚未上报指标
 	//（agent 未到首个采集周期），如实返回而非报错。
 	out := map[string]interface{}{"device": dev, "metrics": nil}
-	if m := t.deps.Devices.DeviceMetrics(deviceID); m != nil {
+	if m := t.deps.Devices.DeviceMetrics(ctx, deviceID); m != nil {
 		out["metrics"] = m
 	}
 	return out, nil
@@ -226,7 +226,7 @@ func (t *QueryMetricsTool) Execute(ctx context.Context, input map[string]interfa
 	default:
 		return nil, fmt.Errorf("不支持的指标 %q，支持: cpu/memory/disk/network", metric)
 	}
-	dev := t.deps.Devices.Device(target)
+	dev := t.deps.Devices.Device(ctx, target)
 	if dev == nil {
 		return nil, fmt.Errorf("设备不存在: %s", target)
 	}
@@ -236,7 +236,7 @@ func (t *QueryMetricsTool) Execute(ctx context.Context, input map[string]interfa
 
 	rangeStr := inputString(input, "range")
 	if rangeStr == "" {
-		m := t.deps.Devices.DeviceMetrics(target)
+		m := t.deps.Devices.DeviceMetrics(ctx, target)
 		if m == nil {
 			return nil, fmt.Errorf("暂无指标数据（agent 可能尚未上报）: %s", target)
 		}
@@ -252,7 +252,7 @@ func (t *QueryMetricsTool) Execute(ctx context.Context, input map[string]interfa
 	if !ok {
 		return nil, errors.New("invalid range, supported: 15m, 1h, 2h, 6h, 24h")
 	}
-	samples := t.deps.Devices.DeviceMetricsHistory(target, since)
+	samples := t.deps.Devices.DeviceMetricsHistory(ctx, target, since)
 	if len(samples) == 0 {
 		return nil, fmt.Errorf("时间范围 %s 内无指标历史（agent 可能尚未上报或历史已过期）", rangeStr)
 	}
