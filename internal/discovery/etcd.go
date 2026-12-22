@@ -194,7 +194,9 @@ func (d *EtcdDiscovery) Register(ctx context.Context, svc Service) error {
 		return fmt.Errorf("etcd 申请租约失败: %w", err)
 	}
 	if _, err := d.client.Put(ctx, key, string(val), clientv3.WithLease(lease.ID)); err != nil {
-		_, _ = d.client.Revoke(context.Background(), lease.ID)
+		if _, rerr := d.client.Revoke(context.WithoutCancel(ctx), lease.ID); rerr != nil {
+			logx.Warn(ctx, "etcd 注册写入失败后撤销租约失败", "lease", lease.ID, "error", rerr.Error())
+		}
 		return fmt.Errorf("etcd 注册写入失败: %w", err)
 	}
 
@@ -204,14 +206,16 @@ func (d *EtcdDiscovery) Register(ctx context.Context, svc Service) error {
 	if cancel, ok := d.kaCancels[key]; ok {
 		cancel()
 	}
-	kaCtx, kaCancel := context.WithCancel(context.Background())
+	kaCtx, kaCancel := context.WithCancel(context.WithoutCancel(ctx))
 	d.leases[key] = lease.ID
 	d.kaCancels[key] = kaCancel
 	d.mu.Unlock()
 	if hadOld && oldLease != lease.ID {
-		_, _ = d.client.Revoke(context.Background(), oldLease)
+		if _, rerr := d.client.Revoke(context.WithoutCancel(ctx), oldLease); rerr != nil {
+			logx.Warn(ctx, "etcd 撤销旧租约失败", "lease", oldLease, "error", rerr.Error())
+		}
 	}
-	go d.keepAliveLoop(kaCtx, key, lease.ID)
+	go d.keepAliveLoop(kaCtx, key, lease.ID) // #nosec G118 -- keepalive must outlive the Register request; kaCtx is canceled explicitly on replace/stop.
 	return nil
 }
 
@@ -257,7 +261,9 @@ func (d *EtcdDiscovery) stopLease(key string) {
 		cancel()
 	}
 	if hasLease {
-		_, _ = d.client.Revoke(context.Background(), lease)
+		if _, rerr := d.client.Revoke(context.Background(), lease); rerr != nil {
+			logx.Warn(context.Background(), "etcd 撤销租约失败", "lease", lease, "error", rerr.Error())
+		}
 	}
 }
 
