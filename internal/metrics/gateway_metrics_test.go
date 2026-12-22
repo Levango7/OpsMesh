@@ -1,6 +1,7 @@
 package metrics
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,36 @@ func TestGatewayMetricsTenantAndRouteSeparation(t *testing.T) {
 	out := m.Render()
 	if strings.Count(out, "opsmesh_gateway_requests_total{") != 3 {
 		t.Errorf("应有 3 条独立时序: %s", firstMatch(out, "opsmesh_gateway_requests_total"))
+	}
+}
+
+// TestGatewayMetricsHistogramAndNoroute TD-66 T1/G3：延迟 histogram（秒，含 +Inf 桶，
+// 可算 P95/P99）；:noroute 哨兵不被折叠成 :other；熔断状态 gauge open=1/closed=0。
+func TestGatewayMetricsHistogramAndNoroute(t *testing.T) {
+	m := New()
+	m.RecordGatewayRequest(":noroute", "default", 404, 12.5)
+	m.RecordGatewayRequest(":noroute", "default", 404, 12.5)
+	m.RecordGatewayCircuit("r-1", "default", "open")
+	m.RecordGatewayCircuit("r-2", "default", "closed")
+
+	out := m.Render()
+	wantBucket := fmt.Sprintf("opsmesh_gateway_latency_seconds_bucket{route=%q,tenant=%q,le=%q} 2",
+		":noroute", "default", formatBucketLabel(0.025))
+	for _, want := range []string{
+		`opsmesh_gateway_requests_total{route=":noroute",tenant="default",status="404"} 2`,
+		wantBucket,
+		`opsmesh_gateway_latency_seconds_bucket{route=":noroute",tenant="default",le="+Inf"} 2`,
+		`opsmesh_gateway_latency_seconds_count{route=":noroute",tenant="default"} 2`,
+		`opsmesh_gateway_latency_seconds_sum{route=":noroute",tenant="default"} 0.025000`,
+		`opsmesh_gateway_circuit_open{route="r-1",tenant="default"} 1`,
+		`opsmesh_gateway_circuit_open{route="r-2",tenant="default"} 0`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("渲染缺少 %q\nrender 输出片段：\n%s", want, firstMatch(out, "opsmesh_gateway"))
+		}
+	}
+	if strings.Contains(out, `route=":other"`) {
+		t.Errorf(":noroute 不应被折叠成 :other")
 	}
 }
 

@@ -274,6 +274,9 @@ go test ./internal/config/... -count=1
   JSON 文档读写（`:214`、`:230`）、Register/Deregister/List/MarkHealthy（`:96,128,152,195`）、
   基于快照指纹的 Watch 轮询与 ctx 取消（`:160,323`）、损坏文件容忍不崩溃。
   测试：`internal/discovery/file_test.go:38-204`（注册/列举/注销、健康过滤、Watch 变更与取消、坏文件）。
-- **未落地**：etcd v3 / Consul 后端、TTL 清理、Watch 重连退避仍按 §5 M1–M3 待批准。
-  `NewInMemoryDiscoveryFromAddrs`（`internal/discovery/inmemory.go:48`）为 agent 侧地址装配构造器，
-  其调用方 `internal/agent/agent.go` 属另一线未提交改动，故未随本批落库。
+- **2026-12-21 已补落地（M1–M4，见文末进展记录）**：etcd v3（`internal/discovery/etcd.go`）与
+  Consul（`internal/discovery/consul.go`）后端、Watch 重连退避 + LKG（`internal/discovery/resilience.go`）、
+  共享 conformance 测试（`conformance_test.go`；真实 etcd 3.5.15 / Consul 1.20 实测通过）、
+  agent 接线（`internal/agent/agent.go` 的 `setupDiscoveryBalancer`：etcd/consul 分支 + 启动 List
+  1s 有界超时 + 后台 Watch 刷新 balancer；并恢复 7c5a835d 误删的调用）。
+  （原文「未落地…待批准」已过期，保留此行供追溯。）

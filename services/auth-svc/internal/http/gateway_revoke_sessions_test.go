@@ -136,7 +136,8 @@ func TestRevokeSessionsRequiresUserWrite(t *testing.T) {
 	_, vcookies, vcode := loginJSON(t, mux, `{"username":"ro-1","password":"Ro-User-2026x!"}`)
 	vc := cookieByName(vcookies, accessTokenCookieName)
 	if vcode != http.StatusOK || vc == nil {
-		t.Skipf("viewer 夹具不可用（%d），跳过权限面断言", vcode)
+		// 夹具不可用属测试自身问题，不能跳过——否则 403 权限面断言会被静默绕过。
+		t.Fatalf("viewer 夹具不可用（%d）：权限面断言无法执行", vcode)
 	}
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/users/user-target/revoke-sessions", nil)

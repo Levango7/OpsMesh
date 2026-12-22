@@ -24,14 +24,17 @@ package controlplane
 // 统计为内存计数器，进程级聚合（多副本各自统计，未做跨副本聚合）。
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
@@ -615,6 +618,15 @@ func (s *Server) handleGatewayProxy(w http.ResponseWriter, r *http.Request) {
 		}
 		if s.metrics != nil { // 测试构造的 Server 可能无注册表（白盒直构）
 			s.metrics.RecordGatewayRequest(routeLabel, actx.TenantID, rw.status, latencyMs)
+			// TD-66 T1/G3：熔断状态 gauge（1=open，0=closed/half-open），仅命中路由有 breaker。
+			if rule != nil {
+				gw.mu.RLock()
+				e := gw.routes[rule.TenantID][rule.ID]
+				gw.mu.RUnlock()
+				if e != nil && e.breaker != nil {
+					s.metrics.RecordGatewayCircuit(routeLabel, actx.TenantID, string(e.breaker.State()))
+				}
+			}
 		}
 	}()
 
@@ -658,9 +670,12 @@ func (s *Server) handleGatewayProxy(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(rw, http.StatusBadGateway, map[string]string{"error": "gateway target rejected by egress policy"})
 		return
 	}
-	// TD-66 P4：单路由超时。RouteRule.TimeoutMs 为 0 时用默认 30s；
-	// 用自定义 Transport 的 ResponseHeaderTimeout——只约束"等响应头"，
-	// 不切断已建立的长响应（流式后端不会被误杀），且不小于已配置的限流周期语义。
+	// TD-66 P4 + T1/G4：单路由超时。RouteRule.TimeoutMs 为 0 时用默认 30s。
+	// 响应头阶段：Transport.ResponseHeaderTimeout（既有行为）；
+	// 响应体阶段：ModifyResponse 对**非流式**响应在剩余时限内读完 body（超时 → 返回
+	// context.DeadlineExceeded → ErrorHandler 504）。此前只约束"等响应头"，慢速 body
+	// 可长期占用连接（charter §2.3 第 3 条）。
+	// 流式响应（Content-Type: text/event-stream，SSE）不缓冲、不设总时限，避免误杀长连接。
 	timeoutMs := defaultGatewayTimeoutMs
 	if rule.TimeoutMs > 0 {
 		timeoutMs = rule.TimeoutMs
@@ -668,6 +683,7 @@ func (s *Server) handleGatewayProxy(w http.ResponseWriter, r *http.Request) {
 	if timeoutMs < minGatewayTimeoutMs {
 		timeoutMs = minGatewayTimeoutMs // 防误配 0/极短值把本栈后端全部超时
 	}
+	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
 	proxy := httputil.NewSingleHostReverseProxy(&url.URL{
 		Scheme: target.Scheme, Host: target.Host,
 	})
@@ -699,7 +715,29 @@ func (s *Server) handleGatewayProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	// 按后端响应状态喂熔断器：5xx 记失败、其余记成功。
 	// 4xx 是**业务应答**不是后端故障——把"后端好好的但请求有问题"算失败会造成误熔断。
+	// TD-66 T1/G4：同时在剩余总时限内读完**非流式**响应体（超时 → ErrorHandler 504）。
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		if !isStreamingGatewayResponse(resp) {
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return context.DeadlineExceeded
+			}
+			var timedOut atomic.Bool
+			timer := time.AfterFunc(remaining, func() {
+				timedOut.Store(true)
+				_ = resp.Body.Close() // 关闭 body 让 ReadAll 立刻返回（不依赖后端配合）
+			})
+			body, err := io.ReadAll(resp.Body)
+			timer.Stop()
+			_ = resp.Body.Close()
+			if err != nil {
+				if timedOut.Load() {
+					return context.DeadlineExceeded
+				}
+				return err
+			}
+			resp.Body = io.NopCloser(bytes.NewReader(body))
+		}
 		if entry == nil || entry.breaker == nil {
 			return nil
 		}
@@ -711,4 +749,14 @@ func (s *Server) handleGatewayProxy(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 	proxy.ServeHTTP(rw, r)
+}
+
+// isStreamingGatewayResponse 判定响应按流式直通（不缓冲、不设总时限）。
+// 仅识别 SSE（Content-Type: text/event-stream）——网关预览形态下的长连接场景；
+// 其余响应在 timeoutMs 内缓冲读完（T1/G4：响应体总时长纳入超时，超时回 504）。
+// 缓冲的内存代价 = 单响应体大小：网关定位为内部轻量路由编排（预览形态），
+// 不代理大文件下载；若未来升级为正式数据面，再评估流式透传 + 非流式有界缓冲的分流。
+func isStreamingGatewayResponse(resp *http.Response) bool {
+	ct := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Type")))
+	return strings.HasPrefix(ct, "text/event-stream")
 }

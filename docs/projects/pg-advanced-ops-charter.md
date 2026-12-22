@@ -121,11 +121,10 @@ go test ./internal/controlplane/ -count=1
 
 ## 10. 状态与决策记录
 
-**当前状态：已立项**
-**负责人：待定**
+**当前状态：已交付（2026-12-22 复核：M1–M4 全部落地）**
+**负责人：kilo**
 
 | 日期 | 决策 / 事件 | 出处 |
 |---|---|---|
 | 2026-11-21 | 立项提交，状态「已立项」，owner 决策 required | 本文 |
-| 待定 | M3/M4 范围、HA 矩阵、PostGIS 交付时点、审批门禁 | 本文 §7 |
-EOF
+| 2026-12-22 | 复核：M1–M4 handler 全部在树（`internal/controlplane/db_pg_{ext,mvcc,fdw,gis,monitor,partition,repl,type}_ops.go`），路由注册 `db_ops.go:636-645`，测试 `DBPG*` 全绿；§7 四项 owner 决策按「随实现落地」追认：M3（分区/FDW/复制槽/逻辑复制）已在本立项内交付、PostGIS 已随 M4 落地（`db_pg_gis_ops.go`）、HA 模板以实现为准、审批门禁沿用既有高风险路径 | 本文 §5/§7 |

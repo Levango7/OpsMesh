@@ -199,6 +199,73 @@ func TestGatewayRouteTimeoutIsApplied(t *testing.T) {
 	}
 }
 
+// TestGatewayRouteTimeoutCoversSlowBody TD-66 T1/G4：timeoutMs 同时约束响应体总时长。
+// 后端立即回响应头（200）但响应体拖延 2s —— 此前 ResponseHeaderTimeout 只管等头，
+// 请求会一直等到 body 完成；现在应在总时限（300ms）处返回 504。
+func TestGatewayRouteTimeoutCoversSlowBody(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush() // 先让响应头到达网关
+		}
+		time.Sleep(2 * time.Second)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer backend.Close()
+
+	s := newGatewayRouteTestServer()
+	auth := loginAsAdmin(t, s)
+	createTestGatewayRoute(t, s, auth, fmt.Sprintf(
+		`{"name":"slowbody","pathPrefix":"/slowbody/","targetBackend":"%s","timeoutMs":300,"methods":["GET"],"enabled":true}`, backend.URL))
+
+	req := httptest.NewRequest(http.MethodGet, "/gw/slowbody/x", nil)
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("X-Tenant-ID", "default")
+	w := httptest.NewRecorder()
+	s.handleGatewayProxy(w, req)
+	if w.Code != http.StatusGatewayTimeout {
+		t.Fatalf("慢响应体应触发总时限 504：status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+// TestGatewayRouteTimeoutDoesNotKillSSE：SSE（text/event-stream）按流式直通，
+// 不缓冲、不受总时限约束——建立后的长连接不能被 timeoutMs 误杀。
+func TestGatewayRouteTimeoutDoesNotKillSSE(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		f, ok := w.(http.Flusher)
+		if !ok {
+			return
+		}
+		_, _ = w.Write([]byte("data: one\n\n"))
+		f.Flush()
+		time.Sleep(600 * time.Millisecond) // 超过 timeoutMs=200：流式不应被误杀
+		_, _ = w.Write([]byte("data: two\n\n"))
+		f.Flush()
+	}))
+	defer backend.Close()
+
+	s := newGatewayRouteTestServer()
+	auth := loginAsAdmin(t, s)
+	createTestGatewayRoute(t, s, auth, fmt.Sprintf(
+		`{"name":"sse","pathPrefix":"/sse/","targetBackend":"%s","timeoutMs":200,"methods":["GET"],"enabled":true}`, backend.URL))
+
+	req := httptest.NewRequest(http.MethodGet, "/gw/sse/x", nil)
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("X-Tenant-ID", "default")
+	w := httptest.NewRecorder()
+	s.handleGatewayProxy(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("SSE 应 200：status=%d body=%s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "data: one") || !strings.Contains(body, "data: two") {
+		t.Fatalf("SSE 两个事件都应送达（不得被总时限误杀）：body=%q", body)
+	}
+}
+
 // TestGatewayRouteTimeoutPersisted P1+P4 联动：timeoutMs 必须落 store（重启后仍生效）。
 func TestGatewayRouteTimeoutPersisted(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

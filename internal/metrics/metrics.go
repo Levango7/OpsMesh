@@ -73,8 +73,10 @@ type M struct {
 	leveeClientCertExpiry int64
 	// TD-66 P3：API 网关路由级时序（每实例一份——包级 map 会让不同 M 实例/测试
 	// 互相污染，间隔期断言读到别人的计数）。
-	gatewayReqs map[string]int64   // "route|tenant|status" -> count
-	gatewayLat  map[string]float64 // "route|tenant" -> 最近一次延迟毫秒
+	gatewayReqs    map[string]int64          // "route|tenant|status" -> count
+	gatewayLat     map[string]float64        // "route|tenant" -> 最近一次延迟毫秒
+	gatewayLatHist map[string]*httpHistStats // "route|tenant" -> 延迟直方图（秒，桶边界同 defBuckets）
+	gatewayCircuit map[string]string         // "route|tenant" -> 熔断器最近状态（closed/open/half-open）
 
 	// storeFailures 自进程启动以来被存储层吞掉的错误累计数（见 internal/store/failures.go）。
 	// 它是"静默数据丢失"从不可见变为可告警的关键序列：counter 单调递增，
@@ -158,6 +160,8 @@ func New() *M {
 		leaderStatus:     leaderStatusUnknown,
 		gatewayReqs:      make(map[string]int64),
 		gatewayLat:       make(map[string]float64),
+		gatewayLatHist:   make(map[string]*httpHistStats),
+		gatewayCircuit:   make(map[string]string),
 	}
 }
 

@@ -148,7 +148,8 @@ func TestDispatchTasks_CreatePendingShellTask(t *testing.T) {
 	taskID, ok := s.dispatchKafkaTask(rec, dispatchReq("admin", "/api/v1/cache/deploy"),
 		foundAgentID, "echo ok", "audit_probe")
 	if !ok {
-		t.Skipf("admin 派发未成功（响应 %d：%s）", rec.Code, rec.Body.String())
+		// 正向回归：admin 派发必须成功；失败是 bug 而不是「环境不满足」，不得跳过。
+		t.Fatalf("admin 派发应成功（响应 %d：%s）", rec.Code, rec.Body.String())
 	}
 	tasks := s.store.GetTasks(foundAgentID)
 	var found *proto.Task

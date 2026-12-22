@@ -12,14 +12,16 @@
 package metrics
 
 import (
+	"fmt"
 	"sort"
 	"strconv"
 )
 
-// RecordGatewayRequest 记录一次网关请求（counter + 最近延迟 gauge）。
+// RecordGatewayRequest 记录一次网关请求（counter + 最近延迟 gauge + 延迟直方图，秒）。
 // status 用 HTTP 状态码文本；latencyMs 为毫秒。
 func (m *M) RecordGatewayRequest(route, tenant string, status int, latencyMs float64) {
 	key := route + "|" + tenant + "|" + itoa(int64(status))
+	lk := route + "|" + tenant
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.gatewayReqs == nil {
@@ -29,7 +31,39 @@ func (m *M) RecordGatewayRequest(route, tenant string, status int, latencyMs flo
 		m.gatewayLat = make(map[string]float64)
 	}
 	m.gatewayReqs[key]++
-	m.gatewayLat[route+"|"+tenant] = latencyMs
+	m.gatewayLat[lk] = latencyMs
+	// TD-66 T1/G3：延迟直方图（秒；桶边界复用 defBuckets，与 HTTP 延迟直方图同口径）。
+	if m.gatewayLatHist == nil {
+		m.gatewayLatHist = make(map[string]*httpHistStats)
+	}
+	h := m.gatewayLatHist[lk]
+	if h == nil {
+		h = &httpHistStats{bucketCounts: make([]uint64, len(defBuckets)+1)}
+		m.gatewayLatHist[lk] = h
+	}
+	sec := latencyMs / 1000
+	idx := len(defBuckets) // 默认 +Inf 桶
+	for i, b := range defBuckets {
+		if sec <= b {
+			idx = i
+			break
+		}
+	}
+	h.bucketCounts[idx]++
+	h.sum += sec
+	h.count++
+}
+
+// RecordGatewayCircuit 记录路由熔断器的最近状态（TD-66 T1/G3 熔断状态指标）。
+// state 取 extension.CircuitState 的字符串形态（closed/open/half-open）；
+// 渲染为 gauge opsmesh_gateway_circuit_open{route,tenant}：open=1，其余=0。
+func (m *M) RecordGatewayCircuit(route, tenant, state string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.gatewayCircuit == nil {
+		m.gatewayCircuit = make(map[string]string)
+	}
+	m.gatewayCircuit[route+"|"+tenant] = state
 }
 
 // gwLabel 收紧网关标签值：非白名单字符或超长一律换成 :other。
@@ -50,7 +84,10 @@ func gwLabel(v string) string {
 		c := v[i]
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
-		case c == '.' || c == '_' || c == '~' || c == '-':
+		case c == '.' || c == '_' || c == '~' || c == '-' || c == ':':
+			// ':' 在 Prometheus 标签值里是安全字符（不属于需要转义的 "、\、换行）；
+			// 放行它是为了让哨兵值 route=":noroute"（未命中路由）保留原样、不被
+			// 折叠成 ":other"（TD-66 T1/G3：与其它非法标签值可区分）。
 		default:
 			return ":other"
 		}
@@ -83,6 +120,51 @@ func (m *M) appendGatewayMetrics(b []byte) []byte {
 		line := `opsmesh_gateway_latency_ms{route="` + gwLabel(route) +
 			`",tenant="` + gwLabel(tenant) + `"} ` + fmtFloat(m.gatewayLat[k]) + "\n"
 		b = append(b, line...)
+	}
+	// TD-66 T1/G3：延迟直方图（秒，累积桶；可算 P95/P99）+ 熔断状态 gauge。
+	if len(m.gatewayLatHist) > 0 {
+		b = append(b, "# HELP opsmesh_gateway_latency_seconds 网关路由延迟直方图（秒）\n"...)
+		b = append(b, "# TYPE opsmesh_gateway_latency_seconds histogram\n"...)
+		hkeys := make([]string, 0, len(m.gatewayLatHist))
+		for k := range m.gatewayLatHist {
+			hkeys = append(hkeys, k)
+		}
+		sort.Strings(hkeys)
+		for _, k := range hkeys {
+			route, tenant := splitGatewayLatKey(k)
+			h := m.gatewayLatHist[k]
+			var cumulative uint64
+			for i, le := range defBuckets {
+				cumulative += h.bucketCounts[i]
+				b = append(b, fmt.Sprintf("opsmesh_gateway_latency_seconds_bucket{route=%q,tenant=%q,le=%q} %d\n",
+					gwLabel(route), gwLabel(tenant), formatBucketLabel(le), cumulative)...)
+			}
+			cumulative += h.bucketCounts[len(defBuckets)]
+			b = append(b, fmt.Sprintf("opsmesh_gateway_latency_seconds_bucket{route=%q,tenant=%q,le=\"+Inf\"} %d\n",
+				gwLabel(route), gwLabel(tenant), cumulative)...)
+			b = append(b, fmt.Sprintf("opsmesh_gateway_latency_seconds_sum{route=%q,tenant=%q} %f\n",
+				gwLabel(route), gwLabel(tenant), h.sum)...)
+			b = append(b, fmt.Sprintf("opsmesh_gateway_latency_seconds_count{route=%q,tenant=%q} %d\n",
+				gwLabel(route), gwLabel(tenant), h.count)...)
+		}
+	}
+	if len(m.gatewayCircuit) > 0 {
+		b = append(b, "# HELP opsmesh_gateway_circuit_open 网关路由熔断器状态（1=open 熔断中，0=closed/half-open）\n"...)
+		b = append(b, "# TYPE opsmesh_gateway_circuit_open gauge\n"...)
+		ckeys := make([]string, 0, len(m.gatewayCircuit))
+		for k := range m.gatewayCircuit {
+			ckeys = append(ckeys, k)
+		}
+		sort.Strings(ckeys)
+		for _, k := range ckeys {
+			route, tenant := splitGatewayLatKey(k)
+			open := 0
+			if m.gatewayCircuit[k] == "open" {
+				open = 1
+			}
+			b = append(b, fmt.Sprintf("opsmesh_gateway_circuit_open{route=%q,tenant=%q} %d\n",
+				gwLabel(route), gwLabel(tenant), open)...)
+		}
 	}
 	return b
 }

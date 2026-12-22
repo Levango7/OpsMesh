@@ -1,7 +1,7 @@
 # TD-66 项目章程：API 网关数据面（`/gw/`）升级
 
-> **状态：待批准**（T1 收口建议批准；T2 默认不启动）
-> **负责人：待定**
+> **状态：T1 收口已实施（2026-12-22，owner 委托 lead 代决）；T2 默认不启动**
+> **负责人：kilo**
 > **日期：2026-11-17**
 > **依据**：`docs/tech-debt.md:161`（TD-66 行）、`docs/td66-gateway-survey-2026-10-11.md`、`docs/td66-gateway-upgrade-scope-2026-10-11.md`
 > **代码基准**：`main@9c828b8f`（本文只读核对，未改代码、未提交）
@@ -134,8 +134,8 @@
 
 ## 10. 状态与决策记录
 
-- **当前状态：待批准**（T1 建议批准；T2 默认不启动）。
-- **负责人：待定**。
+- **当前状态：T1 收口已实施并验收（2026-12-22）；T2 默认不启动**（owner 委托 lead 代决：D1 批准 T1 收口并完成；D2 维持不启动，如需多后端另行立项）。
+- **负责人：kilo**。
 - **定位声明**：本项目是“预览形态的可用线收口”，**不是**“升级为完整数据面”的延续；后者必须重新立项，并重新论证为何不直接用 APISIX/Envoy。
 
 | 日期 | 决策/事件 | 记录 |
@@ -146,6 +146,7 @@
 | 2026-11-05 | 再次确认完整数据面不立项 | `docs/projects-2026-11-05.md:299-303` |
 | 2026-11-16 | MVP 保留，14 项缺口范围外 | `docs/tech-debt.md:161` 末注 |
 | 2026-11-17 | 本草程起草：T1 收口立项申请；T2 待决策 | 本文件（待批准） |
+| 2026-12-22 | owner 委托 lead 代决：批准 T1 收口（D1）并实施完成；T2 维持默认不启动（D2） | 本文件 + 进展记录（2026-12-22） |
 
 ### 附：14 项缺口分层台账
 
@@ -154,7 +155,7 @@
 | 1 | 熔断/离群摘除 | **T1 必做** | 已落地（P2）；回载断层已于 2026-12-17 复核确认修复（单一工厂 + `TestGatewayReloadWiresCircuitBreaker` 守卫），关闭 |
 | 2 | 后端健康检查 | **T3 不做（主动）** | 被动摘除由熔断覆盖；主动探测明确不做 |
 | 3 | 重试策略 | **T2 值得做** | 条件项 M4，需幂等/预算设计 |
-| 4 | 超时治理 | **T1 必做** | 已落地 header 超时；总时长待补（M2） |
+| 4 | 超时治理 | **T1 必做** | 已落地 header 超时 + **响应体总时长**（2026-12-22，T1/G4；SSE 流式直通不设总时限） |
 | 5 | 负载均衡/多后端 | **T2 值得做** | 破坏性模型变更，条件项 M5 |
 | 6 | 灰度/权重路由 | **T2 值得做** | 随多后端模型；本期不做 |
 | 7 | gRPC 数据面 | **T2 值得做（一致性先行）** | 模型/实现不一致已由 **M0** 收口（`a6289782`，创建时拒绝）；真正的 gRPC 转发仍需需求证据，本期不做 |
@@ -163,8 +164,8 @@
 | 10 | 外部授权（OPA） | **T3 不做** | 无消费方；不在预览网关内建策略引擎 |
 | 11 | 请求/响应变换 | **T3 不做** | 属 L7 全功能网关，非目标 |
 | 12 | 统计持久化/跨副本 | **T3 不自建** | Prometheus 抓各副本已覆盖；内存统计只作本地展示 |
-| 13 | 路由持久化 | **T1 必做** | 已落地（P1），多副本缓存待修（M1） |
-| 14 | 观测集成 | **T1 必做** | 已落地 counter+gauge；histogram/熔断状态待补（M2） |
+| 13 | 路由持久化 | **T1 必做** | 已落地（P1）+ 多副本周期刷新（`startGatewayRouteRefresh`，2026-11-17 进展记录，守卫 `TestGatewayRoutePropagatesAcrossReplicas`） |
+| 14 | 观测集成 | **T1 必做** | 已落地 counter + 延迟 gauge + **延迟 histogram（秒，P95/P99）** + **熔断状态 gauge**（2026-12-22）；`:noroute` 哨兵标签保留 |
 
 ---
 
@@ -191,3 +192,21 @@
   （`gateway.go:412-448`），避免数据面锁外读取与写路径的数据竞争。
 
 结论：§10 第 13 项「多副本缓存待修（M1）」与熔断器缺装项均已闭环；统计跨副本聚合仍按 T3 不自建。
+
+---
+
+## 进展记录（2026-12-22，T1 收口完成）
+
+- **超时覆盖响应体（M2/G4）**：`handleGatewayProxy` 在 `timeoutMs` 总时限内对**非流式**响应于
+  `ModifyResponse` 缓冲读完 body（超时 → `context.DeadlineExceeded` → ErrorHandler 504）；
+  **SSE（text/event-stream）** 仍流式直通、不缓冲不设总时限（避免误杀长连接）。
+  守卫：`TestGatewayRouteTimeoutCoversSlowBody`、`TestGatewayRouteTimeoutDoesNotKillSSE`
+  （`internal/controlplane/gateway_circuit_test.go`）。
+- **延迟 histogram + 熔断状态指标（M2/G3）**：`internal/metrics` 新增 `opsmesh_gateway_latency_seconds`
+  （histogram，桶边界沿用 `defBuckets`，可算 P95/P99）与 `opsmesh_gateway_circuit_open`（gauge，open=1）；
+  旧 `opsmesh_gateway_latency_ms` gauge 保留向后兼容。守卫：`TestGatewayMetricsHistogramAndNoroute`
+  （`internal/metrics/gateway_metrics_test.go`）。
+- **`:noroute` 标签（M2）**：`gwLabel` 允许 `:`（Prometheus 标签值安全字符），未命中路由的
+  `route=":noroute"` 不再折叠成 `:other`。
+- 结论：§2.3 残余 6 条全部闭合（1 熔断回载 2026-12-17 复核关闭；2 多副本刷新 2026-11-17 已修；
+  3/4/5/6 于 2026-12-22 落地）；T1 收口验收通过，T2 维持默认不启动。

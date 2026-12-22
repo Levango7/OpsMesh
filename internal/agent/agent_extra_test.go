@@ -981,10 +981,29 @@ func TestNew_WithCircuitBreaker(t *testing.T) {
 // --- reportResult ---
 
 func TestReportResult_NoPanic(t *testing.T) {
-	// 用 nil grpc 会 panic，所以这里构造一个不会成功的调用但确保不 panic
-	// 实际上 reportResult 内部调用 a.grpc.ReportResult，nil grpc 会 panic
-	// 跳过此测试，改用 mock grpc
-	t.Skip("需要 mock grpc，见 grpcclient_extra_test.go")
+	// 用 capturingTaskClient（同包测试 fake：ReportResult 捕获请求并返回 nil,nil）真正执行
+	// reportResult：验证成功路径不 panic，且上报载荷字段映射正确（TaskID/AgentID/ExitCode/ClaimEpoch）。
+	// Agent.grpc 为 nil → signTaskContext 安全退化为原 ctx（不 panic）。
+	captured := newCapturingTaskClient()
+	a := &Agent{agentID: "test", taskServiceClient: captured}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	a.reportResult(ctx, proto.Task{TaskID: "task-1", AgentID: "test"},
+		proto.TaskResult{TaskID: "task-1", AgentID: "test", ExitCode: 0, ClaimEpoch: 3})
+
+	select {
+	case req := <-captured.results:
+		r := req.Result
+		if r == nil {
+			t.Fatal("ReportResult 请求的 Result 为 nil")
+		}
+		if r.TaskId != "task-1" || r.AgentId != "test" || r.ExitCode != 0 || r.ClaimEpoch != 3 {
+			t.Fatalf("上报载荷字段映射错误: %+v", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reportResult 未调用 taskServiceClient.ReportResult")
+	}
 }
 
 // --- claimTask ---
