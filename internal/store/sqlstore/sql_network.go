@@ -88,7 +88,7 @@ func (s *SQLStore) CreateNetworkDevice(ctx context.Context, tenantID string, d *
 		d.ID, d.TenantID, d.Name, d.Type, d.Vendor, d.Model,
 		d.IP, d.Mask, d.Mac, d.Location, d.SnmpCommunity,
 		d.Status, d.Config, d.CreatedAt, d.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateNetworkDevice 插入失败 (tenant=%s id=%s): %v", tenantID, d.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateNetworkDevice 插入失败 (tenant=%s id=%s): %v", tenantID, d.ID, err)
 		return nil
 	}
 	return d
@@ -114,7 +114,7 @@ func (s *SQLStore) ListNetworkDevices(ctx context.Context, tenantID string) []*N
 		         snmp_community, status, config, created_at, updated_at
 		   FROM network_devices WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListNetworkDevices 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListNetworkDevices 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*NetworkDevice{}
 	}
 	defer rows.Close()
@@ -125,7 +125,7 @@ func (s *SQLStore) ListNetworkDevices(ctx context.Context, tenantID string) []*N
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListNetworkDevices 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListNetworkDevices 遍历失败: %v", err)
 	}
 	return out
 }
@@ -150,7 +150,7 @@ func (s *SQLStore) UpdateNetworkDevice(ctx context.Context, tenantID string, d *
 		 WHERE id=? AND tenant_id=?`,
 		d.Name, d.Type, d.Vendor, d.Model, d.IP, d.Mask, d.Mac, d.Location,
 		d.SnmpCommunity, d.Status, d.Config, d.UpdatedAt, d.ID, tenantID); err != nil {
-		storefail.Record("[store] UpdateNetworkDevice 更新失败 (tenant=%s id=%s): %v", tenantID, d.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateNetworkDevice 更新失败 (tenant=%s id=%s): %v", tenantID, d.ID, err)
 		return nil, false
 	}
 	return d, true
@@ -161,12 +161,12 @@ func (s *SQLStore) DeleteNetworkDevice(ctx context.Context, tenantID, id string)
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM network_devices WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteNetworkDevice 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteNetworkDevice 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteNetworkDevice RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteNetworkDevice RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -201,7 +201,7 @@ func (s *SQLStore) StoreNetworkMetrics(ctx context.Context, deviceID string, m *
 		   (device_id, tenant_id, timestamp, cpu_usage, memory_usage, temperature, uptime)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		m.DeviceID, m.TenantID, m.Timestamp, m.CPUUsage, m.MemoryUsage, m.Temperature, m.Uptime); err != nil {
-		storefail.Record("[store] StoreNetworkMetrics 插入失败 (device=%s): %v", deviceID, err)
+		storefail.RecordCtx(ctx, "[store] StoreNetworkMetrics 插入失败 (device=%s): %v", deviceID, err)
 	}
 }
 
@@ -230,7 +230,7 @@ func (s *SQLStore) UpdateNetworkConfig(ctx context.Context, tenantID, id, config
 	if _, err := s.db.ExecContext(context.Background(),
 		`UPDATE network_devices SET config=?, updated_at=? WHERE id=? AND tenant_id=?`,
 		config, now, id, tenantID); err != nil {
-		storefail.Record("[store] UpdateNetworkConfig 更新失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] UpdateNetworkConfig 更新失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return nil, false
 	}
 	existing.Config = config
@@ -247,7 +247,7 @@ func (s *SQLStore) QueryNetworkMetrics(ctx context.Context, tenantID string, sin
 	var cpuAvg, memAvg, tempAvg sql.NullFloat64
 	err := s.db.QueryRowContext(context.Background(), query, tenantID, since).Scan(&cpuAvg, &memAvg, &tempAvg)
 	if err != nil {
-		storefail.Record("[store] QueryNetworkMetrics 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] QueryNetworkMetrics 查询失败: %v", err)
 		return map[string]float64{"cpu_usage": 0, "memory_usage": 0, "temperature": 0}
 	}
 	return map[string]float64{

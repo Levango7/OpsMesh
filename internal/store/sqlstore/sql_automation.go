@@ -125,7 +125,7 @@ func (s *SQLStore) CreateAutomationRule(ctx context.Context, tenantID string, r 
 		r.ID, r.TenantID, r.Name, r.Description, r.TriggerType,
 		marshalTriggerParams(r.TriggerParams), marshalActions(r.Actions),
 		enabled, r.CreatedAt, r.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateAutomationRule 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateAutomationRule 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
 		return nil
 	}
 	return r
@@ -151,7 +151,7 @@ func (s *SQLStore) ListAutomationRules(ctx context.Context, tenantID string) []*
 		         enabled, created_at, updated_at
 		   FROM automation_rules WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListAutomationRules 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListAutomationRules 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*AutomationRule{}
 	}
 	defer rows.Close()
@@ -162,7 +162,7 @@ func (s *SQLStore) ListAutomationRules(ctx context.Context, tenantID string) []*
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListAutomationRules 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListAutomationRules 遍历失败: %v", err)
 	}
 	return out
 }
@@ -192,7 +192,7 @@ func (s *SQLStore) UpdateAutomationRule(ctx context.Context, tenantID string, r 
 		r.Name, r.Description, r.TriggerType,
 		marshalTriggerParams(r.TriggerParams), marshalActions(r.Actions),
 		enabled, r.UpdatedAt, r.ID, tenantID); err != nil {
-		storefail.Record("[store] UpdateAutomationRule 更新失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateAutomationRule 更新失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
 		return nil, false
 	}
 	return r, true
@@ -203,12 +203,12 @@ func (s *SQLStore) DeleteAutomationRule(ctx context.Context, tenantID, id string
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM automation_rules WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteAutomationRule 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteAutomationRule 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteAutomationRule RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteAutomationRule RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -302,7 +302,7 @@ func (s *SQLStore) CreateAutomationExecution(ctx context.Context, tenantID strin
 	)
 	if _, err := s.db.ExecContext(context.Background(), query,
 		e.ID, e.TenantID, e.RuleID, e.RuleName, e.Status, e.Detail, e.StartedAt, endedAt); err != nil {
-		storefail.Record("[store] CreateAutomationExecution 插入失败 (tenant=%s id=%s): %v", tenantID, e.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateAutomationExecution 插入失败 (tenant=%s id=%s): %v", tenantID, e.ID, err)
 		return nil
 	}
 	return e
@@ -339,7 +339,7 @@ func (s *SQLStore) ListAutomationExecutions(ctx context.Context, tenantID string
 			tenantID)
 	}
 	if err != nil {
-		storefail.Record("[store] ListAutomationExecutions 查询失败 (tenant=%s limit=%d): %v", tenantID, limit, err)
+		storefail.RecordCtx(ctx, "[store] ListAutomationExecutions 查询失败 (tenant=%s limit=%d): %v", tenantID, limit, err)
 		return []*AutomationExecution{}
 	}
 	defer rows.Close()
@@ -350,7 +350,7 @@ func (s *SQLStore) ListAutomationExecutions(ctx context.Context, tenantID string
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListAutomationExecutions 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListAutomationExecutions 遍历失败: %v", err)
 	}
 	return out
 }

@@ -183,7 +183,7 @@ func (s *SQLStore) ListUsers(ctx context.Context) []*User {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListUsers 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListUsers 遍历失败: %v", err)
 	}
 	return out
 }

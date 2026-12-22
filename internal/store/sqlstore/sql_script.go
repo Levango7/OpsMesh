@@ -108,7 +108,7 @@ func (s *SQLStore) CreateScript(ctx context.Context, tenantID string, sc *Script
 	if _, err := s.db.ExecContext(context.Background(), query,
 		sc.ID, sc.TenantID, sc.Name, sc.Language, sc.Content, sc.Params,
 		sc.TimeoutSec, scriptEnabledInt(sc.Enabled), sc.CreatedAt, sc.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateScript 插入失败 (tenant=%s script=%s): %v", tenantID, sc.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateScript 插入失败 (tenant=%s script=%s): %v", tenantID, sc.ID, err)
 		return nil
 	}
 	return model.CloneScript(sc)
@@ -153,7 +153,7 @@ func (s *SQLStore) UpdateScript(ctx context.Context, tenantID string, sc *Script
 		 WHERE id=? AND tenant_id=?`,
 		sc.Name, sc.Language, sc.Content, sc.Params, sc.TimeoutSec,
 		scriptEnabledInt(sc.Enabled), sc.UpdatedAt, sc.ID, sc.TenantID); err != nil {
-		storefail.Record("[store] UpdateScript 更新失败 (tenant=%s script=%s): %v", tenantID, sc.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateScript 更新失败 (tenant=%s script=%s): %v", tenantID, sc.ID, err)
 		return nil, false
 	}
 	return model.CloneScript(sc), true
@@ -165,7 +165,7 @@ func (s *SQLStore) ListScripts(ctx context.Context, tenantID string) []*Script {
 		`SELECT id, tenant_id, name, language, content, params, timeout_sec, enabled, created_at, updated_at
 		  FROM scripts WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListScripts 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListScripts 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*Script{}
 	}
 	defer rows.Close()
@@ -176,7 +176,7 @@ func (s *SQLStore) ListScripts(ctx context.Context, tenantID string) []*Script {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListScripts 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListScripts 遍历失败: %v", err)
 	}
 	return out
 }
@@ -186,12 +186,12 @@ func (s *SQLStore) DeleteScript(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM scripts WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteScript 失败 (tenant=%s script=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteScript 失败 (tenant=%s script=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteScript RowsAffected 失败 (tenant=%s script=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteScript RowsAffected 失败 (tenant=%s script=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -241,7 +241,7 @@ func (s *SQLStore) ListScriptExecutions(ctx context.Context, tenantID, scriptID 
 		  FROM script_executions WHERE tenant_id=? AND script_id=? ORDER BY started_at DESC`,
 		tenantID, scriptID)
 	if err != nil {
-		storefail.Record("[store] ListScriptExecutions 查询失败 (tenant=%s script=%s): %v", tenantID, scriptID, err)
+		storefail.RecordCtx(ctx, "[store] ListScriptExecutions 查询失败 (tenant=%s script=%s): %v", tenantID, scriptID, err)
 		return []*ScriptExecution{}
 	}
 	defer rows.Close()
@@ -252,7 +252,7 @@ func (s *SQLStore) ListScriptExecutions(ctx context.Context, tenantID, scriptID 
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListScriptExecutions 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListScriptExecutions 遍历失败: %v", err)
 	}
 	return out
 }
@@ -289,7 +289,7 @@ func (s *SQLStore) RecordScriptExecution(ctx context.Context, tenantID, scriptID
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		e.ID, e.TenantID, e.ScriptID, e.DeviceID, e.Status, e.Stdout, e.Stderr,
 		e.StartedAt, scriptFinishedAtValue(e.FinishedAt)); err != nil {
-		storefail.Record("[store] RecordScriptExecution 插入失败 (tenant=%s script=%s exec=%s): %v", tenantID, scriptID, e.ID, err)
+		storefail.RecordCtx(ctx, "[store] RecordScriptExecution 插入失败 (tenant=%s script=%s exec=%s): %v", tenantID, scriptID, e.ID, err)
 		return nil
 	}
 	return model.CloneScriptExecution(e)

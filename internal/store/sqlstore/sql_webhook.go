@@ -136,7 +136,7 @@ func (s *SQLStore) CreateWebhook(ctx context.Context, tenantID string, wh *Webho
 	if _, err := s.db.ExecContext(context.Background(), query,
 		wh.ID, wh.TenantID, wh.Name, wh.URL, eventsJSON, headersJSON, wh.BodyTemplate,
 		webhookEnabledInt(wh.Enabled), wh.RetryCount, wh.RetryIntervalSec, wh.CreatedAt, wh.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateWebhook 插入失败 (tenant=%s webhook=%s): %v", tenantID, wh.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateWebhook 插入失败 (tenant=%s webhook=%s): %v", tenantID, wh.ID, err)
 		return nil
 	}
 	return model.CloneWebhook(wh)
@@ -184,7 +184,7 @@ func (s *SQLStore) UpdateWebhook(ctx context.Context, tenantID string, wh *Webho
 		wh.Name, wh.URL, eventsJSON, headersJSON, wh.BodyTemplate,
 		webhookEnabledInt(wh.Enabled), wh.RetryCount, wh.RetryIntervalSec, wh.UpdatedAt,
 		wh.ID, wh.TenantID); err != nil {
-		storefail.Record("[store] UpdateWebhook 更新失败 (tenant=%s webhook=%s): %v", tenantID, wh.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateWebhook 更新失败 (tenant=%s webhook=%s): %v", tenantID, wh.ID, err)
 		return nil, false
 	}
 	return model.CloneWebhook(wh), true
@@ -196,7 +196,7 @@ func (s *SQLStore) ListWebhooks(ctx context.Context, tenantID string) []*Webhook
 		`SELECT id, tenant_id, name, url, events, headers, body_template, enabled, retry_count, retry_interval_sec, created_at, updated_at
 		  FROM webhooks WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListWebhooks 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListWebhooks 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*Webhook{}
 	}
 	defer rows.Close()
@@ -207,7 +207,7 @@ func (s *SQLStore) ListWebhooks(ctx context.Context, tenantID string) []*Webhook
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListWebhooks 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListWebhooks 遍历失败: %v", err)
 	}
 	return out
 }
@@ -217,12 +217,12 @@ func (s *SQLStore) DeleteWebhook(ctx context.Context, tenantID, id string) bool 
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM webhooks WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteWebhook 失败 (tenant=%s webhook=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteWebhook 失败 (tenant=%s webhook=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteWebhook RowsAffected 失败 (tenant=%s webhook=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteWebhook RowsAffected 失败 (tenant=%s webhook=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -256,7 +256,7 @@ func (s *SQLStore) ListWebhookDeliveries(ctx context.Context, tenantID, webhookI
 		  FROM webhook_deliveries WHERE tenant_id=? AND webhook_id=? ORDER BY delivered_at DESC`,
 		tenantID, webhookID)
 	if err != nil {
-		storefail.Record("[store] ListWebhookDeliveries 查询失败 (tenant=%s webhook=%s): %v", tenantID, webhookID, err)
+		storefail.RecordCtx(ctx, "[store] ListWebhookDeliveries 查询失败 (tenant=%s webhook=%s): %v", tenantID, webhookID, err)
 		return []*WebhookDelivery{}
 	}
 	defer rows.Close()
@@ -267,7 +267,7 @@ func (s *SQLStore) ListWebhookDeliveries(ctx context.Context, tenantID, webhookI
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListWebhookDeliveries 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListWebhookDeliveries 遍历失败: %v", err)
 	}
 	return out
 }
@@ -299,7 +299,7 @@ func (s *SQLStore) RecordWebhookDelivery(ctx context.Context, tenantID, webhookI
 		`INSERT INTO webhook_deliveries (id, tenant_id, webhook_id, event, payload, status_code, response, error, delivered_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		d.ID, d.TenantID, d.WebhookID, d.Event, d.Payload, d.StatusCode, d.Response, d.Error, d.DeliveredAt); err != nil {
-		storefail.Record("[store] RecordWebhookDelivery 插入失败 (tenant=%s webhook=%s delivery=%s): %v", tenantID, webhookID, d.ID, err)
+		storefail.RecordCtx(ctx, "[store] RecordWebhookDelivery 插入失败 (tenant=%s webhook=%s delivery=%s): %v", tenantID, webhookID, d.ID, err)
 		return nil
 	}
 	return model.CloneWebhookDelivery(d)

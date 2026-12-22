@@ -163,7 +163,7 @@ func (s *SQLStore) CreateTemplate(ctx context.Context, tenantID string, t *Pipel
 	)
 	if _, err := s.db.ExecContext(context.Background(), query,
 		t.ID, t.TenantID, t.Name, t.Description, t.Type, t.YAML, t.AgentID, paramsJSON, t.CreatedAt, t.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateTemplate 插入失败 (tenant=%s id=%s): %v", tenantID, t.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateTemplate 插入失败 (tenant=%s id=%s): %v", tenantID, t.ID, err)
 		return nil
 	}
 	return t
@@ -185,7 +185,7 @@ func (s *SQLStore) ListTemplates(ctx context.Context, tenantID string) []*Pipeli
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT `+pipelineTemplateColumns+` FROM pipeline_templates WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListTemplates 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListTemplates 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*PipelineTemplate{}
 	}
 	defer rows.Close()
@@ -196,7 +196,7 @@ func (s *SQLStore) ListTemplates(ctx context.Context, tenantID string) []*Pipeli
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListTemplates 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTemplates 遍历失败: %v", err)
 	}
 	return out
 }
@@ -206,12 +206,12 @@ func (s *SQLStore) DeleteTemplate(ctx context.Context, tenantID, id string) bool
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM pipeline_templates WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteTemplate 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteTemplate 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteTemplate RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteTemplate RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -260,7 +260,7 @@ func (s *SQLStore) CreateRun(ctx context.Context, tenantID string, r *PipelineRu
 	if _, err := s.db.ExecContext(context.Background(), query,
 		r.ID, r.TenantID, r.TemplateID, r.TemplateName, r.Status, paramsJSON, r.Logs,
 		startedAt, finishedAt, r.CreatedAt); err != nil {
-		storefail.Record("[store] CreateRun 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateRun 插入失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
 		return nil
 	}
 	return r
@@ -290,7 +290,7 @@ func (s *SQLStore) ListRuns(ctx context.Context, tenantID string, templateID str
 	q += ` ORDER BY created_at DESC`
 	rows, err := s.db.QueryContext(context.Background(), q, args...)
 	if err != nil {
-		storefail.Record("[store] ListRuns 查询失败 (tenant=%s template=%s): %v", tenantID, templateID, err)
+		storefail.RecordCtx(ctx, "[store] ListRuns 查询失败 (tenant=%s template=%s): %v", tenantID, templateID, err)
 		return []*PipelineRun{}
 	}
 	defer rows.Close()
@@ -301,7 +301,7 @@ func (s *SQLStore) ListRuns(ctx context.Context, tenantID string, templateID str
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListRuns 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListRuns 遍历失败: %v", err)
 	}
 	return out
 }
@@ -351,7 +351,7 @@ func (s *SQLStore) UpdateRun(ctx context.Context, tenantID string, r *PipelineRu
 		 started_at=?, finished_at=? WHERE id=? AND tenant_id=?`,
 		r.TemplateID, r.TemplateName, r.Status, paramsJSON, r.Logs,
 		startedAt, finishedAt, r.ID, tenantID); err != nil {
-		storefail.Record("[store] UpdateRun 失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateRun 失败 (tenant=%s id=%s): %v", tenantID, r.ID, err)
 		return nil, false
 	}
 	return r, true

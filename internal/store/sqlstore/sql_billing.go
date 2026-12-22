@@ -126,7 +126,7 @@ func (s *SQLStore) CreateBillingPlan(ctx context.Context, plan *SubscriptionPlan
 	if _, err := s.db.ExecContext(context.Background(), query,
 		plan.ID, plan.Name, plan.Price, plan.Interval, featuresJSON, resourceLimitsJSON,
 		plan.CreatedAt); err != nil {
-		storefail.Record("[store] CreateBillingPlan 插入失败 (plan=%s): %v", plan.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateBillingPlan 插入失败 (plan=%s): %v", plan.ID, err)
 		return nil
 	}
 	return model.CloneBillingPlan(plan)
@@ -150,7 +150,7 @@ func (s *SQLStore) ListBillingPlans(ctx context.Context) []*SubscriptionPlan {
 		`SELECT id, name, price, interval_spec, features, resource_limits, created_at
 		  FROM billing_plans ORDER BY created_at ASC`)
 	if err != nil {
-		storefail.Record("[store] ListBillingPlans 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListBillingPlans 查询失败: %v", err)
 		return []*SubscriptionPlan{}
 	}
 	defer rows.Close()
@@ -161,7 +161,7 @@ func (s *SQLStore) ListBillingPlans(ctx context.Context) []*SubscriptionPlan {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListBillingPlans 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListBillingPlans 遍历失败: %v", err)
 	}
 	return out
 }
@@ -191,7 +191,7 @@ func (s *SQLStore) UpdateBillingPlan(ctx context.Context, plan *SubscriptionPlan
 		`UPDATE billing_plans SET name=?, price=?, interval_spec=?, features=?, resource_limits=?
 		 WHERE id=?`,
 		plan.Name, plan.Price, plan.Interval, featuresJSON, resourceLimitsJSON, plan.ID); err != nil {
-		storefail.Record("[store] UpdateBillingPlan 更新失败 (plan=%s): %v", plan.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateBillingPlan 更新失败 (plan=%s): %v", plan.ID, err)
 		return nil, false
 	}
 	return model.CloneBillingPlan(plan), true
@@ -202,12 +202,12 @@ func (s *SQLStore) DeleteBillingPlan(ctx context.Context, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM billing_plans WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteBillingPlan 失败 (plan=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteBillingPlan 失败 (plan=%s): %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteBillingPlan RowsAffected 失败 (plan=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteBillingPlan RowsAffected 失败 (plan=%s): %v", id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -271,7 +271,7 @@ func (s *SQLStore) CreateSubscription(ctx context.Context, sub *Subscription) *S
 	if _, err := s.db.ExecContext(context.Background(), query,
 		sub.ID, sub.TenantID, sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt,
 		sub.CreatedAt); err != nil {
-		storefail.Record("[store] CreateSubscription 插入失败 (sub=%s): %v", sub.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateSubscription 插入失败 (sub=%s): %v", sub.ID, err)
 		return nil
 	}
 	return model.CloneSubscription(sub)
@@ -310,7 +310,7 @@ func (s *SQLStore) ListSubscriptions(ctx context.Context, tenantID string) []*Su
 			  FROM subscriptions WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	}
 	if err != nil {
-		storefail.Record("[store] ListSubscriptions 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListSubscriptions 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*Subscription{}
 	}
 	defer rows.Close()
@@ -321,7 +321,7 @@ func (s *SQLStore) ListSubscriptions(ctx context.Context, tenantID string) []*Su
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListSubscriptions 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListSubscriptions 遍历失败: %v", err)
 	}
 	return out
 }
@@ -350,7 +350,7 @@ func (s *SQLStore) UpdateSubscription(ctx context.Context, sub *Subscription) (*
 		`UPDATE subscriptions SET plan_id=?, status=?, started_at=?, expires_at=?
 		 WHERE id=?`,
 		sub.PlanID, sub.Status, sub.StartedAt, sub.ExpiresAt, sub.ID); err != nil {
-		storefail.Record("[store] UpdateSubscription 更新失败 (sub=%s): %v", sub.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateSubscription 更新失败 (sub=%s): %v", sub.ID, err)
 		return nil, false
 	}
 	return model.CloneSubscription(sub), true
@@ -361,12 +361,12 @@ func (s *SQLStore) DeleteSubscription(ctx context.Context, id, tenantID string) 
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM subscriptions WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteSubscription 失败 (sub=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteSubscription 失败 (sub=%s): %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteSubscription RowsAffected 失败 (sub=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteSubscription RowsAffected 失败 (sub=%s): %v", id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -377,12 +377,12 @@ func (s *SQLStore) DeleteInvoice(ctx context.Context, id, tenantID string) bool 
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM invoices WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteInvoice 失败 (invoice=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteInvoice 失败 (invoice=%s): %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteInvoice RowsAffected 失败 (invoice=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteInvoice RowsAffected 失败 (invoice=%s): %v", id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -467,7 +467,7 @@ func (s *SQLStore) CreateInvoice(ctx context.Context, inv *Invoice) *Invoice {
 	if _, err := s.db.ExecContext(context.Background(), query,
 		inv.ID, inv.TenantID, inv.SubscriptionID, inv.Amount, inv.PeriodStart, inv.PeriodEnd,
 		inv.Status, itemsJSON, inv.CreatedAt); err != nil {
-		storefail.Record("[store] CreateInvoice 插入失败 (invoice=%s): %v", inv.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateInvoice 插入失败 (invoice=%s): %v", inv.ID, err)
 		return nil
 	}
 	return model.CloneInvoice(inv)
@@ -506,7 +506,7 @@ func (s *SQLStore) ListInvoices(ctx context.Context, tenantID string) []*Invoice
 			  FROM invoices WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	}
 	if err != nil {
-		storefail.Record("[store] ListInvoices 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListInvoices 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*Invoice{}
 	}
 	defer rows.Close()
@@ -517,7 +517,7 @@ func (s *SQLStore) ListInvoices(ctx context.Context, tenantID string) []*Invoice
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListInvoices 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListInvoices 遍历失败: %v", err)
 	}
 	return out
 }
@@ -549,13 +549,13 @@ func (s *SQLStore) CalculateUsage(ctx context.Context, tenantID string) (*Usage,
 	}
 
 	if err := s.db.QueryRowContext(context.Background(), deviceQuery, deviceArgs...).Scan(&usage.DeviceCount); err != nil {
-		storefail.Record("[store] CalculateUsage 查询设备数失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CalculateUsage 查询设备数失败: %v", err)
 	}
 	if err := s.db.QueryRowContext(context.Background(), taskQuery, taskArgs...).Scan(&usage.TaskCount); err != nil {
-		storefail.Record("[store] CalculateUsage 查询任务数失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CalculateUsage 查询任务数失败: %v", err)
 	}
 	if err := s.db.QueryRowContext(context.Background(), alertQuery, alertArgs...).Scan(&usage.AlertCount); err != nil {
-		storefail.Record("[store] CalculateUsage 查询告警数失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CalculateUsage 查询告警数失败: %v", err)
 	}
 
 	return usage, true

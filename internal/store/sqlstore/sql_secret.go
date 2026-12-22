@@ -66,14 +66,14 @@ func (s *SQLStore) GetSecret(ctx context.Context, tenantID, key string) (*Secret
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, false
 		}
-		storefail.Record("[store] GetSecret 读取失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] GetSecret 读取失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, false
 	}
 	// 解密：enc:v1: 前缀为密文，其余（引用/明文）原样返回。
 	if secretcrypto.HasPrefix(value) {
 		plain, _, err := secretcrypto.Decrypt(s.secretKey, value)
 		if err != nil {
-			storefail.Record("[store] GetSecret 解密失败 (tenant=%s key=%s): %v", tenantID, key, err)
+			storefail.RecordCtx(ctx, "[store] GetSecret 解密失败 (tenant=%s key=%s): %v", tenantID, key, err)
 			return nil, false
 		}
 		value = plain
@@ -95,7 +95,7 @@ func (s *SQLStore) SetSecret(ctx context.Context, item *SecretItem, tenantID str
 	}
 	// TD-88：secrets 表接受 ${provider:key} 引用或 enc:v1: 加密密文（明文拒绝；契约见 model.RequireSecretReference）。
 	if err := model.RequireSecretReference(item.Value); err != nil {
-		storefail.Record("[store] SetSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, item.Key, err)
+		storefail.RecordCtx(ctx, "[store] SetSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, item.Key, err)
 		return nil
 	}
 	// 加密：引用原样存储；已加密(enc:v1:)原样存储；明文加密存储。
@@ -103,7 +103,7 @@ func (s *SQLStore) SetSecret(ctx context.Context, item *SecretItem, tenantID str
 	if !secrets.IsReference(item.Value) && !secretcrypto.HasPrefix(item.Value) {
 		encrypted, err := secretcrypto.Encrypt(s.secretKey, item.Value)
 		if err != nil {
-			storefail.Record("[store] SetSecret 加密失败 (tenant=%s key=%s): %v", tenantID, item.Key, err)
+			storefail.RecordCtx(ctx, "[store] SetSecret 加密失败 (tenant=%s key=%s): %v", tenantID, item.Key, err)
 			return nil
 		}
 		valueToStore = encrypted
@@ -116,7 +116,7 @@ func (s *SQLStore) SetSecret(ctx context.Context, item *SecretItem, tenantID str
 	if err := s.db.QueryRowContext(context.Background(),
 		`SELECT MAX(version) FROM secrets WHERE tenant_id=? AND key_name=?`,
 		tenantID, item.Key).Scan(&maxVersion); err != nil {
-		storefail.Record("[store] SetSecret 查询最大版本失败 (tenant=%s key=%s): %v", tenantID, item.Key, err)
+		storefail.RecordCtx(ctx, "[store] SetSecret 查询最大版本失败 (tenant=%s key=%s): %v", tenantID, item.Key, err)
 		return nil
 	}
 	newVersion := int(maxVersion.Int64) + 1
@@ -125,7 +125,7 @@ func (s *SQLStore) SetSecret(ctx context.Context, item *SecretItem, tenantID str
 		`INSERT INTO secrets (tenant_id, key_name, version, value, key_type, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		tenantID, item.Key, newVersion, valueToStore, item.KeyType, now, now); err != nil {
-		storefail.Record("[store] SetSecret 插入失败 (tenant=%s key=%s version=%d): %v", tenantID, item.Key, newVersion, err)
+		storefail.RecordCtx(ctx, "[store] SetSecret 插入失败 (tenant=%s key=%s version=%d): %v", tenantID, item.Key, newVersion, err)
 		return nil
 	}
 	return &SecretMeta{
@@ -143,12 +143,12 @@ func (s *SQLStore) DeleteSecret(ctx context.Context, tenantID, key string) bool 
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM secrets WHERE tenant_id=? AND key_name=?`, tenantID, key)
 	if err != nil {
-		storefail.Record("[store] DeleteSecret 失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] DeleteSecret 失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteSecret RowsAffected 失败 (tenant=%s key=%s): %v", tenantID, key, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteSecret RowsAffected 失败 (tenant=%s key=%s): %v", tenantID, key, rowsErr)
 		return false
 	}
 	return n > 0
@@ -165,7 +165,7 @@ func (s *SQLStore) ListSecrets(ctx context.Context, tenantID string) []*SecretMe
 		    ON s.tenant_id=m.tenant_id AND s.key_name=m.key_name AND s.version=m.max_ver
 		 ORDER BY s.key_name`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListSecrets 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListSecrets 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -176,7 +176,7 @@ func (s *SQLStore) ListSecrets(ctx context.Context, tenantID string) []*SecretMe
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListSecrets 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListSecrets 遍历失败: %v", err)
 	}
 	return out
 }
@@ -197,7 +197,7 @@ func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, ke
 	}
 	// TD-88：接受 ${provider:key} 引用或 enc:v1: 加密密文（明文拒绝；契约见 model.RequireSecretReference）。
 	if err := model.RequireSecretReference(newValue); err != nil {
-		storefail.Record("[store] RotateSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 拒绝非引用/非加密值 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
 	}
 	// 加密：引用原样存储；已加密(enc:v1:)原样存储；明文加密存储。
@@ -205,14 +205,14 @@ func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, ke
 	if !secrets.IsReference(newValue) && !secretcrypto.HasPrefix(newValue) {
 		encrypted, err := secretcrypto.Encrypt(s.secretKey, newValue)
 		if err != nil {
-			storefail.Record("[store] RotateSecret 加密失败 (tenant=%s key=%s): %v", tenantID, key, err)
+			storefail.RecordCtx(ctx, "[store] RotateSecret 加密失败 (tenant=%s key=%s): %v", tenantID, key, err)
 			return nil, err
 		}
 		valueToStore = encrypted
 	}
 	tx, err := s.db.BeginTx(context.Background(), nil)
 	if err != nil {
-		storefail.Record("[store] RotateSecret 开启事务失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 开启事务失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
 	}
 	defer tx.Rollback()
@@ -221,7 +221,7 @@ func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, ke
 	if err := tx.QueryRowContext(context.Background(),
 		`SELECT MAX(version) FROM secrets WHERE tenant_id=? AND key_name=?`,
 		tenantID, key).Scan(&maxVersion); err != nil {
-		storefail.Record("[store] RotateSecret 查询最大版本失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 查询最大版本失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
 	}
 	newVersion := int(maxVersion.Int64) + 1
@@ -230,7 +230,7 @@ func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, ke
 		`INSERT INTO secrets (tenant_id, key_name, version, value, key_type, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		tenantID, key, newVersion, valueToStore, keyType, now, now); err != nil {
-		storefail.Record("[store] RotateSecret 插入新版本失败 (tenant=%s key=%s version=%d): %v", tenantID, key, newVersion, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 插入新版本失败 (tenant=%s key=%s version=%d): %v", tenantID, key, newVersion, err)
 		return nil, err
 	}
 	// 写入访问审计日志。
@@ -239,11 +239,11 @@ func (s *SQLStore) RotateSecret(ctx context.Context, tenantID, key, newValue, ke
 		`INSERT INTO secret_access_logs (id, tenant_id, key_name, accessed_by, action, accessed_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		logID, tenantID, key, rotatedBy, "rotate", now); err != nil {
-		storefail.Record("[store] RotateSecret 写入访问日志失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 写入访问日志失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] RotateSecret 提交事务失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] RotateSecret 提交事务失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, err
 	}
 	return &SecretMeta{
@@ -270,7 +270,7 @@ func (s *SQLStore) AddSecretAccessLog(ctx context.Context, tenantID, key, access
 		`INSERT INTO secret_access_logs (id, tenant_id, key_name, accessed_by, action, accessed_at)
 		 VALUES (?, ?, ?, ?, ?, ?)`,
 		id, tenantID, key, accessedBy, action, now); err != nil {
-		storefail.Record("[store] AddSecretAccessLog 插入失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] AddSecretAccessLog 插入失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return err
 	}
 	return nil
@@ -287,7 +287,7 @@ func (s *SQLStore) GetSecretAccessLog(ctx context.Context, tenantID, key string,
 	if err := s.db.QueryRowContext(context.Background(),
 		`SELECT COUNT(*) FROM secret_access_logs WHERE tenant_id=? AND (? = '' OR key_name=?)`,
 		tenantID, key, key).Scan(&total); err != nil {
-		storefail.Record("[store] GetSecretAccessLog 计数失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] GetSecretAccessLog 计数失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, 0, err
 	}
 	// 查分页列表（accessed_at 降序）。
@@ -306,7 +306,7 @@ func (s *SQLStore) GetSecretAccessLog(ctx context.Context, tenantID, key string,
 	}
 	rows, err := s.db.QueryContext(context.Background(), query, args...)
 	if err != nil {
-		storefail.Record("[store] GetSecretAccessLog 查询失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] GetSecretAccessLog 查询失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil, 0, err
 	}
 	defer rows.Close()
@@ -317,7 +317,7 @@ func (s *SQLStore) GetSecretAccessLog(ctx context.Context, tenantID, key string,
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] GetSecretAccessLog 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] GetSecretAccessLog 遍历失败: %v", err)
 		return nil, 0, err
 	}
 	return out, total, nil
@@ -329,7 +329,7 @@ func (s *SQLStore) SecretVersions(ctx context.Context, tenantID, key string) []*
 		`SELECT tenant_id, key_name, key_type, version, created_at, updated_at
 		  FROM secrets WHERE tenant_id=? AND key_name=? ORDER BY version`, tenantID, key)
 	if err != nil {
-		storefail.Record("[store] SecretVersions 查询失败 (tenant=%s key=%s): %v", tenantID, key, err)
+		storefail.RecordCtx(ctx, "[store] SecretVersions 查询失败 (tenant=%s key=%s): %v", tenantID, key, err)
 		return nil
 	}
 	defer rows.Close()
@@ -340,7 +340,7 @@ func (s *SQLStore) SecretVersions(ctx context.Context, tenantID, key string) []*
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] SecretVersions 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] SecretVersions 遍历失败: %v", err)
 	}
 	return out
 }

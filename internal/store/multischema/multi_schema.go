@@ -327,7 +327,7 @@ func (m *MultiSchemaStore) setTaskTenant(taskID, tenantID string) {
 func (m *MultiSchemaStore) Register(ctx context.Context, a *proto.AgentInfo) *proto.AgentInfo {
 	s, err := m.storeFor(a.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] Register 路由失败 tenant=%q: %v", a.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] Register 路由失败 tenant=%q: %v", a.TenantID, err)
 		return a
 	}
 	// 先注册成功再写反查索引：子 store 拒绝（跨租户重绑定防护，P1-2）时不得把索引
@@ -386,7 +386,7 @@ func (m *MultiSchemaStore) UpsertDevice(ctx context.Context, d *proto.DeviceInfo
 	}
 	s, err := m.storeFor(d.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] UpsertDevice 路由失败 tenant=%q: %v", d.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] UpsertDevice 路由失败 tenant=%q: %v", d.TenantID, err)
 		return
 	}
 	m.setDeviceTenant(d.DeviceID, d.TenantID)
@@ -556,7 +556,7 @@ func (m *MultiSchemaStore) ClaimTask(ctx context.Context, agentID string) *proto
 func (m *MultiSchemaStore) CreateTask(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	s, err := m.storeFor(t.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] CreateTask 路由失败 tenant=%q: %v", t.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] CreateTask 路由失败 tenant=%q: %v", t.TenantID, err)
 		return nil, fmt.Errorf("[multi-schema] CreateTask 路由失败 tenant=%q: %w", t.TenantID, err)
 	}
 	ret, err := s.CreateTask(ctx, t)
@@ -690,7 +690,7 @@ func (m *MultiSchemaStore) AddAlert(ctx context.Context, a *proto.Alert) {
 	}
 	s, err := m.storeFor(a.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] AddAlert 路由失败 tenant=%q: %v", a.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] AddAlert 路由失败 tenant=%q: %v", a.TenantID, err)
 		return
 	}
 	s.AddAlert(ctx, a)
@@ -1349,7 +1349,7 @@ func (m *MultiSchemaStore) CreateAlertRule(ctx context.Context, r *AlertRule) *A
 	}
 	s, err := m.storeFor(r.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] CreateAlertRule 路由失败 tenant=%q: %v", r.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] CreateAlertRule 路由失败 tenant=%q: %v", r.TenantID, err)
 		return nil
 	}
 	return s.CreateAlertRule(ctx, r)

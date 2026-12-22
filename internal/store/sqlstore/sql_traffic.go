@@ -114,7 +114,7 @@ func (s *SQLStore) CreatePolicy(ctx context.Context, tenantID string, p *Traffic
 		p.ID, p.TenantID, p.Name, p.ServiceName, p.Type, canaryJSON,
 		p.MirrorPercent, p.Timeout, p.Retries, p.RetryTimeout,
 		p.MaxConns, p.MaxRequests, p.Status, p.CreatedAt, p.UpdatedAt); err != nil {
-		storefail.Record("[store] CreatePolicy 插入失败 (tenant=%s id=%s): %v", tenantID, p.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreatePolicy 插入失败 (tenant=%s id=%s): %v", tenantID, p.ID, err)
 		return nil
 	}
 	return p
@@ -156,7 +156,7 @@ func (s *SQLStore) UpdatePolicy(ctx context.Context, tenantID string, p *Traffic
 		p.Name, p.ServiceName, p.Type, canaryJSON, p.MirrorPercent,
 		p.Timeout, p.Retries, p.RetryTimeout, p.MaxConns, p.MaxRequests, p.Status, p.UpdatedAt,
 		p.ID, tenantID); err != nil {
-		storefail.Record("[store] UpdatePolicy 失败 (tenant=%s id=%s): %v", tenantID, p.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdatePolicy 失败 (tenant=%s id=%s): %v", tenantID, p.ID, err)
 		return nil, false
 	}
 	return p, true
@@ -167,7 +167,7 @@ func (s *SQLStore) ListPolicies(ctx context.Context, tenantID string) []*Traffic
 	rows, err := s.db.QueryContext(context.Background(),
 		`SELECT `+trafficPolicyColumns+` FROM traffic_policies WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListPolicies 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListPolicies 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*TrafficPolicy{}
 	}
 	defer rows.Close()
@@ -178,7 +178,7 @@ func (s *SQLStore) ListPolicies(ctx context.Context, tenantID string) []*Traffic
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListPolicies 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListPolicies 遍历失败: %v", err)
 	}
 	return out
 }
@@ -188,12 +188,12 @@ func (s *SQLStore) DeletePolicy(ctx context.Context, tenantID, id string) bool {
 	res, err := s.db.ExecContext(context.Background(),
 		`DELETE FROM traffic_policies WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeletePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeletePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeletePolicy RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeletePolicy RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -213,7 +213,7 @@ func (s *SQLStore) EnablePolicy(ctx context.Context, tenantID, id string) (*Traf
 	if _, err := s.db.ExecContext(context.Background(),
 		`UPDATE traffic_policies SET status='active', updated_at=? WHERE id=? AND tenant_id=?`,
 		now, id, tenantID); err != nil {
-		storefail.Record("[store] EnablePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] EnablePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return nil, false
 	}
 	existing.Status = "active"
@@ -235,7 +235,7 @@ func (s *SQLStore) DisablePolicy(ctx context.Context, tenantID, id string) (*Tra
 	if _, err := s.db.ExecContext(context.Background(),
 		`UPDATE traffic_policies SET status='inactive', updated_at=? WHERE id=? AND tenant_id=?`,
 		now, id, tenantID); err != nil {
-		storefail.Record("[store] DisablePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DisablePolicy 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return nil, false
 	}
 	existing.Status = "inactive"
