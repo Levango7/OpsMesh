@@ -44,7 +44,7 @@ func (s *SQLStore) ListABACPolicyRecords(tenantID string) []model.ABACPolicyReco
 	query += " ORDER BY `tenant_id` ASC, `id` ASC"
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		storefail.Record("[store] ListABACPolicyRecords 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListABACPolicyRecords 查询失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -52,13 +52,13 @@ func (s *SQLStore) ListABACPolicyRecords(tenantID string) []model.ABACPolicyReco
 	for rows.Next() {
 		r, err := scanABACPolicyRecord(rows)
 		if err != nil {
-			storefail.Record("[store] ListABACPolicyRecords 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListABACPolicyRecords 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListABACPolicyRecords 迭代失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListABACPolicyRecords 迭代失败: %v", err)
 	}
 	return out
 }
@@ -80,14 +80,14 @@ func (s *SQLStore) UpsertABACPolicyRecord(p model.ABACPolicyRecord) (model.ABACP
 	// ("tenant_id", "id")。参数顺序与个数不变（8 占位）。
 	if _, err := s.db.ExecContext(ctx, upsertABACPolicy(s.dialect),
 		p.TenantID, p.ID, p.Subject, p.Resource, p.Action, p.Effect, p.CreatedAt, now); err != nil {
-		storefail.Record("[store] UpsertABACPolicyRecord 失败 %s/%s: %v", p.TenantID, p.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpsertABACPolicyRecord 失败 %s/%s: %v", p.TenantID, p.ID, err)
 		return p, false
 	}
 	stored, err := scanABACPolicyRecord(s.db.QueryRowContext(ctx,
 		"SELECT "+abacPolicyColumns+" FROM `abac_policies` WHERE `tenant_id`=? AND `id`=?",
 		p.TenantID, p.ID))
 	if err != nil {
-		storefail.Record("[store] UpsertABACPolicyRecord 回读失败 %s/%s: %v", p.TenantID, p.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpsertABACPolicyRecord 回读失败 %s/%s: %v", p.TenantID, p.ID, err)
 		return p, false
 	}
 	return stored, true
@@ -103,12 +103,12 @@ func (s *SQLStore) DeleteABACPolicyRecord(tenantID, id string) bool {
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM `abac_policies` WHERE `tenant_id`=? AND `id`=?", tenantID, id)
 	if err != nil {
-		storefail.Record("[store] DeleteABACPolicyRecord 失败 %s/%s: %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteABACPolicyRecord 失败 %s/%s: %v", tenantID, id, err)
 		return false
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		storefail.Record("[store] DeleteABACPolicyRecord RowsAffected 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] DeleteABACPolicyRecord RowsAffected 失败: %v", err)
 		return false
 	}
 	return n > 0

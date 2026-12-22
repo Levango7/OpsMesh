@@ -102,7 +102,7 @@ func (s *SQLStore) ConsumeToken(token string) (deviceID, tenantID string, ok boo
 		`UPDATE install_tokens SET consumed=1 WHERE token=? AND consumed=0 AND expires_at > ?`,
 		hash, time.Now().UTC())
 	if err != nil {
-		storefail.Record("[store] ConsumeToken 抢占失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ConsumeToken 抢占失败: %v", err)
 		return "", "", false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -117,7 +117,7 @@ func (s *SQLStore) ConsumeToken(token string) (deviceID, tenantID string, ok boo
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT device_id, tenant_id FROM install_tokens WHERE token=?`, hash,
 	).Scan(&devNull, &tenantNull); err != nil {
-		storefail.Record("[store] ConsumeToken 读回失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ConsumeToken 读回失败: %v", err)
 		return "", "", false
 	}
 	deviceID, tenantID = devNull.String, tenantNull.String
@@ -138,7 +138,7 @@ func (s *SQLStore) CleanupTokens(batch int) int {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] CleanupTokens 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CleanupTokens 失败: %v", err)
 		return 0
 	}
 	n, rowsErr := res.RowsAffected()

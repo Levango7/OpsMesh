@@ -10,12 +10,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	cryptossh "golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // execHandler 模拟远端命令：返回 stdout/stderr/退出码，需要 stdin 的命令自行读取。
@@ -24,6 +26,7 @@ type execHandler func(cmd string, stdin io.Reader) (stdout, stderr string, code 
 type testSSHServer struct {
 	port    int
 	handler execHandler
+	hostKey cryptossh.PublicKey // 服务端主机公钥（known_hosts 测试用）
 
 	mu       sync.Mutex
 	commands []string
@@ -70,7 +73,7 @@ func startTestSSHServer(t *testing.T, handler execHandler) *testSSHServer {
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 
-	s := &testSSHServer{port: ln.Addr().(*net.TCPAddr).Port, handler: handler}
+	s := &testSSHServer{port: ln.Addr().(*net.TCPAddr).Port, handler: handler, hostKey: signer.PublicKey()}
 	go func() {
 		for {
 			conn, err := ln.Accept()
@@ -201,6 +204,60 @@ func TestDialErrors(t *testing.T) {
 		_, err = dial("127.0.0.1", port, "ops", "", "secret")
 		if err == nil || !strings.Contains(err.Error(), "ssh dial") {
 			t.Fatalf("err = %v, want ssh dial 包装", err)
+		}
+	})
+}
+
+// TestDialWithKnownHosts 验证 OPSMESH_SSH_KNOWN_HOSTS 启用时的主机密钥强校验：
+// 匹配 known_hosts 通过；未知/不符主机密钥拒绝；known_hosts 文件缺失拒绝。
+func TestDialWithKnownHosts(t *testing.T) {
+	srv := startTestSSHServer(t, nil)
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(srv.port))
+
+	t.Run("matching known_hosts accepted", func(t *testing.T) {
+		kh := filepath.Join(t.TempDir(), "known_hosts")
+		line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, srv.hostKey)
+		if err := os.WriteFile(kh, []byte(line+"\n"), 0600); err != nil {
+			t.Fatalf("写 known_hosts: %v", err)
+		}
+		t.Setenv(EnvSSHKnownHosts, kh)
+		pool := NewPool()
+		defer pool.Close()
+		c, err := pool.Get("127.0.0.1", srv.port, "ops", "", "secret")
+		if err != nil {
+			t.Fatalf("匹配的 known_hosts 应通过: %v", err)
+		}
+		if c == nil {
+			t.Fatal("client = nil")
+		}
+	})
+
+	t.Run("mismatched host key rejected", func(t *testing.T) {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("生成另一把主机键: %v", err)
+		}
+		other, err := cryptossh.NewPublicKey(pub)
+		if err != nil {
+			t.Fatalf("构造另一把公钥: %v", err)
+		}
+		kh := filepath.Join(t.TempDir(), "known_hosts")
+		line := knownhosts.Line([]string{knownhosts.Normalize(addr)}, other)
+		if err := os.WriteFile(kh, []byte(line+"\n"), 0600); err != nil {
+			t.Fatalf("写 known_hosts: %v", err)
+		}
+		t.Setenv(EnvSSHKnownHosts, kh)
+		_, err = dial("127.0.0.1", srv.port, "ops", "", "secret")
+		if err == nil || !strings.Contains(err.Error(), "ssh dial") {
+			t.Fatalf("主机密钥不符应拨号失败（ssh dial 包装），得到 err=%v", err)
+		}
+	})
+
+	t.Run("missing known_hosts file rejected", func(t *testing.T) {
+		t.Setenv(EnvSSHKnownHosts, filepath.Join(t.TempDir(), "nope_known_hosts"))
+		_, err := dial("127.0.0.1", srv.port, "ops", "", "secret")
+		if err == nil || !strings.Contains(err.Error(), "known_hosts") {
+			t.Fatalf("known_hosts 文件缺失应报错，得到 err=%v", err)
 		}
 	})
 }

@@ -44,7 +44,7 @@ func (s *SQLStore) mutateSQLBudget(ctx context.Context, tenantID string, mutate 
 
 	b, err := s.budgetForUpdate(ctx, tx, tenantID)
 	if err != nil {
-		storefail.Record("[store] 读取预算行锁失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] 读取预算行锁失败 (tenant=%s): %v", tenantID, err)
 		return nil, err
 	}
 	if b == nil {
@@ -53,12 +53,12 @@ func (s *SQLStore) mutateSQLBudget(ctx context.Context, tenantID string, mutate 
 			AlertThreshold: 0.8, Timezone: "UTC", Alerted: make(map[string]bool),
 		}
 		if err := s.insertDefaultBudget(ctx, tx, b); err != nil {
-			storefail.Record("[store] 初始化预算失败 (tenant=%s): %v", tenantID, err)
+			storefail.RecordCtx(ctx, "[store] 初始化预算失败 (tenant=%s): %v", tenantID, err)
 			return nil, err
 		}
 		b, err = s.budgetForUpdate(ctx, tx, tenantID)
 		if err != nil || b == nil {
-			storefail.Record("[store] 重读预算失败 (tenant=%s): %v", tenantID, err)
+			storefail.RecordCtx(ctx, "[store] 重读预算失败 (tenant=%s): %v", tenantID, err)
 			if err != nil {
 				return nil, err
 			}
@@ -83,11 +83,11 @@ func (s *SQLStore) mutateSQLBudget(ctx context.Context, tenantID string, mutate 
 		`UPDATE budgets SET daily_limit=?, monthly_limit=?, used_today=?, used_month=?, alert_threshold=?, last_reset=?, timezone=?, month_reset=?, alerted=?, updated_at=? WHERE tenant_id=?`,
 		b.DailyLimit, b.MonthlyLimit, b.UsedToday, b.UsedMonth, b.AlertThreshold,
 		b.LastReset.UTC(), b.Timezone, b.MonthReset.UTC(), alertedJSON, now.UTC(), tenantID); err != nil {
-		storefail.Record("[store] 更新预算失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] 更新预算失败 (tenant=%s): %v", tenantID, err)
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] 提交预算事务失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] 提交预算事务失败 (tenant=%s): %v", tenantID, err)
 		return nil, err
 	}
 	return b, nil

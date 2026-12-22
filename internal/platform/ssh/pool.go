@@ -10,7 +10,34 @@ import (
 	"time"
 
 	cryptossh "golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/knownhosts"
 )
+
+// EnvSSHKnownHosts 是可选 known_hosts 文件路径的环境变量名（P3 补齐）。
+//
+// 设置后 dial 用 knownhosts.New(路径) 做严格主机密钥校验（防 MITM）：
+// 主机密钥未登记或与记录不符时拨号失败（错误含 "knownhosts"/"ssh dial"）。
+// 未设置时保持 InsecureIgnoreHostKey 的既有语义（内网运维自动化：连接平台自管/
+// 托管的 K8s 节点，主机密钥未预注册；严格化会断开全部既有部署，故为 opt-in）。
+//
+// 生成 known_hosts 片段示例：ssh-keyscan -p 22 <node-host> >> known_hosts
+// （或 ssh-keyscan -p <ssh端口> 127.0.0.1，非默认端口会写成 [host]:port 形式）。
+const EnvSSHKnownHosts = "OPSMESH_SSH_KNOWN_HOSTS"
+
+// hostKeyCallback 按环境变量决定主机密钥校验策略（见 EnvSSHKnownHosts 注释）。
+func hostKeyCallback() (cryptossh.HostKeyCallback, error) {
+	path := strings.TrimSpace(os.Getenv(EnvSSHKnownHosts))
+	if path == "" {
+		// #nosec G106 -- 默认兼容既有部署（内网自管/托管 K8s 节点未预注册主机密钥）；
+		// 配置 OPSMESH_SSH_KNOWN_HOSTS 后走下方 knownhosts 强校验分支。
+		return cryptossh.InsecureIgnoreHostKey(), nil
+	}
+	cb, err := knownhosts.New(path)
+	if err != nil {
+		return nil, fmt.Errorf("load ssh known_hosts %q: %w", path, err)
+	}
+	return cb, nil
+}
 
 // Pool SSH 连接池，缓存复用 TCP+SSH 连接。
 type Pool struct {
@@ -73,12 +100,16 @@ func dial(host string, port int, user, keyPath, password string) (*cryptossh.Cli
 		return nil, fmt.Errorf("no auth method provided")
 	}
 
+	hostKeyCB, err := hostKeyCallback()
+	if err != nil {
+		return nil, err
+	}
 	config := &cryptossh.ClientConfig{
 		User: user,
 		Auth: auth,
-		// #nosec G106 -- 内网运维自动化：连接平台自管/托管的 K8s 节点，主机密钥未预注册，
-		// 改为固定 hostkey 校验会断开全部既有连接（语义变更），此处显式豁免待后续引入 known_hosts。
-		HostKeyCallback: cryptossh.InsecureIgnoreHostKey(),
+		// 主机密钥校验策略：设 OPSMESH_SSH_KNOWN_HOSTS → knownhosts 强校验（防 MITM）；
+		// 未设 → 保持 InsecureIgnoreHostKey 兼容既有部署（详见 hostKeyCallback 注释）。
+		HostKeyCallback: hostKeyCB,
 		Timeout:         15 * time.Second,
 	}
 

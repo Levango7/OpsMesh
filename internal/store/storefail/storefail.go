@@ -43,16 +43,16 @@ import (
 	"github.com/Levango7/OpsMesh/internal/logx"
 )
 
-// storeLogf 存储层日志出口。
+// storeLogf 存储层日志出口（无 ctx 版本）。
 //
 // 已接入 internal/logx（原走标准库 log.Printf，2026-12 迁移）：消息文本原样保留，
 // 级别统一记为 ERROR——本函数只承接被吞掉的存储层失败（"…失败…"），语义上均为错误。
 // 输出随之从纯文本变为 logx 的 JSON 结构化行，受 --log-level / OPSMESH_LOG_LEVEL 统一控制。
 //
-// 已知边界：Record/storeLogf 的形参不含 ctx（480 余个调用点分布在 memory/sqlstore/
-// multischema 三层，逐点穿 ctx 是一次独立的改造），此处以 context.Background() 调用，
-// traceID 为空串；租户信息仍由 Record 按 format 里的 tenant=%s 标签解析进失败样本，
-// 不依赖日志字段。待后续调用点携带 ctx 后，本函数再升级为带 trace 的调用。
+// trace 关联（2026-12-22 补齐）：形参不含 ctx 的调用点（约半数——store 接口方法签名
+// 大多没有 ctx，穿 ctx 属独立的签名债重构）走本函数，traceID 为空；**有 ctx 可用的
+// 调用点**（参数带 ctx 或函数内自建 ctx）走 RecordCtx，日志与失败样本均带 trace_id。
+// 租户信息仍由 Record 按 format 里的 tenant=%s 标签解析进失败样本，不依赖日志字段。
 func storeLogf(format string, args ...any) {
 	logx.Error(context.Background(), fmt.Sprintf(format, args...), nil)
 }
@@ -62,10 +62,11 @@ const FailureRingSize = 256
 
 // StoreFailure 一条被吞掉的存储层错误样本。
 type StoreFailure struct {
-	Op       string    `json:"op"`       // 形如 "UpsertDevice"
-	TenantID string    `json:"tenantId"` // 仅当 format 里显式写了 tenant=%s 时才有值，否则空
-	Context  string    `json:"context"`  // 除末尾错误外的实参渲染结果，如 `tenant=t-1 id=app-3`
-	Err      string    `json:"error"`    // 末位实参（错误）的文本
+	Op       string    `json:"op"`                // 形如 "UpsertDevice"
+	TenantID string    `json:"tenantId"`          // 仅当 format 里显式写了 tenant=%s 时才有值，否则空
+	Context  string    `json:"context"`           // 除末尾错误外的实参渲染结果，如 `tenant=t-1 id=app-3`
+	Err      string    `json:"error"`             // 末位实参（错误）的文本
+	TraceID  string    `json:"traceId,omitempty"` // 有 ctx 的调用点经 RecordCtx 记录（OTel trace_id 或 WithTrace 注入）
 	At       time.Time `json:"at"`
 }
 
@@ -96,12 +97,28 @@ var defaultFailureSink = &failureSink{byOp: make(map[string]uint64)}
 // 而不改变任何调用点的语义或输出格式。
 func Record(format string, args ...any) {
 	storeLogf(format, args...)
+	recordWithTrace("", format, args...)
+}
 
+// RecordCtx 与 Record 相同，但额外携带请求上下文（ctx）：日志与失败样本均关联
+// logx.Trace(ctx) 的 trace_id（优先 OTel span context，其次 WithTrace 显式注入）。
+// 有 ctx 可用的调用点应优先使用本函数；无 ctx 的存量调用点继续用 Record（traceID 为空）。
+func RecordCtx(ctx context.Context, format string, args ...any) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	logx.Error(ctx, fmt.Sprintf(format, args...), nil)
+	recordWithTrace(logx.Trace(ctx), format, args...)
+}
+
+// recordWithTrace 把一次失败送进 sink（记录 op / tenant / context / err / traceID）。
+// traceID 由 RecordCtx 传入；Record 路径为空串（omitempty 序列化时省略）。
+func recordWithTrace(traceID, format string, args ...any) {
 	// 从 format 里取出操作名（形如 "[store] UpsertDevice 失败 ..."），
 	// 使指标可按操作聚合；解析不出就归到 "unknown"，不影响记录本身。
 	op := extractOpFromFormat(format)
 
-	f := StoreFailure{Op: op, At: time.Now()}
+	f := StoreFailure{Op: op, TraceID: traceID, At: time.Now()}
 	n := len(args)
 
 	// 末位实参几乎总是错误本身（这 300 多个调用点的共同形态），先摘出来。

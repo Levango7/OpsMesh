@@ -31,7 +31,9 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"google.golang.org/grpc/metadata"
@@ -168,7 +170,16 @@ type JWTConfig struct {
 	// 注意：启用 JWT 验签（Enabled && PublicKey!=nil）时本字段不生效——
 	// JWT 已提供完整的密码学身份证明，无需额外 HMAC 签名。
 	GatewaySecret string
+
+	// GatewayMaxSkew 是网关签名时间戳（X-Gateway-Ts）与本机时钟的允许偏差（防重放窗口）。
+	// 零值使用默认 5 分钟（defaultGatewayMaxSkew）。超过窗口的请求按「签名过期」拒绝。
+	// 前提：网关与内核主机需有时钟同步（NTP/chrony，偏差应远小于该窗口）。
+	GatewayMaxSkew time.Duration
 }
+
+// defaultGatewayMaxSkew 网关签名时间戳允许偏差的默认值（与常见 NTP 容差量级一致，
+// 同时把重放窗口收敛到分钟级）。
+const defaultGatewayMaxSkew = 5 * time.Minute
 
 // JWT claim 键约定（与网关 / IAM 签发的 token 对齐）。
 const (
@@ -289,9 +300,13 @@ func FromRequest(h http.Header, cfg JWTConfig) (Context, error) {
 		return FromJWT(h, cfg.PublicKey, cfg.Issuer)
 	}
 	// 头注入模式：当配置了网关签名密钥时，校验 HMAC 签名防伪造（安全加固 S6）。
-	// 签名缺失或不匹配 → 返回 error，调用方应 403 拒绝请求。
+	// 签名缺失/不匹配或时间戳超出新鲜度窗口 → 返回 error，调用方应 403 拒绝请求。
 	if cfg.GatewaySecret != "" {
-		if err := verifyGatewaySignature(h, cfg.GatewaySecret); err != nil {
+		skew := cfg.GatewayMaxSkew
+		if skew <= 0 {
+			skew = defaultGatewayMaxSkew
+		}
+		if err := verifyGatewaySignature(h, cfg.GatewaySecret, skew); err != nil {
 			return Context{}, err
 		}
 	}
@@ -305,18 +320,21 @@ func FromRequest(h http.Header, cfg JWTConfig) (Context, error) {
 //   - 网关在注入 X-Tenant-ID/X-User-Id/X-User-Roles 后，计算：
 //     payload = tenant + "|" + user + "|" + roles + "|" + timestamp
 //     sig = hex(HMAC-SHA256(secret, payload))
-//   - 网关将 sig 写入 X-Gateway-Sig，timestamp 写入 X-Gateway-Ts
+//   - 网关将 sig 写入 X-Gateway-Sig，timestamp（Unix 秒）写入 X-Gateway-Ts
 //   - 内核侧用相同 secret 重算并常时比较（防时序攻击）
 //
 // 安全保证：
 //   - 攻击者不知 secret 无法伪造有效签名 → 无法注入任意 X-Tenant-ID 越权；
 //   - 签名覆盖 tenant+user+roles+timestamp → 篡改任一字段均导致签名不匹配；
-//   - 使用 crypto/subtle.ConstantTimeCompare → 防时序侧信道。
+//   - 使用 crypto/subtle.ConstantTimeCompare → 防时序侧信道；
+//   - **时间戳新鲜度窗口**（maxSkew，默认 ±5 分钟，可经 JWTConfig.GatewayMaxSkew 调整）：
+//     签名校验通过后校验 |now - X-Gateway-Ts| ≤ maxSkew，超窗按「签名过期」拒绝——
+//     把重放窗口收敛为分钟级（时间戳被签名覆盖，攻击者无法改写时间戳来延长窗口）。
+//     前提：网关与内核主机需时钟同步（NTP/chrony）。
 //
-// 注意：本函数不做时间戳新鲜度校验（防重放），调用方如需防重放可在外层
-// 校验 X-Gateway-Ts 与服务器时钟的偏移。当前实现聚焦防伪造，重放防护
-// 留待后续加固（需时钟同步机制）。
-func verifyGatewaySignature(h http.Header, secret string) error {
+// 是否先校验时间戳再校验签名？——先签名后窗口：避免未认证方通过发送明显过期
+// 时间戳来探测窗口阈值/绕过签名计算；签名失败先返回，行为与旧版一致。
+func verifyGatewaySignature(h http.Header, secret string, maxSkew time.Duration) error {
 	sig := h.Get(hdrGatewaySig)
 	ts := h.Get(hdrGatewayTS)
 	if sig == "" || ts == "" {
@@ -332,6 +350,28 @@ func verifyGatewaySignature(h http.Header, secret string) error {
 	expected := hex.EncodeToString(mac.Sum(nil))
 	if subtle.ConstantTimeCompare([]byte(sig), []byte(expected)) != 1 {
 		return errors.New("authctx: 网关签名校验失败（身份头可能被篡改）")
+	}
+	return checkGatewayTimestamp(ts, maxSkew)
+}
+
+// checkGatewayTimestamp 校验 X-Gateway-Ts（Unix 秒）与本机时钟的偏差是否在窗口内。
+// 时间戳非法/超窗均返回 error（调用方按 403 拒绝）。
+func checkGatewayTimestamp(ts string, maxSkew time.Duration) error {
+	tsVal, err := strconv.ParseInt(strings.TrimSpace(ts), 10, 64)
+	if err != nil {
+		return fmt.Errorf("authctx: 网关签名时间戳非法（X-Gateway-Ts 需为 Unix 秒，得到 %q）", ts)
+	}
+	skewSec := int64(maxSkew / time.Second)
+	if skewSec < 1 {
+		skewSec = 1
+	}
+	diff := time.Now().Unix() - tsVal
+	if diff < 0 {
+		diff = -diff
+	}
+	if diff > skewSec {
+		return fmt.Errorf("authctx: 网关签名时间戳超出允许偏差（|now-ts|=%ds > %ds；"+
+			"防重放窗口拒绝，请检查网关与内核时钟同步）", diff, skewSec)
 	}
 	return nil
 }

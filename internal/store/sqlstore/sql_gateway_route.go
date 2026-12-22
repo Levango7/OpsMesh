@@ -69,7 +69,7 @@ func (s *SQLStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
 		if b, err := json.Marshal(rule.Methods); err == nil {
 			methods = string(b)
 		} else {
-			storefail.Record("[store] SaveGatewayRoute methods 序列化失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] SaveGatewayRoute methods 序列化失败: %v", err)
 		}
 	}
 	query := s.dialect.Upsert(
@@ -82,7 +82,7 @@ func (s *SQLStore) SaveGatewayRoute(rule *model.GatewayRoute) error {
 	if _, err := s.db.ExecContext(ctx, query,
 		rule.ID, rule.TenantID, rule.Name, rule.PathPrefix, rule.TargetBackend, methods,
 		rule.RateLimitPerSec, rule.TimeoutMs, rule.Enabled, rule.CreatedAt, rule.UpdatedAt); err != nil {
-		storefail.Record("[store] SaveGatewayRoute 失败 %s/%s: %v", rule.TenantID, rule.ID, err)
+		storefail.RecordCtx(ctx, "[store] SaveGatewayRoute 失败 %s/%s: %v", rule.TenantID, rule.ID, err)
 		return err
 	}
 	return nil
@@ -96,7 +96,7 @@ func (s *SQLStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
 		"SELECT "+gatewayRouteColumns+" FROM gateway_routes WHERE tenant_id=? ORDER BY id ASC",
 		tenantID)
 	if err != nil {
-		storefail.Record("[store] ListGatewayRoutes 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListGatewayRoutes 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -107,7 +107,7 @@ func (s *SQLStore) ListGatewayRoutes(tenantID string) []*model.GatewayRoute {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListGatewayRoutes 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListGatewayRoutes 遍历失败: %v", err)
 	}
 	return out
 }
@@ -128,12 +128,12 @@ func (s *SQLStore) DeleteGatewayRoute(tenantID, id string) bool {
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM gateway_routes WHERE tenant_id=? AND id=?", tenantID, id)
 	if err != nil {
-		storefail.Record("[store] DeleteGatewayRoute 失败 %s/%s: %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteGatewayRoute 失败 %s/%s: %v", tenantID, id, err)
 		return false
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		storefail.Record("[store] DeleteGatewayRoute RowsAffected 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] DeleteGatewayRoute RowsAffected 失败: %v", err)
 		return false
 	}
 	return n > 0

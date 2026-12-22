@@ -96,7 +96,7 @@ func (s *SQLStore) CreateCloudResource(ctx context.Context, res *CloudResource) 
 		res.ResourceType, res.ResourceID, res.ResourceName, res.Status,
 		marshalResourceTags(res.Tags), res.PrivateIP, res.PublicIP,
 		res.CreatedAt, res.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateCloudResource 插入失败 (tenant=%s account=%s resource=%s): %v",
+		storefail.RecordCtx(ctx, "[store] CreateCloudResource 插入失败 (tenant=%s account=%s resource=%s): %v",
 			res.TenantID, res.CloudAccountID, res.ID, err)
 		return err
 	}
@@ -127,7 +127,7 @@ func (s *SQLStore) ListCloudResources(ctx context.Context, tenantID string, acco
 		args = append(args, resourceType)
 	}
 	if err := s.db.QueryRowContext(ctx, q, args...).Scan(&total); err != nil {
-		storefail.Record("[store] ListCloudResources 计数失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListCloudResources 计数失败 (tenant=%s): %v", tenantID, err)
 		return nil, 0, err
 	}
 	q = `SELECT id, tenant_id, cloud_account_id, provider, region, resource_type, resource_id,
@@ -152,7 +152,7 @@ func (s *SQLStore) ListCloudResources(ctx context.Context, tenantID string, acco
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListCloudResources 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListCloudResources 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil, 0, err
 	}
 	defer rows.Close()
@@ -163,7 +163,7 @@ func (s *SQLStore) ListCloudResources(ctx context.Context, tenantID string, acco
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListCloudResources 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListCloudResources 遍历失败: %v", err)
 		return nil, 0, err
 	}
 	return out, total, nil
@@ -176,15 +176,15 @@ func (s *SQLStore) DeleteCloudResourcesByAccount(ctx context.Context, accountID 
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_resources WHERE cloud_account_id=?`, accountID)
 	if err != nil {
-		storefail.Record("[store] DeleteCloudResourcesByAccount 删除失败 (account=%s): %v", accountID, err)
+		storefail.RecordCtx(ctx, "[store] DeleteCloudResourcesByAccount 删除失败 (account=%s): %v", accountID, err)
 		return err
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteCloudResourcesByAccount RowsAffected 失败 (account=%s): %v", accountID, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteCloudResourcesByAccount RowsAffected 失败 (account=%s): %v", accountID, rowsErr)
 		return rowsErr
 	}
-	storefail.Record("[store] DeleteCloudResourcesByAccount 删除 (account=%s) 条数=%d", accountID, n)
+	storefail.RecordCtx(ctx, "[store] DeleteCloudResourcesByAccount 删除 (account=%s) 条数=%d", accountID, n)
 	return nil
 }
 
@@ -228,7 +228,7 @@ func (s *SQLStore) UpdateCloudResource(ctx context.Context, id string, updates m
 	// 列名或 SQL 片段；所有值均经 args 参数化绑定。
 	query := fmt.Sprintf("UPDATE cloud_resources SET %s WHERE id=?", strings.Join(setParts, ", "))
 	if _, err := s.db.ExecContext(ctx, query, args...); err != nil {
-		storefail.Record("[store] UpdateCloudResource 更新失败 (id=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] UpdateCloudResource 更新失败 (id=%s): %v", id, err)
 		return err
 	}
 	return nil
@@ -241,7 +241,7 @@ func (s *SQLStore) DeleteCloudResource(ctx context.Context, id string) error {
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_resources WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteCloudResource 删除失败 (id=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteCloudResource 删除失败 (id=%s): %v", id, err)
 		return err
 	}
 	n, rowsErr := res.RowsAffected()
@@ -251,6 +251,6 @@ func (s *SQLStore) DeleteCloudResource(ctx context.Context, id string) error {
 	if n == 0 {
 		return model.ErrNotFound
 	}
-	storefail.Record("[store] DeleteCloudResource 删除 (id=%s)", id)
+	storefail.RecordCtx(ctx, "[store] DeleteCloudResource 删除 (id=%s)", id)
 	return nil
 }

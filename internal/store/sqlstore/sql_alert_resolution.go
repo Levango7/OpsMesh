@@ -223,7 +223,7 @@ func (s *SQLStore) Resolution(alertID, changeID, tenantID string) *proto.AlertRe
 		return nil
 	}
 	if err != nil {
-		storefail.Record("[store] Resolution 查询失败 (tenant=%s alert=%s change=%s): %v", tenantID, alertID, changeID, err)
+		storefail.RecordCtx(ctx, "[store] Resolution 查询失败 (tenant=%s alert=%s change=%s): %v", tenantID, alertID, changeID, err)
 		return nil
 	}
 	return receipt.Resolution
@@ -250,7 +250,7 @@ func (s *SQLStore) LatestResolution(alertID, tenantID string) (*proto.AlertResol
 		return nil, nil
 	}
 	if err != nil {
-		storefail.Record("[store] LatestResolution 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
+		storefail.RecordCtx(ctx, "[store] LatestResolution 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
 		return nil, err
 	}
 	return proto.CloneAlertResolution(receipt.Resolution), nil

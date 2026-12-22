@@ -48,7 +48,7 @@ func (s *SQLStore) GetQuota(tenantID string) (*QuotaConfig, error) {
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
-		storefail.Record("[store] GetQuota 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] GetQuota 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil, nil
 	}
 	return &cfg, nil
@@ -64,7 +64,7 @@ func (s *SQLStore) ListQuotas() ([]*QuotaConfig, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT tenant_id, max_devices, max_tasks, max_alerts FROM quota_configs`)
 	if err != nil {
-		storefail.Record("[store] ListQuotas 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListQuotas 查询失败: %v", err)
 		return nil, nil
 	}
 	defer rows.Close()
@@ -72,14 +72,14 @@ func (s *SQLStore) ListQuotas() ([]*QuotaConfig, error) {
 	for rows.Next() {
 		var cfg QuotaConfig
 		if err := rows.Scan(&cfg.TenantID, &cfg.MaxDevices, &cfg.MaxTasks, &cfg.MaxAlerts); err != nil {
-			storefail.Record("[store] ListQuotas 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListQuotas 扫描失败: %v", err)
 			continue
 		}
 		cp := cfg
 		out = append(out, &cp)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListQuotas 迭代失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListQuotas 迭代失败: %v", err)
 	}
 	return out, nil
 }
@@ -98,7 +98,7 @@ func (s *SQLStore) SetQuota(tenantID string, cfg *QuotaConfig) error {
 	if cfg == nil {
 		if _, err := s.db.ExecContext(ctx,
 			`DELETE FROM quota_configs WHERE tenant_id=?`, tenantID); err != nil {
-			storefail.Record("[store] SetQuota 删除失败 (tenant=%s): %v", tenantID, err)
+			storefail.RecordCtx(ctx, "[store] SetQuota 删除失败 (tenant=%s): %v", tenantID, err)
 			return err
 		}
 		return nil
@@ -114,7 +114,7 @@ func (s *SQLStore) SetQuota(tenantID string, cfg *QuotaConfig) error {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		tenantID, cfg.MaxDevices, cfg.MaxTasks, cfg.MaxAlerts, now); err != nil {
-		storefail.Record("[store] SetQuota upsert 失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] SetQuota upsert 失败 (tenant=%s): %v", tenantID, err)
 		return err
 	}
 	return nil

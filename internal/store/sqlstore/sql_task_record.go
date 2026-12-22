@@ -58,7 +58,7 @@ func (s *SQLStore) SaveTaskRecord(rec *TaskRecord) error {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		rec.Kind, rec.ID, rec.TenantID, rec.CreatedAt.UTC(), string(payload)); err != nil {
-		storefail.Record("[store] SaveTaskRecord 失败 %s/%s/%s: %v", rec.TenantID, rec.Kind, rec.ID, err)
+		storefail.RecordCtx(ctx, "[store] SaveTaskRecord 失败 %s/%s/%s: %v", rec.TenantID, rec.Kind, rec.ID, err)
 		return err
 	}
 	return nil
@@ -82,7 +82,7 @@ func (s *SQLStore) ListTaskRecords(kind string) ([]*TaskRecord, error) {
 		"SELECT "+taskRecordColumns+" FROM task_records WHERE kind=?",
 		kind)
 	if err != nil {
-		storefail.Record("[store] ListTaskRecords 失败 kind=%s: %v", kind, err)
+		storefail.RecordCtx(ctx, "[store] ListTaskRecords 失败 kind=%s: %v", kind, err)
 		return nil, err
 	}
 	defer rows.Close()

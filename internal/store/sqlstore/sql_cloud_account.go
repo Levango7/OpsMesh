@@ -89,7 +89,7 @@ func (s *SQLStore) CreateCloudAccount(ctx context.Context, acct *CloudAccount) e
 		acct.AuthType, acct.CredentialsRef, acct.Status, acct.SyncStatus,
 		lastSyncAtValue(acct.LastSyncAt), acct.DiscoveredCount, acct.CreatedAt,
 		acct.UpdatedAt, acct.CreatedBy); err != nil {
-		storefail.Record("[store] CreateCloudAccount 插入失败 (tenant=%s account=%s): %v",
+		storefail.RecordCtx(ctx, "[store] CreateCloudAccount 插入失败 (tenant=%s account=%s): %v",
 			acct.TenantID, acct.ID, err)
 		return err
 	}
@@ -110,7 +110,7 @@ func (s *SQLStore) ListCloudAccounts(ctx context.Context, tenantID string, offse
 	var total int
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM cloud_accounts WHERE tenant_id=?`, tenantID).Scan(&total); err != nil {
-		storefail.Record("[store] ListCloudAccounts 计数失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListCloudAccounts 计数失败 (tenant=%s): %v", tenantID, err)
 		return nil, 0, err
 	}
 	q := `SELECT id, tenant_id, workspace_id, name, provider, region, auth_type, credentials_ref,
@@ -126,7 +126,7 @@ func (s *SQLStore) ListCloudAccounts(ctx context.Context, tenantID string, offse
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListCloudAccounts 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListCloudAccounts 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil, 0, err
 	}
 	defer rows.Close()
@@ -137,7 +137,7 @@ func (s *SQLStore) ListCloudAccounts(ctx context.Context, tenantID string, offse
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListCloudAccounts 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListCloudAccounts 遍历失败: %v", err)
 		return nil, 0, err
 	}
 	return out, total, nil
@@ -181,7 +181,7 @@ func (s *SQLStore) UpdateCloudAccount(ctx context.Context, id string, updates ma
 	args = append(args, id)
 	q := `UPDATE cloud_accounts SET ` + joinSets(sets) + ` WHERE id=?`
 	if _, err := s.db.ExecContext(ctx, q, args...); err != nil {
-		storefail.Record("[store] UpdateCloudAccount 更新失败 (account=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] UpdateCloudAccount 更新失败 (account=%s): %v", id, err)
 		return err
 	}
 	return nil
@@ -194,12 +194,12 @@ func (s *SQLStore) DeleteCloudAccount(ctx context.Context, id string) error {
 	}
 	res, err := s.db.ExecContext(ctx, `DELETE FROM cloud_accounts WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteCloudAccount 删除失败 (account=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteCloudAccount 删除失败 (account=%s): %v", id, err)
 		return err
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteCloudAccount RowsAffected 失败 (account=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteCloudAccount RowsAffected 失败 (account=%s): %v", id, rowsErr)
 		return rowsErr
 	}
 	if n == 0 {
@@ -227,7 +227,7 @@ func (s *SQLStore) SyncCloudAccount(ctx context.Context, id string, syncStatus s
 		`UPDATE cloud_accounts SET sync_status=?, discovered_count=?, last_sync_at=?,
 		 updated_at=? WHERE id=?`,
 		syncStatus, discoveredCount, lastSyncAt, now, id); err != nil {
-		storefail.Record("[store] SyncCloudAccount 更新失败 (account=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] SyncCloudAccount 更新失败 (account=%s): %v", id, err)
 		return err
 	}
 	return nil

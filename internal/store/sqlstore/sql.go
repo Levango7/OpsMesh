@@ -374,7 +374,7 @@ func (s *SQLStore) acquireMigrationLockTimeout(ctx context.Context, timeoutSec i
 		rctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := s.dialect.ReleaseMigrationLock(rctx, conn, lockName); err != nil {
-			storefail.Record("[store] 释放迁移锁 %s 失败（连接关闭时由库自动释放）: %v", lockName, err)
+			storefail.RecordCtx(ctx, "[store] 释放迁移锁 %s 失败（连接关闭时由库自动释放）: %v", lockName, err)
 		}
 		_ = conn.Close()
 	}
@@ -905,7 +905,7 @@ func (s *SQLStore) applyLegacyColumnFixups(ctx context.Context) {
 		`SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='tasks' AND column_name='tenant_id'`,
 	).Scan(&cnt); err == nil && cnt == 0 {
 		if _, err := s.db.ExecContext(ctx, `ALTER TABLE tasks ADD COLUMN tenant_id VARCHAR(64)`); err != nil {
-			storefail.Record("[store] 迁移 tasks.tenant_id 失败（非致命）: %v", err)
+			storefail.RecordCtx(ctx, "[store] 迁移 tasks.tenant_id 失败（非致命）: %v", err)
 		}
 	}
 	// 后续列迁移（F2/F3/F4/F5/B1/新增字段）统一走 alterColumnIfMissing，避免破坏已存在库。
@@ -994,7 +994,7 @@ func (s *SQLStore) createIndexIfMissing(ctx context.Context, table, indexName, i
 		return
 	}
 	if _, err := s.db.ExecContext(ctx, `CREATE INDEX `+indexName+` ON `+table+` `+indexSpec); err != nil {
-		storefail.Record("[store] 建索引 %s.%s 失败（非致命，可能缺列）: %v", table, indexName, err)
+		storefail.RecordCtx(ctx, "[store] 建索引 %s.%s 失败（非致命，可能缺列）: %v", table, indexName, err)
 	}
 }
 
@@ -1008,7 +1008,7 @@ func (s *SQLStore) alterColumnIfMissing(ctx context.Context, table, column, def 
 		return
 	}
 	if _, err := s.db.ExecContext(ctx, `ALTER TABLE `+table+` ADD COLUMN `+column+` `+def); err != nil {
-		storefail.Record("[store] 迁移 %s.%s 失败（非致命）: %v", table, column, err)
+		storefail.RecordCtx(ctx, "[store] 迁移 %s.%s 失败（非致命）: %v", table, column, err)
 	}
 }
 
@@ -1056,7 +1056,7 @@ func (s *SQLStore) RenewLeadership(ttl time.Duration) bool {
 	// 方言特例构建器见 upsert_special.go（参数顺序不变：instanceID, exp, now, now, now, now）。
 	if _, err := s.db.ExecContext(ctx, upsertLeaderLease(s.dialect),
 		s.instanceID, exp, now, now, now, now); err != nil {
-		storefail.Record("[store] RenewLeadership 抢占失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] RenewLeadership 抢占失败: %v", err)
 		s.mu.Lock()
 		s.isLeader = false
 		s.mu.Unlock()
@@ -1070,7 +1070,7 @@ func (s *SQLStore) RenewLeadership(ttl time.Duration) bool {
 	var expiresAt sql.NullTime
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT holder, expires_at FROM leader_lease WHERE id=1`).Scan(&holder, &expiresAt); err != nil {
-		storefail.Record("[store] RenewLeadership 读取失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] RenewLeadership 读取失败: %v", err)
 		s.mu.Lock()
 		s.isLeader = false
 		s.mu.Unlock()
@@ -1142,12 +1142,12 @@ func (s *SQLStore) GetLifecycleJob(ctx context.Context, id string) (*LifecycleJo
 	}
 	if specJSON.Valid {
 		if err := json.Unmarshal([]byte(specJSON.String), &job.SpecJSON); err != nil {
-			storefail.Record("store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
+			storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
 		}
 	}
 	if resultJSON.Valid {
 		if err := json.Unmarshal([]byte(resultJSON.String), &job.ResultJSON); err != nil {
-			storefail.Record("store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
+			storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
 		}
 	}
 	return &job, nil
@@ -1221,12 +1221,12 @@ func (s *SQLStore) ListLifecycleJobs(ctx context.Context, clusterID, tenantID, k
 		}
 		if specJSON.Valid {
 			if err := json.Unmarshal([]byte(specJSON.String), &job.SpecJSON); err != nil {
-				storefail.Record("store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
+				storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
 			}
 		}
 		if resultJSON.Valid {
 			if err := json.Unmarshal([]byte(resultJSON.String), &job.ResultJSON); err != nil {
-				storefail.Record("store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
+				storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
 			}
 		}
 		jobs = append(jobs, &job)
@@ -1255,12 +1255,12 @@ func (s *SQLStore) GetActiveLifecycleJob(ctx context.Context, clusterID, kind st
 	}
 	if specJSON.Valid {
 		if err := json.Unmarshal([]byte(specJSON.String), &job.SpecJSON); err != nil {
-			storefail.Record("store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
+			storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 spec_json 失败（按无规格处理）: %v", job.ID, err)
 		}
 	}
 	if resultJSON.Valid {
 		if err := json.Unmarshal([]byte(resultJSON.String), &job.ResultJSON); err != nil {
-			storefail.Record("store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
+			storefail.RecordCtx(ctx, "store: lifecycle job %s 解析 result_json 失败（按无结果处理）: %v", job.ID, err)
 		}
 	}
 	return &job, nil

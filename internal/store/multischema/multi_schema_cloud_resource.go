@@ -56,7 +56,7 @@ func (m *MultiSchemaStore) DeleteCloudResourcesByAccount(ctx context.Context, ac
 	}
 	for _, s := range m.allStores() {
 		if err := s.DeleteCloudResourcesByAccount(ctx, accountID); err != nil {
-			storefail.Record("[multi-schema] DeleteCloudResourcesByAccount 删除失败 (account=%s): %v", accountID, err)
+			storefail.RecordCtx(ctx, "[multi-schema] DeleteCloudResourcesByAccount 删除失败 (account=%s): %v", accountID, err)
 		}
 	}
 	return nil

@@ -76,7 +76,7 @@ func (s *SQLStore) SaveOSTemplate(t *OSTemplate) error {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		t.ID, t.TenantID, t.Name, t.OS, t.Version, t.Arch, t.InstallURL, t.Config, t.CreatedAt, t.UpdatedAt); err != nil {
-		storefail.Record("[store] SaveOSTemplate 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] SaveOSTemplate 失败: %v", err)
 		return fmt.Errorf("os template: save: %w", err)
 	}
 	return nil
@@ -95,7 +95,7 @@ func (s *SQLStore) ListOSTemplates(tenantID string) []*OSTemplate {
 	q += ` ORDER BY created_at ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListOSTemplates 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListOSTemplates 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -106,7 +106,7 @@ func (s *SQLStore) ListOSTemplates(tenantID string) []*OSTemplate {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListOSTemplates 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListOSTemplates 遍历失败: %v", err)
 	}
 	return out
 }
@@ -125,7 +125,7 @@ func (s *SQLStore) DeleteOSTemplate(id string) bool {
 	defer cancel()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM os_templates WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteOSTemplate 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteOSTemplate 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -186,7 +186,7 @@ func (s *SQLStore) SaveMiddlewareTemplate(t *MiddlewareTemplate) error {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		t.ID, t.TenantID, t.Name, t.Type, t.Version, t.Config, t.CreatedAt, t.UpdatedAt); err != nil {
-		storefail.Record("[store] SaveMiddlewareTemplate 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] SaveMiddlewareTemplate 失败: %v", err)
 		return fmt.Errorf("middleware template: save: %w", err)
 	}
 	return nil
@@ -205,7 +205,7 @@ func (s *SQLStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplat
 	q += ` ORDER BY created_at ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListMiddlewareTemplates 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListMiddlewareTemplates 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -216,7 +216,7 @@ func (s *SQLStore) ListMiddlewareTemplates(tenantID string) []*MiddlewareTemplat
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListMiddlewareTemplates 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListMiddlewareTemplates 遍历失败: %v", err)
 	}
 	return out
 }
@@ -235,7 +235,7 @@ func (s *SQLStore) DeleteMiddlewareTemplate(id string) bool {
 	defer cancel()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM middleware_templates WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteMiddlewareTemplate 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteMiddlewareTemplate 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()

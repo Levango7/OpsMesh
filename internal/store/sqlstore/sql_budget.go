@@ -46,7 +46,7 @@ func (s *SQLStore) GetBudget(ctx context.Context, tenantID string) (*TokenBudget
 		if errors.Is(err, model.ErrNotFound) {
 			return nil, nil
 		}
-		storefail.Record("[store] GetBudget 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] GetBudget 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil, err
 	}
 	b.TenantID = tenantID
@@ -89,7 +89,7 @@ func (s *SQLStore) ListBudgets(ctx context.Context) ([]*TokenBudget, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT tenant_id, daily_limit, monthly_limit, used_today, used_month, alert_threshold, last_reset, timezone, month_reset, alerted FROM budgets`)
 	if err != nil {
-		storefail.Record("[store] ListBudgets 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListBudgets 查询失败: %v", err)
 		return nil, nil
 	}
 	defer rows.Close()
@@ -103,7 +103,7 @@ func (s *SQLStore) ListBudgets(ctx context.Context) ([]*TokenBudget, error) {
 		var daily, monthly, usedToday, usedMonth int
 		var threshold float64
 		if err := rows.Scan(&tenantID, &daily, &monthly, &usedToday, &usedMonth, &threshold, &lastReset, &tz, &monthReset, &alerted); err != nil {
-			storefail.Record("[store] ListBudgets 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListBudgets 扫描失败: %v", err)
 			continue
 		}
 		b.TenantID = tenantID
@@ -136,7 +136,7 @@ func (s *SQLStore) ListBudgets(ctx context.Context) ([]*TokenBudget, error) {
 		out = append(out, &cp)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListBudgets 迭代失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListBudgets 迭代失败: %v", err)
 	}
 	return out, nil
 }
@@ -184,7 +184,7 @@ func (s *SQLStore) UpsertBudget(ctx context.Context, b *TokenBudget) error {
 	_, err := s.db.ExecContext(ctx, query, //nolint:gosec // SQL 由固定表/列元数据生成，所有业务值均使用占位符
 		b.TenantID, b.DailyLimit, b.MonthlyLimit, b.UsedToday, b.UsedMonth, b.AlertThreshold, lastResetArg, tz, monthResetArg, alertedArg, now)
 	if err != nil {
-		storefail.Record("[store] UpsertBudget 失败 (tenant=%s): %v", b.TenantID, err)
+		storefail.RecordCtx(ctx, "[store] UpsertBudget 失败 (tenant=%s): %v", b.TenantID, err)
 		return err
 	}
 	return nil
@@ -210,7 +210,7 @@ func (s *SQLStore) RecordAlert(ctx context.Context, alert BudgetAlert) error {
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO budget_alerts (tenant_id, type, threshold, used, limit_val, timestamp) VALUES (?, ?, ?, ?, ?, ?)`,
 		alert.TenantID, alert.Type, alert.Threshold, alert.Used, alert.Limit, ts.UTC()); err != nil {
-		storefail.Record("[store] RecordAlert 失败 (tenant=%s): %v", alert.TenantID, err)
+		storefail.RecordCtx(ctx, "[store] RecordAlert 失败 (tenant=%s): %v", alert.TenantID, err)
 		return err
 	}
 	b, err := s.budgetForUpdate(ctx, tx, alert.TenantID)
@@ -228,7 +228,7 @@ func (s *SQLStore) RecordAlert(ctx context.Context, alert BudgetAlert) error {
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] RecordAlert 提交失败 (tenant=%s): %v", alert.TenantID, err)
+		storefail.RecordCtx(ctx, "[store] RecordAlert 提交失败 (tenant=%s): %v", alert.TenantID, err)
 		return err
 	}
 	return nil
@@ -255,7 +255,7 @@ func (s *SQLStore) ListAlerts(ctx context.Context, tenantID string, limit int) (
 	}
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		storefail.Record("[store] ListAlerts 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListAlerts 查询失败: %v", err)
 		return nil, nil
 	}
 	defer rows.Close()
@@ -264,14 +264,14 @@ func (s *SQLStore) ListAlerts(ctx context.Context, tenantID string, limit int) (
 		var a BudgetAlert
 		var ts time.Time
 		if err := rows.Scan(&a.TenantID, &a.Type, &a.Threshold, &a.Used, &a.Limit, &ts); err != nil {
-			storefail.Record("[store] ListAlerts 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListAlerts 扫描失败: %v", err)
 			continue
 		}
 		a.Timestamp = ts
 		out = append(out, a)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListAlerts 迭代失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListAlerts 迭代失败: %v", err)
 	}
 	return out, nil
 }

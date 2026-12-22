@@ -97,7 +97,7 @@ func (s *SQLStore) CreateSilence(sr *SilenceRule) *SilenceRule {
 	if _, err := s.db.ExecContext(ctx, query,
 		sr.ID, sr.TenantID, matchLabels, nullTime(sr.StartAt), nullTime(sr.EndAt),
 		nullString(sr.CreatedBy), nullString(sr.Reason), sr.CreatedAt); err != nil {
-		storefail.Record("[store] CreateSilence 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CreateSilence 失败: %v", err)
 		return nil
 	}
 	cp := *sr
@@ -132,7 +132,7 @@ func (s *SQLStore) DeleteSilence(id, tenantID string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] DeleteSilence 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteSilence 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -155,7 +155,7 @@ func (s *SQLStore) ListSilences(tenantID string) []*SilenceRule {
 	q += ` ORDER BY created_at ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListSilences 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListSilences 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -166,7 +166,7 @@ func (s *SQLStore) ListSilences(tenantID string) []*SilenceRule {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListSilences 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListSilences 遍历失败: %v", err)
 	}
 	return out
 }
@@ -232,7 +232,7 @@ func (s *SQLStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		c.ID, c.TenantID, c.Name, c.Type, c.Config, boolToInt(c.Enabled), c.CreatedAt, c.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateNotifyChannel 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CreateNotifyChannel 失败: %v", err)
 		return nil
 	}
 	cp := *c
@@ -251,7 +251,7 @@ func (s *SQLStore) UpdateNotifyChannel(c *NotifyChannel) bool {
 		`UPDATE notify_channels SET name=?, type=?, config=?, enabled=?, updated_at=? WHERE id=?`,
 		c.Name, c.Type, c.Config, boolToInt(c.Enabled), now, c.ID)
 	if err != nil {
-		storefail.Record("[store] UpdateNotifyChannel 失败 %s: %v", c.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateNotifyChannel 失败 %s: %v", c.ID, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -277,7 +277,7 @@ func (s *SQLStore) DeleteNotifyChannel(id, tenantID string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] DeleteNotifyChannel 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteNotifyChannel 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -308,7 +308,7 @@ func (s *SQLStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
 	q += ` ORDER BY created_at ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListNotifyChannels 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListNotifyChannels 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -319,7 +319,7 @@ func (s *SQLStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListNotifyChannels 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListNotifyChannels 遍历失败: %v", err)
 	}
 	return out
 }
@@ -383,7 +383,7 @@ func (s *SQLStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
 	)
 	if _, err := s.db.ExecContext(ctx, query,
 		t.ID, t.TenantID, t.Name, t.Type, t.Title, t.Body, nullString(t.Format), t.CreatedAt, t.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateNotifyTemplate 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] CreateNotifyTemplate 失败: %v", err)
 		return nil
 	}
 	cp := *t
@@ -402,7 +402,7 @@ func (s *SQLStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
 		`UPDATE notify_templates SET name=?, type=?, title=?, body=?, format=?, updated_at=? WHERE id=?`,
 		t.Name, t.Type, t.Title, t.Body, nullString(t.Format), now, t.ID)
 	if err != nil {
-		storefail.Record("[store] UpdateNotifyTemplate 失败 %s: %v", t.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateNotifyTemplate 失败 %s: %v", t.ID, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -428,7 +428,7 @@ func (s *SQLStore) DeleteNotifyTemplate(id, tenantID string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] DeleteNotifyTemplate 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteNotifyTemplate 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -459,7 +459,7 @@ func (s *SQLStore) ListNotifyTemplates(tenantID string) []*NotifyTemplate {
 	q += ` ORDER BY created_at ASC`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListNotifyTemplates 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListNotifyTemplates 失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -470,7 +470,7 @@ func (s *SQLStore) ListNotifyTemplates(tenantID string) []*NotifyTemplate {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListNotifyTemplates 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListNotifyTemplates 遍历失败: %v", err)
 	}
 	return out
 }
@@ -501,7 +501,7 @@ func (s *SQLStore) UpdateAlertRule(r *AlertRule) bool {
 		r.TenantID, r.Metric, r.Op, r.Threshold, r.ForDuration,
 		r.Severity, r.Message, boolToInt(r.Enabled), nullString(r.CreatedBy), r.ID)
 	if err != nil {
-		storefail.Record("[store] UpdateAlertRule 失败 %s: %v", r.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateAlertRule 失败 %s: %v", r.ID, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()

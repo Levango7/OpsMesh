@@ -128,7 +128,7 @@ func (s *SQLStore) LatestAIChangeByAlert(ctx context.Context, tenantID, alertID 
 		return nil, nil
 	}
 	if err != nil {
-		storefail.Record("[store] LatestAIChangeByAlert 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
+		storefail.RecordCtx(ctx, "[store] LatestAIChangeByAlert 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
 		return nil, err
 	}
 	return record, nil

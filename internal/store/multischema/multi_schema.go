@@ -1289,7 +1289,7 @@ func (m *MultiSchemaStore) RejectTask(id, tenantID, approvedBy string) bool {
 func (m *MultiSchemaStore) CreateTaskWithIdempotency(ctx context.Context, t *proto.Task) (*proto.Task, error) {
 	s, err := m.storeFor(t.TenantID)
 	if err != nil {
-		storefail.Record("[multi-schema] CreateTaskWithIdempotency 路由失败 tenant=%q: %v", t.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] CreateTaskWithIdempotency 路由失败 tenant=%q: %v", t.TenantID, err)
 		return nil, fmt.Errorf("[multi-schema] CreateTaskWithIdempotency 路由失败 tenant=%q: %w", t.TenantID, err)
 	}
 	ret, err := s.CreateTaskWithIdempotency(ctx, t)

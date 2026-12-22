@@ -4,10 +4,13 @@
 package storefail
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
 	"testing"
+
+	"github.com/Levango7/OpsMesh/internal/logx"
 )
 
 // TestRecentStoreFailures_RingBufferBounded 环形缓冲必须内存有界：写满后
@@ -155,6 +158,34 @@ func TestStoreFailureStats_ReturnsCopy(t *testing.T) {
 
 // TestRecordStoreFailure_NonErrorTrailingArg 末位参数不是 error 时（例如旧调用点
 // 传的是字符串）仍要留下可读的错误文本，不能记成空字符串。
+// TestRecordCtxCarriesTraceID：RecordCtx 把 logx 的 trace（OTel span/WithTrace 注入）
+// 写进失败样本的 TraceID，并保持 op/tenant 解析不变（P3 补齐 trace 关联）。
+func TestRecordCtxCarriesTraceID(t *testing.T) {
+	ResetStoreFailures()
+
+	ctx := logx.WithTrace(context.Background(), "trace-abc123")
+	RecordCtx(ctx, "[store] UpsertDevice 写入失败 (tenant=%s): %v", "t-9", errors.New("db down"))
+
+	got := RecentStoreFailures()
+	if len(got) != 1 {
+		t.Fatalf("样本数 = %d，期望 1", len(got))
+	}
+	f := got[0]
+	if f.TraceID != "trace-abc123" {
+		t.Errorf("TraceID = %q，期望 trace-abc123", f.TraceID)
+	}
+	if f.Op != "UpsertDevice" || f.TenantID != "t-9" {
+		t.Errorf("Op/TenantID = %q/%q，期望 UpsertDevice/t-9", f.Op, f.TenantID)
+	}
+
+	// 无 ctx 路径（Record）的 TraceID 为空串（omitempty 不序列化）。
+	ResetStoreFailures()
+	Record("[store] ListDevices 读取失败: %v", errors.New("boom"))
+	if got := RecentStoreFailures(); len(got) != 1 || got[0].TraceID != "" {
+		t.Errorf("Record 路径 TraceID 应为空，得到 %+v", got)
+	}
+}
+
 func TestRecordStoreFailure_NonErrorTrailingArg(t *testing.T) {
 	ResetStoreFailures()
 

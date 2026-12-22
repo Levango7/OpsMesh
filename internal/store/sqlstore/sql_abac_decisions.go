@@ -35,7 +35,7 @@ func (s *SQLStore) AppendABACDecisionLogs(logs []model.ABACDecisionLog) (int, er
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		storefail.Record("[store] AppendABACDecisionLogs 开启事务失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] AppendABACDecisionLogs 开启事务失败: %v", err)
 		return 0, err
 	}
 	stmt, err := tx.PrepareContext(ctx,
@@ -43,7 +43,7 @@ func (s *SQLStore) AppendABACDecisionLogs(logs []model.ABACDecisionLog) (int, er
 			"`allowed`, `reason`, `mode`, `occurred_at`, `received_at`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
 	if err != nil {
 		_ = tx.Rollback()
-		storefail.Record("[store] AppendABACDecisionLogs 预编译失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] AppendABACDecisionLogs 预编译失败: %v", err)
 		return 0, err
 	}
 	defer stmt.Close()
@@ -65,13 +65,13 @@ func (s *SQLStore) AppendABACDecisionLogs(logs []model.ABACDecisionLog) (int, er
 			l.TenantID, l.AgentID, l.RequestID, l.BundleID, l.PolicyID,
 			l.Allowed, l.Reason, l.Mode, occurred, received); err != nil {
 			_ = tx.Rollback()
-			storefail.Record("[store] AppendABACDecisionLogs 写入失败 (tenant=%s agent=%s): %v",
+			storefail.RecordCtx(ctx, "[store] AppendABACDecisionLogs 写入失败 (tenant=%s agent=%s): %v",
 				l.TenantID, l.AgentID, err)
 			return 0, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] AppendABACDecisionLogs 提交失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] AppendABACDecisionLogs 提交失败: %v", err)
 		return 0, err
 	}
 	return len(logs), nil
@@ -98,7 +98,7 @@ func (s *SQLStore) ListABACDecisionLogs(tenantID string, limit int) []model.ABAC
 	args = append(args, limit)
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		storefail.Record("[store] ListABACDecisionLogs 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListABACDecisionLogs 查询失败 (tenant=%s): %v", tenantID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -107,13 +107,13 @@ func (s *SQLStore) ListABACDecisionLogs(tenantID string, limit int) []model.ABAC
 		var l model.ABACDecisionLog
 		if err := rows.Scan(&l.ID, &l.TenantID, &l.AgentID, &l.RequestID, &l.BundleID, &l.PolicyID,
 			&l.Allowed, &l.Reason, &l.Mode, &l.OccurredAt, &l.ReceivedAt); err != nil {
-			storefail.Record("[store] ListABACDecisionLogs 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListABACDecisionLogs 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, l)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListABACDecisionLogs 迭代失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListABACDecisionLogs 迭代失败: %v", err)
 	}
 	return out
 }
@@ -128,12 +128,12 @@ func (s *SQLStore) DeleteABACDecisionLogsBefore(cutoff time.Time) (int, error) {
 	res, err := s.db.ExecContext(ctx,
 		"DELETE FROM `abac_decision_logs` WHERE `received_at` < ?", cutoff.UTC())
 	if err != nil {
-		storefail.Record("[store] DeleteABACDecisionLogsBefore 失败 (cutoff=%s): %v", cutoff.UTC(), err)
+		storefail.RecordCtx(ctx, "[store] DeleteABACDecisionLogsBefore 失败 (cutoff=%s): %v", cutoff.UTC(), err)
 		return 0, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		storefail.Record("[store] DeleteABACDecisionLogsBefore RowsAffected 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] DeleteABACDecisionLogsBefore RowsAffected 失败: %v", err)
 		return 0, err
 	}
 	return int(n), nil

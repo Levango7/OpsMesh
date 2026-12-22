@@ -55,11 +55,11 @@ func (s *SQLStore) checkLeaderFence(ctx context.Context, op string) bool {
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM leader_lease WHERE id=1 AND holder=? AND expires_at > NOW())`,
 		s.instanceID).Scan(&fenced); err != nil {
-		storefail.Record("[store] %s fencing 检查失败: %v", op, err)
+		storefail.RecordCtx(ctx, "[store] %s fencing 检查失败: %v", op, err)
 		return false
 	}
 	if !fenced && s.IsLeader() {
-		storefail.Record("[store] %s fencing 失败：自认 leader 但租约不匹配/过期，主动放弃 leader", op)
+		storefail.RecordCtx(ctx, "[store] %s fencing 失败：自认 leader 但租约不匹配/过期，主动放弃 leader", op)
 		s.mu.Lock()
 		s.isLeader = false
 		s.mu.Unlock()
@@ -75,7 +75,7 @@ func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 	defer cancel()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		storefail.Record("[store] ApproveTask begin 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] ApproveTask begin 失败 %s: %v", id, err)
 		return false
 	}
 	defer tx.Rollback()
@@ -103,7 +103,7 @@ func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 	}
 	res, err := tx.ExecContext(ctx, upd, updArgs...)
 	if err != nil {
-		storefail.Record("[store] ApproveTask 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] ApproveTask 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -117,16 +117,16 @@ func (s *SQLStore) ApproveTask(id, tenantID, approvedBy string) bool {
 			Timeout: int(timeout.Int64), RetryDelay: int(retryDelay.Int64), MaxRetries: int(maxRetries.Int64),
 		}.Fingerprint()
 		if _, err := tx.ExecContext(ctx, `DELETE FROM task_approvals WHERE task_id=?`, id); err != nil {
-			storefail.Record("[store] ApproveTask delete snapshot 失败 %s: %v", id, err)
+			storefail.RecordCtx(ctx, "[store] ApproveTask delete snapshot 失败 %s: %v", id, err)
 			return false
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO task_approvals (task_id, tenant_id, approved_version, fingerprint) VALUES (?, ?, ?, ?)`,
 			id, tenant.String, 0, fp); err != nil {
-			storefail.Record("[store] ApproveTask insert snapshot 失败 %s: %v", id, err)
+			storefail.RecordCtx(ctx, "[store] ApproveTask insert snapshot 失败 %s: %v", id, err)
 			return false
 		}
 		if err := tx.Commit(); err != nil {
-			storefail.Record("[store] ApproveTask commit 失败 %s: %v", id, err)
+			storefail.RecordCtx(ctx, "[store] ApproveTask commit 失败 %s: %v", id, err)
 			return false
 		}
 		s.publish(events.Event{Action: "task_approved", Target: id, TenantID: tenantID,
@@ -150,7 +150,7 @@ func (s *SQLStore) RejectTask(id, tenantID, approvedBy string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] RejectTask 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] RejectTask 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -179,7 +179,7 @@ func (s *SQLStore) RetryDeadLetterTask(id, tenantID string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] RetryDeadLetterTask 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] RetryDeadLetterTask 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -205,7 +205,7 @@ func (s *SQLStore) DeleteTask(id, tenantID string) bool {
 	}
 	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] DeleteTask 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteTask 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -240,7 +240,7 @@ func (s *SQLStore) GetTasks(agentID string) []*proto.Task {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks WHERE agent_id=? AND (status IS NULL OR status='pending')`, agentID)
 	if err != nil {
-		storefail.Record("[store] GetTasks 查询失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] GetTasks 查询失败 %s: %v", agentID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -249,13 +249,13 @@ func (s *SQLStore) GetTasks(agentID string) []*proto.Task {
 	for rows.Next() {
 		var t proto.Task
 		if err := scanTaskListRow(rows, &t); err != nil {
-			storefail.Record("[store] GetTasks 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] GetTasks 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, &t)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] GetTasks 遍历失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] GetTasks 遍历失败 %s: %v", agentID, err)
 	}
 	return out
 }
@@ -268,7 +268,7 @@ func (s *SQLStore) TasksByParent(parentID string) []*proto.Task {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, agent_id, tenant_id, type, command, status, parent_id FROM tasks WHERE parent_id=?`, parentID)
 	if err != nil {
-		storefail.Record("[store] TasksByParent 查询失败 %s: %v", parentID, err)
+		storefail.RecordCtx(ctx, "[store] TasksByParent 查询失败 %s: %v", parentID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -281,7 +281,7 @@ func (s *SQLStore) TasksByParent(parentID string) []*proto.Task {
 		// 用标量目标扫描时任一列为 NULL 就让整行读不出来（任务凭空消失）。
 		var agentID, tenantID, typ, command, status, parentID sql.NullString
 		if err := rows.Scan(&t.TaskID, &agentID, &tenantID, &typ, &command, &status, &parentID); err != nil {
-			storefail.Record("[store] TasksByParent 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] TasksByParent 扫描失败: %v", err)
 			continue
 		}
 		t.AgentID, t.TenantID, t.Type = agentID.String, tenantID.String, typ.String
@@ -289,7 +289,7 @@ func (s *SQLStore) TasksByParent(parentID string) []*proto.Task {
 		out = append(out, &t)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] TasksByParent 遍历失败 %s: %v", parentID, err)
+		storefail.RecordCtx(ctx, "[store] TasksByParent 遍历失败 %s: %v", parentID, err)
 	}
 	return out
 }
@@ -309,7 +309,7 @@ func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
 		[]string{"exit_code", "stdout", "stderr", "finished_at"},
 	)
 	if _, err := s.db.ExecContext(ctx, query, res.TaskID, res.AgentID, res.ExitCode, res.Stdout, res.Stderr, nullTime(res.FinishedAt)); err != nil {
-		storefail.Record("[store] SubmitResult 写入 task_results 失败 %s: %v", res.TaskID, err)
+		storefail.RecordCtx(ctx, "[store] SubmitResult 写入 task_results 失败 %s: %v", res.TaskID, err)
 	}
 
 	success := res.ExitCode == 0
@@ -337,7 +337,7 @@ func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
 			if r, uerr := s.db.ExecContext(ctx,
 				`UPDATE tasks SET status='done' WHERE task_id=? AND status='running'`+claimEpochCond(res.ClaimEpoch),
 				claimEpochArgs(res.TaskID, res.ClaimEpoch)...); uerr != nil {
-				storefail.Record("[store] SubmitResult done 更新失败 %s: %v", res.TaskID, uerr)
+				storefail.RecordCtx(ctx, "[store] SubmitResult done 更新失败 %s: %v", res.TaskID, uerr)
 			} else if n, raErr := r.RowsAffected(); raErr == nil && n > 0 {
 				accepted = true
 			} else {
@@ -348,7 +348,7 @@ func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
 				`UPDATE tasks SET status='pending', claimed_by=NULL, claimed_at=NULL, retry_count=retry_count+1 WHERE task_id=? AND status='running'`+claimEpochCond(res.ClaimEpoch),
 				claimEpochArgs(res.TaskID, res.ClaimEpoch)...)
 			if uerr != nil {
-				storefail.Record("[store] SubmitResult retry 更新失败 %s: %v", res.TaskID, uerr)
+				storefail.RecordCtx(ctx, "[store] SubmitResult retry 更新失败 %s: %v", res.TaskID, uerr)
 			} else if n, raErr := r.RowsAffected(); raErr == nil && n > 0 {
 				accepted = true
 				s.publish(events.Event{Action: "task_retry", Target: res.TaskID, TenantID: tenantID.String,
@@ -361,7 +361,7 @@ func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
 				`UPDATE tasks SET status='failed', dead_letter=1 WHERE task_id=? AND status='running'`+claimEpochCond(res.ClaimEpoch),
 				claimEpochArgs(res.TaskID, res.ClaimEpoch)...)
 			if uerr != nil {
-				storefail.Record("[store] SubmitResult dead-letter 更新失败 %s: %v", res.TaskID, uerr)
+				storefail.RecordCtx(ctx, "[store] SubmitResult dead-letter 更新失败 %s: %v", res.TaskID, uerr)
 			} else if n, raErr := r.RowsAffected(); raErr == nil && n > 0 {
 				accepted = true
 				s.addAlert(ctx, &proto.Alert{
@@ -394,7 +394,7 @@ func (s *SQLStore) SubmitResult(res *proto.TaskResult) {
 	if _, err := s.db.ExecContext(ctx,
 		`UPDATE devices SET task_state=?, last_result=?, last_result_at=? WHERE agent_id=?`,
 		taskState, lastResult, time.Now().UTC(), res.AgentID); err != nil {
-		storefail.Record("[store] SubmitResult 更新 devices 失败 %s: %v", res.AgentID, err)
+		storefail.RecordCtx(ctx, "[store] SubmitResult 更新 devices 失败 %s: %v", res.AgentID, err)
 	}
 
 	lvl := events.LevelInfo
@@ -438,7 +438,7 @@ func (s *SQLStore) releaseDeps(ctx context.Context, agentID, doneTaskID string) 
 		blocked = append(blocked, r)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] releaseDeps 查询 blocked 任务遍历失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] releaseDeps 查询 blocked 任务遍历失败 %s: %v", agentID, err)
 		return
 	}
 	if len(blocked) == 0 {
@@ -461,7 +461,7 @@ func (s *SQLStore) releaseDeps(ctx context.Context, agentID, doneTaskID string) 
 		byID[id] = &proto.Task{TaskID: id, Status: st.String}
 	}
 	if err := all.Err(); err != nil {
-		storefail.Record("[store] releaseDeps 查询任务状态遍历失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] releaseDeps 查询任务状态遍历失败 %s: %v", agentID, err)
 		return
 	}
 
@@ -469,7 +469,7 @@ func (s *SQLStore) releaseDeps(ctx context.Context, agentID, doneTaskID string) 
 		var deps []string
 		if b.deps != "" {
 			if err := json.Unmarshal([]byte(b.deps), &deps); err != nil {
-				storefail.Record("[store] 解析阻塞任务 %s 依赖 JSON 失败: %v", b.id, err)
+				storefail.RecordCtx(ctx, "[store] 解析阻塞任务 %s 依赖 JSON 失败: %v", b.id, err)
 			}
 		}
 		t := &proto.Task{TaskID: b.id, DependsOn: deps, Status: "blocked"}
@@ -481,7 +481,7 @@ func (s *SQLStore) releaseDeps(ctx context.Context, agentID, doneTaskID string) 
 			// 上游失败/取消 ⇒ 下游不可能再执行：置 failed + 死信，使其可见可处置。
 			if _, uerr := s.db.ExecContext(ctx,
 				`UPDATE tasks SET status='failed', dead_letter=1, claimed_by=NULL, claimed_at=NULL WHERE task_id=?`, b.id); uerr != nil {
-				storefail.Record("[store] releaseDeps 标记失败 %s: %v", b.id, uerr)
+				storefail.RecordCtx(ctx, "[store] releaseDeps 标记失败 %s: %v", b.id, uerr)
 				continue
 			}
 			reason := fmt.Sprintf("upstream dependency %s %s", failedDep, byID[failedDep].Status)
@@ -519,7 +519,7 @@ func (s *SQLStore) AllTasks(tenantID string) []*proto.Task {
 	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] AllTasks 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] AllTasks 查询失败: %v", err)
 		return nil
 	}
 	defer rows.Close()
@@ -527,13 +527,13 @@ func (s *SQLStore) AllTasks(tenantID string) []*proto.Task {
 	for rows.Next() {
 		var t proto.Task
 		if err := scanTaskListRow(rows, &t); err != nil {
-			storefail.Record("[store] AllTasks 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] AllTasks 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, &t)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] AllTasks 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] AllTasks 遍历失败: %v", err)
 	}
 	return out
 }
@@ -548,7 +548,7 @@ func (s *SQLStore) TaskByID(taskID string) *proto.Task {
 	var t proto.Task
 	if err := scanTaskListRow(row, &t); err != nil {
 		if !errors.Is(err, model.ErrNotFound) {
-			storefail.Record("[store] TaskByID 查询失败 %s: %v", taskID, err)
+			storefail.RecordCtx(ctx, "[store] TaskByID 查询失败 %s: %v", taskID, err)
 		}
 		return nil
 	}
@@ -565,7 +565,7 @@ func (s *SQLStore) GetTaskByIdempotencyKey(tenantID, key string) *proto.Task {
 	var t proto.Task
 	if err := scanTaskListRow(row, &t); err != nil {
 		if !errors.Is(err, model.ErrNotFound) {
-			storefail.Record("[store] GetTaskByIdempotencyKey 查询失败 %s/%s: %v", tenantID, key, err)
+			storefail.RecordCtx(ctx, "[store] GetTaskByIdempotencyKey 查询失败 %s/%s: %v", tenantID, key, err)
 		}
 		return nil
 	}
@@ -579,7 +579,7 @@ func (s *SQLStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*p
 	var total int
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM tasks WHERE (tenant_id=? OR ?='')`, tenantID, tenantID).Scan(&total); err != nil {
-		storefail.Record("[store] ListTasksByPriority 计数失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTasksByPriority 计数失败: %v", err)
 		return nil, 0, err
 	}
 	if total == 0 {
@@ -595,7 +595,7 @@ func (s *SQLStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*p
 		`SELECT task_id, agent_id, tenant_id, type, command, content, path, status, created_at, claimed_at, approval_required, priority, script_body, dead_letter, retry_count, max_retries FROM tasks WHERE (tenant_id=? OR ?='') ORDER BY priority DESC, created_at ASC, task_id ASC LIMIT ? OFFSET ?`,
 		tenantID, tenantID, limit, offset)
 	if err != nil {
-		storefail.Record("[store] ListTasksByPriority 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTasksByPriority 查询失败: %v", err)
 		return nil, 0, err
 	}
 	defer rows.Close()
@@ -603,13 +603,13 @@ func (s *SQLStore) ListTasksByPriority(tenantID string, offset, limit int) ([]*p
 	for rows.Next() {
 		var t proto.Task
 		if err := scanTaskListRow(rows, &t); err != nil {
-			storefail.Record("[store] ListTasksByPriority 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] ListTasksByPriority 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, &t)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListTasksByPriority 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTasksByPriority 遍历失败: %v", err)
 	}
 	return out, total, nil
 }
@@ -668,7 +668,7 @@ func (s *SQLStore) Results(agentID string) []*proto.TaskResult {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id, agent_id, exit_code, stdout, stderr, finished_at FROM task_results WHERE agent_id=? ORDER BY finished_at DESC`, agentID)
 	if err != nil {
-		storefail.Record("[store] Results 查询失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] Results 查询失败 %s: %v", agentID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -676,13 +676,13 @@ func (s *SQLStore) Results(agentID string) []*proto.TaskResult {
 	for rows.Next() {
 		var r proto.TaskResult
 		if err := scanTaskResultRow(rows, &r); err != nil {
-			storefail.Record("[store] Results 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] Results 扫描失败: %v", err)
 			continue
 		}
 		out = append(out, &r)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] Results 遍历失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] Results 遍历失败 %s: %v", agentID, err)
 	}
 	return out
 }
@@ -748,7 +748,7 @@ func (s *SQLStore) CreateTask(t *proto.Task) (*proto.Task, error) {
 		t.TaskID, t.AgentID, t.TenantID, t.Type, t.Command, t.Content, t.Path, t.Status,
 		t.RetryCount, t.MaxRetries, t.DeadLetter, t.Schedule, t.ParentID, t.CreatedAt,
 		t.Timeout, t.RetryDelay, t.Priority, t.IdempotencyKey, approvalRequired, t.ScriptBody, dependsOnJSON); err != nil {
-		storefail.Record("[store] CreateTask 失败 %s: %v", t.TaskID, err)
+		storefail.RecordCtx(ctx, "[store] CreateTask 失败 %s: %v", t.TaskID, err)
 		return nil, fmt.Errorf("[store] CreateTask 落库失败 task=%s: %w", t.TaskID, err)
 	}
 	s.publish(events.Event{Action: "create_task", Target: t.TaskID, TenantID: t.TenantID, Detail: t.Command, Level: events.LevelInfo})
@@ -773,7 +773,7 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		storefail.Record("[store] ClaimTask begin 失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] ClaimTask begin 失败 %s: %v", agentID, err)
 		return nil
 	}
 	defer tx.Rollback()
@@ -802,7 +802,7 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 		if errors.Is(err, model.ErrNotFound) {
 			return nil
 		}
-		storefail.Record("[store] ClaimTask 查询失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] ClaimTask 查询失败 %s: %v", agentID, err)
 		return nil
 	}
 	var approvalFP string
@@ -816,24 +816,24 @@ func (s *SQLStore) ClaimTask(agentID string) *proto.Task {
 		if approvalFP != fp {
 			if _, uerr := tx.ExecContext(ctx, `UPDATE tasks SET status='blocked' WHERE task_id=?`, taskID); uerr == nil {
 				if cerr := tx.Commit(); cerr != nil {
-					storefail.Record("[store] ClaimTask 标记 blocked 提交失败 %s: %v", taskID, cerr)
+					storefail.RecordCtx(ctx, "[store] ClaimTask 标记 blocked 提交失败 %s: %v", taskID, cerr)
 				}
 			}
-			storefail.Record("[store] ClaimTask 拒绝：审批指纹不匹配 %s", taskID)
+			storefail.RecordCtx(ctx, "[store] ClaimTask 拒绝：审批指纹不匹配 %s", taskID)
 			return nil
 		}
 	} else if !errors.Is(qerr, sql.ErrNoRows) {
-		storefail.Record("[store] ClaimTask 读取审批快照失败 %s: %v", taskID, qerr)
+		storefail.RecordCtx(ctx, "[store] ClaimTask 读取审批快照失败 %s: %v", taskID, qerr)
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE tasks SET status='running', claimed_by=?, claimed_at=?, claim_epoch=claim_epoch+1 WHERE task_id=?`,
 		agentID, time.Now().UTC(), taskID); err != nil {
-		storefail.Record("[store] ClaimTask 更新失败 %s: %v", taskID, err)
+		storefail.RecordCtx(ctx, "[store] ClaimTask 更新失败 %s: %v", taskID, err)
 		return nil
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] ClaimTask commit 失败 %s: %v", taskID, err)
+		storefail.RecordCtx(ctx, "[store] ClaimTask commit 失败 %s: %v", taskID, err)
 		return nil
 	}
 	return &proto.Task{
@@ -885,7 +885,7 @@ func (s *SQLStore) ReclaimStaleTasks(maxAge time.Duration) int {
 		   AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.agent_id = tasks.claimed_by AND a.last_seen > ?)`,
 		cutoff, cutoff)
 	if err != nil {
-		storefail.Record("[store] ReclaimStaleTasks 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ReclaimStaleTasks 失败: %v", err)
 		return 0
 	}
 	n, rowsErr := res.RowsAffected()
@@ -916,7 +916,7 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 	// 派生原子化：整批 SELECT→INSERT→UPDATE 包在单事务内，失败 Rollback。
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		storefail.Record("[store] FireDueSchedules begin 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] FireDueSchedules begin 失败: %v", err)
 		return 0
 	}
 	defer tx.Rollback()
@@ -927,7 +927,7 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 		 FROM tasks WHERE (parent_id IS NULL OR parent_id='') AND schedule <> '' AND (status IS NULL OR status='pending')
 		 FOR UPDATE`)
 	if err != nil {
-		storefail.Record("[store] FireDueSchedules 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] FireDueSchedules 查询失败: %v", err)
 		return 0
 	}
 	defer rows.Close()
@@ -950,7 +950,7 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 		var maxRetries, timeout, retryDelay sql.NullInt64
 		var scriptBody sql.NullString
 		if err := rows.Scan(&tp.id, &agentID, &tenantID, &typ, &command, &content, &path, &maxRetries, &schedule, &lf, &timeout, &retryDelay, &scriptBody); err != nil {
-			storefail.Record("[store] FireDueSchedules 扫描失败: %v", err)
+			storefail.RecordCtx(ctx, "[store] FireDueSchedules 扫描失败: %v", err)
 			continue
 		}
 		tp.agentID, tp.tenantID, tp.typ = agentID.String, tenantID.String, typ.String
@@ -984,7 +984,7 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 		due = append(due, tp)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] FireDueSchedules 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] FireDueSchedules 遍历失败: %v", err)
 		return 0
 	}
 	fired := 0
@@ -994,12 +994,12 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 			`INSERT INTO tasks (task_id, agent_id, tenant_id, type, command, content, path, status, retry_count, max_retries, schedule, parent_id, created_at, timeout, retry_delay, script_body)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, '', ?, ?, ?, ?, ?)`,
 			instID, tp.agentID, tp.tenantID, tp.typ, tp.command, tp.content, tp.path, tp.maxRetries, tp.id, now.UTC(), tp.timeout, tp.retryDelay, tp.scriptBody); err != nil {
-			storefail.Record("[store] FireDueSchedules 派生实例失败 %s: %v", instID, err)
+			storefail.RecordCtx(ctx, "[store] FireDueSchedules 派生实例失败 %s: %v", instID, err)
 			continue
 		}
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE tasks SET last_fired_at=? WHERE task_id=?`, now.UTC(), tp.id); err != nil {
-			storefail.Record("[store] FireDueSchedules 回写 last_fired_at 失败 %s: %v", tp.id, err)
+			storefail.RecordCtx(ctx, "[store] FireDueSchedules 回写 last_fired_at 失败 %s: %v", tp.id, err)
 			continue
 		}
 		fired++
@@ -1007,7 +1007,7 @@ func (s *SQLStore) FireDueSchedules(now time.Time) int {
 			Detail: "parent=" + tp.id + " cron=" + tp.schedule, Level: events.LevelInfo})
 	}
 	if err := tx.Commit(); err != nil {
-		storefail.Record("[store] FireDueSchedules commit 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] FireDueSchedules commit 失败: %v", err)
 		return 0
 	}
 	return fired
@@ -1021,7 +1021,7 @@ func (s *SQLStore) PendingDepth() int {
 	var n int
 	if err := s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM tasks WHERE status IS NULL OR status='pending'`).Scan(&n); err != nil {
-		storefail.Record("[store] PendingDepth 失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] PendingDepth 失败: %v", err)
 		return 0
 	}
 	return n
@@ -1037,7 +1037,7 @@ func (s *SQLStore) TaskResult(taskID string) *proto.TaskResult {
 	var r proto.TaskResult
 	if err := scanTaskResultRow(row, &r); err != nil {
 		if !errors.Is(err, model.ErrNotFound) {
-			storefail.Record("[store] TaskResult 查询失败 %s: %v", taskID, err)
+			storefail.RecordCtx(ctx, "[store] TaskResult 查询失败 %s: %v", taskID, err)
 		}
 		return nil
 	}
@@ -1075,7 +1075,7 @@ func (s *SQLStore) CancelTask(id, tenantID string) bool {
 		 AND (tenant_id=? OR ?='')`,
 		id, tenantID, tenantID)
 	if err != nil {
-		storefail.Record("[store] CancelTask 失败 %s: %v", id, err)
+		storefail.RecordCtx(ctx, "[store] CancelTask 失败 %s: %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
@@ -1102,7 +1102,7 @@ func (s *SQLStore) CancelledTaskIDs(agentID string) []string {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT task_id FROM tasks WHERE agent_id=? AND status='cancelled'`, agentID)
 	if err != nil {
-		storefail.Record("[store] CancelledTaskIDs 失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] CancelledTaskIDs 失败 %s: %v", agentID, err)
 		return nil
 	}
 	defer rows.Close()
@@ -1115,7 +1115,7 @@ func (s *SQLStore) CancelledTaskIDs(agentID string) []string {
 		out = append(out, id)
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] CancelledTaskIDs 遍历失败 %s: %v", agentID, err)
+		storefail.RecordCtx(ctx, "[store] CancelledTaskIDs 遍历失败 %s: %v", agentID, err)
 	}
 	return out
 }
