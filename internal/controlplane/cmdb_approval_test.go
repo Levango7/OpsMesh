@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -72,7 +73,7 @@ func TestSubmitChange(t *testing.T) {
 	}
 
 	// 审计日志应包含提交事件。
-	audits := st.Audits()
+	audits := st.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "cmdb_change_submit" && a.Target == id {
@@ -159,7 +160,7 @@ func TestApproveChange(t *testing.T) {
 	}
 
 	// 审计日志应包含审批通过事件。
-	audits := st.Audits()
+	audits := st.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "cmdb_change_approve" && a.Target == id {
@@ -234,7 +235,7 @@ func TestRejectChange(t *testing.T) {
 	}
 
 	// 审计日志应包含驳回事件。
-	audits := st.Audits()
+	audits := st.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "cmdb_change_reject" && a.Target == id {

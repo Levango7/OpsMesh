@@ -12,13 +12,14 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // CreateTenant 创建租户（按 ID 幂等；ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateTenant(tenant *Tenant) *Tenant {
+func (m *MemoryStore) CreateTenant(ctx context.Context, tenant *Tenant) *Tenant {
 	if tenant == nil {
 		return nil
 	}
@@ -40,7 +41,7 @@ func (m *MemoryStore) CreateTenant(tenant *Tenant) *Tenant {
 }
 
 // GetTenant 按 ID 返回单个租户（深拷贝；不存在返回 (nil, false)）。
-func (m *MemoryStore) GetTenant(id string) (*Tenant, bool) {
+func (m *MemoryStore) GetTenant(ctx context.Context, id string) (*Tenant, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.tenants[id]
@@ -52,7 +53,7 @@ func (m *MemoryStore) GetTenant(id string) (*Tenant, bool) {
 
 // UpdateTenant 更新租户（按 tenant.ID 定位）。
 // CreatedAt 不可改（保留原值）；UpdatedAt 始终刷新。
-func (m *MemoryStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
+func (m *MemoryStore) UpdateTenant(ctx context.Context, tenant *Tenant) (*Tenant, bool) {
 	if tenant == nil || tenant.ID == "" {
 		return nil, false
 	}
@@ -70,7 +71,7 @@ func (m *MemoryStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
 }
 
 // ListTenants 返回全部租户（按创建时间升序）。
-func (m *MemoryStore) ListTenants() []*Tenant {
+func (m *MemoryStore) ListTenants(ctx context.Context) []*Tenant {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Tenant, 0, len(m.tenants))
@@ -89,7 +90,7 @@ func (m *MemoryStore) ListTenants() []*Tenant {
 }
 
 // DeleteTenant 按 ID 删除租户。不存在返回 false。
-func (m *MemoryStore) DeleteTenant(id string) bool {
+func (m *MemoryStore) DeleteTenant(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.tenants[id]; !ok {

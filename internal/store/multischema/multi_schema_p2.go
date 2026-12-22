@@ -1,5 +1,7 @@
 package multischema
 
+import "context"
+
 // multi_schema_p2.go MultiSchemaStore 对 Phase 2 三个新接口（TrafficStore / PipelineStore / ArgoCDStore）的委托实现。
 //
 // MultiSchemaStore 按 tenantID 路由到 per-tenant Store（SQLStore 或测试 mock），
@@ -182,7 +184,7 @@ func (m *MultiSchemaStore) UpdateRun(tenantID string, r *PipelineRun) (*Pipeline
 // ============================================================================
 
 // CreateApp 创建 ArgoCD 应用：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
+func (m *MultiSchemaStore) CreateApp(ctx context.Context, tenantID string, a *ArgoCDApp) *ArgoCDApp {
 	if a == nil {
 		return nil
 	}
@@ -193,20 +195,20 @@ func (m *MultiSchemaStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
 	if err != nil {
 		return nil
 	}
-	return s.CreateApp(tenantID, a)
+	return s.CreateApp(ctx, tenantID, a)
 }
 
 // GetApp 按 (tenantID, id) 返回单个应用：用 tenantID 路由。
-func (m *MultiSchemaStore) GetApp(tenantID, id string) (*ArgoCDApp, bool) {
+func (m *MultiSchemaStore) GetApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetApp(tenantID, id)
+	return s.GetApp(ctx, tenantID, id)
 }
 
 // UpdateApp 更新应用：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateApp(tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
+func (m *MultiSchemaStore) UpdateApp(ctx context.Context, tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
 	if a == nil {
 		return nil, false
 	}
@@ -214,32 +216,32 @@ func (m *MultiSchemaStore) UpdateApp(tenantID string, a *ArgoCDApp) (*ArgoCDApp,
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateApp(tenantID, a)
+	return s.UpdateApp(ctx, tenantID, a)
 }
 
 // ListApps 返回指定租户的全部应用：用 tenantID 路由。
-func (m *MultiSchemaStore) ListApps(tenantID string) []*ArgoCDApp {
+func (m *MultiSchemaStore) ListApps(ctx context.Context, tenantID string) []*ArgoCDApp {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListApps(tenantID)
+	return s.ListApps(ctx, tenantID)
 }
 
 // DeleteApp 删除应用：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteApp(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteApp(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteApp(tenantID, id)
+	return s.DeleteApp(ctx, tenantID, id)
 }
 
 // SyncApp 触发同步：用 tenantID 路由。
-func (m *MultiSchemaStore) SyncApp(tenantID, id string) (*ArgoCDApp, bool) {
+func (m *MultiSchemaStore) SyncApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.SyncApp(tenantID, id)
+	return s.SyncApp(ctx, tenantID, id)
 }

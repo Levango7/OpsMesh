@@ -4,6 +4,7 @@
 package memory
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Levango7/OpsMesh/internal/proto"
@@ -14,9 +15,9 @@ func TestMemoryStore_AuditsCap_Truncate(t *testing.T) {
 	m := NewMemoryStore()
 	// 写入超过 auditCap 条，验证截断
 	for i := 0; i < auditCap+10; i++ {
-		m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "test", Target: string(rune(i))})
+		m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "test", Target: string(rune(i))})
 	}
-	if got := m.Audits(); len(got) != auditCap {
+	if got := m.Audits(context.Background()); len(got) != auditCap {
 		t.Fatalf("Audits after truncate = %d, want %d", len(got), auditCap)
 	}
 }

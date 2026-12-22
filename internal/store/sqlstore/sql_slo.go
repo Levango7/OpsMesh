@@ -63,7 +63,7 @@ func scanSLO(row rowScanner) *SLO {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id 仅插入不更新，防 upsert 改写归属；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateSLO(tenantID string, slo *SLO) *SLO {
+func (s *SQLStore) CreateSLO(ctx context.Context, tenantID string, slo *SLO) *SLO {
 	if slo == nil {
 		return nil
 	}
@@ -85,7 +85,7 @@ func (s *SQLStore) CreateSLO(tenantID string, slo *SLO) *SLO {
 	if slo.SLIs != nil {
 		b, err := json.Marshal(slo.SLIs)
 		if err != nil {
-			storefail.Record("[store] CreateSLO 序列化 slis 失败 (slo=%s): %v", slo.ID, err)
+			storefail.RecordCtx(ctx, "[store] CreateSLO 序列化 slis 失败 (slo=%s): %v", slo.ID, err)
 			return nil
 		}
 		slisJSON = string(b)
@@ -97,18 +97,18 @@ func (s *SQLStore) CreateSLO(tenantID string, slo *SLO) *SLO {
 		[]string{"id"},
 		[]string{"name", "description", "service_name", "target", "window_spec", "slis", "updated_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		slo.ID, slo.TenantID, slo.Name, slo.Description, slo.ServiceName,
 		slo.Target, slo.Window, slisJSON, slo.CreatedAt, slo.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateSLO 插入失败 (tenant=%s slo=%s): %v", tenantID, slo.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateSLO 插入失败 (tenant=%s slo=%s): %v", tenantID, slo.ID, err)
 		return nil
 	}
 	return model.CloneSLO(slo)
 }
 
 // GetSLO 按 (tenantID, id) 返回单个 SLO（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (s *SQLStore) GetSLO(tenantID, id string) (*SLO, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetSLO(ctx context.Context, tenantID, id string) (*SLO, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, tenant_id, name, description, service_name, target, window_spec, slis, created_at, updated_at
 		  FROM slos WHERE id=? AND tenant_id=?`, id, tenantID)
 	slo := scanSLO(row)
@@ -126,12 +126,12 @@ func (s *SQLStore) GetSLO(tenantID, id string) (*SLO, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的 SLO（深拷贝）。
-func (s *SQLStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
+func (s *SQLStore) UpdateSLO(ctx context.Context, tenantID string, slo *SLO) (*SLO, bool) {
 	if slo == nil || slo.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetSLO(tenantID, slo.ID)
+	existing, ok := s.GetSLO(ctx, tenantID, slo.ID)
 	if !ok {
 		return nil, false
 	}
@@ -145,17 +145,17 @@ func (s *SQLStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
 	if slo.SLIs != nil {
 		b, err := json.Marshal(slo.SLIs)
 		if err != nil {
-			storefail.Record("[store] UpdateSLO 序列化 slis 失败 (slo=%s): %v", slo.ID, err)
+			storefail.RecordCtx(ctx, "[store] UpdateSLO 序列化 slis 失败 (slo=%s): %v", slo.ID, err)
 			return nil, false
 		}
 		slisJSON = string(b)
 	}
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE slos SET name=?, description=?, service_name=?, target=?, window_spec=?, slis=?, updated_at=?
 		 WHERE id=? AND tenant_id=?`,
 		slo.Name, slo.Description, slo.ServiceName, slo.Target, slo.Window, slisJSON,
 		slo.UpdatedAt, slo.ID, slo.TenantID); err != nil {
-		storefail.Record("[store] UpdateSLO 更新失败 (tenant=%s slo=%s): %v", tenantID, slo.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateSLO 更新失败 (tenant=%s slo=%s): %v", tenantID, slo.ID, err)
 		return nil, false
 	}
 	return model.CloneSLO(slo), true
@@ -163,12 +163,12 @@ func (s *SQLStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
 
 // ListSLOs 返回指定租户的全部 SLO（按创建时间升序；深拷贝）。
 // tenantID 为空时返回空切片（与 memory 实现一致：tenantID 非空时仅返回同租户 SLO）。
-func (s *SQLStore) ListSLOs(tenantID string) []*SLO {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListSLOs(ctx context.Context, tenantID string) []*SLO {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, tenant_id, name, description, service_name, target, window_spec, slis, created_at, updated_at
 		  FROM slos WHERE tenant_id=? ORDER BY created_at ASC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListSLOs 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListSLOs 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*SLO{}
 	}
 	defer rows.Close()
@@ -179,22 +179,22 @@ func (s *SQLStore) ListSLOs(tenantID string) []*SLO {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListSLOs 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListSLOs 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteSLO 删除 SLO，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteSLO(tenantID, id string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeleteSLO(ctx context.Context, tenantID, id string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM slos WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteSLO 失败 (tenant=%s slo=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteSLO 失败 (tenant=%s slo=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteSLO RowsAffected 失败 (tenant=%s slo=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteSLO RowsAffected 失败 (tenant=%s slo=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -204,8 +204,8 @@ func (s *SQLStore) DeleteSLO(tenantID, id string) bool {
 //
 // SLIStatus 计算 SLI 当前状态（真实计算：从 network_metrics 表查询最近 5 分钟指标）。
 // 对每个 SLI：查询最近 5 分钟指标均值，与 target 比较，返回 met/breached/nodata。
-func (s *SQLStore) SLIStatus(tenantID, id string) []*SLIStatus {
-	slo, ok := s.GetSLO(tenantID, id)
+func (s *SQLStore) SLIStatus(ctx context.Context, tenantID, id string) []*SLIStatus {
+	slo, ok := s.GetSLO(ctx, tenantID, id)
 	if !ok {
 		return nil
 	}

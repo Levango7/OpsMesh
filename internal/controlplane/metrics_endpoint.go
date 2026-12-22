@@ -19,6 +19,7 @@
 package controlplane
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -53,7 +54,7 @@ func (s *Server) appMetricsCounts() metricscache.AppCounts {
 		}
 		c.Tasks = len(s.store.AllTasks(""))
 		c.Alerts = len(s.store.Alerts(""))
-		c.TicketsOpen = len(s.store.ListTickets("", store.TicketFilter{Status: "open"}))
+		c.TicketsOpen = len(s.store.ListTickets(context.Background(), "", store.TicketFilter{Status: "open"}))
 		c.Agents = len(s.store.Agents(""))
 		return c
 	})

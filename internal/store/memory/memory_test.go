@@ -249,7 +249,7 @@ func TestMemoryStore_CreateTask(t *testing.T) {
 // TestMemoryStore_Audit 验证 审计产出：事件被记录且补默时间。
 func TestMemoryStore_Audit(t *testing.T) {
 	m := NewMemoryStore()
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "register", Target: "agent-1"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "register", Target: "agent-1"})
 	if len(m.audits) != 1 {
 		t.Fatalf("audits = %d, want 1", len(m.audits))
 	}
@@ -461,24 +461,24 @@ func TestMemoryStore_ReclaimStaleTasks(t *testing.T) {
 // TestMemoryStore_QueryAudits 验证 审计可查：租户隔离 + 动作过滤 + 倒序 + limit。
 func TestMemoryStore_QueryAudits(t *testing.T) {
 	m := NewMemoryStore()
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1", CreatedAt: time.Now().Add(-time.Hour)})
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x", CreatedAt: time.Now()})
-	m.Audit(&proto.AuditEvent{TenantID: "t2", Action: "register", Target: "a2", CreatedAt: time.Now()})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1", CreatedAt: time.Now().Add(-time.Hour)})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x", CreatedAt: time.Now()})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "register", Target: "a2", CreatedAt: time.Now()})
 	// 租户隔离
-	if got := m.QueryAudits("t1", "", time.Time{}, time.Time{}, 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "t1", "", time.Time{}, time.Time{}, 0); len(got) != 2 {
 		t.Fatalf("tenant t1 = %d, want 2", len(got))
 	}
 	// 动作过滤
-	if got := m.QueryAudits("", "register", time.Time{}, time.Time{}, 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "", "register", time.Time{}, time.Time{}, 0); len(got) != 2 {
 		t.Fatalf("action register = %d, want 2", len(got))
 	}
 	// 倒序：最新在前
-	all := m.QueryAudits("", "", time.Time{}, time.Time{}, 0)
+	all := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 0)
 	if len(all) != 3 || all[0].TenantID != "t2" {
 		t.Fatalf("order = %+v, want t2 first", all)
 	}
 	// limit
-	if got := m.QueryAudits("", "", time.Time{}, time.Time{}, 1); len(got) != 1 {
+	if got := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 1); len(got) != 1 {
 		t.Fatalf("limit 1 = %d, want 1", len(got))
 	}
 }

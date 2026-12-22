@@ -97,7 +97,7 @@ func (s *Server) handleBackupCreate(w http.ResponseWriter, r *http.Request) {
 		Type:   body.Type,
 		Status: "creating",
 	}
-	created := s.store.CreateBackup(actx.TenantID, rec)
+	created := s.store.CreateBackup(r.Context(), actx.TenantID, rec)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create backup failed"})
 		return
@@ -119,7 +119,7 @@ func (s *Server) runBackupAsync(tenantID string, rec *store.BackupRecord) {
 			logx.Error(context.Background(), "controlplane: backup async panic recovered", fmt.Errorf("%v", p), "backupID", rec.ID)
 			rec.Status = "failed"
 			rec.Path = ""
-			s.store.UpdateBackup(tenantID, rec)
+			s.store.UpdateBackup(context.Background(), tenantID, rec)
 		}
 	}()
 	snap := s.buildBackupSnapshot(tenantID, rec)
@@ -127,13 +127,13 @@ func (s *Server) runBackupAsync(tenantID string, rec *store.BackupRecord) {
 	if err != nil {
 		logx.Error(context.Background(), "controlplane: backup archive failed", err, "backupID", rec.ID)
 		rec.Status = "failed"
-		s.store.UpdateBackup(tenantID, rec)
+		s.store.UpdateBackup(context.Background(), tenantID, rec)
 		return
 	}
 	rec.Status = "completed"
 	rec.Path = path
 	rec.Size = size
-	s.store.UpdateBackup(tenantID, rec)
+	s.store.UpdateBackup(context.Background(), tenantID, rec)
 }
 
 // buildBackupSnapshot 导出 store 领域数据为 JSON 快照（跨租户，tenantID 记为元信息）。
@@ -149,7 +149,7 @@ func (s *Server) buildBackupSnapshot(tenantID string, rec *store.BackupRecord) *
 		},
 	}
 	// 配置中心：default 租户配置（平台配置/配额等 key 均存于 default）。
-	snap.Configs = s.store.ListConfigs("default")
+	snap.Configs = s.store.ListConfigs(context.Background(), "default")
 	// 设备：Snapshot("") 返回 segment -> []DeviceInfo，展平。
 	for _, list := range s.store.Snapshot("") {
 		snap.Devices = append(snap.Devices, list...)
@@ -304,7 +304,7 @@ func (s *Server) restoreSnapshot(snap *backupSnapshot) map[string]int {
 		if item == nil || item.Key == "" {
 			continue
 		}
-		s.store.SetConfig(item)
+		s.store.SetConfig(context.Background(), item)
 		counts["configs"]++
 	}
 	// devices：UpsertDevice 幂等。
@@ -404,7 +404,7 @@ func (s *Server) handleBackupList(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
 		return
 	}
-	backups := s.store.ListBackups(actx.TenantID)
+	backups := s.store.ListBackups(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"backups": backups})
 }
 
@@ -440,7 +440,7 @@ func (s *Server) handleBackupRestore(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "id is required"})
 		return
 	}
-	rec, ok := s.store.GetBackup(actx.TenantID, body.ID)
+	rec, ok := s.store.GetBackup(r.Context(), actx.TenantID, body.ID)
 	if !ok || rec == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "backup not found"})
 		return
@@ -494,7 +494,7 @@ func (s *Server) handleBackupDeleteRouting(w http.ResponseWriter, r *http.Reques
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteBackup(actx.TenantID, id) {
+	if !s.store.DeleteBackup(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "backup not found"})
 		return
 	}

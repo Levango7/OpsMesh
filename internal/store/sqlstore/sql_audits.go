@@ -13,8 +13,8 @@ import (
 	"github.com/Levango7/OpsMesh/internal/store/storefail"
 )
 
-func (s *SQLStore) Audit(e *proto.AuditEvent) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Audit(ctx context.Context, e *proto.AuditEvent) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = time.Now().UTC()
@@ -81,8 +81,8 @@ func (s *SQLStore) Audit(e *proto.AuditEvent) {
 
 // Audits 返回最近 100 条审计事件（MVP；生产可加时间窗/分页）。
 
-func (s *SQLStore) Audits() []*proto.AuditEvent {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) Audits(ctx context.Context) []*proto.AuditEvent {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	hasTrace := s.columnExists(ctx, "audit_log", "trace_id")
 	hasHighRisk := s.columnExists(ctx, "audit_log", "high_risk")
@@ -120,8 +120,8 @@ func (s *SQLStore) Audits() []*proto.AuditEvent {
 // QueryAudits 按租户/动作/时间窗过滤审计事件（审计可查；等保三级留痕必须可检索）。
 // tenant/action 为空表示不限；since/until 为零值表示不限；limit<=0 表示不限制。返回按时间倒序。
 
-func (s *SQLStore) QueryAudits(tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) QueryAudits(ctx context.Context, tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	hasTrace := s.columnExists(ctx, "audit_log", "trace_id")
 	hasHighRisk := s.columnExists(ctx, "audit_log", "high_risk")
@@ -181,8 +181,8 @@ func (s *SQLStore) QueryAudits(tenant, action string, since, until time.Time, li
 // QueryHighRiskAudits 返回指定租户的高风险审计事件（high_risk=1），供 GET /api/v1/audit/high-risk。
 // tenant 为空时返回全部租户（平台级）；since/until 为零值表示不限；limit<=0 表示不限制。
 // 返回按时间倒序。
-func (s *SQLStore) QueryHighRiskAudits(tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) QueryHighRiskAudits(ctx context.Context, tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	hasTrace := s.columnExists(ctx, "audit_log", "trace_id")
 	hasHighRisk := s.columnExists(ctx, "audit_log", "high_risk")

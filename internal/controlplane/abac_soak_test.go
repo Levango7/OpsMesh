@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -98,7 +99,7 @@ func TestABACEnforceSoak_ConcurrentDenyAndAllow(t *testing.T) {
 				}
 			}
 
-			for _, event := range st.Audits() {
+			for _, event := range st.Audits(context.Background()) {
 				if event != nil && event.Action == "abac_enforce_denied" {
 					result.deniedAudits++
 				}
@@ -291,7 +292,7 @@ func TestABACEnforceSoak_ConcurrentMixedStatusAndAudit(t *testing.T) {
 				}
 			}
 
-			for _, event := range st.Audits() {
+			for _, event := range st.Audits(context.Background()) {
 				if event == nil || event.Action != "abac_enforce_denied" {
 					continue
 				}

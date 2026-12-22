@@ -435,10 +435,10 @@ func TestMemoryStore_CleanupTokens(t *testing.T) {
 // TestMemoryStore_Audits_List 验证 Audits 返回审计事件列表。
 func TestMemoryStore_Audits_List(t *testing.T) {
 	m := NewMemoryStore()
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1"})
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
 
-	got := m.Audits()
+	got := m.Audits(context.Background())
 	if len(got) != 2 {
 		t.Fatalf("Audits = %d, want 2", len(got))
 	}
@@ -447,7 +447,7 @@ func TestMemoryStore_Audits_List(t *testing.T) {
 	}
 	// 空存储返回空切片
 	m2 := NewMemoryStore()
-	if got := m2.Audits(); len(got) != 0 {
+	if got := m2.Audits(context.Background()); len(got) != 0 {
 		t.Fatalf("空 Audits = %d, want 0", len(got))
 	}
 }
@@ -766,31 +766,31 @@ func TestMemoryStore_User_DuplicateName(t *testing.T) {
 func TestMemoryStore_Role_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// 预填充角色存在
-	if got := m.GetRole("role-admin"); got == nil {
+	if got := m.GetRole(context.Background(), "role-admin"); got == nil {
 		t.Fatal("预填充 admin 角色应存在")
 	}
 
 	// CreateRole
-	r := m.CreateRole(&Role{Name: "custom-role", Description: "自定义角色", Permissions: []string{"device:read", "task:read"}})
+	r := m.CreateRole(context.Background(), &Role{Name: "custom-role", Description: "自定义角色", Permissions: []string{"device:read", "task:read"}})
 	if r == nil || r.ID == "" {
 		t.Fatal("CreateRole 应分配 ID")
 	}
 	// GetRole 深拷贝 Permissions
-	got := m.GetRole(r.ID)
+	got := m.GetRole(context.Background(), r.ID)
 	got.Permissions[0] = "MUTATED"
-	if inner := m.GetRole(r.ID); inner.Permissions[0] != "device:read" {
+	if inner := m.GetRole(context.Background(), r.ID); inner.Permissions[0] != "device:read" {
 		t.Fatal("GetRole 未深拷贝 Permissions")
 	}
 	// GetRole 未命中
-	if m.GetRole("nope") != nil {
+	if m.GetRole(context.Background(), "nope") != nil {
 		t.Fatal("GetRole(nope) should be nil")
 	}
 
 	// UpdateRole
-	if !m.UpdateRole(&Role{ID: r.ID, Description: "更新描述", Permissions: []string{"alert:read"}}) {
+	if !m.UpdateRole(context.Background(), &Role{ID: r.ID, Description: "更新描述", Permissions: []string{"alert:read"}}) {
 		t.Fatal("UpdateRole 应返回 true")
 	}
-	updated := m.GetRole(r.ID)
+	updated := m.GetRole(context.Background(), r.ID)
 	if updated.Description != "更新描述" || len(updated.Permissions) != 1 {
 		t.Fatalf("UpdateRole 失败: %+v", updated)
 	}
@@ -799,26 +799,26 @@ func TestMemoryStore_Role_CRUD(t *testing.T) {
 		t.Fatalf("Name 被误改: %q", updated.Name)
 	}
 	// UpdateRole 不存在
-	if m.UpdateRole(&Role{ID: "nope"}) {
+	if m.UpdateRole(context.Background(), &Role{ID: "nope"}) {
 		t.Fatal("UpdateRole 不存在应返回 false")
 	}
-	if m.UpdateRole(nil) {
+	if m.UpdateRole(context.Background(), nil) {
 		t.Fatal("UpdateRole(nil) 应返回 false")
 	}
 
 	// ListRoles（含预填充 3 + 新建 1 = 4）
-	if list := m.ListRoles(); len(list) < 4 {
+	if list := m.ListRoles(context.Background()); len(list) < 4 {
 		t.Fatalf("ListRoles = %d, want >= 4", len(list))
 	}
 
 	// DeleteRole
-	if !m.DeleteRole(r.ID) {
+	if !m.DeleteRole(context.Background(), r.ID) {
 		t.Fatal("DeleteRole 应返回 true")
 	}
-	if m.GetRole(r.ID) != nil {
+	if m.GetRole(context.Background(), r.ID) != nil {
 		t.Fatal("删除后 GetRole 应返回 nil")
 	}
-	if m.DeleteRole("nope") {
+	if m.DeleteRole(context.Background(), "nope") {
 		t.Fatal("DeleteRole 不存在应返回 false")
 	}
 }
@@ -826,14 +826,14 @@ func TestMemoryStore_Role_CRUD(t *testing.T) {
 // TestMemoryStore_Role_DuplicateName 验证 CreateRole 角色名重复返回 nil。
 func TestMemoryStore_Role_DuplicateName(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateRole(nil) != nil {
+	if m.CreateRole(context.Background(), nil) != nil {
 		t.Fatal("CreateRole(nil) 应返回 nil")
 	}
-	if m.CreateRole(&Role{Name: ""}) != nil {
+	if m.CreateRole(context.Background(), &Role{Name: ""}) != nil {
 		t.Fatal("CreateRole 空名应返回 nil")
 	}
-	m.CreateRole(&Role{Name: "dup-role"})
-	if m.CreateRole(&Role{Name: "dup-role"}) != nil {
+	m.CreateRole(context.Background(), &Role{Name: "dup-role"})
+	if m.CreateRole(context.Background(), &Role{Name: "dup-role"}) != nil {
 		t.Fatal("CreateRole 重复名应返回 nil")
 	}
 }
@@ -1068,72 +1068,72 @@ func TestMemoryStore_Silence_CRUD(t *testing.T) {
 // TestMemoryStore_NotifyChannel_CRUD 验证通知渠道完整 CRUD。
 func TestMemoryStore_NotifyChannel_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateNotifyChannel(nil) != nil {
+	if m.CreateNotifyChannel(context.Background(), nil) != nil {
 		t.Fatal("CreateNotifyChannel(nil) 应返回 nil")
 	}
 	// 创建
-	c1 := m.CreateNotifyChannel(&NotifyChannel{Name: "钉钉群", Type: "dingtalk", Config: "{\"webhook\":\"url\"}", Enabled: true})
+	c1 := m.CreateNotifyChannel(context.Background(), &NotifyChannel{Name: "钉钉群", Type: "dingtalk", Config: "{\"webhook\":\"url\"}", Enabled: true})
 	if c1 == nil || c1.ID == "" || c1.TenantID != "default" {
 		t.Fatalf("CreateNotifyChannel 失败: %+v", c1)
 	}
 	if c1.CreatedAt.IsZero() || c1.UpdatedAt.IsZero() {
 		t.Fatal("CreatedAt/UpdatedAt 应被填充")
 	}
-	c2 := m.CreateNotifyChannel(&NotifyChannel{ID: "ch-2", TenantID: "t1", Name: "飞书", Type: "feishu"})
+	c2 := m.CreateNotifyChannel(context.Background(), &NotifyChannel{ID: "ch-2", TenantID: "t1", Name: "飞书", Type: "feishu"})
 
 	// Get
-	got := m.GetNotifyChannel(c1.ID)
+	got := m.GetNotifyChannel(context.Background(), c1.ID)
 	if got == nil || got.Name != "钉钉群" {
 		t.Fatalf("GetNotifyChannel 命中失败: %+v", got)
 	}
-	if m.GetNotifyChannel("nope") != nil {
+	if m.GetNotifyChannel(context.Background(), "nope") != nil {
 		t.Fatal("GetNotifyChannel(nope) should be nil")
 	}
 	// 深拷贝
 	got.Config = "MUTATED"
-	if m.GetNotifyChannel(c1.ID).Config != "{\"webhook\":\"url\"}" {
+	if m.GetNotifyChannel(context.Background(), c1.ID).Config != "{\"webhook\":\"url\"}" {
 		t.Fatal("GetNotifyChannel 未深拷贝")
 	}
 
 	// List
-	if list := m.ListNotifyChannels(""); len(list) != 2 {
+	if list := m.ListNotifyChannels(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListNotifyChannels 全量 = %d, want 2", len(list))
 	}
-	if list := m.ListNotifyChannels("t1"); len(list) != 1 || list[0].ID != "ch-2" {
+	if list := m.ListNotifyChannels(context.Background(), "t1"); len(list) != 1 || list[0].ID != "ch-2" {
 		t.Fatalf("ListNotifyChannels(t1) = %+v, want ch-2", list)
 	}
 
 	// Update
 	c1.Name = "钉钉群2"
-	if !m.UpdateNotifyChannel(c1) {
+	if !m.UpdateNotifyChannel(context.Background(), c1) {
 		t.Fatal("UpdateNotifyChannel 应返回 true")
 	}
-	if got := m.GetNotifyChannel(c1.ID); got.Name != "钉钉群2" {
+	if got := m.GetNotifyChannel(context.Background(), c1.ID); got.Name != "钉钉群2" {
 		t.Fatalf("更新后 Name = %q, want 钉钉群2", got.Name)
 	}
 	// 保留原 CreatedAt
 	origCreatedAt := c1.CreatedAt
 	c1.CreatedAt = time.Time{}
-	m.UpdateNotifyChannel(c1)
-	if got := m.GetNotifyChannel(c1.ID); !got.CreatedAt.Equal(origCreatedAt) {
+	m.UpdateNotifyChannel(context.Background(), c1)
+	if got := m.GetNotifyChannel(context.Background(), c1.ID); !got.CreatedAt.Equal(origCreatedAt) {
 		t.Fatal("UpdateNotifyChannel 应保留原 CreatedAt")
 	}
 	// Update 不存在
-	if m.UpdateNotifyChannel(&NotifyChannel{ID: "nope"}) {
+	if m.UpdateNotifyChannel(context.Background(), &NotifyChannel{ID: "nope"}) {
 		t.Fatal("UpdateNotifyChannel 不存在应返回 false")
 	}
-	if m.UpdateNotifyChannel(nil) {
+	if m.UpdateNotifyChannel(context.Background(), nil) {
 		t.Fatal("UpdateNotifyChannel(nil) 应返回 false")
 	}
 
 	// Delete + 租户校验
-	if m.DeleteNotifyChannel(c2.ID, "t2") {
+	if m.DeleteNotifyChannel(context.Background(), c2.ID, "t2") {
 		t.Fatal("DeleteNotifyChannel 跨租户应返回 false")
 	}
-	if !m.DeleteNotifyChannel(c2.ID, "t1") {
+	if !m.DeleteNotifyChannel(context.Background(), c2.ID, "t1") {
 		t.Fatal("DeleteNotifyChannel 同租户应返回 true")
 	}
-	if m.DeleteNotifyChannel("nope", "") {
+	if m.DeleteNotifyChannel(context.Background(), "nope", "") {
 		t.Fatal("DeleteNotifyChannel 不存在应返回 false")
 	}
 }
@@ -1145,68 +1145,68 @@ func TestMemoryStore_NotifyChannel_CRUD(t *testing.T) {
 // TestMemoryStore_NotifyTemplate_CRUD 验证通知模板完整 CRUD。
 func TestMemoryStore_NotifyTemplate_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateNotifyTemplate(nil) != nil {
+	if m.CreateNotifyTemplate(context.Background(), nil) != nil {
 		t.Fatal("CreateNotifyTemplate(nil) 应返回 nil")
 	}
 	// 创建
-	t1 := m.CreateNotifyTemplate(&NotifyTemplate{Name: "告警模板", Type: "alert", Title: "{{.AlertID}}", Body: "{{.Message}}", Format: "markdown"})
+	t1 := m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{Name: "告警模板", Type: "alert", Title: "{{.AlertID}}", Body: "{{.Message}}", Format: "markdown"})
 	if t1 == nil || t1.ID == "" || t1.TenantID != "default" {
 		t.Fatalf("CreateNotifyTemplate 失败: %+v", t1)
 	}
-	t2 := m.CreateNotifyTemplate(&NotifyTemplate{ID: "tpl-2", TenantID: "t1", Name: "任务模板", Type: "task"})
+	t2 := m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "tpl-2", TenantID: "t1", Name: "任务模板", Type: "task"})
 
 	// Get
-	got := m.GetNotifyTemplate(t1.ID)
+	got := m.GetNotifyTemplate(context.Background(), t1.ID)
 	if got == nil || got.Name != "告警模板" {
 		t.Fatalf("GetNotifyTemplate 命中失败: %+v", got)
 	}
-	if m.GetNotifyTemplate("nope") != nil {
+	if m.GetNotifyTemplate(context.Background(), "nope") != nil {
 		t.Fatal("GetNotifyTemplate(nope) should be nil")
 	}
 	// 深拷贝
 	got.Body = "MUTATED"
-	if m.GetNotifyTemplate(t1.ID).Body != "{{.Message}}" {
+	if m.GetNotifyTemplate(context.Background(), t1.ID).Body != "{{.Message}}" {
 		t.Fatal("GetNotifyTemplate 未深拷贝")
 	}
 
 	// List
-	if list := m.ListNotifyTemplates(""); len(list) != 2 {
+	if list := m.ListNotifyTemplates(context.Background(), ""); len(list) != 2 {
 		t.Fatalf("ListNotifyTemplates 全量 = %d, want 2", len(list))
 	}
-	if list := m.ListNotifyTemplates("t1"); len(list) != 1 || list[0].ID != "tpl-2" {
+	if list := m.ListNotifyTemplates(context.Background(), "t1"); len(list) != 1 || list[0].ID != "tpl-2" {
 		t.Fatalf("ListNotifyTemplates(t1) = %+v, want tpl-2", list)
 	}
 
 	// Update
 	t1.Title = "新标题"
-	if !m.UpdateNotifyTemplate(t1) {
+	if !m.UpdateNotifyTemplate(context.Background(), t1) {
 		t.Fatal("UpdateNotifyTemplate 应返回 true")
 	}
-	if got := m.GetNotifyTemplate(t1.ID); got.Title != "新标题" {
+	if got := m.GetNotifyTemplate(context.Background(), t1.ID); got.Title != "新标题" {
 		t.Fatalf("更新后 Title = %q, want 新标题", got.Title)
 	}
 	// 保留原 CreatedAt
 	origCreatedAt := t1.CreatedAt
 	t1.CreatedAt = time.Time{}
-	m.UpdateNotifyTemplate(t1)
-	if got := m.GetNotifyTemplate(t1.ID); !got.CreatedAt.Equal(origCreatedAt) {
+	m.UpdateNotifyTemplate(context.Background(), t1)
+	if got := m.GetNotifyTemplate(context.Background(), t1.ID); !got.CreatedAt.Equal(origCreatedAt) {
 		t.Fatal("UpdateNotifyTemplate 应保留原 CreatedAt")
 	}
-	if m.UpdateNotifyTemplate(&NotifyTemplate{ID: "nope"}) {
+	if m.UpdateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "nope"}) {
 		t.Fatal("UpdateNotifyTemplate 不存在应返回 false")
 	}
-	if m.UpdateNotifyTemplate(nil) {
+	if m.UpdateNotifyTemplate(context.Background(), nil) {
 		t.Fatal("UpdateNotifyTemplate(nil) 应返回 false")
 	}
 
 	// Delete + 租户校验
-	if m.DeleteNotifyTemplate(t2.ID, "t2") {
+	if m.DeleteNotifyTemplate(context.Background(), t2.ID, "t2") {
 		t.Fatal("DeleteNotifyTemplate 跨租户应返回 false")
 	}
-	if !m.DeleteNotifyTemplate(t2.ID, "t1") {
+	if !m.DeleteNotifyTemplate(context.Background(), t2.ID, "t1") {
 		t.Fatal("DeleteNotifyTemplate 同租户应返回 true")
 	}
-	if m.DeleteNotifyTemplate("nope", "") {
+	if m.DeleteNotifyTemplate(context.Background(), "nope", "") {
 		t.Fatal("DeleteNotifyTemplate 不存在应返回 false")
 	}
 }
@@ -1219,16 +1219,16 @@ func TestMemoryStore_NotifyTemplate_CRUD(t *testing.T) {
 func TestMemoryStore_RefreshToken_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 	// nil 入参
-	if err := m.SaveRefreshToken(nil); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), nil); err != nil {
 		t.Fatal("SaveRefreshToken(nil) 应返回 nil")
 	}
 	// 空 TokenHash 报错
-	if err := m.SaveRefreshToken(&RefreshToken{UserID: "u1"}); err == nil {
+	if err := m.SaveRefreshToken(context.Background(), &RefreshToken{UserID: "u1"}); err == nil {
 		t.Fatal("SaveRefreshToken 空 TokenHash 应报错")
 	}
 	// 保存（TenantID 归一 default）
 	rt := &RefreshToken{TokenHash: "hash-1", UserID: "u1", DeviceFP: "fp-1", ExpiresAt: time.Now().Add(24 * time.Hour)}
-	if err := m.SaveRefreshToken(rt); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken err = %v", err)
 	}
 	if rt.TenantID != "default" {
@@ -1238,42 +1238,42 @@ func TestMemoryStore_RefreshToken_CRUD(t *testing.T) {
 		t.Fatal("CreatedAt 应被填充")
 	}
 	// Get 命中
-	got := m.GetRefreshToken("hash-1")
+	got := m.GetRefreshToken(context.Background(), "hash-1")
 	if got == nil || got.UserID != "u1" {
 		t.Fatalf("GetRefreshToken 命中失败: %+v", got)
 	}
 	// Get 深拷贝
 	got.DeviceFP = "MUTATED"
-	if m.GetRefreshToken("hash-1").DeviceFP != "fp-1" {
+	if m.GetRefreshToken(context.Background(), "hash-1").DeviceFP != "fp-1" {
 		t.Fatal("GetRefreshToken 未深拷贝")
 	}
 	// Get 未命中 + 空 hash
-	if m.GetRefreshToken("nope") != nil {
+	if m.GetRefreshToken(context.Background(), "nope") != nil {
 		t.Fatal("GetRefreshToken(nope) should be nil")
 	}
-	if m.GetRefreshToken("") != nil {
+	if m.GetRefreshToken(context.Background(), "") != nil {
 		t.Fatal("GetRefreshToken(\"\") should be nil")
 	}
 
 	// 幂等 upsert
 	rt2 := &RefreshToken{TokenHash: "hash-1", UserID: "u2", TenantID: "t1"}
-	m.SaveRefreshToken(rt2)
-	if got := m.GetRefreshToken("hash-1"); got.UserID != "u2" {
+	m.SaveRefreshToken(context.Background(), rt2)
+	if got := m.GetRefreshToken(context.Background(), "hash-1"); got.UserID != "u2" {
 		t.Fatalf("upsert 后 UserID = %q, want u2", got.UserID)
 	}
 
 	// Delete
-	if !m.DeleteRefreshToken("hash-1") {
+	if !m.DeleteRefreshToken(context.Background(), "hash-1") {
 		t.Fatal("DeleteRefreshToken 应返回 true")
 	}
-	if m.GetRefreshToken("hash-1") != nil {
+	if m.GetRefreshToken(context.Background(), "hash-1") != nil {
 		t.Fatal("删除后应返回 nil")
 	}
 	// Delete 不存在 + 空 hash
-	if m.DeleteRefreshToken("nope") {
+	if m.DeleteRefreshToken(context.Background(), "nope") {
 		t.Fatal("DeleteRefreshToken 不存在应返回 false")
 	}
-	if m.DeleteRefreshToken("") {
+	if m.DeleteRefreshToken(context.Background(), "") {
 		t.Fatal("DeleteRefreshToken(\"\") 应返回 false")
 	}
 }
@@ -1281,23 +1281,23 @@ func TestMemoryStore_RefreshToken_CRUD(t *testing.T) {
 // TestMemoryStore_RefreshToken_Consume 验证 ConsumeRefreshToken 原子消费（读取+删除）。
 func TestMemoryStore_RefreshToken_Consume(t *testing.T) {
 	m := NewMemoryStore()
-	m.SaveRefreshToken(&RefreshToken{TokenHash: "hash-c", UserID: "u1", TenantID: "t1"})
+	m.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: "hash-c", UserID: "u1", TenantID: "t1"})
 
 	// 首次消费成功
-	got, ok := m.ConsumeRefreshToken("hash-c")
+	got, ok := m.ConsumeRefreshToken(context.Background(), "hash-c")
 	if !ok || got == nil || got.UserID != "u1" {
 		t.Fatalf("ConsumeRefreshToken 首次 = (%+v, %v), want (non-nil, true)", got, ok)
 	}
 	// 二次消费失败（已删除）
-	if got, ok := m.ConsumeRefreshToken("hash-c"); ok || got != nil {
+	if got, ok := m.ConsumeRefreshToken(context.Background(), "hash-c"); ok || got != nil {
 		t.Fatal("ConsumeRefreshToken 二次应返回 (nil, false)")
 	}
 	// 不存在
-	if got, ok := m.ConsumeRefreshToken("nope"); ok || got != nil {
+	if got, ok := m.ConsumeRefreshToken(context.Background(), "nope"); ok || got != nil {
 		t.Fatal("ConsumeRefreshToken 不存在应返回 (nil, false)")
 	}
 	// 空 hash
-	if got, ok := m.ConsumeRefreshToken(""); ok || got != nil {
+	if got, ok := m.ConsumeRefreshToken(context.Background(), ""); ok || got != nil {
 		t.Fatal("ConsumeRefreshToken(\"\") 应返回 (nil, false)")
 	}
 }

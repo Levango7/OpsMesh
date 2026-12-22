@@ -5,6 +5,7 @@
 package sqlstore
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -36,7 +37,7 @@ func TestConsumeRefreshToken_SQLStoreConcurrent(t *testing.T) {
 		DeviceFP:  "fp-sql-1",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := s.SaveRefreshToken(rt); err != nil {
+	if err := s.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
@@ -48,7 +49,7 @@ func TestConsumeRefreshToken_SQLStoreConcurrent(t *testing.T) {
 	for i := 0; i < N; i++ {
 		go func() {
 			defer wg.Done()
-			got, ok := s.ConsumeRefreshToken("sql-test-hash-concurrent")
+			got, ok := s.ConsumeRefreshToken(context.Background(), "sql-test-hash-concurrent")
 			if ok {
 				if got == nil {
 					t.Error("ok=true 但返回 nil token")
@@ -77,7 +78,7 @@ func TestConsumeRefreshToken_SQLStoreConcurrent(t *testing.T) {
 		t.Errorf("expected exactly %d failures, got %d", N-1, failCount)
 	}
 	// 消费后 token 应已从 DB 中删除。
-	if got := s.GetRefreshToken("sql-test-hash-concurrent"); got != nil {
+	if got := s.GetRefreshToken(context.Background(), "sql-test-hash-concurrent"); got != nil {
 		t.Errorf("消费后 GetRefreshToken 应返回 nil; got=%+v", got)
 	}
 }
@@ -94,12 +95,12 @@ func TestConsumeRefreshToken_SQLStoreDoubleConsume(t *testing.T) {
 		DeviceFP:  "fp-sql-2",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := s.SaveRefreshToken(rt); err != nil {
+	if err := s.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
 	// 第一次消费：应成功。
-	got1, ok1 := s.ConsumeRefreshToken("sql-test-hash-double")
+	got1, ok1 := s.ConsumeRefreshToken(context.Background(), "sql-test-hash-double")
 	if !ok1 {
 		t.Fatal("第一次消费应成功")
 	}
@@ -108,7 +109,7 @@ func TestConsumeRefreshToken_SQLStoreDoubleConsume(t *testing.T) {
 	}
 
 	// 第二次消费同一 token：应失败（已被删除）。
-	got2, ok2 := s.ConsumeRefreshToken("sql-test-hash-double")
+	got2, ok2 := s.ConsumeRefreshToken(context.Background(), "sql-test-hash-double")
 	if ok2 {
 		t.Fatal("第二次消费同一 token 不应成功")
 	}
@@ -122,7 +123,7 @@ func TestConsumeRefreshToken_SQLStoreNonExistent(t *testing.T) {
 	s, cleanup := newTestSQLStore(t)
 	defer cleanup()
 
-	got, ok := s.ConsumeRefreshToken("sql-non-existent-hash")
+	got, ok := s.ConsumeRefreshToken(context.Background(), "sql-non-existent-hash")
 	if ok {
 		t.Fatal("不存在的 token 不应消费成功")
 	}
@@ -143,11 +144,11 @@ func TestConsumeRefreshToken_SQLStoreEmptyHash(t *testing.T) {
 		TenantID:  "default",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := s.SaveRefreshToken(rt); err != nil {
+	if err := s.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
-	got, ok := s.ConsumeRefreshToken("")
+	got, ok := s.ConsumeRefreshToken(context.Background(), "")
 	if ok {
 		t.Fatal("空 hash 不应消费成功")
 	}
@@ -155,7 +156,7 @@ func TestConsumeRefreshToken_SQLStoreEmptyHash(t *testing.T) {
 		t.Fatalf("空 hash 应返回 nil; got=%+v", got)
 	}
 	// 空 hash 不应误删已有 token。
-	if got := s.GetRefreshToken("sql-some-hash"); got == nil {
+	if got := s.GetRefreshToken(context.Background(), "sql-some-hash"); got == nil {
 		t.Fatal("空 hash 消费不应影响已有 token")
 	}
 }

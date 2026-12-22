@@ -112,7 +112,7 @@ func (m *MemoryStore) ListSilences(ctx context.Context, tenantID string) []*Sile
 
 // CreateNotifyChannel 创建通知渠道：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的渠道（含分配的 ID）。
-func (m *MemoryStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
+func (m *MemoryStore) CreateNotifyChannel(ctx context.Context, c *NotifyChannel) *NotifyChannel {
 	if c == nil {
 		return nil
 	}
@@ -136,7 +136,7 @@ func (m *MemoryStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
 }
 
 // UpdateNotifyChannel 更新通知渠道。不存在返回 false。
-func (m *MemoryStore) UpdateNotifyChannel(c *NotifyChannel) bool {
+func (m *MemoryStore) UpdateNotifyChannel(ctx context.Context, c *NotifyChannel) bool {
 	if c == nil {
 		return false
 	}
@@ -154,7 +154,7 @@ func (m *MemoryStore) UpdateNotifyChannel(c *NotifyChannel) bool {
 }
 
 // DeleteNotifyChannel 删除通知渠道，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteNotifyChannel(id, tenantID string) bool {
+func (m *MemoryStore) DeleteNotifyChannel(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	c, ok := m.notifyChannels[id]
@@ -169,7 +169,7 @@ func (m *MemoryStore) DeleteNotifyChannel(id, tenantID string) bool {
 }
 
 // GetNotifyChannel 按 ID 返回单个通知渠道（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetNotifyChannel(id string) *NotifyChannel {
+func (m *MemoryStore) GetNotifyChannel(ctx context.Context, id string) *NotifyChannel {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	c, ok := m.notifyChannels[id]
@@ -181,7 +181,7 @@ func (m *MemoryStore) GetNotifyChannel(id string) *NotifyChannel {
 }
 
 // ListNotifyChannels 返回通知渠道；tenantID 非空时按租户过滤。按创建时间升序返回深拷贝。
-func (m *MemoryStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
+func (m *MemoryStore) ListNotifyChannels(ctx context.Context, tenantID string) []*NotifyChannel {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*NotifyChannel, 0, len(m.notifyChannels))
@@ -206,7 +206,7 @@ func (m *MemoryStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
 
 // CreateNotifyTemplate 创建通知模板：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的模板（含分配的 ID）。
-func (m *MemoryStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
+func (m *MemoryStore) CreateNotifyTemplate(ctx context.Context, t *NotifyTemplate) *NotifyTemplate {
 	if t == nil {
 		return nil
 	}
@@ -230,7 +230,7 @@ func (m *MemoryStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
 }
 
 // UpdateNotifyTemplate 更新通知模板。不存在返回 false。
-func (m *MemoryStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
+func (m *MemoryStore) UpdateNotifyTemplate(ctx context.Context, t *NotifyTemplate) bool {
 	if t == nil {
 		return false
 	}
@@ -248,7 +248,7 @@ func (m *MemoryStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
 }
 
 // DeleteNotifyTemplate 删除通知模板，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteNotifyTemplate(id, tenantID string) bool {
+func (m *MemoryStore) DeleteNotifyTemplate(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	t, ok := m.notifyTemplates[id]
@@ -263,7 +263,7 @@ func (m *MemoryStore) DeleteNotifyTemplate(id, tenantID string) bool {
 }
 
 // GetNotifyTemplate 按 ID 返回单个通知模板（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetNotifyTemplate(id string) *NotifyTemplate {
+func (m *MemoryStore) GetNotifyTemplate(ctx context.Context, id string) *NotifyTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.notifyTemplates[id]
@@ -275,7 +275,7 @@ func (m *MemoryStore) GetNotifyTemplate(id string) *NotifyTemplate {
 }
 
 // ListNotifyTemplates 返回通知模板；tenantID 非空时按租户过滤。按创建时间升序返回深拷贝。
-func (m *MemoryStore) ListNotifyTemplates(tenantID string) []*NotifyTemplate {
+func (m *MemoryStore) ListNotifyTemplates(ctx context.Context, tenantID string) []*NotifyTemplate {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*NotifyTemplate, 0, len(m.notifyTemplates))

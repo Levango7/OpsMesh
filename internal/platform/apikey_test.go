@@ -2,6 +2,7 @@
 package platform
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -52,7 +53,7 @@ func TestValidateKey_Valid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateAPIKey failed: %v", err)
 	}
-	m.store.CreateAPIKey("default", &store.APIKey{
+	m.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name:    "test-key",
 		Key:     hash,
 		Enabled: true,
@@ -97,7 +98,7 @@ func TestValidateKey_Disabled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateAPIKey failed: %v", err)
 	}
-	m.store.CreateAPIKey("default", &store.APIKey{
+	m.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name:    "disabled-key",
 		Key:     hash,
 		Enabled: false,
@@ -114,7 +115,7 @@ func TestValidateKey_Expired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateAPIKey failed: %v", err)
 	}
-	m.store.CreateAPIKey("default", &store.APIKey{
+	m.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name:      "expired-key",
 		Key:       hash,
 		Enabled:   true,

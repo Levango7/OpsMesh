@@ -45,7 +45,7 @@ func (s *Server) handleListTenants(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requirePermission(w, r, "tenant:read"); !ok {
 		return
 	}
-	tenants := s.store.ListTenants()
+	tenants := s.store.ListTenants(r.Context())
 	// ADR-2026-11-15 §ADR-3：同 users 的分页契约（page 存在时带 total/page/hasMore）。
 	page, pageSize := paginate.ParsePagination(r.URL.Query())
 	if page == 0 {
@@ -84,7 +84,7 @@ func (s *Server) handleCreateTenant(w http.ResponseWriter, r *http.Request) {
 	if body.Status == "" {
 		body.Status = store.TenantStatusActive
 	}
-	created := s.store.CreateTenant(&body)
+	created := s.store.CreateTenant(r.Context(), &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create tenant failed"})
 		return
@@ -137,7 +137,7 @@ func (s *Server) handleGetTenant(w http.ResponseWriter, r *http.Request, id stri
 	if _, ok := s.requirePermission(w, r, "tenant:read"); !ok {
 		return
 	}
-	t, ok := s.store.GetTenant(id)
+	t, ok := s.store.GetTenant(r.Context(), id)
 	if !ok || t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "tenant not found"})
 		return
@@ -157,7 +157,7 @@ func (s *Server) handleUpdateTenant(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	body.ID = id
-	updated, ok := s.store.UpdateTenant(&body)
+	updated, ok := s.store.UpdateTenant(r.Context(), &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "tenant not found"})
 		return
@@ -188,15 +188,15 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "cannot delete platform tenant 'default'"})
 		return
 	}
-	if !s.store.DeleteTenant(id) {
+	if !s.store.DeleteTenant(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "tenant not found"})
 		return
 	}
 	// L3 全域级联清理：按 tenantID 删除所有租户级资源，避免孤儿与跨租户泄露。
 	// store 已有按 tenantID 的 List+Delete 方法，handler 侧聚合调用确保孤儿资源被清。
-	for _, k := range s.store.ListAPIKeys(id) {
+	for _, k := range s.store.ListAPIKeys(r.Context(), id) {
 		if k != nil {
-			s.store.DeleteAPIKey(id, k.ID)
+			s.store.DeleteAPIKey(r.Context(), id, k.ID)
 		}
 	}
 	for _, wh := range s.store.ListWebhooks(id) {
@@ -245,9 +245,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 SLO。
-	for _, slo := range s.store.ListSLOs(id) {
+	for _, slo := range s.store.ListSLOs(r.Context(), id) {
 		if slo != nil {
-			s.store.DeleteSLO(id, slo.ID)
+			s.store.DeleteSLO(r.Context(), id, slo.ID)
 		}
 	}
 
@@ -278,14 +278,14 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 NotifyChannel / NotifyTemplate。
-	for _, ch := range s.store.ListNotifyChannels(id) {
+	for _, ch := range s.store.ListNotifyChannels(r.Context(), id) {
 		if ch != nil {
-			s.store.DeleteNotifyChannel(ch.ID, id)
+			s.store.DeleteNotifyChannel(r.Context(), ch.ID, id)
 		}
 	}
-	for _, nt := range s.store.ListNotifyTemplates(id) {
+	for _, nt := range s.store.ListNotifyTemplates(r.Context(), id) {
 		if nt != nil {
-			s.store.DeleteNotifyTemplate(nt.ID, id)
+			s.store.DeleteNotifyTemplate(r.Context(), nt.ID, id)
 		}
 	}
 
@@ -297,9 +297,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 Config（key 为配置键）。
-	for _, cfg := range s.store.ListConfigs(id) {
+	for _, cfg := range s.store.ListConfigs(r.Context(), id) {
 		if cfg != nil {
-			s.store.DeleteConfig(id, cfg.Key)
+			s.store.DeleteConfig(r.Context(), id, cfg.Key)
 		}
 	}
 
@@ -325,9 +325,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 ArgoCDApp。
-	for _, app := range s.store.ListApps(id) {
+	for _, app := range s.store.ListApps(r.Context(), id) {
 		if app != nil {
-			s.store.DeleteApp(id, app.ID)
+			s.store.DeleteApp(r.Context(), id, app.ID)
 		}
 	}
 
@@ -339,9 +339,9 @@ func (s *Server) handleDeleteTenant(w http.ResponseWriter, r *http.Request, id s
 	}
 
 	// 级联清理 Backup。
-	for _, bk := range s.store.ListBackups(id) {
+	for _, bk := range s.store.ListBackups(r.Context(), id) {
 		if bk != nil {
-			s.store.DeleteBackup(id, bk.ID)
+			s.store.DeleteBackup(r.Context(), id, bk.ID)
 		}
 	}
 
@@ -406,13 +406,13 @@ func (s *Server) handleSuspendTenant(w http.ResponseWriter, r *http.Request, id 
 	if !ok {
 		return
 	}
-	t, ok := s.store.GetTenant(id)
+	t, ok := s.store.GetTenant(r.Context(), id)
 	if !ok || t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "tenant not found"})
 		return
 	}
 	t.Status = store.TenantStatusSuspended
-	updated, ok := s.store.UpdateTenant(t)
+	updated, ok := s.store.UpdateTenant(r.Context(), t)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "suspend tenant failed"})
 		return
@@ -429,13 +429,13 @@ func (s *Server) handleActivateTenant(w http.ResponseWriter, r *http.Request, id
 	if !ok {
 		return
 	}
-	t, ok := s.store.GetTenant(id)
+	t, ok := s.store.GetTenant(r.Context(), id)
 	if !ok || t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "tenant not found"})
 		return
 	}
 	t.Status = store.TenantStatusActive
-	updated, ok := s.store.UpdateTenant(t)
+	updated, ok := s.store.UpdateTenant(r.Context(), t)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "activate tenant failed"})
 		return

@@ -7,6 +7,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -47,7 +48,7 @@ func TestMetricsEndpoint_WithCacheEnabled(t *testing.T) {
 	// 用"工单"而不是"任务"作新增数据：任务计数在 exposition 里是 counter
 	// （opsmesh_tasks_total{status}，只在任务真的完成/失败后才产出），
 	// 单纯 CreateTask 不会改变任何受本缓存管辖的读数；工单数则是每次抓取都算的快照值。
-	st.CreateTicket("t1", &store.Ticket{Title: "cache-probe", Status: "open"})
+	st.CreateTicket(context.Background(), "t1", &store.Ticket{Title: "cache-probe", Status: "open"})
 	b := scrape()
 	if a != b {
 		t.Fatalf("TTL 内两次抓取的应用级计数应一致（命中缓存）：\n%s\n---\n%s", a, b)

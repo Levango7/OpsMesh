@@ -65,20 +65,20 @@ func TestMultiSchemaStore_GlobalProxy_RBAC(t *testing.T) {
 	}
 
 	// Role
-	r := m.CreateRole(&Role{Name: "proxy-role", Permissions: []string{"device:read"}})
+	r := m.CreateRole(context.Background(), &Role{Name: "proxy-role", Permissions: []string{"device:read"}})
 	if r == nil {
 		t.Fatal("CreateRole 代理失败")
 	}
-	if m.GetRole(r.ID) == nil {
+	if m.GetRole(context.Background(), r.ID) == nil {
 		t.Fatal("GetRole 代理失败")
 	}
-	if !m.UpdateRole(&Role{ID: r.ID, Description: "updated"}) {
+	if !m.UpdateRole(context.Background(), &Role{ID: r.ID, Description: "updated"}) {
 		t.Fatal("UpdateRole 代理失败")
 	}
-	if list := m.ListRoles(); len(list) < 4 {
+	if list := m.ListRoles(context.Background()); len(list) < 4 {
 		t.Fatalf("ListRoles = %d, want >= 4", len(list))
 	}
-	if !m.DeleteRole(r.ID) {
+	if !m.DeleteRole(context.Background(), r.ID) {
 		t.Fatal("DeleteRole 代理失败")
 	}
 
@@ -147,24 +147,24 @@ func TestMultiSchemaStore_GlobalProxy_RefreshToken(t *testing.T) {
 	m, _ := newTestMultiSchema()
 
 	rt := &RefreshToken{TokenHash: "proxy-hash", UserID: "u1", ExpiresAt: time.Now().Add(24 * time.Hour)}
-	if err := m.SaveRefreshToken(rt); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken 代理失败: %v", err)
 	}
-	if got := m.GetRefreshToken("proxy-hash"); got == nil || got.UserID != "u1" {
+	if got := m.GetRefreshToken(context.Background(), "proxy-hash"); got == nil || got.UserID != "u1" {
 		t.Fatalf("GetRefreshToken 代理失败: %+v", got)
 	}
 	// ConsumeRefreshToken
-	got, ok := m.ConsumeRefreshToken("proxy-hash")
+	got, ok := m.ConsumeRefreshToken(context.Background(), "proxy-hash")
 	if !ok || got == nil {
 		t.Fatal("ConsumeRefreshToken 代理失败")
 	}
 	// 二次消费失败
-	if _, ok := m.ConsumeRefreshToken("proxy-hash"); ok {
+	if _, ok := m.ConsumeRefreshToken(context.Background(), "proxy-hash"); ok {
 		t.Fatal("二次 ConsumeRefreshToken 应失败")
 	}
 	// 重新保存后 Delete
-	m.SaveRefreshToken(&RefreshToken{TokenHash: "proxy-hash2", UserID: "u2"})
-	if !m.DeleteRefreshToken("proxy-hash2") {
+	m.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: "proxy-hash2", UserID: "u2"})
+	if !m.DeleteRefreshToken(context.Background(), "proxy-hash2") {
 		t.Fatal("DeleteRefreshToken 代理失败")
 	}
 }
@@ -189,38 +189,38 @@ func TestMultiSchemaStore_GlobalProxy_AlertGov(t *testing.T) {
 	}
 
 	// NotifyChannel
-	c := m.CreateNotifyChannel(&NotifyChannel{Name: "proxy-ch", Type: "dingtalk", Enabled: true})
+	c := m.CreateNotifyChannel(context.Background(), &NotifyChannel{Name: "proxy-ch", Type: "dingtalk", Enabled: true})
 	if c == nil || c.ID == "" {
 		t.Fatal("CreateNotifyChannel 代理失败")
 	}
-	if !m.UpdateNotifyChannel(&NotifyChannel{ID: c.ID, Name: "updated-ch"}) {
+	if !m.UpdateNotifyChannel(context.Background(), &NotifyChannel{ID: c.ID, Name: "updated-ch"}) {
 		t.Fatal("UpdateNotifyChannel 代理失败")
 	}
-	if got := m.GetNotifyChannel(c.ID); got == nil || got.Name != "updated-ch" {
+	if got := m.GetNotifyChannel(context.Background(), c.ID); got == nil || got.Name != "updated-ch" {
 		t.Fatalf("GetNotifyChannel 代理失败: %+v", got)
 	}
-	if list := m.ListNotifyChannels(""); len(list) != 1 {
+	if list := m.ListNotifyChannels(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListNotifyChannels = %d, want 1", len(list))
 	}
-	if !m.DeleteNotifyChannel(c.ID, "") {
+	if !m.DeleteNotifyChannel(context.Background(), c.ID, "") {
 		t.Fatal("DeleteNotifyChannel 代理失败")
 	}
 
 	// NotifyTemplate
-	tpl := m.CreateNotifyTemplate(&NotifyTemplate{Name: "proxy-tpl", Type: "alert", Title: "t", Body: "b"})
+	tpl := m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{Name: "proxy-tpl", Type: "alert", Title: "t", Body: "b"})
 	if tpl == nil || tpl.ID == "" {
 		t.Fatal("CreateNotifyTemplate 代理失败")
 	}
-	if !m.UpdateNotifyTemplate(&NotifyTemplate{ID: tpl.ID, Title: "updated"}) {
+	if !m.UpdateNotifyTemplate(context.Background(), &NotifyTemplate{ID: tpl.ID, Title: "updated"}) {
 		t.Fatal("UpdateNotifyTemplate 代理失败")
 	}
-	if got := m.GetNotifyTemplate(tpl.ID); got == nil || got.Title != "updated" {
+	if got := m.GetNotifyTemplate(context.Background(), tpl.ID); got == nil || got.Title != "updated" {
 		t.Fatalf("GetNotifyTemplate 代理失败: %+v", got)
 	}
-	if list := m.ListNotifyTemplates(""); len(list) != 1 {
+	if list := m.ListNotifyTemplates(context.Background(), ""); len(list) != 1 {
 		t.Fatalf("ListNotifyTemplates = %d, want 1", len(list))
 	}
-	if !m.DeleteNotifyTemplate(tpl.ID, "") {
+	if !m.DeleteNotifyTemplate(context.Background(), tpl.ID, "") {
 		t.Fatal("DeleteNotifyTemplate 代理失败")
 	}
 }

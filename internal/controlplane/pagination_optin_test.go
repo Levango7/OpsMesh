@@ -13,6 +13,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -186,7 +187,7 @@ func TestPaginationOptInDevices(t *testing.T) {
 func seedPaginationAudits(s *Server) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := 1; i <= 5; i++ {
-		s.store.Audit(&proto.AuditEvent{
+		s.store.Audit(context.Background(), &proto.AuditEvent{
 			TenantID:  "t1",
 			Action:    "demo_action",
 			Target:    "audit-0" + string(rune('0'+i)),
@@ -194,7 +195,7 @@ func seedPaginationAudits(s *Server) {
 			CreatedAt: base.Add(time.Duration(i) * time.Minute),
 		})
 	}
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "t2", Action: "demo_action", Target: "audit-t2", CreatedAt: base.Add(10 * time.Minute),
 	})
 }

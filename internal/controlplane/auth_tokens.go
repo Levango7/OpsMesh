@@ -13,6 +13,7 @@
 package controlplane
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -45,7 +46,7 @@ func (s *Server) createRefreshToken(userID, tenantID, deviceFP string) (string, 
 	}
 	id := hex.EncodeToString(b)
 	// 持久化：存摘要 + UserID + TenantID + DeviceFP + 过期时间，不存明文。
-	if err := s.store.SaveRefreshToken(&store.RefreshToken{
+	if err := s.store.SaveRefreshToken(context.Background(), &store.RefreshToken{
 		TokenHash: hashRefreshToken(id),
 		UserID:    userID,
 		TenantID:  tenantOrDefault(tenantID),
@@ -72,7 +73,7 @@ func (s *Server) createRefreshToken(userID, tenantID, deviceFP string) (string, 
 func (s *Server) consumeRefreshToken(id, deviceFP string) (*store.RefreshToken, bool) {
 	hash := hashRefreshToken(id)
 	// 原子消费：读取+删除在单次互斥操作内完成，防并发双消费。
-	rt, ok := s.store.ConsumeRefreshToken(hash)
+	rt, ok := s.store.ConsumeRefreshToken(context.Background(), hash)
 	if !ok || rt == nil {
 		return nil, false
 	}
@@ -99,7 +100,7 @@ func (s *Server) consumeRefreshToken(id, deviceFP string) (*store.RefreshToken, 
 
 // revokeRefreshToken 吊销指定刷新令牌（登出时调用）。
 func (s *Server) revokeRefreshToken(id string) {
-	s.store.DeleteRefreshToken(hashRefreshToken(id))
+	s.store.DeleteRefreshToken(context.Background(), hashRefreshToken(id))
 }
 
 // revokeAccessTokenFromRequest 从请求中提取 access token，解析 jti 并加入吊销黑名单。

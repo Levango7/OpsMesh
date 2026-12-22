@@ -12,6 +12,7 @@
 package multischema
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestMultiSchemaSmoke_PerTenantTicketIsolation(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenantA 创建工单。
-	tk := m.CreateTicket("tenantA", &Ticket{
+	tk := m.CreateTicket(context.Background(), "tenantA", &Ticket{
 		ID:       "ticket-smoke-1",
 		TenantID: "tenantA",
 		Title:    "smoke-isolation",
@@ -40,14 +41,14 @@ func TestMultiSchemaSmoke_PerTenantTicketIsolation(t *testing.T) {
 	}
 
 	// tenantA 能查到。
-	if got, ok := m.GetTicket("tenantA", "ticket-smoke-1"); !ok || got == nil {
+	if got, ok := m.GetTicket(context.Background(), "tenantA", "ticket-smoke-1"); !ok || got == nil {
 		t.Errorf("GetTicket(tenantA, ticket-smoke-1) 未命中，应命中（同租户读）: ok=%v got=%+v", ok, got)
 	} else if got.Title != "smoke-isolation" {
 		t.Errorf("GetTicket 返回工单 Title=%q, want %q", got.Title, "smoke-isolation")
 	}
 
 	// tenantB 查不到（隔离）。
-	if got, ok := m.GetTicket("tenantB", "ticket-smoke-1"); ok || got != nil {
+	if got, ok := m.GetTicket(context.Background(), "tenantB", "ticket-smoke-1"); ok || got != nil {
 		t.Errorf("GetTicket(tenantB, ticket-smoke-1) 命中，应不命中（跨租户隔离）: ok=%v got=%+v", ok, got)
 	}
 
@@ -74,7 +75,7 @@ func TestMultiSchemaSmoke_CreateTenantEmptyID(t *testing.T) {
 
 	// 空 ID 创建租户。
 	created0 := len(created)
-	out := m.CreateTenant(&Tenant{
+	out := m.CreateTenant(context.Background(), &Tenant{
 		ID:          "",
 		Name:        "smoke-tenant",
 		DisplayName: "Smoke Test Tenant",
@@ -99,7 +100,7 @@ func TestMultiSchemaSmoke_CreateTenantEmptyID(t *testing.T) {
 	}
 
 	// GetTenant(返回的 ID) 必命中。
-	got, ok := m.GetTenant(out.ID)
+	got, ok := m.GetTenant(context.Background(), out.ID)
 	if !ok || got == nil {
 		t.Fatalf("GetTenant(%q) 未命中，应命中（M4：空 ID 创建后按返回 ID 路由必中）", out.ID)
 	}
@@ -222,7 +223,7 @@ func TestMultiSchemaSmoke_MySQLDSNBranch(t *testing.T) {
 	})
 
 	// per-tenant 写读隔离冒烟（Ticket 域）；CreateTicket 返回值也断言（防静默 nil）。
-	created := m.CreateTicket("sqlsmokea", &Ticket{
+	created := m.CreateTicket(context.Background(), "sqlsmokea", &Ticket{
 		ID:       "ticket-sql-smoke-1",
 		TenantID: "sqlsmokea",
 		Title:    "sql-smoke",
@@ -231,10 +232,10 @@ func TestMultiSchemaSmoke_MySQLDSNBranch(t *testing.T) {
 	if created == nil {
 		t.Fatalf("CreateTicket 返回 nil（storeFor/namer 失败被静默吞掉；租户名须过 validateIdent 白名单 [a-zA-Z0-9_]）")
 	}
-	if got, ok := m.GetTicket("sqlsmokea", "ticket-sql-smoke-1"); !ok || got == nil {
+	if got, ok := m.GetTicket(context.Background(), "sqlsmokea", "ticket-sql-smoke-1"); !ok || got == nil {
 		t.Errorf("SQL GetTicket(sqlsmokea, ticket-sql-smoke-1) 未命中，应命中: ok=%v", ok)
 	}
-	if got, ok := m.GetTicket("sqlsmokeb", "ticket-sql-smoke-1"); ok || got != nil {
+	if got, ok := m.GetTicket(context.Background(), "sqlsmokeb", "ticket-sql-smoke-1"); ok || got != nil {
 		t.Errorf("SQL GetTicket(sqlsmokeb, ticket-sql-smoke-1) 命中，应不命中（跨租户隔离）: ok=%v", ok)
 	}
 }

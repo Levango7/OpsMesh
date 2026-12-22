@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -58,7 +59,7 @@ func TestHandleUpdatePlatformConfig_Persisted(t *testing.T) {
 		t.Fatalf("maxTenants=%d, want 200", resp.MaxTenants)
 	}
 	// store 已落库（tenant=default, key=platform/config）。
-	item, ok := s.store.GetConfig("default", "platform/config")
+	item, ok := s.store.GetConfig(context.Background(), "default", "platform/config")
 	if !ok || item == nil {
 		t.Fatal("store 中应存在 platform/config 配置")
 	}
@@ -70,7 +71,7 @@ func TestHandleUpdatePlatformConfig_Persisted(t *testing.T) {
 		t.Fatalf("stored.maxTenants=%d, want 200", stored.MaxTenants)
 	}
 	// 审计 Action 为 platform_config_update（不再带 _simulated 后缀）。
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	var hit bool
 	for _, ev := range audits {
 		if ev.Action == "platform_config_update" {

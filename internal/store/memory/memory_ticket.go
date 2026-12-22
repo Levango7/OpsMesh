@@ -13,6 +13,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -28,7 +29,7 @@ import (
 //   - Status 为空时默认 "open"；
 //   - Priority 为空时默认 "medium"；
 //   - Category 为空时默认 "incident"。
-func (m *MemoryStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
+func (m *MemoryStore) CreateTicket(ctx context.Context, tenantID string, t *Ticket) *Ticket {
 	if t == nil {
 		return nil
 	}
@@ -61,7 +62,7 @@ func (m *MemoryStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
 }
 
 // GetTicket 按 (tenantID, id) 返回单个工单（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (m *MemoryStore) GetTicket(tenantID, id string) (*Ticket, bool) {
+func (m *MemoryStore) GetTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	t, ok := m.tickets[id]
@@ -82,7 +83,7 @@ func (m *MemoryStore) GetTicket(tenantID, id string) (*Ticket, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的工单（深拷贝）。
-func (m *MemoryStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
+func (m *MemoryStore) UpdateTicket(ctx context.Context, tenantID string, t *Ticket) (*Ticket, bool) {
 	if t == nil || t.ID == "" {
 		return nil, false
 	}
@@ -108,7 +109,7 @@ func (m *MemoryStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
 // ListTickets 返回指定租户的工单列表（按 filter 过滤 + 按创建时间降序）。
 //
 // filter 字段为空串时表示不过滤该字段。返回深拷贝避免外部修改。
-func (m *MemoryStore) ListTickets(tenantID string, filter TicketFilter) []*Ticket {
+func (m *MemoryStore) ListTickets(ctx context.Context, tenantID string, filter TicketFilter) []*Ticket {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Ticket, 0, len(m.tickets))
@@ -145,7 +146,7 @@ func (m *MemoryStore) ListTickets(tenantID string, filter TicketFilter) []*Ticke
 
 // CloseTicket 关闭工单：置 Status="closed" + ResolvedAt=now。
 // 不存在或租户不匹配返回 (nil, false)。返回更新后的工单（深拷贝）。
-func (m *MemoryStore) CloseTicket(tenantID, id string) (*Ticket, bool) {
+func (m *MemoryStore) CloseTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	existing, ok := m.tickets[id]

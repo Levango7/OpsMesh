@@ -8,6 +8,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -19,7 +20,7 @@ func TestMemoryStore_CleanupRefreshTokens(t *testing.T) {
 
 	// 过期 ×2、未过期 ×1、ExpiresAt 零值 ×1（零值早于任何 now → 视为已过期）。
 	mustSave := func(hash, uid string, exp time.Time) {
-		if err := m.SaveRefreshToken(&RefreshToken{TokenHash: hash, UserID: uid, ExpiresAt: exp}); err != nil {
+		if err := m.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: hash, UserID: uid, ExpiresAt: exp}); err != nil {
 			t.Fatalf("SaveRefreshToken(%s): %v", hash, err)
 		}
 	}
@@ -28,19 +29,19 @@ func TestMemoryStore_CleanupRefreshTokens(t *testing.T) {
 	mustSave("live-1", "u3", now.Add(time.Hour))
 	mustSave("zero-1", "u4", time.Time{})
 
-	if n := m.CleanupRefreshTokens(); n != 3 {
+	if n := m.CleanupRefreshTokens(context.Background()); n != 3 {
 		t.Fatalf("CleanupRefreshTokens = %d, want 3（2 过期 + 1 零值）", n)
 	}
 	// 未过期的保留。
-	if got := m.GetRefreshToken("live-1"); got == nil || got.UserID != "u3" {
+	if got := m.GetRefreshToken(context.Background(), "live-1"); got == nil || got.UserID != "u3" {
 		t.Fatalf("未过期 token 应保留; got=%+v", got)
 	}
 	// 已删除的不可见。
-	if m.GetRefreshToken("exp-1") != nil || m.GetRefreshToken("zero-1") != nil {
+	if m.GetRefreshToken(context.Background(), "exp-1") != nil || m.GetRefreshToken(context.Background(), "zero-1") != nil {
 		t.Fatal("过期 token 应已删除")
 	}
 	// 幂等：二次清理为 0。
-	if n := m.CleanupRefreshTokens(); n != 0 {
+	if n := m.CleanupRefreshTokens(context.Background()); n != 0 {
 		t.Fatalf("二次 CleanupRefreshTokens = %d, want 0", n)
 	}
 }

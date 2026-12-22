@@ -41,7 +41,7 @@ func (s *Server) listNotifyChannels(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	channels := s.store.ListNotifyChannels(actx.TenantID)
+	channels := s.store.ListNotifyChannels(r.Context(), actx.TenantID)
 	// 脱敏：Config 中的敏感字段（webhook URL/secret/SMTP 密码）替换为 ***
 	for _, c := range channels {
 		c.Config = maskSensitiveConfig(c.Config)
@@ -71,7 +71,7 @@ func (s *Server) createNotifyChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.TenantID = actx.TenantID
-	created := s.store.CreateNotifyChannel(&c)
+	created := s.store.CreateNotifyChannel(r.Context(), &c)
 	if created == nil {
 		// 落库失败（SQLStore INSERT 失败返回 nil）必须显式 500：此前这里直接
 		// created.ID，nil 解引用 panic 会掐断连接——客户端连 500 都收不到，
@@ -135,7 +135,7 @@ func (s *Server) updateNotifyChannel(w http.ResponseWriter, r *http.Request, id 
 	}
 	c.ID = id
 	c.TenantID = actx.TenantID
-	if !s.store.UpdateNotifyChannel(&c) {
+	if !s.store.UpdateNotifyChannel(r.Context(), &c) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "channel not found"})
 		return
 	}
@@ -156,7 +156,7 @@ func (s *Server) deleteNotifyChannel(w http.ResponseWriter, r *http.Request, id 
 	if _, ok := s.requireProd(w, r, "alert:write"); !ok {
 		return
 	}
-	if !s.store.DeleteNotifyChannel(id, actx.TenantID) {
+	if !s.store.DeleteNotifyChannel(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "channel not found or tenant mismatch"})
 		return
 	}
@@ -176,7 +176,7 @@ func (s *Server) testNotifyChannel(w http.ResponseWriter, r *http.Request, id st
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	c := s.store.GetNotifyChannel(id)
+	c := s.store.GetNotifyChannel(r.Context(), id)
 	if c == nil || c.TenantID != actx.TenantID {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "channel not found"})
 		return

@@ -270,10 +270,10 @@ func TestMultiSchemaStore_Audits_Empty(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	if got := m.Audits(); len(got) != 0 {
+	if got := m.Audits(context.Background()); len(got) != 0 {
 		t.Fatalf("Audits 空 = %d, want 0", len(got))
 	}
-	if got := m.QueryAudits("", "", time.Time{}, time.Time{}, 0); len(got) != 0 {
+	if got := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 0); len(got) != 0 {
 		t.Fatalf("QueryAudits 空 = %d, want 0", len(got))
 	}
 }
@@ -340,7 +340,7 @@ func TestMultiSchemaStore_Audit_Nil(t *testing.T) {
 		return newMemoryStore(), nil
 	}
 	m := newMultiSchemaWithFactory(namer, factory)
-	m.Audit(nil) // 不应 panic
+	m.Audit(context.Background(), nil) // 不应 panic
 }
 
 // TestMultiSchemaStore_UpsertDevice_NilOrEmpty 验证 UpsertDevice nil 或空 DeviceID 不 panic。

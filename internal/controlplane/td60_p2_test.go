@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -16,7 +17,7 @@ func TestRoleDetail_GetAlignedWithAuthSvc(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 200：seed 角色（ID 固定 role-viewer，见 seedRBAC/handleAuthRegister 默认绑定）可直查。
-	role := s.store.GetRole("role-viewer")
+	role := s.store.GetRole(context.Background(), "role-viewer")
 	if role == nil {
 		t.Fatal("夹具失败：seed 角色 role-viewer 不存在")
 	}

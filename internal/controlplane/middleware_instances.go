@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strconv"
@@ -182,8 +183,8 @@ func (s *Server) deriveMiddlewareInstances(tenantID string, filterAgentID, filte
 	}
 
 	// 查询部署与卸载两类审计事件（各取 2000 条，按时间倒序）。
-	deploys := s.store.QueryAudits(tenantID, "deploy_middleware", time.Time{}, time.Time{}, 2000)
-	uninstalls := s.store.QueryAudits(tenantID, "uninstall_middleware", time.Time{}, time.Time{}, 2000)
+	deploys := s.store.QueryAudits(context.Background(), tenantID, "deploy_middleware", time.Time{}, time.Time{}, 2000)
+	uninstalls := s.store.QueryAudits(context.Background(), tenantID, "uninstall_middleware", time.Time{}, time.Time{}, 2000)
 
 	// 按复合键构建实例映射。
 	type entry struct {

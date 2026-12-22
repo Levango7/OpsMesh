@@ -54,7 +54,7 @@ func (s *Server) handleListTickets(w http.ResponseWriter, r *http.Request) {
 		Category:   r.URL.Query().Get("category"),
 		AssigneeID: r.URL.Query().Get("assigneeID"),
 	}
-	tickets := s.store.ListTickets(actx.TenantID, filter)
+	tickets := s.store.ListTickets(r.Context(), actx.TenantID, filter)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"tickets": tickets})
 }
 
@@ -105,7 +105,7 @@ func (s *Server) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 		RelatedTask:   body.RelatedTask,
 		Tags:          body.Tags,
 	}
-	created := s.store.CreateTicket(actx.TenantID, t)
+	created := s.store.CreateTicket(r.Context(), actx.TenantID, t)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create ticket failed"})
 		return
@@ -164,7 +164,7 @@ func (s *Server) handleGetTicket(w http.ResponseWriter, r *http.Request, id stri
 	if !ok {
 		return
 	}
-	t, ok := s.store.GetTicket(actx.TenantID, id)
+	t, ok := s.store.GetTicket(r.Context(), actx.TenantID, id)
 	if !ok || t == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return
@@ -211,7 +211,7 @@ func (s *Server) handleUpdateTicket(w http.ResponseWriter, r *http.Request, id s
 		RelatedTask:   body.RelatedTask,
 		Tags:          body.Tags,
 	}
-	updated, ok := s.store.UpdateTicket(actx.TenantID, t)
+	updated, ok := s.store.UpdateTicket(r.Context(), actx.TenantID, t)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return
@@ -236,7 +236,7 @@ func (s *Server) handleCloseTicket(w http.ResponseWriter, r *http.Request, id st
 	if !ok {
 		return
 	}
-	closed, ok := s.store.CloseTicket(actx.TenantID, id)
+	closed, ok := s.store.CloseTicket(r.Context(), actx.TenantID, id)
 	if !ok || closed == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "ticket not found"})
 		return

@@ -9,6 +9,7 @@ package memory
 // SLIStatus，跨租户串数据意味着 B 租户的负载会影响 A 租户的发布/回滚判定。
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -48,18 +49,18 @@ func TestMemoryStore_SLIStatus_TenantIsolation(t *testing.T) {
 	m := NewMemoryStore()
 	now := time.Now()
 
-	slo := m.CreateSLO("t-a", &SLO{Name: "slo-a", Target: 99.9, Window: "7d",
+	slo := m.CreateSLO(context.Background(), "t-a", &SLO{Name: "slo-a", Target: 99.9, Window: "7d",
 		SLIs: []SLI{{Name: "cpu-low", Metric: "cpu_usage", Target: 0.5, Operator: "<"}}})
 
 	// 只有别的租户有样本：本租户必须是 nodata，不能拿别人的观测值判自己的 SLO。
 	m.StoreNetworkMetrics("dev-b", &NetworkMetrics{TenantID: "t-b", CPUUsage: 0.1, Timestamp: now})
-	if got := sliStatusValues(m.SLIStatus("t-a", slo.ID)); len(got) != 1 || got[0].Status != "nodata" {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t-a", slo.ID)); len(got) != 1 || got[0].Status != "nodata" {
 		t.Fatalf("他租户有样本、本租户无样本时 = %+v，期望 nodata", got)
 	}
 
 	// 本租户样本进来后结论翻成 met：证明判定用的是自己的观测值。
 	m.StoreNetworkMetrics("dev-a", &NetworkMetrics{TenantID: "t-a", CPUUsage: 0.1, Timestamp: now})
-	if got := sliStatusValues(m.SLIStatus("t-a", slo.ID)); len(got) != 1 || got[0].Status != "met" {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t-a", slo.ID)); len(got) != 1 || got[0].Status != "met" {
 		t.Fatalf("本租户 0.1 对 \"< 0.5\" 应为 met，实际 %+v", got)
 	}
 }

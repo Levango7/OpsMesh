@@ -42,7 +42,7 @@ func SeedBackupStore() *store.MemoryStore {
 	// 1 条告警规则
 	st.CreateAlertRule(&store.AlertRule{ID: "rule-1", TenantID: "t1", Metric: "cpu_usage", Op: ">", Threshold: 90, Enabled: true, CreatedAt: now})
 	// 1 条审计
-	st.Audit(&proto.AuditEvent{TenantID: "t1", UserID: "u1", Action: "test", Target: "t1", CreatedAt: now})
+	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", UserID: "u1", Action: "test", Target: "t1", CreatedAt: now})
 	return st
 }
 

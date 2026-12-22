@@ -17,6 +17,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -76,7 +77,7 @@ func TestHandleListTickets_AfterCreate(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 先直接写一条工单到 store（绕过 handler）
-	s.store.CreateTicket("default", &store.Ticket{
+	s.store.CreateTicket(context.Background(), "default", &store.Ticket{
 		Title:    "list-test",
 		Priority: "high",
 	})
@@ -109,8 +110,8 @@ func TestHandleListTickets_Filter(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 写两条工单，一条 high，一条 low。
-	s.store.CreateTicket("default", &store.Ticket{Title: "high-ticket", Priority: "high"})
-	s.store.CreateTicket("default", &store.Ticket{Title: "low-ticket", Priority: "low"})
+	s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "high-ticket", Priority: "high"})
+	s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "low-ticket", Priority: "low"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tickets?priority=high", nil)
 	req.Header.Set("Authorization", auth)
@@ -181,7 +182,7 @@ func TestHandleCreateTicket(t *testing.T) {
 		t.Fatalf("Status=%q, want open (default)", tk.Status)
 	}
 	// 确认工单已持久化到 store
-	got, ok := s.store.GetTicket("default", tk.ID)
+	got, ok := s.store.GetTicket(context.Background(), "default", tk.ID)
 	if !ok || got == nil {
 		t.Fatal("GetTicket returned nil after create")
 	}
@@ -230,7 +231,7 @@ func TestHandleGetTicket(t *testing.T) {
 	s := newTicketTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTicket("default", &store.Ticket{Title: "get-test"})
+	created := s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "get-test"})
 	if created == nil {
 		t.Fatal("CreateTicket returned nil")
 	}
@@ -279,7 +280,7 @@ func TestHandleUpdateTicket(t *testing.T) {
 	s := newTicketTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTicket("default", &store.Ticket{Title: "update-test", Priority: "low"})
+	created := s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "update-test", Priority: "low"})
 	if created == nil {
 		t.Fatal("CreateTicket returned nil")
 	}
@@ -335,7 +336,7 @@ func TestHandleCloseTicket(t *testing.T) {
 	s := newTicketTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateTicket("default", &store.Ticket{Title: "close-test"})
+	created := s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "close-test"})
 	if created == nil {
 		t.Fatal("CreateTicket returned nil")
 	}

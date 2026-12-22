@@ -9,6 +9,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -28,7 +29,7 @@ type chainStubStore struct {
 	gotLim int
 }
 
-func (c *chainStubStore) VerifyAuditChain(tenant string, limit int) (*store.AuditChainVerifyResult, error) {
+func (c *chainStubStore) VerifyAuditChain(ctx context.Context, tenant string, limit int) (*store.AuditChainVerifyResult, error) {
 	c.gotTen, c.gotLim = tenant, limit
 	return c.res, c.err
 }

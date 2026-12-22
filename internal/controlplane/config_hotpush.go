@@ -83,7 +83,7 @@ func (s *Server) handleConfigHotpush(w http.ResponseWriter, r *http.Request) {
 	if item.Format == "" {
 		item.Format = "text"
 	}
-	saved := s.store.SetConfig(item)
+	saved := s.store.SetConfig(r.Context(), item)
 
 	// 2. 下发 file 类型任务（写配置文件到目标路径）
 	task := &proto.Task{
@@ -180,7 +180,7 @@ func (s *Server) handleConfigCanary(w http.ResponseWriter, r *http.Request) {
 	if item.Format == "" {
 		item.Format = "text"
 	}
-	saved := s.store.SetConfig(item)
+	saved := s.store.SetConfig(r.Context(), item)
 
 	// 2. 批量下发 file 类型任务
 	tasks := make([]map[string]string, 0, len(body.AgentIDs))
@@ -240,7 +240,7 @@ func (s *Server) handleConfigVersions(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "key query parameter is required"})
 		return
 	}
-	history := s.store.ConfigHistory(actx.TenantID, key)
+	history := s.store.ConfigHistory(r.Context(), actx.TenantID, key)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"key":      key,
 		"versions": history,

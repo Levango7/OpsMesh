@@ -40,7 +40,7 @@ func (s *Server) listNotifyTemplates(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireProd(w, r, "alert:read"); !ok {
 		return
 	}
-	templates := s.store.ListNotifyTemplates(actx.TenantID)
+	templates := s.store.ListNotifyTemplates(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, templates)
 }
 
@@ -59,7 +59,7 @@ func (s *Server) createNotifyTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	t.TenantID = actx.TenantID
-	created := s.store.CreateNotifyTemplate(&t)
+	created := s.store.CreateNotifyTemplate(r.Context(), &t)
 	if created == nil {
 		// 同 createNotifyChannel：落库失败返回 nil 时不得裸用 created.ID
 		// （nil 解引用 panic 掐断连接，客户端连 500 都收不到）。
@@ -108,7 +108,7 @@ func (s *Server) updateNotifyTemplate(w http.ResponseWriter, r *http.Request, id
 	}
 	t.ID = id
 	t.TenantID = actx.TenantID
-	if !s.store.UpdateNotifyTemplate(&t) {
+	if !s.store.UpdateNotifyTemplate(r.Context(), &t) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found"})
 		return
 	}
@@ -127,7 +127,7 @@ func (s *Server) deleteNotifyTemplate(w http.ResponseWriter, r *http.Request, id
 	if _, ok := s.requireProd(w, r, "alert:write"); !ok {
 		return
 	}
-	if !s.store.DeleteNotifyTemplate(id, actx.TenantID) {
+	if !s.store.DeleteNotifyTemplate(r.Context(), id, actx.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "template not found or tenant mismatch"})
 		return
 	}

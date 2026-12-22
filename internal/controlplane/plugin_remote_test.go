@@ -8,6 +8,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -231,7 +232,7 @@ func newPluginWiredTestServer(t *testing.T, url string, hooks ...string) *Server
 // 于是"改写生效"的断言会在一个不存在的字段上恒真——这正是本仓反复踩过的"探针没自证目标"。
 func persistedMaxTenants(t *testing.T, s *Server) *int {
 	t.Helper()
-	item, ok := s.store.GetConfig("default", platformConfigStoreKey)
+	item, ok := s.store.GetConfig(context.Background(), "default", platformConfigStoreKey)
 	if !ok || item == nil || item.Value == "" {
 		return nil
 	}

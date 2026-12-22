@@ -11,6 +11,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -194,7 +195,7 @@ func TestInternalIngest_AuditPersistsToSameChain(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	if len(audits) != 1 {
 		t.Fatalf("audits=%d, want 1", len(audits))
 	}
@@ -216,7 +217,7 @@ func TestInternalIngest_AuditHighRiskNeedsPermission(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d", rec.Code)
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	if len(audits) != 1 {
 		t.Fatalf("audits=%d", len(audits))
 	}
@@ -245,7 +246,7 @@ func TestInternalIngest_AuditValidationAndTruncation(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	if len(audits) != 1 {
 		t.Fatalf("audits=%d", len(audits))
 	}

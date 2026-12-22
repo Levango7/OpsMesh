@@ -11,12 +11,14 @@
 //   - 路由失败返回零值（nil/false），与现有方法风格一致。
 package multischema
 
+import "context"
+
 // ============================================================================
 // TicketStore 实现（5 方法）
 // ============================================================================
 
 // CreateTicket 创建工单：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
+func (m *MultiSchemaStore) CreateTicket(ctx context.Context, tenantID string, t *Ticket) *Ticket {
 	if t == nil {
 		return nil
 	}
@@ -27,20 +29,20 @@ func (m *MultiSchemaStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
 	if err != nil {
 		return nil
 	}
-	return s.CreateTicket(tenantID, t)
+	return s.CreateTicket(ctx, tenantID, t)
 }
 
 // GetTicket 按 (tenantID, id) 返回单个工单：用 tenantID 路由。
-func (m *MultiSchemaStore) GetTicket(tenantID, id string) (*Ticket, bool) {
+func (m *MultiSchemaStore) GetTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetTicket(tenantID, id)
+	return s.GetTicket(ctx, tenantID, id)
 }
 
 // UpdateTicket 更新工单：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
+func (m *MultiSchemaStore) UpdateTicket(ctx context.Context, tenantID string, t *Ticket) (*Ticket, bool) {
 	if t == nil {
 		return nil, false
 	}
@@ -48,25 +50,25 @@ func (m *MultiSchemaStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bo
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateTicket(tenantID, t)
+	return s.UpdateTicket(ctx, tenantID, t)
 }
 
 // ListTickets 返回指定租户的工单列表：用 tenantID 路由。
-func (m *MultiSchemaStore) ListTickets(tenantID string, filter TicketFilter) []*Ticket {
+func (m *MultiSchemaStore) ListTickets(ctx context.Context, tenantID string, filter TicketFilter) []*Ticket {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListTickets(tenantID, filter)
+	return s.ListTickets(ctx, tenantID, filter)
 }
 
 // CloseTicket 关闭工单：用 tenantID 路由。
-func (m *MultiSchemaStore) CloseTicket(tenantID, id string) (*Ticket, bool) {
+func (m *MultiSchemaStore) CloseTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.CloseTicket(tenantID, id)
+	return s.CloseTicket(ctx, tenantID, id)
 }
 
 // ============================================================================
@@ -74,7 +76,7 @@ func (m *MultiSchemaStore) CloseTicket(tenantID, id string) (*Ticket, bool) {
 // ============================================================================
 
 // CreateSLO 创建 SLO：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateSLO(tenantID string, slo *SLO) *SLO {
+func (m *MultiSchemaStore) CreateSLO(ctx context.Context, tenantID string, slo *SLO) *SLO {
 	if slo == nil {
 		return nil
 	}
@@ -85,20 +87,20 @@ func (m *MultiSchemaStore) CreateSLO(tenantID string, slo *SLO) *SLO {
 	if err != nil {
 		return nil
 	}
-	return s.CreateSLO(tenantID, slo)
+	return s.CreateSLO(ctx, tenantID, slo)
 }
 
 // GetSLO 按 (tenantID, id) 返回单个 SLO：用 tenantID 路由。
-func (m *MultiSchemaStore) GetSLO(tenantID, id string) (*SLO, bool) {
+func (m *MultiSchemaStore) GetSLO(ctx context.Context, tenantID, id string) (*SLO, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetSLO(tenantID, id)
+	return s.GetSLO(ctx, tenantID, id)
 }
 
 // UpdateSLO 更新 SLO：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
+func (m *MultiSchemaStore) UpdateSLO(ctx context.Context, tenantID string, slo *SLO) (*SLO, bool) {
 	if slo == nil {
 		return nil, false
 	}
@@ -106,32 +108,32 @@ func (m *MultiSchemaStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateSLO(tenantID, slo)
+	return s.UpdateSLO(ctx, tenantID, slo)
 }
 
 // ListSLOs 返回指定租户的全部 SLO：用 tenantID 路由。
-func (m *MultiSchemaStore) ListSLOs(tenantID string) []*SLO {
+func (m *MultiSchemaStore) ListSLOs(ctx context.Context, tenantID string) []*SLO {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListSLOs(tenantID)
+	return s.ListSLOs(ctx, tenantID)
 }
 
 // DeleteSLO 删除 SLO：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteSLO(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteSLO(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteSLO(tenantID, id)
+	return s.DeleteSLO(ctx, tenantID, id)
 }
 
 // SLIStatus 返回指定 SLO 下各 SLI 的当前状态：用 tenantID 路由。
-func (m *MultiSchemaStore) SLIStatus(tenantID, id string) []*SLIStatus {
+func (m *MultiSchemaStore) SLIStatus(ctx context.Context, tenantID, id string) []*SLIStatus {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.SLIStatus(tenantID, id)
+	return s.SLIStatus(ctx, tenantID, id)
 }

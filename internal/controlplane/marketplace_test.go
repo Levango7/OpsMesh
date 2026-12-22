@@ -2,6 +2,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -79,7 +80,7 @@ func TestHandleCreatePlugin_MissingName(t *testing.T) {
 func TestHandleGetPlugin(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "my-plugin", Version: "1.0.0"})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "my-plugin", Version: "1.0.0"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/marketplace/plugins/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -93,7 +94,7 @@ func TestHandleGetPlugin(t *testing.T) {
 func TestHandleDeletePlugin(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "my-plugin", Version: "1.0.0"})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "my-plugin", Version: "1.0.0"})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/marketplace/plugins/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -107,7 +108,7 @@ func TestHandleDeletePlugin(t *testing.T) {
 func TestHandleInstallPlugin(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "my-plugin", Version: "1.0.0"})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "my-plugin", Version: "1.0.0"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/marketplace/plugins/"+created.ID+"/install", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -128,7 +129,7 @@ func TestHandleInstallPlugin(t *testing.T) {
 func TestHandleUninstallPlugin(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "my-plugin", Version: "1.0.0", Installed: true, Enabled: true})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "my-plugin", Version: "1.0.0", Installed: true, Enabled: true})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/marketplace/plugins/"+created.ID+"/uninstall", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -149,7 +150,7 @@ func TestHandleUninstallPlugin(t *testing.T) {
 func TestHandleEnablePlugin(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "my-plugin", Version: "1.0.0", Enabled: false})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "my-plugin", Version: "1.0.0", Enabled: false})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/marketplace/plugins/"+created.ID+"/enable", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -303,7 +304,7 @@ func TestHandleMarketplacePlugins_MethodNotAllowed(t *testing.T) {
 func TestHandleMarketplacePluginRouting_MethodNotAllowed(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "p1", Version: "1.0.0"})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "p1", Version: "1.0.0"})
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/marketplace/plugins/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -347,7 +348,7 @@ func TestHandleCreatePlugin_InvalidJSON(t *testing.T) {
 func TestHandleMarketplacePluginRouting_UnknownSubPath(t *testing.T) {
 	s := newMarketplaceTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreatePlugin(&store.Plugin{Name: "p1", Version: "1.0.0"})
+	created := s.store.CreatePlugin(context.Background(), &store.Plugin{Name: "p1", Version: "1.0.0"})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/marketplace/plugins/"+created.ID+"/frobnicate", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()

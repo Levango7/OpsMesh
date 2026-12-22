@@ -12,6 +12,7 @@ package memory
 //   - CreateBackup 分配随机 ID（"backup-" + 16 字节 hex）。
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -28,7 +29,7 @@ func cloneBackupRecord(b *BackupRecord) *BackupRecord {
 }
 
 // CreateBackup 创建备份记录（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateBackup(tenantID string, b *BackupRecord) *BackupRecord {
+func (m *MemoryStore) CreateBackup(ctx context.Context, tenantID string, b *BackupRecord) *BackupRecord {
 	if b == nil {
 		return nil
 	}
@@ -52,7 +53,7 @@ func (m *MemoryStore) CreateBackup(tenantID string, b *BackupRecord) *BackupReco
 }
 
 // GetBackup 按 (tenantID, id) 返回单个备份记录（深拷贝）。
-func (m *MemoryStore) GetBackup(tenantID, id string) (*BackupRecord, bool) {
+func (m *MemoryStore) GetBackup(ctx context.Context, tenantID, id string) (*BackupRecord, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	b, ok := m.backups[id]
@@ -66,7 +67,7 @@ func (m *MemoryStore) GetBackup(tenantID, id string) (*BackupRecord, bool) {
 }
 
 // ListBackups 返回指定租户的全部备份记录（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListBackups(tenantID string) []*BackupRecord {
+func (m *MemoryStore) ListBackups(ctx context.Context, tenantID string) []*BackupRecord {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*BackupRecord, 0)
@@ -83,7 +84,7 @@ func (m *MemoryStore) ListBackups(tenantID string) []*BackupRecord {
 }
 
 // DeleteBackup 删除备份记录。
-func (m *MemoryStore) DeleteBackup(tenantID, id string) bool {
+func (m *MemoryStore) DeleteBackup(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.backups[id]
@@ -100,7 +101,7 @@ func (m *MemoryStore) DeleteBackup(tenantID, id string) bool {
 // UpdateBackup 更新备份记录的 status/size/path（按 rec.ID 定位，校验 tenantID 归属）。
 // 由控制面后台归档 goroutine 将 creating 推进为 completed（回填真实 Size/Path）或 failed。
 // 不存在或租户不匹配返回 false；更新成功返回 true（调用方按需重新 GetBackup 读取最新值）。
-func (m *MemoryStore) UpdateBackup(tenantID string, rec *BackupRecord) bool {
+func (m *MemoryStore) UpdateBackup(ctx context.Context, tenantID string, rec *BackupRecord) bool {
 	if rec == nil || rec.ID == "" {
 		return false
 	}

@@ -365,13 +365,13 @@ func TestMultiSchemaStore_Aggregation(t *testing.T) {
 	}
 
 	// 两个 tenant 各记录一条审计。
-	m.Audit(&proto.AuditEvent{TenantID: "tA", Action: "register", Target: "agent-a"})
-	m.Audit(&proto.AuditEvent{TenantID: "tB", Action: "register", Target: "agent-b"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "tA", Action: "register", Target: "agent-a"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "tB", Action: "register", Target: "agent-b"})
 
 	// Audits() 跨租户合并 = 2 条（加上 Register 自动产生的审计）。
 	// 注意：MemoryStore.Register 内部会自动调 Audit，所以每个 tenant 的审计数 >1。
 	// 这里只验证 Audits() 返回了两个 tenant 的审计（至少 2 条）。
-	audits := m.Audits()
+	audits := m.Audits(context.Background())
 	if len(audits) < 2 {
 		t.Errorf("Audits() = %d 条，want >= 2（跨租户合并）", len(audits))
 	}
@@ -390,7 +390,7 @@ func TestMultiSchemaStore_Aggregation(t *testing.T) {
 	}
 
 	// QueryAudits(tenant) 按租户过滤。
-	auditsA := m.QueryAudits("tA", "", time.Time{}, time.Time{}, 0)
+	auditsA := m.QueryAudits(context.Background(), "tA", "", time.Time{}, time.Time{}, 0)
 	for _, e := range auditsA {
 		if e.TenantID != "tA" {
 			t.Errorf("QueryAudits(tA) 返回了非 tA 的审计: %+v", e)
@@ -782,7 +782,7 @@ func TestMultiSchemaStore_QueryAuditsCrossTenant(t *testing.T) {
 	m.Register(&proto.AgentInfo{AgentID: "agent-b", Segment: "seg-1", TenantID: "tB"})
 
 	// QueryAudits(tenant="") 跨租户合并，应返回两个 tenant 的审计。
-	all := m.QueryAudits("", "", time.Time{}, time.Time{}, 0)
+	all := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 0)
 	seenA, seenB := false, false
 	for _, e := range all {
 		if e.TenantID == "tA" {
@@ -797,7 +797,7 @@ func TestMultiSchemaStore_QueryAuditsCrossTenant(t *testing.T) {
 	}
 
 	// QueryAudits(tenant="tA") 只返回 tenant A 的审计。
-	onlyA := m.QueryAudits("tA", "", time.Time{}, time.Time{}, 0)
+	onlyA := m.QueryAudits(context.Background(), "tA", "", time.Time{}, time.Time{}, 0)
 	for _, e := range onlyA {
 		if e.TenantID != "tA" {
 			t.Errorf("QueryAudits(tA) 返回了非 tA 的审计: %+v", e)
@@ -871,16 +871,16 @@ func TestMultiSchemaStore_AuditRouting(t *testing.T) {
 	m := newMultiSchemaWithFactory(namer, mockStoreFactory(&created))
 
 	// tenant A 审计事件路由到 schema A。
-	m.Audit(&proto.AuditEvent{TenantID: "tA", Action: "login", Target: "user-a"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "tA", Action: "login", Target: "user-a"})
 	// tenant B 审计事件路由到 schema B。
-	m.Audit(&proto.AuditEvent{TenantID: "tB", Action: "login", Target: "user-b"})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "tB", Action: "login", Target: "user-b"})
 
 	// QueryAudits 按租户隔离。
-	auditsA := m.QueryAudits("tA", "login", time.Time{}, time.Time{}, 0)
+	auditsA := m.QueryAudits(context.Background(), "tA", "login", time.Time{}, time.Time{}, 0)
 	if len(auditsA) != 1 || auditsA[0].Target != "user-a" {
 		t.Errorf("QueryAudits(tA, login) = %+v, want exactly [user-a]", auditsA)
 	}
-	auditsB := m.QueryAudits("tB", "login", time.Time{}, time.Time{}, 0)
+	auditsB := m.QueryAudits(context.Background(), "tB", "login", time.Time{}, time.Time{}, 0)
 	if len(auditsB) != 1 || auditsB[0].Target != "user-b" {
 		t.Errorf("QueryAudits(tB, login) = %+v, want exactly [user-b]", auditsB)
 	}

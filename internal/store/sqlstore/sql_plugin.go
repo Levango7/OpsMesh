@@ -66,7 +66,7 @@ func pluginBoolInt(b bool) int {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     created_at 仅插入不更新，防 upsert 改写创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreatePlugin(plugin *Plugin) *Plugin {
+func (s *SQLStore) CreatePlugin(ctx context.Context, plugin *Plugin) *Plugin {
 	if plugin == nil {
 		return nil
 	}
@@ -86,19 +86,19 @@ func (s *SQLStore) CreatePlugin(plugin *Plugin) *Plugin {
 		[]string{"id"},
 		[]string{"name", "version", "description", "author", "type", "download_url", "checksum", "installed", "enabled"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		plugin.ID, plugin.Name, plugin.Version, plugin.Description, plugin.Author, plugin.Type,
 		plugin.DownloadURL, plugin.Checksum, pluginBoolInt(plugin.Installed),
 		pluginBoolInt(plugin.Enabled), plugin.CreatedAt); err != nil {
-		storefail.Record("[store] CreatePlugin 插入失败 (plugin=%s): %v", plugin.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreatePlugin 插入失败 (plugin=%s): %v", plugin.ID, err)
 		return nil
 	}
 	return model.ClonePlugin(plugin)
 }
 
 // GetPlugin 按 ID 返回单个插件（深拷贝；不存在返回 (nil, false)）。
-func (s *SQLStore) GetPlugin(id string) (*Plugin, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetPlugin(ctx context.Context, id string) (*Plugin, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, name, version, description, author, type, download_url, checksum, installed, enabled, created_at
 		  FROM plugins WHERE id=?`, id)
 	p := scanPlugin(row)
@@ -115,37 +115,37 @@ func (s *SQLStore) GetPlugin(id string) (*Plugin, bool) {
 //   - 先 GetPlugin 校验存在，不存在返回 (nil, false)；
 //   - CreatedAt 不可改（保留原值）；ID 不可改；
 //   - 返回更新后的 Plugin（深拷贝）。
-func (s *SQLStore) UpdatePlugin(plugin *Plugin) (*Plugin, bool) {
+func (s *SQLStore) UpdatePlugin(ctx context.Context, plugin *Plugin) (*Plugin, bool) {
 	if plugin == nil || plugin.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在。
-	existing, ok := s.GetPlugin(plugin.ID)
+	existing, ok := s.GetPlugin(ctx, plugin.ID)
 	if !ok {
 		return nil, false
 	}
 	// 保留不可改字段。
 	plugin.ID = existing.ID
 	plugin.CreatedAt = existing.CreatedAt
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE plugins SET name=?, version=?, description=?, author=?, type=?, download_url=?, checksum=?, installed=?, enabled=?
 		 WHERE id=?`,
 		plugin.Name, plugin.Version, plugin.Description, plugin.Author, plugin.Type,
 		plugin.DownloadURL, plugin.Checksum, pluginBoolInt(plugin.Installed),
 		pluginBoolInt(plugin.Enabled), plugin.ID); err != nil {
-		storefail.Record("[store] UpdatePlugin 更新失败 (plugin=%s): %v", plugin.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdatePlugin 更新失败 (plugin=%s): %v", plugin.ID, err)
 		return nil, false
 	}
 	return model.ClonePlugin(plugin), true
 }
 
 // ListPlugins 返回全部插件（按创建时间升序；深拷贝）。
-func (s *SQLStore) ListPlugins() []*Plugin {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListPlugins(ctx context.Context) []*Plugin {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, version, description, author, type, download_url, checksum, installed, enabled, created_at
 		  FROM plugins ORDER BY created_at ASC`)
 	if err != nil {
-		storefail.Record("[store] ListPlugins 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListPlugins 查询失败: %v", err)
 		return []*Plugin{}
 	}
 	defer rows.Close()
@@ -156,22 +156,22 @@ func (s *SQLStore) ListPlugins() []*Plugin {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListPlugins 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListPlugins 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeletePlugin 按 ID 删除插件。不存在返回 false。（tenantID 参数保留用于接口兼容；插件表无 tenant_id 列，不做租户隔离）
-func (s *SQLStore) DeletePlugin(id, tenantID string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeletePlugin(ctx context.Context, id, tenantID string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM plugins WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeletePlugin 失败 (plugin=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeletePlugin 失败 (plugin=%s): %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeletePlugin RowsAffected 失败 (plugin=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeletePlugin RowsAffected 失败 (plugin=%s): %v", id, rowsErr)
 		return false
 	}
 	return n > 0

@@ -56,7 +56,7 @@ func newUIChannelHarness(t *testing.T, defs ...uiChannelDef) *uiChannelHarness {
 		t.Cleanup(backend.Close)
 		h.hits[d.ID] = &hits
 		cfgJSON, _ := json.Marshal(map[string]string{"webhookURL": backend.URL + "/hook"})
-		st.CreateNotifyChannel(&store.NotifyChannel{
+		st.CreateNotifyChannel(context.Background(), &store.NotifyChannel{
 			ID: d.ID, TenantID: d.Tenant, Name: d.ID, Type: "dingtalk",
 			Config: string(cfgJSON), Enabled: d.Enabled,
 		})
@@ -205,7 +205,9 @@ func TestPruneAlertChannelSel(t *testing.T) {
 // fakeNotifyChannelLister 明文扫描谓词的替身（同 secretLister 先例）。
 type fakeNotifyChannelLister struct{ channels []*store.NotifyChannel }
 
-func (f fakeNotifyChannelLister) ListNotifyChannels(string) []*store.NotifyChannel { return f.channels }
+func (f fakeNotifyChannelLister) ListNotifyChannels(context.Context, string) []*store.NotifyChannel {
+	return f.channels
+}
 
 // TestPlaintextNotifyChannelKeys 启动扫描谓词：只列含明文敏感字段的渠道，
 // 坏 JSON 单列、disabled 也扫（存量就是存量，启用与否都要知道）。
@@ -216,7 +218,7 @@ func TestPlaintextNotifyChannelKeys(t *testing.T) {
 		{ID: "c-bad", TenantID: "", Type: "dingtalk", Config: `{not json`},
 		{ID: "c-off", TenantID: "t2", Type: "dingtalk", Enabled: false, Config: `{"webhookURL":"https://x.invalid/hook"}`},
 	}}
-	got := plaintextNotifyChannelKeys(lister)
+	got := plaintextNotifyChannelKeys(context.Background(), lister)
 	want := []string{
 		"default/c-bad(config-unparsable)",
 		"default/c-plain(webhookURL)",

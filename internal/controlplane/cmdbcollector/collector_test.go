@@ -66,7 +66,7 @@ func TestCMDBCollector_Collect(t *testing.T) {
 	c, st, ci := newTestCollector()
 	deviceID := "dev-001"
 
-	before := len(st.Audits())
+	before := len(st.Audits(context.Background()))
 	if err := c.Collect(deviceID, makeTestMetrics(deviceID)); err != nil {
 		t.Fatalf("Collect err: %v", err)
 	}
@@ -124,11 +124,11 @@ func TestCMDBCollector_Collect(t *testing.T) {
 	}
 
 	// 验证审计日志产出。
-	after := len(st.Audits())
+	after := len(st.Audits(context.Background()))
 	if after-before != 1 {
 		t.Fatalf("audit events delta = %d, want 1", after-before)
 	}
-	lastAudit := st.Audits()[after-1]
+	lastAudit := st.Audits(context.Background())[after-1]
 	if lastAudit.Action != "cmdb_collect" {
 		t.Errorf("audit action = %q, want cmdb_collect", lastAudit.Action)
 	}
@@ -342,7 +342,7 @@ func TestCMDBCollector_Run_PeriodicCollect(t *testing.T) {
 	// 等待至少 3 次采集（每次产 1 条审计，首次立即 + 2 次 ticker）。
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		if len(st.Audits()) >= 3 {
+		if len(st.Audits(context.Background())) >= 3 {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
@@ -350,7 +350,7 @@ func TestCMDBCollector_Run_PeriodicCollect(t *testing.T) {
 	cancel()
 	<-done // 等 goroutine 退出避免 race。
 
-	if got := len(st.Audits()); got < 3 {
+	if got := len(st.Audits(context.Background())); got < 3 {
 		t.Errorf("periodic collect count = %d, want >= 3", got)
 	}
 }

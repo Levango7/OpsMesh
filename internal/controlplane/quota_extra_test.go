@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,9 +32,9 @@ func newQuotaTestServer() *Server {
 		jwtSecret:    []byte("test-jwt-secret-for-quota-test-32b!"),
 	}
 	// 给 admin 角色添加 quota:read/quota:write 权限（requirePermission 从 store.GetRole 动态读取）
-	if r := st.GetRole("role-admin"); r != nil {
+	if r := st.GetRole(context.Background(), "role-admin"); r != nil {
 		r.Permissions = append(r.Permissions, "quota:read", "quota:write")
-		st.UpdateRole(r)
+		st.UpdateRole(context.Background(), r)
 	}
 	return s
 }

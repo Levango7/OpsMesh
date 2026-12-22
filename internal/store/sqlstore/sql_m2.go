@@ -206,7 +206,7 @@ const notifyChannelColumns = `id, tenant_id, name, type, config, enabled, create
 
 // CreateNotifyChannel 创建通知渠道：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的渠道（含分配的 ID）。
-func (s *SQLStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
+func (s *SQLStore) CreateNotifyChannel(ctx context.Context, c *NotifyChannel) *NotifyChannel {
 	if c == nil {
 		return nil
 	}
@@ -221,7 +221,7 @@ func (s *SQLStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
 		c.CreatedAt = now
 	}
 	c.UpdatedAt = now
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"notify_channels",
@@ -240,11 +240,11 @@ func (s *SQLStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
 }
 
 // UpdateNotifyChannel 更新通知渠道。不存在返回 false。
-func (s *SQLStore) UpdateNotifyChannel(c *NotifyChannel) bool {
+func (s *SQLStore) UpdateNotifyChannel(ctx context.Context, c *NotifyChannel) bool {
 	if c == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	res, err := s.db.ExecContext(ctx,
@@ -265,8 +265,8 @@ func (s *SQLStore) UpdateNotifyChannel(c *NotifyChannel) bool {
 }
 
 // DeleteNotifyChannel 删除通知渠道，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteNotifyChannel(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteNotifyChannel(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `DELETE FROM notify_channels WHERE id=?`
 	var args []interface{}
@@ -288,16 +288,16 @@ func (s *SQLStore) DeleteNotifyChannel(id, tenantID string) bool {
 }
 
 // GetNotifyChannel 按 ID 返回单个通知渠道（不存在返回 nil）。
-func (s *SQLStore) GetNotifyChannel(id string) *NotifyChannel {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetNotifyChannel(ctx context.Context, id string) *NotifyChannel {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+notifyChannelColumns+` FROM notify_channels WHERE id=?`, id)
 	return scanNotifyChannel(row)
 }
 
 // ListNotifyChannels 返回通知渠道；tenantID 非空时按租户过滤。按创建时间升序返回。
-func (s *SQLStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListNotifyChannels(ctx context.Context, tenantID string) []*NotifyChannel {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + notifyChannelColumns + ` FROM notify_channels`
 	var args []interface{}
@@ -357,7 +357,7 @@ const notifyTemplateColumns = `id, tenant_id, name, type, title, body, format, c
 
 // CreateNotifyTemplate 创建通知模板：ID 为空时由 store 分配随机 ID；
 // TenantID 为空时归一为 default。返回持久化后的模板（含分配的 ID）。
-func (s *SQLStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
+func (s *SQLStore) CreateNotifyTemplate(ctx context.Context, t *NotifyTemplate) *NotifyTemplate {
 	if t == nil {
 		return nil
 	}
@@ -372,7 +372,7 @@ func (s *SQLStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
 		t.CreatedAt = now
 	}
 	t.UpdatedAt = now
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	query := s.dialect.Upsert(
 		"notify_templates",
@@ -391,11 +391,11 @@ func (s *SQLStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
 }
 
 // UpdateNotifyTemplate 更新通知模板。不存在返回 false。
-func (s *SQLStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
+func (s *SQLStore) UpdateNotifyTemplate(ctx context.Context, t *NotifyTemplate) bool {
 	if t == nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	now := time.Now().UTC()
 	res, err := s.db.ExecContext(ctx,
@@ -416,8 +416,8 @@ func (s *SQLStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
 }
 
 // DeleteNotifyTemplate 删除通知模板，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteNotifyTemplate(id, tenantID string) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) DeleteNotifyTemplate(ctx context.Context, id, tenantID string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `DELETE FROM notify_templates WHERE id=?`
 	var args []interface{}
@@ -439,16 +439,16 @@ func (s *SQLStore) DeleteNotifyTemplate(id, tenantID string) bool {
 }
 
 // GetNotifyTemplate 按 ID 返回单个通知模板（不存在返回 nil）。
-func (s *SQLStore) GetNotifyTemplate(id string) *NotifyTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) GetNotifyTemplate(ctx context.Context, id string) *NotifyTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	row := s.db.QueryRowContext(ctx, `SELECT `+notifyTemplateColumns+` FROM notify_templates WHERE id=?`, id)
 	return scanNotifyTemplate(row)
 }
 
 // ListNotifyTemplates 返回通知模板；tenantID 非空时按租户过滤。按创建时间升序返回。
-func (s *SQLStore) ListNotifyTemplates(tenantID string) []*NotifyTemplate {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (s *SQLStore) ListNotifyTemplates(ctx context.Context, tenantID string) []*NotifyTemplate {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	q := `SELECT ` + notifyTemplateColumns + ` FROM notify_templates`
 	var args []interface{}

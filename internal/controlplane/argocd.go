@@ -60,7 +60,7 @@ func (s *Server) handleListArgoCDApps(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	apps := s.store.ListApps(actx.TenantID)
+	apps := s.store.ListApps(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"apps": apps})
 }
 
@@ -87,7 +87,7 @@ func (s *Server) handleCreateArgoCDApp(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
-	created := s.store.CreateApp(actx.TenantID, &body)
+	created := s.store.CreateApp(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create app failed"})
 		return
@@ -150,7 +150,7 @@ func (s *Server) handleGetArgoCDApp(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	a, ok := s.store.GetApp(actx.TenantID, id)
+	a, ok := s.store.GetApp(r.Context(), actx.TenantID, id)
 	if !ok || a == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "app not found"})
 		return
@@ -178,7 +178,7 @@ func (s *Server) handleUpdateArgoCDApp(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 	body.ID = id
-	updated, ok := s.store.UpdateApp(actx.TenantID, &body)
+	updated, ok := s.store.UpdateApp(r.Context(), actx.TenantID, &body)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "app not found"})
 		return
@@ -203,7 +203,7 @@ func (s *Server) handleDeleteArgoCDApp(w http.ResponseWriter, r *http.Request, i
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteApp(actx.TenantID, id) {
+	if !s.store.DeleteApp(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "app not found"})
 		return
 	}
@@ -232,7 +232,7 @@ func (s *Server) handleSyncArgoCDApp(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	a, ok := s.store.GetApp(actx.TenantID, id)
+	a, ok := s.store.GetApp(r.Context(), actx.TenantID, id)
 	if !ok || a == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "app not found"})
 		return
@@ -244,12 +244,12 @@ func (s *Server) handleSyncArgoCDApp(w http.ResponseWriter, r *http.Request, id 
 		a.HealthStatus = "unknown"
 		now := time.Now()
 		a.UpdatedAt = now
-		s.store.UpdateApp(actx.TenantID, a)
+		s.store.UpdateApp(r.Context(), actx.TenantID, a)
 		writeInternalError(r.Context(), w, "argocd.sync", err)
 		return
 	}
 
-	a, ok = s.store.SyncApp(actx.TenantID, id)
+	a, ok = s.store.SyncApp(r.Context(), actx.TenantID, id)
 	if !ok || a == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "sync succeeded but failed to update status"})
 		return

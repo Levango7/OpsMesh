@@ -4,6 +4,7 @@
 package sqlstore
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -25,18 +26,18 @@ func TestSQLStore_CleanupRefreshTokens(t *testing.T) {
 		{TokenHash: "sql-live", UserID: "u3", ExpiresAt: now.Add(time.Hour)},
 	}
 	for _, rt := range rows {
-		if err := s.SaveRefreshToken(rt); err != nil {
+		if err := s.SaveRefreshToken(context.Background(), rt); err != nil {
 			t.Fatalf("SaveRefreshToken(%s): %v", rt.TokenHash, err)
 		}
 	}
 
-	if n := s.CleanupRefreshTokens(); n != 2 {
+	if n := s.CleanupRefreshTokens(context.Background()); n != 2 {
 		t.Fatalf("CleanupRefreshTokens = %d, want 2", n)
 	}
-	if got := s.GetRefreshToken("sql-live"); got == nil {
+	if got := s.GetRefreshToken(context.Background(), "sql-live"); got == nil {
 		t.Fatal("未过期 token 应保留")
 	}
-	if s.GetRefreshToken("sql-exp-1") != nil || s.GetRefreshToken("sql-exp-2") != nil {
+	if s.GetRefreshToken(context.Background(), "sql-exp-1") != nil || s.GetRefreshToken(context.Background(), "sql-exp-2") != nil {
 		t.Fatal("过期 token 应已删除")
 	}
 }

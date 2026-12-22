@@ -12,6 +12,7 @@ package controlplane
 //  3. **query 不入台账**：路径里的查询串不得进 Target/Detail（台账不留参数值）。
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,7 +41,7 @@ func newAuthzAuditServer() (*Server, *store.MemoryStore) {
 
 func authzDeniedEvents(st *store.MemoryStore) []*proto.AuditEvent {
 	var out []*proto.AuditEvent
-	for _, e := range st.Audits() {
+	for _, e := range st.Audits(context.Background()) {
 		if e != nil && e.Action == "authz_denied" {
 			out = append(out, e)
 		}

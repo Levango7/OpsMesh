@@ -6,6 +6,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -105,7 +106,7 @@ func Test2FA_EnrollForwardRosterAndAudit(t *testing.T) {
 		t.Fatalf("对侧 200 时 enroll 应 200: got %d, body=%s", rec.Code, rec.Body.String())
 	}
 	// 2xx 后补控制面侧审计事件。
-	audits := s.store.QueryAudits("", "user_2fa_enroll", time.Time{}, time.Time{}, 0)
+	audits := s.store.QueryAudits(context.Background(), "", "user_2fa_enroll", time.Time{}, time.Time{}, 0)
 	if len(audits) == 0 {
 		t.Fatalf("2xx 后应写 user_2fa_enroll 审计事件（got 0）")
 	}

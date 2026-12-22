@@ -13,6 +13,7 @@ package controlplane
 // 同策）。
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,8 +34,8 @@ func timeNowPlusHour() time.Time { return time.Now().Add(time.Hour) }
 func newAuditScopeServer(t *testing.T) (*Server, *store.MemoryStore) {
 	t.Helper()
 	st := store.NewMemoryStore()
-	st.Audit(&proto.AuditEvent{TenantID: "t1", Action: "scope-probe", Target: "t1-event"})
-	st.Audit(&proto.AuditEvent{TenantID: "t2", Action: "scope-probe", Target: "t2-event"})
+	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "scope-probe", Target: "t1-event"})
+	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "scope-probe", Target: "t2-event"})
 	return &Server{
 		store:       st,
 		cfg:         &config.Config{TaskMaxRetries: 3, Demo: true, TrustGatewayHeaders: true}, // 信任网关注入头
@@ -104,8 +105,8 @@ func TestAudits_PlatformCallerKeepsCrossTenantQuery(t *testing.T) {
 // 该端点走 requirePermission（要 Authorization），夹具与 audit_query_test.go 同款。
 func TestAuditEvents_PlatformTenantQueryMatchesAudits(t *testing.T) {
 	st := store.NewMemoryStore()
-	st.Audit(&proto.AuditEvent{TenantID: "t1", Action: "scope-probe", Target: "t1-event"})
-	st.Audit(&proto.AuditEvent{TenantID: "t2", Action: "scope-probe", Target: "t2-event"})
+	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "scope-probe", Target: "t1-event"})
+	st.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "scope-probe", Target: "t2-event"})
 	s := newAuditQueryTestServer()
 	s.store = st
 	auth := loginAsAdmin(t, s) // admin 属 default（平台）租户

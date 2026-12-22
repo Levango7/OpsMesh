@@ -88,11 +88,11 @@ func (s *Server) handleAudits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !paged {
-		evs := s.store.QueryAudits(tenant, action, since, until, limit)
+		evs := s.store.QueryAudits(r.Context(), tenant, action, since, until, limit)
 		paginate.WriteJSON(w, http.StatusOK, evs)
 		return
 	}
-	evs := s.store.QueryAudits(tenant, action, since, until, 0)
+	evs := s.store.QueryAudits(r.Context(), tenant, action, since, until, 0)
 	// 稳定排序：时间倒序（最新在前），同刻事件按可用的标识/内容字段兜底，
 	// 保证翻页之间顺序确定（AuditEvent 无独立 ID；TraceID 为唯一可用关联标识）。
 	sort.SliceStable(evs, func(i, j int) bool {

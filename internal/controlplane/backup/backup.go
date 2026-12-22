@@ -223,14 +223,14 @@ func ExportBackup(ctx context.Context, st store.Store, cfg *config.Config, opts 
 
 	// 6. Users / Roles / Permissions：全量。
 	data.Users = st.ListUsers()
-	data.Roles = st.ListRoles()
+	data.Roles = st.ListRoles(ctx)
 	data.Permissions = st.ListPermissions(ctx)
 
 	// 7. Audits：仅 --include-audits 时导出（按时间窗过滤）。
 	if opts.IncludeAudits {
 		auditSince := now.AddDate(0, 0, -opts.AuditWindowDays)
 		// QueryAudits(tenant, action, since, until, limit)：空 tenant/action 表示不限；limit<=0 不限。
-		data.Audits = st.QueryAudits("", "", auditSince, now, 0)
+		data.Audits = st.QueryAudits(ctx, "", "", auditSince, now, 0)
 	}
 
 	// 8. Config：仅 --include-config 时导出（含敏感字段，备份文件须按密钥管理）。
@@ -426,7 +426,7 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 	// 7. Roles：CreateRole（按 name 幂等；已存在且非 overwrite 时跳过）。
 	for _, r := range data.Roles {
 		exists := false
-		for _, existing := range st.ListRoles() {
+		for _, existing := range st.ListRoles(ctx) {
 			if existing.Name == r.Name {
 				exists = true
 				break
@@ -437,7 +437,7 @@ func ImportBackup(ctx context.Context, st store.Store, opts ImportOptions, r io.
 			continue
 		}
 		rc := *r
-		st.CreateRole(&rc)
+		st.CreateRole(ctx, &rc)
 		res.Roles++
 	}
 

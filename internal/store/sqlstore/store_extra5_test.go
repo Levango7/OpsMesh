@@ -53,14 +53,14 @@ func TestSQLStore_CreateUser_BadDB(t *testing.T) {
 
 func TestSQLStore_GetRole_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetRole("r1"); r != nil {
+	if r := s.GetRole(context.Background(), "r1"); r != nil {
 		t.Fatal("GetRole DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListRoles_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListRoles(); r != nil {
+	if r := s.ListRoles(context.Background()); r != nil {
 		t.Fatal("ListRoles DB 不可达应返回 nil")
 	}
 }
@@ -144,14 +144,14 @@ func TestSQLStore_DeleteAlertRule_BadDB(t *testing.T) {
 
 func TestSQLStore_Audits_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.Audits(); a != nil {
+	if a := s.Audits(context.Background()); a != nil {
 		t.Fatal("Audits DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_QueryAudits_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if a := s.QueryAudits("t1", "", time.Time{}, time.Time{}, 100); a != nil {
+	if a := s.QueryAudits(context.Background(), "t1", "", time.Time{}, time.Time{}, 100); a != nil {
 		t.Fatal("QueryAudits DB 不可达应返回 nil")
 	}
 }
@@ -242,28 +242,28 @@ func TestSQLStore_SaveMiddlewareTemplate_BadDB(t *testing.T) {
 
 func TestSQLStore_SaveRefreshToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if err := s.SaveRefreshToken(&RefreshToken{TokenHash: "h1"}); err == nil {
+	if err := s.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: "h1"}); err == nil {
 		t.Fatal("SaveRefreshToken DB 不可达应返回错误")
 	}
 }
 
 func TestSQLStore_GetRefreshToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetRefreshToken("h1"); r != nil {
+	if r := s.GetRefreshToken(context.Background(), "h1"); r != nil {
 		t.Fatal("GetRefreshToken DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_DeleteRefreshToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteRefreshToken("h1") {
+	if s.DeleteRefreshToken(context.Background(), "h1") {
 		t.Fatal("DeleteRefreshToken DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_ConsumeRefreshToken_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	rt, ok := s.ConsumeRefreshToken("h1")
+	rt, ok := s.ConsumeRefreshToken(context.Background(), "h1")
 	if rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken DB 不可达应返回 nil, false")
 	}
@@ -299,28 +299,28 @@ func TestSQLStore_DeleteSilence_BadDB(t *testing.T) {
 
 func TestSQLStore_CreateNotifyChannel_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.CreateNotifyChannel(&NotifyChannel{ID: "ch1", TenantID: "t1"}); r != nil {
+	if r := s.CreateNotifyChannel(context.Background(), &NotifyChannel{ID: "ch1", TenantID: "t1"}); r != nil {
 		t.Fatal("CreateNotifyChannel DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListNotifyChannels_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListNotifyChannels("t1"); r != nil {
+	if r := s.ListNotifyChannels(context.Background(), "t1"); r != nil {
 		t.Fatal("ListNotifyChannels DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_CreateNotifyTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.CreateNotifyTemplate(&NotifyTemplate{ID: "tpl1", TenantID: "t1"}); r != nil {
+	if r := s.CreateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "tpl1", TenantID: "t1"}); r != nil {
 		t.Fatal("CreateNotifyTemplate DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_ListNotifyTemplates_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.ListNotifyTemplates("t1"); r != nil {
+	if r := s.ListNotifyTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListNotifyTemplates DB 不可达应返回 nil")
 	}
 }
@@ -426,7 +426,7 @@ func TestSQLStore_SilenceAlert_BadDB(t *testing.T) {
 
 func TestSQLStore_Audit_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	s.Audit(&proto.AuditEvent{Action: "test"}) // 不应 panic
+	s.Audit(context.Background(), &proto.AuditEvent{Action: "test"}) // 不应 panic
 }
 
 func TestSQLStore_Register_BadDB(t *testing.T) {
@@ -479,42 +479,42 @@ func TestSQLStore_RetireStaleDevices_BadDB(t *testing.T) {
 
 func TestSQLStore_UpdateNotifyChannel_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.UpdateNotifyChannel(&NotifyChannel{ID: "ch1", TenantID: "t1"}) {
+	if s.UpdateNotifyChannel(context.Background(), &NotifyChannel{ID: "ch1", TenantID: "t1"}) {
 		t.Fatal("UpdateNotifyChannel DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_DeleteNotifyChannel_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteNotifyChannel("ch1", "t1") {
+	if s.DeleteNotifyChannel(context.Background(), "ch1", "t1") {
 		t.Fatal("DeleteNotifyChannel DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_GetNotifyChannel_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetNotifyChannel("ch1"); r != nil {
+	if r := s.GetNotifyChannel(context.Background(), "ch1"); r != nil {
 		t.Fatal("GetNotifyChannel DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_UpdateNotifyTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.UpdateNotifyTemplate(&NotifyTemplate{ID: "tpl1", TenantID: "t1"}) {
+	if s.UpdateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "tpl1", TenantID: "t1"}) {
 		t.Fatal("UpdateNotifyTemplate DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_DeleteNotifyTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteNotifyTemplate("tpl1", "t1") {
+	if s.DeleteNotifyTemplate(context.Background(), "tpl1", "t1") {
 		t.Fatal("DeleteNotifyTemplate DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_GetNotifyTemplate_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.GetNotifyTemplate("tpl1"); r != nil {
+	if r := s.GetNotifyTemplate(context.Background(), "tpl1"); r != nil {
 		t.Fatal("GetNotifyTemplate DB 不可达应返回 nil")
 	}
 }
@@ -556,21 +556,21 @@ func TestSQLStore_DeleteUser_BadDB(t *testing.T) {
 
 func TestSQLStore_CreateRole_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if r := s.CreateRole(&Role{ID: "r1"}); r != nil {
+	if r := s.CreateRole(context.Background(), &Role{ID: "r1"}); r != nil {
 		t.Fatal("CreateRole DB 不可达应返回 nil")
 	}
 }
 
 func TestSQLStore_UpdateRole_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.UpdateRole(&Role{ID: "r1"}) {
+	if s.UpdateRole(context.Background(), &Role{ID: "r1"}) {
 		t.Fatal("UpdateRole DB 不可达应返回 false")
 	}
 }
 
 func TestSQLStore_DeleteRole_BadDB(t *testing.T) {
 	s := newSQLStoreWithBadDB()
-	if s.DeleteRole("r1") {
+	if s.DeleteRole(context.Background(), "r1") {
 		t.Fatal("DeleteRole DB 不可达应返回 false")
 	}
 }

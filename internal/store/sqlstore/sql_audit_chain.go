@@ -223,14 +223,14 @@ func (s *SQLStore) insertChainedAudit(ctx context.Context, e *proto.AuditEvent, 
 //
 // 校验范围刻意限定为「最近 limit 行 + 与前一行的链接」：全表校验在长跑库上是 O(全表)，
 // 不适合放在 HTTP 请求里（需要全量校验时应按窗口分段多次调用，或用归档边界逐段推进）。
-func (s *SQLStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerifyResult, error) {
+func (s *SQLStore) VerifyAuditChain(ctx context.Context, tenant string, limit int) (*AuditChainVerifyResult, error) {
 	if limit <= 0 {
 		limit = 1000
 	}
 	if limit > maxAuditVerifyLimit {
 		limit = maxAuditVerifyLimit
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	hasTrace, hasChain := s.auditColumnFlags(ctx)
@@ -484,14 +484,14 @@ type auditArchiveMeta struct {
 //
 // 顺序保证：先 INSERT IGNORE 入归档表（幂等，主键=id），再 DELETE 在线行，
 // 最后推进边界元数据。任何一步失败都不会丢数据（最坏情况是同一行下次重跑再搬一次）。
-func (s *SQLStore) ArchiveAuditLog(retainDays, batch int) (int, error) {
+func (s *SQLStore) ArchiveAuditLog(ctx context.Context, retainDays, batch int) (int, error) {
 	if retainDays <= 0 {
 		return 0, nil
 	}
 	if batch <= 0 {
 		batch = 500
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	if _, hasChain := s.auditColumnFlags(ctx); !hasChain {
 		return 0, nil // 链列缺失（未迁移老库）：不归档，避免语义不明

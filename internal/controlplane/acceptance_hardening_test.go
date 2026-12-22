@@ -14,6 +14,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -360,11 +361,11 @@ func TestPaginationBoundary_Tenants(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 	const createdTenants = 33
 	for i := 0; i < createdTenants; i++ {
-		if s.store.CreateTenant(&store.Tenant{ID: fmt.Sprintf("acc-tnt-%02d", i), Name: fmt.Sprintf("acc-tnt-%02d", i)}) == nil {
+		if s.store.CreateTenant(context.Background(), &store.Tenant{ID: fmt.Sprintf("acc-tnt-%02d", i), Name: fmt.Sprintf("acc-tnt-%02d", i)}) == nil {
 			t.Fatalf("CreateTenant %d failed", i)
 		}
 	}
-	tenantCount := len(s.store.ListTenants())
+	tenantCount := len(s.store.ListTenants(context.Background()))
 
 	cases := []struct {
 		query        string

@@ -29,12 +29,12 @@ import (
 func TestMemoryStore_APIKey_CRUD(t *testing.T) {
 	m := NewMemoryStore()
 
-	if got := m.CreateAPIKey("t1", nil); got != nil {
+	if got := m.CreateAPIKey(context.Background(), "t1", nil); got != nil {
 		t.Fatalf("CreateAPIKey(nil) = %+v, want nil", got)
 	}
 
 	base := time.Now().Add(-2 * time.Hour)
-	k := m.CreateAPIKey("t1", &APIKey{Name: "ci-key", Key: "hash-1",
+	k := m.CreateAPIKey(context.Background(), "t1", &APIKey{Name: "ci-key", Key: "hash-1",
 		Scopes: []string{"device:read"}, CreatedAt: base})
 	if k.ID == "" || !strings.HasPrefix(k.ID, "apikey-") {
 		t.Fatalf("auto ID = %q, want apikey- prefix", k.ID)
@@ -44,69 +44,69 @@ func TestMemoryStore_APIKey_CRUD(t *testing.T) {
 	}
 
 	// 空租户归一 default。
-	d := m.CreateAPIKey("", &APIKey{Name: "anon"})
+	d := m.CreateAPIKey(context.Background(), "", &APIKey{Name: "anon"})
 	if d.TenantID != "default" {
 		t.Fatalf("empty tenant normalized = %q, want default", d.TenantID)
 	}
 
 	// Get 正路径 + Scopes 切片深拷贝隔离。
-	got, ok := m.GetAPIKey("t1", k.ID)
+	got, ok := m.GetAPIKey(context.Background(), "t1", k.ID)
 	if !ok {
 		t.Fatal("GetAPIKey miss for existing key")
 	}
 	got.Scopes[0] = "MUTATED"
-	got2, _ := m.GetAPIKey("t1", k.ID)
+	got2, _ := m.GetAPIKey(context.Background(), "t1", k.ID)
 	if got2.Scopes[0] != "device:read" {
 		t.Fatal("Scopes deep copy broken")
 	}
 
 	// 错误路径：跨租户 / 未知 ID。
-	if _, ok := m.GetAPIKey("t2", k.ID); ok {
+	if _, ok := m.GetAPIKey(context.Background(), "t2", k.ID); ok {
 		t.Fatal("cross-tenant get should fail")
 	}
-	if _, ok := m.GetAPIKey("t1", "nope"); ok {
+	if _, ok := m.GetAPIKey(context.Background(), "t1", "nope"); ok {
 		t.Fatal("unknown id get should fail")
 	}
 
 	// Update：正路径 + CreatedAt 保留；跨租户与空 ID 拒绝。
-	u, ok := m.UpdateAPIKey("t1", &APIKey{ID: k.ID, Name: "renamed", Enabled: true})
+	u, ok := m.UpdateAPIKey(context.Background(), "t1", &APIKey{ID: k.ID, Name: "renamed", Enabled: true})
 	if !ok || u.Name != "renamed" || !u.Enabled {
 		t.Fatalf("update = (%+v,%v)", u, ok)
 	}
 	if !u.CreatedAt.Equal(base) {
 		t.Fatal("CreatedAt should be preserved on update")
 	}
-	if _, ok := m.UpdateAPIKey("t2", &APIKey{ID: k.ID}); ok {
+	if _, ok := m.UpdateAPIKey(context.Background(), "t2", &APIKey{ID: k.ID}); ok {
 		t.Fatal("cross-tenant update should fail")
 	}
-	if _, ok := m.UpdateAPIKey("t1", &APIKey{}); ok {
+	if _, ok := m.UpdateAPIKey(context.Background(), "t1", &APIKey{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
-	if _, ok := m.UpdateAPIKey("t1", &APIKey{ID: "ghost"}); ok {
+	if _, ok := m.UpdateAPIKey(context.Background(), "t1", &APIKey{ID: "ghost"}); ok {
 		t.Fatal("unknown-ID update should fail")
 	}
 
 	// List：租户过滤 + 空串全量 + 创建时间降序。
-	m.CreateAPIKey("t1", &APIKey{Name: "older-key", CreatedAt: base.Add(-time.Hour)})
-	lst := m.ListAPIKeys("t1")
+	m.CreateAPIKey(context.Background(), "t1", &APIKey{Name: "older-key", CreatedAt: base.Add(-time.Hour)})
+	lst := m.ListAPIKeys(context.Background(), "t1")
 	if len(lst) != 2 {
 		t.Fatalf("ListAPIKeys(t1) = %d, want 2", len(lst))
 	}
 	if lst[0].Name != "renamed" {
 		t.Fatalf("desc order broken: first=%s, want renamed(较新)", lst[0].Name)
 	}
-	if got := m.ListAPIKeys(""); len(got) != 3 { // t1×2 + default×1
+	if got := m.ListAPIKeys(context.Background(), ""); len(got) != 3 { // t1×2 + default×1
 		t.Fatalf("ListAPIKeys(all) = %d, want 3", len(got))
 	}
 
 	// Delete：跨租户拒绝 → 成功 → 二次删除 false。
-	if m.DeleteAPIKey("t2", k.ID) {
+	if m.DeleteAPIKey(context.Background(), "t2", k.ID) {
 		t.Fatal("cross-tenant delete should fail")
 	}
-	if !m.DeleteAPIKey("t1", k.ID) {
+	if !m.DeleteAPIKey(context.Background(), "t1", k.ID) {
 		t.Fatal("delete should succeed")
 	}
-	if m.DeleteAPIKey("t1", k.ID) {
+	if m.DeleteAPIKey(context.Background(), "t1", k.ID) {
 		t.Fatal("double delete should fail")
 	}
 }
@@ -117,11 +117,11 @@ func TestMemoryStore_APIKey_CRUD(t *testing.T) {
 
 func TestMemoryStore_ArgoCDApp_CRUD_Sync(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.CreateApp("t1", nil); got != nil {
+	if got := m.CreateApp(context.Background(), "t1", nil); got != nil {
 		t.Fatalf("CreateApp(nil) = %+v, want nil", got)
 	}
 
-	a := m.CreateApp("t1", &ArgoCDApp{Name: "guestbook", RepoURL: "https://git.example.com/x.git"})
+	a := m.CreateApp(context.Background(), "t1", &ArgoCDApp{Name: "guestbook", RepoURL: "https://git.example.com/x.git"})
 	if a.ID == "" || !strings.HasPrefix(a.ID, "argocd-") {
 		t.Fatalf("auto ID = %q, want argocd- prefix", a.ID)
 	}
@@ -133,59 +133,59 @@ func TestMemoryStore_ArgoCDApp_CRUD_Sync(t *testing.T) {
 	}
 
 	// SyncApp 正路径 + 跨租户/未知拒绝。
-	s, ok := m.SyncApp("t1", a.ID)
+	s, ok := m.SyncApp(context.Background(), "t1", a.ID)
 	if !ok || s.Status != "synced" || s.HealthStatus != "healthy" {
 		t.Fatalf("SyncApp = (%+v,%v), want synced/healthy", s, ok)
 	}
-	if _, ok := m.SyncApp("t2", a.ID); ok {
+	if _, ok := m.SyncApp(context.Background(), "t2", a.ID); ok {
 		t.Fatal("cross-tenant sync should fail")
 	}
-	if _, ok := m.SyncApp("t1", "nope"); ok {
+	if _, ok := m.SyncApp(context.Background(), "t1", "nope"); ok {
 		t.Fatal("sync unknown app should fail")
 	}
 
 	// Get + 深拷贝 + 错误路径。
-	g, ok := m.GetApp("t1", a.ID)
+	g, ok := m.GetApp(context.Background(), "t1", a.ID)
 	if !ok || g.Name != "guestbook" {
 		t.Fatalf("GetApp = (%+v,%v)", g, ok)
 	}
 	g.Name = "MUTATED"
-	if g2, _ := m.GetApp("t1", a.ID); g2.Name != "guestbook" {
+	if g2, _ := m.GetApp(context.Background(), "t1", a.ID); g2.Name != "guestbook" {
 		t.Fatal("ArgoCDApp deep copy broken")
 	}
-	if _, ok := m.GetApp("t2", a.ID); ok {
+	if _, ok := m.GetApp(context.Background(), "t2", a.ID); ok {
 		t.Fatal("cross-tenant get should fail")
 	}
 
 	// Update：CreatedAt/TenantID 保留；空 ID 与未知 ID 拒绝。
-	u, ok := m.UpdateApp("t1", &ArgoCDApp{ID: a.ID, Name: "gb2", TargetRevision: "main"})
+	u, ok := m.UpdateApp(context.Background(), "t1", &ArgoCDApp{ID: a.ID, Name: "gb2", TargetRevision: "main"})
 	if !ok || u.Name != "gb2" || u.TargetRevision != "main" {
 		t.Fatalf("UpdateApp = (%+v,%v)", u, ok)
 	}
-	if _, ok := m.UpdateApp("t2", &ArgoCDApp{ID: a.ID}); ok {
+	if _, ok := m.UpdateApp(context.Background(), "t2", &ArgoCDApp{ID: a.ID}); ok {
 		t.Fatal("cross-tenant update should fail")
 	}
-	if _, ok := m.UpdateApp("t1", &ArgoCDApp{}); ok {
+	if _, ok := m.UpdateApp(context.Background(), "t1", &ArgoCDApp{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
 
 	// List：租户过滤 + 降序。
-	m.CreateApp("t1", &ArgoCDApp{Name: "second", CreatedAt: time.Now().Add(-time.Hour)})
-	if got := m.ListApps("t1"); len(got) != 2 {
+	m.CreateApp(context.Background(), "t1", &ArgoCDApp{Name: "second", CreatedAt: time.Now().Add(-time.Hour)})
+	if got := m.ListApps(context.Background(), "t1"); len(got) != 2 {
 		t.Fatalf("ListApps(t1) = %d, want 2", len(got))
 	}
-	if first := m.ListApps("t1")[0].Name; first != "gb2" {
+	if first := m.ListApps(context.Background(), "t1")[0].Name; first != "gb2" {
 		t.Fatalf("desc order broken: first=%s, want gb2", first)
 	}
-	if got := m.ListApps("t9"); len(got) != 0 {
+	if got := m.ListApps(context.Background(), "t9"); len(got) != 0 {
 		t.Fatalf("ListApps(other) = %d, want 0", len(got))
 	}
 
 	// Delete：跨租户拒绝 → 成功 → 二次 false。
-	if m.DeleteApp("t2", a.ID) {
+	if m.DeleteApp(context.Background(), "t2", a.ID) {
 		t.Fatal("cross-tenant delete should fail")
 	}
-	if !m.DeleteApp("t1", a.ID) || m.DeleteApp("t1", a.ID) {
+	if !m.DeleteApp(context.Background(), "t1", a.ID) || m.DeleteApp(context.Background(), "t1", a.ID) {
 		t.Fatal("delete semantics broken")
 	}
 }
@@ -323,11 +323,11 @@ func TestMemoryStore_AutomationExecutions_ListLimit(t *testing.T) {
 
 func TestMemoryStore_Backup_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.CreateBackup("t1", nil); got != nil {
+	if got := m.CreateBackup(context.Background(), "t1", nil); got != nil {
 		t.Fatalf("CreateBackup(nil) = %+v, want nil", got)
 	}
 
-	b := m.CreateBackup("t1", &BackupRecord{Type: "full", Size: 1024, Path: "/backup/a.tar"})
+	b := m.CreateBackup(context.Background(), "t1", &BackupRecord{Type: "full", Size: 1024, Path: "/backup/a.tar"})
 	if b.ID == "" || !strings.HasPrefix(b.ID, "backup-") {
 		t.Fatalf("auto ID = %q, want backup- prefix", b.ID)
 	}
@@ -338,35 +338,35 @@ func TestMemoryStore_Backup_CRUD(t *testing.T) {
 		t.Fatal("CreatedAt should be filled")
 	}
 
-	if g, ok := m.GetBackup("t1", b.ID); !ok || g.Size != 1024 {
+	if g, ok := m.GetBackup(context.Background(), "t1", b.ID); !ok || g.Size != 1024 {
 		t.Fatalf("Get = (%+v,%v)", g, ok)
 	}
-	if _, ok := m.GetBackup("t2", b.ID); ok {
+	if _, ok := m.GetBackup(context.Background(), "t2", b.ID); ok {
 		t.Fatal("cross-tenant get should fail")
 	}
-	if _, ok := m.GetBackup("t1", "nope"); ok {
+	if _, ok := m.GetBackup(context.Background(), "t1", "nope"); ok {
 		t.Fatal("unknown backup get should fail")
 	}
 
-	m.CreateBackup("t1", &BackupRecord{Type: "config", CreatedAt: time.Now().Add(-time.Hour)})
-	if got := m.ListBackups("t1"); len(got) != 2 {
+	m.CreateBackup(context.Background(), "t1", &BackupRecord{Type: "config", CreatedAt: time.Now().Add(-time.Hour)})
+	if got := m.ListBackups(context.Background(), "t1"); len(got) != 2 {
 		t.Fatalf("list(t1) = %d, want 2", len(got))
 	}
-	if first := m.ListBackups("t1")[0].Type; first != "full" { // 降序：最新在前
+	if first := m.ListBackups(context.Background(), "t1")[0].Type; first != "full" { // 降序：最新在前
 		t.Fatalf("desc order broken: first=%s", first)
 	}
-	if got := m.ListBackups(""); len(got) != 2 {
+	if got := m.ListBackups(context.Background(), ""); len(got) != 2 {
 		t.Fatalf("list(all) = %d, want 2", len(got))
 	}
 
 	// ListBackups 返回深拷贝：修改副本不影响内部。
-	lst := m.ListBackups("t1")
+	lst := m.ListBackups(context.Background(), "t1")
 	lst[0].Path = "MUTATED"
-	if g, _ := m.GetBackup("t1", lst[0].ID); g.Path == "MUTATED" {
+	if g, _ := m.GetBackup(context.Background(), "t1", lst[0].ID); g.Path == "MUTATED" {
 		t.Fatal("BackupRecord deep copy broken")
 	}
 
-	if m.DeleteBackup("t2", b.ID) || !m.DeleteBackup("t1", b.ID) || m.DeleteBackup("t1", b.ID) {
+	if m.DeleteBackup(context.Background(), "t2", b.ID) || !m.DeleteBackup(context.Background(), "t1", b.ID) || m.DeleteBackup(context.Background(), "t1", b.ID) {
 		t.Fatal("delete semantics broken")
 	}
 }
@@ -776,38 +776,38 @@ func TestMemoryStore_PipelineRuns_Lifecycle(t *testing.T) {
 
 func TestMemoryStore_Plugin_CRUD(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.CreatePlugin(nil); got != nil {
+	if got := m.CreatePlugin(context.Background(), nil); got != nil {
 		t.Fatalf("CreatePlugin(nil) = %+v, want nil", got)
 	}
 
-	p := m.CreatePlugin(&Plugin{Name: "nvidia-gpu", Version: "1.0.0", Type: "agent"})
+	p := m.CreatePlugin(context.Background(), &Plugin{Name: "nvidia-gpu", Version: "1.0.0", Type: "agent"})
 	if p.ID == "" || !strings.HasPrefix(p.ID, "plugin-") {
 		t.Fatalf("auto ID = %q, want plugin- prefix", p.ID)
 	}
 
-	if g, ok := m.GetPlugin(p.ID); !ok || g.Version != "1.0.0" {
+	if g, ok := m.GetPlugin(context.Background(), p.ID); !ok || g.Version != "1.0.0" {
 		t.Fatalf("get = (%+v,%v)", g, ok)
 	}
-	if _, ok := m.GetPlugin("nope"); ok {
+	if _, ok := m.GetPlugin(context.Background(), "nope"); ok {
 		t.Fatal("unknown plugin get should fail")
 	}
 
-	u, ok := m.UpdatePlugin(&Plugin{ID: p.ID, Installed: true, Enabled: true})
+	u, ok := m.UpdatePlugin(context.Background(), &Plugin{ID: p.ID, Installed: true, Enabled: true})
 	if !ok || !u.Installed || !u.Enabled {
 		t.Fatalf("update = (%+v,%v)", u, ok)
 	}
 	if u.CreatedAt.IsZero() {
 		t.Fatal("CreatedAt should be preserved on update")
 	}
-	if _, ok := m.UpdatePlugin(&Plugin{}); ok {
+	if _, ok := m.UpdatePlugin(context.Background(), &Plugin{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
-	if _, ok := m.UpdatePlugin(&Plugin{ID: "ghost"}); ok {
+	if _, ok := m.UpdatePlugin(context.Background(), &Plugin{ID: "ghost"}); ok {
 		t.Fatal("unknown plugin update should fail")
 	}
 
-	m.CreatePlugin(&Plugin{Name: "ui-ext", CreatedAt: time.Now().Add(-time.Hour)})
-	all := m.ListPlugins()
+	m.CreatePlugin(context.Background(), &Plugin{Name: "ui-ext", CreatedAt: time.Now().Add(-time.Hour)})
+	all := m.ListPlugins(context.Background())
 	if len(all) != 2 {
 		t.Fatalf("plugins = %d, want 2", len(all))
 	}
@@ -815,7 +815,7 @@ func TestMemoryStore_Plugin_CRUD(t *testing.T) {
 		t.Fatal("asc order broken")
 	}
 
-	if !m.DeletePlugin(p.ID, "default") || m.DeletePlugin(p.ID, "default") {
+	if !m.DeletePlugin(context.Background(), p.ID, "default") || m.DeletePlugin(context.Background(), p.ID, "default") {
 		t.Fatal("delete semantics broken")
 	}
 }
@@ -826,11 +826,11 @@ func TestMemoryStore_Plugin_CRUD(t *testing.T) {
 
 func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.CreateSLO("t1", nil); got != nil {
+	if got := m.CreateSLO(context.Background(), "t1", nil); got != nil {
 		t.Fatalf("CreateSLO(nil) = %+v, want nil", got)
 	}
 
-	slo := m.CreateSLO("t1", &SLO{Name: "api-avail", ServiceName: "api", Target: 99.9, Window: "30d",
+	slo := m.CreateSLO(context.Background(), "t1", &SLO{Name: "api-avail", ServiceName: "api", Target: 99.9, Window: "30d",
 		SLIs: []SLI{{Name: "availability", Metric: "up", Target: 99.9, Operator: ">="}}})
 	if slo.ID == "" || !strings.HasPrefix(slo.ID, "slo-") {
 		t.Fatalf("auto ID = %q, want slo- prefix", slo.ID)
@@ -841,14 +841,14 @@ func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 
 	// SLIs 切片深拷贝隔离。
 	slo.SLIs[0].Name = "MUTATED"
-	g, ok := m.GetSLO("t1", slo.ID)
+	g, ok := m.GetSLO(context.Background(), "t1", slo.ID)
 	if !ok || g.SLIs[0].Name != "availability" {
 		t.Fatal("SLIs deep copy broken")
 	}
-	if _, ok := m.GetSLO("t2", slo.ID); ok {
+	if _, ok := m.GetSLO(context.Background(), "t2", slo.ID); ok {
 		t.Fatal("cross-tenant get should fail")
 	}
-	if _, ok := m.GetSLO("t1", "nope"); ok {
+	if _, ok := m.GetSLO(context.Background(), "t1", "nope"); ok {
 		t.Fatal("unknown SLO get should fail")
 	}
 
@@ -857,7 +857,7 @@ func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 	// 这里原先断言的是 `Status=="met" && CurrentValue==99.5` —— 即把"内存后端的模拟值"
 	// 钉成了期望值。而 `/slos/{id}/status` 是对外承诺的 SLA 口径，恒 met 等于给客户
 	// 一份编造的达标报告，所以这是**测试固化了桩行为**，改代码时必须一并改测试（2026-10-03）。
-	st := m.SLIStatus("t1", slo.ID)
+	st := m.SLIStatus(context.Background(), "t1", slo.ID)
 	if len(st) != 1 || st[0].SLIName != "availability" || st[0].Status != "nodata" ||
 		st[0].CurrentValue != -1 || st[0].TargetValue != 99.9 {
 		t.Fatalf("无样本时 SLIStatus = %+v，期望 nodata/CurrentValue=-1", sliStatusValues(st))
@@ -865,15 +865,15 @@ func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 	if st[0].LastEvaluated.IsZero() {
 		t.Fatal("LastEvaluated should be filled")
 	}
-	if m.SLIStatus("t2", slo.ID) != nil {
+	if m.SLIStatus(context.Background(), "t2", slo.ID) != nil {
 		t.Fatal("cross-tenant SLIStatus should be nil")
 	}
-	if m.SLIStatus("t1", "nope") != nil {
+	if m.SLIStatus(context.Background(), "t1", "nope") != nil {
 		t.Fatal("unknown SLIStatus should be nil")
 	}
 
 	// UpdateSLO：整体替换语义——TenantID/CreatedAt 不可改；跨租户拒绝。
-	u, ok := m.UpdateSLO("t1", &SLO{ID: slo.ID, Target: 99.95, TenantID: "evil",
+	u, ok := m.UpdateSLO(context.Background(), "t1", &SLO{ID: slo.ID, Target: 99.95, TenantID: "evil",
 		SLIs: []SLI{{Name: "availability", Metric: "up", Target: 99.95}}})
 	if !ok || u.Target != 99.95 {
 		t.Fatalf("update = (%+v,%v)", u, ok)
@@ -884,23 +884,23 @@ func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 	if !u.CreatedAt.Equal(slo.CreatedAt) {
 		t.Fatal("CreatedAt changed on update")
 	}
-	if _, ok := m.UpdateSLO("t2", &SLO{ID: slo.ID}); ok {
+	if _, ok := m.UpdateSLO(context.Background(), "t2", &SLO{ID: slo.ID}); ok {
 		t.Fatal("cross-tenant update should fail")
 	}
-	if _, ok := m.UpdateSLO("t1", &SLO{}); ok {
+	if _, ok := m.UpdateSLO(context.Background(), "t1", &SLO{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
 
 	// 更新后 SLIStatus 的 TargetValue 反映整体替换后的 SLI。
-	st2 := m.SLIStatus("t1", slo.ID)
+	st2 := m.SLIStatus(context.Background(), "t1", slo.ID)
 	if len(st2) != 1 || st2[0].TargetValue != 99.95 {
 		t.Fatalf("SLIStatus after update = %+v, want TargetValue 99.95", sliStatusValues(st2))
 	}
 
 	// List：升序 + 租户过滤。
-	m.CreateSLO("t1", &SLO{Name: "old-slo", CreatedAt: time.Now().Add(-time.Hour)})
-	m.CreateSLO("t2", &SLO{Name: "foreign"})
-	lst := m.ListSLOs("t1")
+	m.CreateSLO(context.Background(), "t1", &SLO{Name: "old-slo", CreatedAt: time.Now().Add(-time.Hour)})
+	m.CreateSLO(context.Background(), "t2", &SLO{Name: "foreign"})
+	lst := m.ListSLOs(context.Background(), "t1")
 	if len(lst) != 2 {
 		t.Fatalf("slos(t1) = %d, want 2", len(lst))
 	}
@@ -910,12 +910,12 @@ func TestMemoryStore_SLO_CRUD_SLIStatus(t *testing.T) {
 	for _, s := range lst { // 深拷贝副本
 		s.Name = "MUTATED"
 	}
-	if g, _ := m.GetSLO("t1", slo.ID); g.Name == "MUTATED" {
+	if g, _ := m.GetSLO(context.Background(), "t1", slo.ID); g.Name == "MUTATED" {
 		t.Fatal("ListSLOs deep copy broken")
 	}
 
 	// Delete：跨租户拒绝 → 成功 → 二次 false。
-	if m.DeleteSLO("t2", slo.ID) || !m.DeleteSLO("t1", slo.ID) || m.DeleteSLO("t1", slo.ID) {
+	if m.DeleteSLO(context.Background(), "t2", slo.ID) || !m.DeleteSLO(context.Background(), "t1", slo.ID) || m.DeleteSLO(context.Background(), "t1", slo.ID) {
 		t.Fatal("delete semantics broken")
 	}
 }
@@ -944,36 +944,36 @@ func TestMemoryStore_SLIStatus_UsesRealMetrics(t *testing.T) {
 	m := NewMemoryStore()
 
 	// `cpu_usage` 这类没有真实来源的指标（见 slo_eval.go 支持集）必须是 nodata，不能猜值。
-	cpuSLO := m.CreateSLO("t1", &SLO{Name: "cpu-slo", ServiceName: "api", Target: 99.0, Window: "7d",
+	cpuSLO := m.CreateSLO(context.Background(), "t1", &SLO{Name: "cpu-slo", ServiceName: "api", Target: 99.0, Window: "7d",
 		SLIs: []SLI{{Name: "cpu", Metric: "cpu_usage", Target: 0.5, Operator: ">="}}})
-	if got := sliStatusValues(m.SLIStatus("t1", cpuSLO.ID)); len(got) != 1 || got[0].Status != "nodata" {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t1", cpuSLO.ID)); len(got) != 1 || got[0].Status != "nodata" {
 		t.Fatalf("存了 SLO 但没有指标样本时应为 nodata，实际 %+v", got)
 	}
 
 	// 放入样本后必须变成真实计算结果：CPUUsage 均值 0.9，target 0.5 且 op >= ⇒ met。
 	m.StoreNetworkMetrics("dev-sli", &NetworkMetrics{TenantID: "t1", CPUUsage: 0.9, MemoryUsage: 0.4, Timestamp: time.Now()})
-	if got := sliStatusValues(m.SLIStatus("t1", cpuSLO.ID)); len(got) != 1 || got[0].Status != "met" || got[0].CurrentValue < 0.89 {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t1", cpuSLO.ID)); len(got) != 1 || got[0].Status != "met" || got[0].CurrentValue < 0.89 {
 		t.Fatalf("有样本时应按真实均值判定，实际 %+v", got)
 	}
 
 	// 同一条指标换个方向就要翻成 breached（证明判定跟着真实值走，不是恒 met）。
 	// 语义：op "<" 表示"低于目标才算达标"（CPU 这类越低越好），实测均值 0.9 > 0.5 ⇒ breached。
-	tightSLO := m.CreateSLO("t1", &SLO{Name: "tight", ServiceName: "api", Target: 99.0, Window: "7d",
+	tightSLO := m.CreateSLO(context.Background(), "t1", &SLO{Name: "tight", ServiceName: "api", Target: 99.0, Window: "7d",
 		SLIs: []SLI{{Name: "cpu", Metric: "cpu_usage", Target: 0.5, Operator: "<"}}})
-	if got := sliStatusValues(m.SLIStatus("t1", tightSLO.ID)); len(got) != 1 || got[0].Status != "breached" {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t1", tightSLO.ID)); len(got) != 1 || got[0].Status != "breached" {
 		t.Fatalf("0.9 均值对 \"< 0.5\" 目标应为 breached，实际 %+v", got)
 	}
 
 	// 不支持的指标名（`up`）即使有样本也必须 nodata：没有真实取值路径就不能给结论。
-	upSLO := m.CreateSLO("t1", &SLO{Name: "up-slo", ServiceName: "api", Target: 99.0, Window: "7d",
+	upSLO := m.CreateSLO(context.Background(), "t1", &SLO{Name: "up-slo", ServiceName: "api", Target: 99.0, Window: "7d",
 		SLIs: []SLI{{Name: "avail", Metric: "up", Target: 99.9, Operator: ">="}}})
-	if got := sliStatusValues(m.SLIStatus("t1", upSLO.ID)); len(got) != 1 || got[0].Status != "nodata" || got[0].CurrentValue != -1 {
+	if got := sliStatusValues(m.SLIStatus(context.Background(), "t1", upSLO.ID)); len(got) != 1 || got[0].Status != "nodata" || got[0].CurrentValue != -1 {
 		t.Fatalf("不支持的指标应为 nodata/-1，实际 %+v", got)
 	}
 
 	// 租户隔离：t2 的样本不能喂给 t1 的 SLO。
 	m.StoreNetworkMetrics("dev-other", &NetworkMetrics{TenantID: "t2", CPUUsage: 0.1, Timestamp: time.Now()})
-	if got := m.SLIStatus("t2", cpuSLO.ID); got != nil {
+	if got := m.SLIStatus(context.Background(), "t2", cpuSLO.ID); got != nil {
 		t.Fatalf("跨租户 SLIStatus 应为 nil，实际 %+v", sliStatusValues(got))
 	}
 }
@@ -1163,12 +1163,12 @@ func TestMemoryStore_Script_CRUD_EnabledDefault(t *testing.T) {
 
 func TestMemoryStore_Tenant_UpdateListDelete(t *testing.T) {
 	m := NewMemoryStore()
-	if got := m.CreateTenant(nil); got != nil {
+	if got := m.CreateTenant(context.Background(), nil); got != nil {
 		t.Fatalf("CreateTenant(nil) = %+v, want nil", got)
 	}
 
 	old := time.Now().Add(-2 * time.Hour)
-	a := m.CreateTenant(&Tenant{Name: "acme", DisplayName: "Acme Inc",
+	a := m.CreateTenant(context.Background(), &Tenant{Name: "acme", DisplayName: "Acme Inc",
 		Quota: TenantQuota{MaxDevices: 100}, CreatedAt: old})
 	if a.ID == "" || !strings.HasPrefix(a.ID, "tenant-") {
 		t.Fatalf("auto ID = %q, want tenant- prefix", a.ID)
@@ -1176,10 +1176,10 @@ func TestMemoryStore_Tenant_UpdateListDelete(t *testing.T) {
 	if a.Status != TenantStatusActive {
 		t.Fatalf("default status = %q, want active", a.Status)
 	}
-	b := m.CreateTenant(&Tenant{Name: "globex", CreatedAt: old.Add(-time.Hour)}) // 更早 → 升序第一
+	b := m.CreateTenant(context.Background(), &Tenant{Name: "globex", CreatedAt: old.Add(-time.Hour)}) // 更早 → 升序第一
 
 	// Update：DisplayName/Quota 可改，CreatedAt 保留；错误路径。
-	u, ok := m.UpdateTenant(&Tenant{ID: a.ID, DisplayName: "Acme Corp",
+	u, ok := m.UpdateTenant(context.Background(), &Tenant{ID: a.ID, DisplayName: "Acme Corp",
 		Status: TenantStatusSuspended, Quota: TenantQuota{MaxDevices: 200}})
 	if !ok || u.DisplayName != "Acme Corp" || u.Status != TenantStatusSuspended || u.Quota.MaxDevices != 200 {
 		t.Fatalf("update = (%+v,%v)", u, ok)
@@ -1187,33 +1187,33 @@ func TestMemoryStore_Tenant_UpdateListDelete(t *testing.T) {
 	if !u.CreatedAt.Equal(old) {
 		t.Fatal("CreatedAt changed on update")
 	}
-	if _, ok := m.UpdateTenant(&Tenant{}); ok {
+	if _, ok := m.UpdateTenant(context.Background(), &Tenant{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
-	if _, ok := m.UpdateTenant(&Tenant{ID: "ghost"}); ok {
+	if _, ok := m.UpdateTenant(context.Background(), &Tenant{ID: "ghost"}); ok {
 		t.Fatal("unknown tenant update should fail")
 	}
 
 	// List 全部升序（最早在前）+ Get。
-	all := m.ListTenants()
+	all := m.ListTenants(context.Background())
 	if len(all) != 2 {
 		t.Fatalf("tenants = %d, want 2", len(all))
 	}
 	if all[0].ID != b.ID {
 		t.Fatal("asc order broken (oldest first)")
 	}
-	if g, ok := m.GetTenant(a.ID); !ok || g.Status != TenantStatusSuspended {
+	if g, ok := m.GetTenant(context.Background(), a.ID); !ok || g.Status != TenantStatusSuspended {
 		t.Fatalf("get after update = (%+v,%v)", g, ok)
 	}
-	if _, ok := m.GetTenant("ghost"); ok {
+	if _, ok := m.GetTenant(context.Background(), "ghost"); ok {
 		t.Fatal("unknown tenant get should fail")
 	}
 
 	// Delete：成功后二次 false；数量回落。
-	if !m.DeleteTenant(a.ID) || m.DeleteTenant(a.ID) {
+	if !m.DeleteTenant(context.Background(), a.ID) || m.DeleteTenant(context.Background(), a.ID) {
 		t.Fatal("delete semantics broken")
 	}
-	if got := m.ListTenants(); len(got) != 1 {
+	if got := m.ListTenants(context.Background()); len(got) != 1 {
 		t.Fatalf("after delete tenants = %d, want 1", len(got))
 	}
 }
@@ -1225,7 +1225,7 @@ func TestMemoryStore_Tenant_UpdateListDelete(t *testing.T) {
 func TestMemoryStore_Ticket_UpdateFilterClose(t *testing.T) {
 	m := NewMemoryStore()
 	old := time.Now().Add(-2 * time.Hour)
-	tk := m.CreateTicket("t1", &Ticket{Title: "disk full", Priority: "high", Category: "incident",
+	tk := m.CreateTicket(context.Background(), "t1", &Ticket{Title: "disk full", Priority: "high", Category: "incident",
 		CreatorID: "u1", AssigneeID: "u2", Tags: []string{"storage"}, CreatedAt: old})
 	if tk.ID == "" || tk.Status != "open" {
 		t.Fatalf("create defaults = %+v", tk)
@@ -1233,59 +1233,59 @@ func TestMemoryStore_Ticket_UpdateFilterClose(t *testing.T) {
 
 	// cloneTicket 的 Tags 深拷贝分支。
 	tk.Tags[0] = "MUTATED"
-	g, _ := m.GetTicket("t1", tk.ID)
+	g, _ := m.GetTicket(context.Background(), "t1", tk.ID)
 	if g.Tags[0] != "storage" {
 		t.Fatal("Tags deep copy broken")
 	}
 
 	// List：filter 各字段过滤 + 租户隔离 + 降序。
-	m.CreateTicket("t1", &Ticket{Title: "cpu high", Priority: "urgent", Category: "incident",
+	m.CreateTicket(context.Background(), "t1", &Ticket{Title: "cpu high", Priority: "urgent", Category: "incident",
 		AssigneeID: "u2", CreatedAt: old.Add(-time.Hour)})
-	m.CreateTicket("t2", &Ticket{Title: "foreign"})
-	if got := m.ListTickets("t1", TicketFilter{}); len(got) != 2 {
+	m.CreateTicket(context.Background(), "t2", &Ticket{Title: "foreign"})
+	if got := m.ListTickets(context.Background(), "t1", TicketFilter{}); len(got) != 2 {
 		t.Fatalf("list(t1) = %d, want 2", len(got))
 	}
-	lst := m.ListTickets("t1", TicketFilter{})
+	lst := m.ListTickets(context.Background(), "t1", TicketFilter{})
 	if lst[0].Title != "disk full" { // 降序：最新在前
 		t.Fatalf("desc order broken: first=%s", lst[0].Title)
 	}
-	if got := m.ListTickets("t1", TicketFilter{Priority: "urgent"}); len(got) != 1 || got[0].Title != "cpu high" {
+	if got := m.ListTickets(context.Background(), "t1", TicketFilter{Priority: "urgent"}); len(got) != 1 || got[0].Title != "cpu high" {
 		t.Fatalf("priority filter = %+v", got)
 	}
-	if got := m.ListTickets("t1", TicketFilter{AssigneeID: "u2"}); len(got) != 2 {
+	if got := m.ListTickets(context.Background(), "t1", TicketFilter{AssigneeID: "u2"}); len(got) != 2 {
 		t.Fatalf("assignee filter = %d, want 2", len(got))
 	}
-	if got := m.ListTickets("t1", TicketFilter{Status: "resolved"}); len(got) != 0 {
+	if got := m.ListTickets(context.Background(), "t1", TicketFilter{Status: "resolved"}); len(got) != 0 {
 		t.Fatalf("status filter should be empty, got %d", len(got))
 	}
-	if got := m.ListTickets("", TicketFilter{}); len(got) != 3 {
+	if got := m.ListTickets(context.Background(), "", TicketFilter{}); len(got) != 3 {
 		t.Fatalf("all tenants = %d, want 3", len(got))
 	}
 
 	// Update：Status 可改、CreatedAt 保留；错误路径。
-	u, ok := m.UpdateTicket("t1", &Ticket{ID: tk.ID, Status: "in_progress", AssigneeID: "u3"})
+	u, ok := m.UpdateTicket(context.Background(), "t1", &Ticket{ID: tk.ID, Status: "in_progress", AssigneeID: "u3"})
 	if !ok || u.Status != "in_progress" || u.AssigneeID != "u3" {
 		t.Fatalf("update = (%+v,%v)", u, ok)
 	}
 	if !u.CreatedAt.Equal(old) {
 		t.Fatal("CreatedAt changed on update")
 	}
-	if _, ok := m.UpdateTicket("t2", &Ticket{ID: tk.ID}); ok {
+	if _, ok := m.UpdateTicket(context.Background(), "t2", &Ticket{ID: tk.ID}); ok {
 		t.Fatal("cross-tenant update should fail")
 	}
-	if _, ok := m.UpdateTicket("t1", &Ticket{}); ok {
+	if _, ok := m.UpdateTicket(context.Background(), "t1", &Ticket{}); ok {
 		t.Fatal("empty-ID update should fail")
 	}
 
 	// Close：closed + ResolvedAt 非nil；跨租户与未知拒绝。
-	c, ok := m.CloseTicket("t1", tk.ID)
+	c, ok := m.CloseTicket(context.Background(), "t1", tk.ID)
 	if !ok || c.Status != "closed" || c.ResolvedAt == nil {
 		t.Fatalf("close = (%+v,%v)", c, ok)
 	}
-	if _, ok := m.CloseTicket("t2", tk.ID); ok {
+	if _, ok := m.CloseTicket(context.Background(), "t2", tk.ID); ok {
 		t.Fatal("cross-tenant close should fail")
 	}
-	if _, ok := m.CloseTicket("t1", "nope"); ok {
+	if _, ok := m.CloseTicket(context.Background(), "t1", "nope"); ok {
 		t.Fatal("close unknown ticket should fail")
 	}
 }
@@ -1296,50 +1296,50 @@ func TestMemoryStore_Ticket_UpdateFilterClose(t *testing.T) {
 
 func TestMemoryStore_Config_DeleteWithHistory(t *testing.T) {
 	m := NewMemoryStore()
-	if m.SetConfig(nil) != nil {
+	if m.SetConfig(context.Background(), nil) != nil {
 		t.Fatal("SetConfig(nil) should return nil")
 	}
-	if _, ok := m.GetConfig("t1", "nope"); ok {
+	if _, ok := m.GetConfig(context.Background(), "t1", "nope"); ok {
 		t.Fatal("unknown config get should fail")
 	}
 
 	// 版本链：新建 v1 → 更新 v2，前版本进历史。
-	v1 := m.SetConfig(&ConfigItem{TenantID: "t1", Key: "app/db/pool", Value: "10", Format: "text"})
+	v1 := m.SetConfig(context.Background(), &ConfigItem{TenantID: "t1", Key: "app/db/pool", Value: "10", Format: "text"})
 	if v1.Version != 1 {
 		t.Fatalf("first version = %d, want 1", v1.Version)
 	}
-	v2 := m.SetConfig(&ConfigItem{TenantID: "t1", Key: "app/db/pool", Value: "20", UpdatedBy: "u1"})
+	v2 := m.SetConfig(context.Background(), &ConfigItem{TenantID: "t1", Key: "app/db/pool", Value: "20", UpdatedBy: "u1"})
 	if v2.Version != 2 || v2.Value != "20" {
 		t.Fatalf("second version = %+v", v2)
 	}
-	hist := m.ConfigHistory("t1", "app/db/pool")
+	hist := m.ConfigHistory(context.Background(), "t1", "app/db/pool")
 	if len(hist) != 1 || hist[0].Value != "10" {
 		t.Fatalf("history = %+v, want [v1]", hist)
 	}
-	if hist2 := m.ConfigHistory("t1", "nope"); hist2 != nil {
+	if hist2 := m.ConfigHistory(context.Background(), "t1", "nope"); hist2 != nil {
 		t.Fatalf("history of unknown key = %+v, want nil", hist2)
 	}
 
 	// PublishConfig：正路径 + 未知 key。
-	pub, ok := m.PublishConfig("t1", "app/db/pool")
+	pub, ok := m.PublishConfig(context.Background(), "t1", "app/db/pool")
 	if !ok || pub.Value != "20" {
 		t.Fatalf("publish = (%+v,%v)", pub, ok)
 	}
-	if _, ok := m.PublishConfig("t1", "nope"); ok {
+	if _, ok := m.PublishConfig(context.Background(), "t1", "nope"); ok {
 		t.Fatal("publish unknown config should fail")
 	}
 
 	// DeleteConfig：连同历史一并清除；幂等 false。
-	if !m.DeleteConfig("t1", "app/db/pool") {
+	if !m.DeleteConfig(context.Background(), "t1", "app/db/pool") {
 		t.Fatal("delete should succeed")
 	}
-	if m.DeleteConfig("t1", "app/db/pool") {
+	if m.DeleteConfig(context.Background(), "t1", "app/db/pool") {
 		t.Fatal("double delete should fail")
 	}
-	if _, ok := m.GetConfig("t1", "app/db/pool"); ok {
+	if _, ok := m.GetConfig(context.Background(), "t1", "app/db/pool"); ok {
 		t.Fatal("deleted config still readable")
 	}
-	if histAfter := m.ConfigHistory("t1", "app/db/pool"); histAfter != nil {
+	if histAfter := m.ConfigHistory(context.Background(), "t1", "app/db/pool"); histAfter != nil {
 		t.Fatalf("history not cleared on delete: %+v", histAfter)
 	}
 }
@@ -1418,11 +1418,11 @@ func TestMemoryStore_Secret_RotateDeleteVersions(t *testing.T) {
 
 func TestMemoryStore_ServiceDiscovery_DeregisterAndQuery(t *testing.T) {
 	m := NewMemoryStore()
-	if m.RegisterService(nil) != nil {
+	if m.RegisterService(context.Background(), nil) != nil {
 		t.Fatal("RegisterService(nil) should return nil")
 	}
 
-	inst := m.RegisterService(&ServiceInstance{ServiceID: "svc-1", ServiceName: "orders",
+	inst := m.RegisterService(context.Background(), &ServiceInstance{ServiceID: "svc-1", ServiceName: "orders",
 		Address: "10.0.0.5", Port: 8080, Metadata: map[string]string{"az": "a"}, TenantID: "t1"})
 	if inst.Status != "healthy" || inst.CreatedAt.IsZero() || inst.LastHeartbeat.IsZero() {
 		t.Fatalf("defaults missing: %+v", inst)
@@ -1430,68 +1430,68 @@ func TestMemoryStore_ServiceDiscovery_DeregisterAndQuery(t *testing.T) {
 
 	// Metadata 深拷贝：修改副本不影响内部（第四轮修复的 clone-on-read 语义）。
 	inst.Metadata["az"] = "MUTATED"
-	insts := m.ServiceInstances("t1", "orders")
+	insts := m.ServiceInstances(context.Background(), "t1", "orders")
 	if len(insts) != 1 || insts[0].Metadata["az"] != "a" {
 		t.Fatalf("metadata deep copy broken: %+v", insts)
 	}
 
 	// 同名多实例按 ServiceID 升序稳定输出（覆盖 sortServiceInstances 分支）。
-	m.RegisterService(&ServiceInstance{ServiceID: "svc-0", ServiceName: "orders",
+	m.RegisterService(context.Background(), &ServiceInstance{ServiceID: "svc-0", ServiceName: "orders",
 		Address: "10.0.0.4", TenantID: "t1"})
-	m.RegisterService(&ServiceInstance{ServiceID: "svc-9", ServiceName: "billing",
+	m.RegisterService(context.Background(), &ServiceInstance{ServiceID: "svc-9", ServiceName: "billing",
 		Address: "10.0.0.6", TenantID: "t2"})
-	ordered := m.ServiceInstances("", "orders")
+	ordered := m.ServiceInstances(context.Background(), "", "orders")
 	if len(ordered) != 2 || ordered[0].ServiceID != "svc-0" || ordered[1].ServiceID != "svc-1" {
 		t.Fatalf("sort broken: %s,%s", ordered[0].ServiceID, ordered[1].ServiceID)
 	}
-	if got := m.AllServices("t1"); len(got) != 2 {
+	if got := m.AllServices(context.Background(), "t1"); len(got) != 2 {
 		t.Fatalf("AllServices(t1) = %d, want 2", len(got))
 	}
-	if got := m.AllServices(""); len(got) != 3 {
+	if got := m.AllServices(context.Background(), ""); len(got) != 3 {
 		t.Fatalf("AllServices(all) = %d, want 3", len(got))
 	}
 
 	// 心跳：未知实例 / 跨租户拒绝；旧副本不被原地更新。
-	if m.HeartbeatService("t1", "nope", "") {
+	if m.HeartbeatService(context.Background(), "t1", "nope", "") {
 		t.Fatal("heartbeat unknown instance should fail")
 	}
-	if m.HeartbeatService("t2", "svc-1", "degraded") {
+	if m.HeartbeatService(context.Background(), "t2", "svc-1", "degraded") {
 		t.Fatal("cross-tenant heartbeat should fail")
 	}
-	if !m.HeartbeatService("t1", "svc-1", "degraded") {
+	if !m.HeartbeatService(context.Background(), "t1", "svc-1", "degraded") {
 		t.Fatal("heartbeat should succeed")
 	}
 	if insts[0].Status == "degraded" {
 		t.Fatal("stale copy reflected live status (clone-on-read broken)")
 	}
-	fresh := m.ServiceInstances("t1", "orders")
+	fresh := m.ServiceInstances(context.Background(), "t1", "orders")
 	if fresh[1].Status != "degraded" {
 		t.Fatalf("status after heartbeat = %q, want degraded", fresh[1].Status)
 	}
 
 	// StaleServices：maxAge<=0 → nil；超龄实例被检出。
-	if got := m.StaleServices("t1", 0); got != nil {
+	if got := m.StaleServices(context.Background(), "t1", 0); got != nil {
 		t.Fatalf("StaleServices(maxAge=0) = %+v, want nil", got)
 	}
 	m.mu.Lock()
 	m.services["svc-1"].LastHeartbeat = time.Now().Add(-2 * time.Hour)
 	m.mu.Unlock()
-	stale := m.StaleServices("t1", time.Hour)
+	stale := m.StaleServices(context.Background(), "t1", time.Hour)
 	if len(stale) != 1 || stale[0].ServiceID != "svc-1" {
 		t.Fatalf("stale = %+v, want [svc-1]", stale)
 	}
 
 	// Deregister：跨租户拒绝 → 成功 → 二次 false。
-	if m.DeregisterService("t2", "svc-1") {
+	if m.DeregisterService(context.Background(), "t2", "svc-1") {
 		t.Fatal("cross-tenant deregister should fail")
 	}
-	if !m.DeregisterService("t1", "svc-1") {
+	if !m.DeregisterService(context.Background(), "t1", "svc-1") {
 		t.Fatal("deregister should succeed")
 	}
-	if m.DeregisterService("t1", "svc-1") {
+	if m.DeregisterService(context.Background(), "t1", "svc-1") {
 		t.Fatal("double deregister should fail")
 	}
-	if m.DeregisterService("t1", "nope") {
+	if m.DeregisterService(context.Background(), "t1", "nope") {
 		t.Fatal("deregister unknown service should fail")
 	}
 }

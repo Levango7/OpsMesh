@@ -52,7 +52,7 @@ func scanBackupRecord(row rowScanner) *BackupRecord {
 //   - Type 空 → full；Status 空 → creating；
 //   - CreatedAt 零值填 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）。
-func (s *SQLStore) CreateBackup(tenantID string, b *BackupRecord) *BackupRecord {
+func (s *SQLStore) CreateBackup(ctx context.Context, tenantID string, b *BackupRecord) *BackupRecord {
 	if b == nil {
 		return nil
 	}
@@ -80,17 +80,17 @@ func (s *SQLStore) CreateBackup(tenantID string, b *BackupRecord) *BackupRecord 
 		[]string{"id"},
 		[]string{"type", "status", "size", "path"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		b.ID, b.TenantID, b.Type, b.Status, b.Size, b.Path, b.CreatedAt); err != nil {
-		storefail.Record("[store] CreateBackup 插入失败 (tenant=%s id=%s): %v", tenantID, b.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateBackup 插入失败 (tenant=%s id=%s): %v", tenantID, b.ID, err)
 		return nil
 	}
 	return b
 }
 
 // GetBackup 按 (tenantID, id) 返回单个备份记录。不存在返回 (nil, false)。
-func (s *SQLStore) GetBackup(tenantID, id string) (*BackupRecord, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetBackup(ctx context.Context, tenantID, id string) (*BackupRecord, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT `+backupRecordColumns+` FROM backup_records WHERE id=? AND tenant_id=?`, id, tenantID)
 	b := scanBackupRecord(row)
 	if b == nil {
@@ -100,11 +100,11 @@ func (s *SQLStore) GetBackup(tenantID, id string) (*BackupRecord, bool) {
 }
 
 // ListBackups 返回指定租户的全部备份记录（按 created_at DESC）。
-func (s *SQLStore) ListBackups(tenantID string) []*BackupRecord {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListBackups(ctx context.Context, tenantID string) []*BackupRecord {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+backupRecordColumns+` FROM backup_records WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListBackups 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListBackups 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*BackupRecord{}
 	}
 	defer rows.Close()
@@ -115,22 +115,22 @@ func (s *SQLStore) ListBackups(tenantID string) []*BackupRecord {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListBackups 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListBackups 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteBackup 删除备份记录，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteBackup(tenantID, id string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeleteBackup(ctx context.Context, tenantID, id string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM backup_records WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteBackup 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteBackup 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteBackup RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteBackup RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -140,20 +140,20 @@ func (s *SQLStore) DeleteBackup(tenantID, id string) bool {
 // 由控制面后台归档 goroutine 将 creating 推进为 completed（回填真实 Size/Path）或 failed。
 // backup_records 表在 migrations/012_p3_backup_compliance.sql 已含 status/size/path 列，
 // 无需新增迁移。不存在或租户不匹配返回 false。
-func (s *SQLStore) UpdateBackup(tenantID string, rec *BackupRecord) bool {
+func (s *SQLStore) UpdateBackup(ctx context.Context, tenantID string, rec *BackupRecord) bool {
 	if rec == nil || rec.ID == "" {
 		return false
 	}
-	res, err := s.db.ExecContext(context.Background(),
+	res, err := s.db.ExecContext(ctx,
 		`UPDATE backup_records SET status=?, size=?, path=? WHERE id=? AND tenant_id=?`,
 		rec.Status, rec.Size, rec.Path, rec.ID, tenantID)
 	if err != nil {
-		storefail.Record("[store] UpdateBackup 失败 (tenant=%s id=%s): %v", tenantID, rec.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateBackup 失败 (tenant=%s id=%s): %v", tenantID, rec.ID, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] UpdateBackup RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, rec.ID, rowsErr)
+		storefail.RecordCtx(ctx, "[store] UpdateBackup RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, rec.ID, rowsErr)
 		return false
 	}
 	return n > 0

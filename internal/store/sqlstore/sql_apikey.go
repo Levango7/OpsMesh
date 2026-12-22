@@ -100,7 +100,7 @@ func timeToNullTime(t time.Time) sql.NullTime {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id / created_at 仅插入不更新，防 upsert 改写归属/创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
+func (s *SQLStore) CreateAPIKey(ctx context.Context, tenantID string, key *APIKey) *APIKey {
 	if key == nil {
 		return nil
 	}
@@ -124,11 +124,11 @@ func (s *SQLStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
 		[]string{"id"},
 		[]string{"name", "key_hash", "scopes", "rate_limit_per_sec", "expires_at", "last_used_at", "enabled"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		key.ID, key.TenantID, key.Name, key.Key, scopesJSON, key.RateLimitPerSec,
 		timeToNullTime(key.ExpiresAt), timeToNullTime(key.LastUsedAt),
 		apiKeyEnabledInt(key.Enabled), key.CreatedAt); err != nil {
-		storefail.Record("[store] CreateAPIKey 插入失败 (tenant=%s apikey=%s): %v", tenantID, key.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateAPIKey 插入失败 (tenant=%s apikey=%s): %v", tenantID, key.ID, err)
 		return nil
 	}
 	return model.CloneAPIKey(key)
@@ -136,16 +136,16 @@ func (s *SQLStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
 
 // GetAPIKey 按 (tenantID, id) 返回单个 API Key（深拷贝；不存在或租户不匹配返回 (nil, false)）。
 // tenantID 为空串时不带 tenant_id 条件（与 memory 一致，供 ValidateKey 全租户扫描）。
-func (s *SQLStore) GetAPIKey(tenantID, id string) (*APIKey, bool) {
+func (s *SQLStore) GetAPIKey(ctx context.Context, tenantID, id string) (*APIKey, bool) {
 	var row interface {
 		Scan(dest ...interface{}) error
 	}
 	if tenantID == "" {
-		row = s.db.QueryRowContext(context.Background(),
+		row = s.db.QueryRowContext(ctx,
 			`SELECT id, tenant_id, name, key_hash, scopes, rate_limit_per_sec, expires_at, last_used_at, enabled, created_at
 			  FROM api_keys WHERE id=?`, id)
 	} else {
-		row = s.db.QueryRowContext(context.Background(),
+		row = s.db.QueryRowContext(ctx,
 			`SELECT id, tenant_id, name, key_hash, scopes, rate_limit_per_sec, expires_at, last_used_at, enabled, created_at
 			  FROM api_keys WHERE id=? AND tenant_id=?`, id, tenantID)
 	}
@@ -163,12 +163,12 @@ func (s *SQLStore) GetAPIKey(tenantID, id string) (*APIKey, bool) {
 //   - 先 GetAPIKey 校验存在 + 租户归属，不存在或越权返回 (nil, false)；
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - 返回更新后的 APIKey（深拷贝）。
-func (s *SQLStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool) {
+func (s *SQLStore) UpdateAPIKey(ctx context.Context, tenantID string, key *APIKey) (*APIKey, bool) {
 	if key == nil || key.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetAPIKey(tenantID, key.ID)
+	existing, ok := s.GetAPIKey(ctx, tenantID, key.ID)
 	if !ok {
 		return nil, false
 	}
@@ -177,13 +177,13 @@ func (s *SQLStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool) {
 	key.TenantID = existing.TenantID
 	key.CreatedAt = existing.CreatedAt
 	scopesJSON := marshalAPIKeyScopes(key.Scopes)
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE api_keys SET name=?, key_hash=?, scopes=?, rate_limit_per_sec=?, expires_at=?, last_used_at=?, enabled=?
 		 WHERE id=? AND tenant_id=?`,
 		key.Name, key.Key, scopesJSON, key.RateLimitPerSec,
 		timeToNullTime(key.ExpiresAt), timeToNullTime(key.LastUsedAt),
 		apiKeyEnabledInt(key.Enabled), key.ID, key.TenantID); err != nil {
-		storefail.Record("[store] UpdateAPIKey 更新失败 (tenant=%s apikey=%s): %v", tenantID, key.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateAPIKey 更新失败 (tenant=%s apikey=%s): %v", tenantID, key.ID, err)
 		return nil, false
 	}
 	return model.CloneAPIKey(key), true
@@ -191,20 +191,20 @@ func (s *SQLStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool) {
 
 // ListAPIKeys 返回指定租户的全部 API Key（按创建时间降序；深拷贝）。
 // tenantID 为空串时返回全部租户的 API Key（供 platform.APIKeyManager.ValidateKey 全租户扫描）。
-func (s *SQLStore) ListAPIKeys(tenantID string) []*APIKey {
+func (s *SQLStore) ListAPIKeys(ctx context.Context, tenantID string) []*APIKey {
 	var rows *sql.Rows
 	var err error
 	if tenantID == "" {
-		rows, err = s.db.QueryContext(context.Background(),
+		rows, err = s.db.QueryContext(ctx,
 			`SELECT id, tenant_id, name, key_hash, scopes, rate_limit_per_sec, expires_at, last_used_at, enabled, created_at
 			  FROM api_keys ORDER BY created_at DESC`)
 	} else {
-		rows, err = s.db.QueryContext(context.Background(),
+		rows, err = s.db.QueryContext(ctx,
 			`SELECT id, tenant_id, name, key_hash, scopes, rate_limit_per_sec, expires_at, last_used_at, enabled, created_at
 			  FROM api_keys WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	}
 	if err != nil {
-		storefail.Record("[store] ListAPIKeys 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListAPIKeys 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*APIKey{}
 	}
 	defer rows.Close()
@@ -215,30 +215,30 @@ func (s *SQLStore) ListAPIKeys(tenantID string) []*APIKey {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListAPIKeys 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListAPIKeys 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteAPIKey 删除 API Key，返回是否删除成功（不存在或租户不匹配返回 false）。
 // tenantID 为空串时按 id 全局删除（与 Get/List 一致，供管理后台清理）。
-func (s *SQLStore) DeleteAPIKey(tenantID, id string) bool {
+func (s *SQLStore) DeleteAPIKey(ctx context.Context, tenantID, id string) bool {
 	var res sql.Result
 	var err error
 	if tenantID == "" {
-		res, err = s.db.ExecContext(context.Background(),
+		res, err = s.db.ExecContext(ctx,
 			`DELETE FROM api_keys WHERE id=?`, id)
 	} else {
-		res, err = s.db.ExecContext(context.Background(),
+		res, err = s.db.ExecContext(ctx,
 			`DELETE FROM api_keys WHERE id=? AND tenant_id=?`, id, tenantID)
 	}
 	if err != nil {
-		storefail.Record("[store] DeleteAPIKey 失败 (tenant=%s apikey=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteAPIKey 失败 (tenant=%s apikey=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteAPIKey RowsAffected 失败 (tenant=%s apikey=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteAPIKey RowsAffected 失败 (tenant=%s apikey=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0

@@ -61,7 +61,7 @@ const argocdAppColumns = `id, tenant_id, name, namespace, repo_url, path, target
 //   - SyncPolicy 空 → manual；Status 空 → unknown；HealthStatus 空 → unknown；
 //   - CreatedAt 零值填 now；UpdatedAt 始终刷新为 now；
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现幂等 upsert（按 id 唯一）。
-func (s *SQLStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
+func (s *SQLStore) CreateApp(ctx context.Context, tenantID string, a *ArgoCDApp) *ArgoCDApp {
 	if a == nil {
 		return nil
 	}
@@ -93,18 +93,18 @@ func (s *SQLStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
 		[]string{"id"},
 		[]string{"name", "namespace", "repo_url", "path", "target_revision", "cluster_url", "sync_policy", "status", "health_status", "updated_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		a.ID, a.TenantID, a.Name, a.Namespace, a.RepoURL, a.Path, a.TargetRevision,
 		a.ClusterURL, a.SyncPolicy, a.Status, a.HealthStatus, a.CreatedAt, a.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateApp 插入失败 (tenant=%s id=%s): %v", tenantID, a.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateApp 插入失败 (tenant=%s id=%s): %v", tenantID, a.ID, err)
 		return nil
 	}
 	return a
 }
 
 // GetApp 按 (tenantID, id) 返回单个应用。不存在返回 (nil, false)。
-func (s *SQLStore) GetApp(tenantID, id string) (*ArgoCDApp, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT `+argocdAppColumns+` FROM argocd_apps WHERE id=? AND tenant_id=?`, id, tenantID)
 	a := scanArgoCDApp(row)
 	if a == nil {
@@ -119,36 +119,36 @@ func (s *SQLStore) GetApp(tenantID, id string) (*ArgoCDApp, bool) {
 //   - a==nil 或 a.ID=="" 返回 (nil, false)；
 //   - 不存在或租户不匹配返回 (nil, false)；
 //   - CreatedAt 保留原值，UpdatedAt 刷新为 now。
-func (s *SQLStore) UpdateApp(tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
+func (s *SQLStore) UpdateApp(ctx context.Context, tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
 	if a == nil || a.ID == "" {
 		return nil, false
 	}
-	existing, ok := s.GetApp(tenantID, a.ID)
+	existing, ok := s.GetApp(ctx, tenantID, a.ID)
 	if !ok {
 		return nil, false
 	}
 	a.TenantID = existing.TenantID
 	a.CreatedAt = existing.CreatedAt
 	a.UpdatedAt = time.Now().UTC()
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE argocd_apps SET name=?, namespace=?, repo_url=?, path=?, target_revision=?,
 		 cluster_url=?, sync_policy=?, status=?, health_status=?, updated_at=?
 		 WHERE id=? AND tenant_id=?`,
 		a.Name, a.Namespace, a.RepoURL, a.Path, a.TargetRevision,
 		a.ClusterURL, a.SyncPolicy, a.Status, a.HealthStatus, a.UpdatedAt,
 		a.ID, tenantID); err != nil {
-		storefail.Record("[store] UpdateApp 失败 (tenant=%s id=%s): %v", tenantID, a.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateApp 失败 (tenant=%s id=%s): %v", tenantID, a.ID, err)
 		return nil, false
 	}
 	return a, true
 }
 
 // ListApps 返回指定租户的全部应用（按 created_at DESC）。
-func (s *SQLStore) ListApps(tenantID string) []*ArgoCDApp {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListApps(ctx context.Context, tenantID string) []*ArgoCDApp {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+argocdAppColumns+` FROM argocd_apps WHERE tenant_id=? ORDER BY created_at DESC`, tenantID)
 	if err != nil {
-		storefail.Record("[store] ListApps 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListApps 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*ArgoCDApp{}
 	}
 	defer rows.Close()
@@ -159,22 +159,22 @@ func (s *SQLStore) ListApps(tenantID string) []*ArgoCDApp {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListApps 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListApps 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteApp 删除应用，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (s *SQLStore) DeleteApp(tenantID, id string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeleteApp(ctx context.Context, tenantID, id string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM argocd_apps WHERE id=? AND tenant_id=?`, id, tenantID)
 	if err != nil {
-		storefail.Record("[store] DeleteApp 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteApp 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteApp RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteApp RowsAffected 失败 (tenant=%s id=%s): %v", tenantID, id, rowsErr)
 		return false
 	}
 	return n > 0
@@ -186,16 +186,16 @@ func (s *SQLStore) DeleteApp(tenantID, id string) bool {
 //   - 先 SELECT 校验存在 + 租户归属，不存在返回 (nil, false)；
 //   - 模拟同步成功（status=synced, health_status=healthy）；
 //   - 返回更新后的 App。
-func (s *SQLStore) SyncApp(tenantID, id string) (*ArgoCDApp, bool) {
-	existing, ok := s.GetApp(tenantID, id)
+func (s *SQLStore) SyncApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
+	existing, ok := s.GetApp(ctx, tenantID, id)
 	if !ok {
 		return nil, false
 	}
 	now := time.Now().UTC()
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE argocd_apps SET status='synced', health_status='healthy', updated_at=?
 		 WHERE id=? AND tenant_id=?`, now, id, tenantID); err != nil {
-		storefail.Record("[store] SyncApp 失败 (tenant=%s id=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] SyncApp 失败 (tenant=%s id=%s): %v", tenantID, id, err)
 		return nil, false
 	}
 	existing.Status = "synced"

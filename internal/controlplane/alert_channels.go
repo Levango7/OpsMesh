@@ -206,7 +206,7 @@ func (s *Server) storeChannelsFor(a *proto.Alert) []notify.Channel {
 	}
 	selected, hasSelection := s.alertChannelSelection(a.AlertID)
 	var out []notify.Channel
-	for _, c := range s.store.ListNotifyChannels("") {
+	for _, c := range s.store.ListNotifyChannels(context.Background(), "") {
 		if c == nil || !c.Enabled {
 			continue
 		}
@@ -320,15 +320,15 @@ func warnPlaintextChannel(c *store.NotifyChannel, provider secrets.SecretProvide
 
 // notifyChannelLister 是启动扫描所需的最小接口面（同 secretLister 先例：便于替身单测）。
 type notifyChannelLister interface {
-	ListNotifyChannels(tenantID string) []*store.NotifyChannel
+	ListNotifyChannels(ctx context.Context, tenantID string) []*store.NotifyChannel
 }
 
 // plaintextNotifyChannelKeys 返回 notify-channels 表里**含明文敏感字段**的渠道标识
 // （"tenant/id(field,...)"，升序），供启动告警使用。纯函数（谓词可测，同
 // plaintextSecretKeys 先例）："什么叫明文"的判据随演进容易漂移，用替身表驱动钉住。
-func plaintextNotifyChannelKeys(st notifyChannelLister) []string {
+func plaintextNotifyChannelKeys(ctx context.Context, st notifyChannelLister) []string {
 	var plain []string
-	for _, c := range st.ListNotifyChannels("") {
+	for _, c := range st.ListNotifyChannels(ctx, "") {
 		if c == nil {
 			continue
 		}
@@ -361,8 +361,8 @@ func plaintextNotifyChannelKeys(st notifyChannelLister) []string {
 // （TD-88 全链路的启动期那一环；写入期那一环是 warnPlaintextChannel）。
 // 只告警不阻断：存量是历史数据，阻断会让升级直接失败；该表自 TD-92 第二批起真正
 // 参与自动外发，告警把"该换引用"变成可观测事件。
-func warnPlaintextNotifyChannels(st notifyChannelLister) {
-	plain := plaintextNotifyChannelKeys(st)
+func warnPlaintextNotifyChannels(ctx context.Context, st notifyChannelLister) {
+	plain := plaintextNotifyChannelKeys(ctx, st)
 	if len(plain) == 0 {
 		return
 	}
@@ -371,6 +371,6 @@ func warnPlaintextNotifyChannels(st notifyChannelLister) {
 	if len(shown) > maxShown {
 		shown = shown[:maxShown]
 	}
-	logx.Warn(context.Background(), "notify-channels 表存在明文凭据存量（建议改为 ${provider:key} 引用）",
+	logx.Warn(ctx, "notify-channels 表存在明文凭据存量（建议改为 ${provider:key} 引用）",
 		"count", len(plain), "sample", strings.Join(shown, ","))
 }

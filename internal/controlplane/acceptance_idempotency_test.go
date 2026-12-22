@@ -14,6 +14,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -111,7 +112,7 @@ func TestMiddlewareDeploy_RepeatedSameTuple(t *testing.T) {
 	}
 
 	deployAudits := 0
-	for _, ev := range s.store.Audits() {
+	for _, ev := range s.store.Audits(context.Background()) {
 		if ev.Action == "deploy_middleware" {
 			deployAudits++
 		}
@@ -159,7 +160,7 @@ func TestMiddlewareUninstall_UnknownAndRepeated(t *testing.T) {
 	}
 	uninstallAudits := func() int {
 		n := 0
-		for _, ev := range s.store.Audits() {
+		for _, ev := range s.store.Audits(context.Background()) {
 			if ev.Action == "uninstall_middleware" {
 				n++
 			}
@@ -292,7 +293,7 @@ func TestTenantLifecycle_RepeatedSuspendActivate(t *testing.T) {
 	s := newAuthTestServer(t)
 	auth := loginAsAdmin(t, s)
 	const tenantID = "acc-tenant-lifecycle"
-	if s.store.CreateTenant(&store.Tenant{ID: tenantID, Name: tenantID}) == nil {
+	if s.store.CreateTenant(context.Background(), &store.Tenant{ID: tenantID, Name: tenantID}) == nil {
 		t.Fatal("CreateTenant failed")
 	}
 
@@ -304,7 +305,7 @@ func TestTenantLifecycle_RepeatedSuspendActivate(t *testing.T) {
 	}
 	assertStatus := func(action, want string) {
 		t.Helper()
-		got, ok := s.store.GetTenant(tenantID)
+		got, ok := s.store.GetTenant(context.Background(), tenantID)
 		if !ok || got == nil {
 			t.Fatalf("tenant %s missing after %s", tenantID, action)
 		}
@@ -328,7 +329,7 @@ func TestTenantLifecycle_RepeatedSuspendActivate(t *testing.T) {
 
 	// 四次操作各留一条审计（无错误风暴；重复操作不改变状态机）。
 	seen := map[string]int{}
-	for _, ev := range s.store.Audits() {
+	for _, ev := range s.store.Audits(context.Background()) {
 		if ev.Target == tenantID {
 			seen[ev.Action]++
 		}

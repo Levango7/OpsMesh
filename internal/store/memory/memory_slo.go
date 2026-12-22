@@ -13,6 +13,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -25,7 +26,7 @@ import (
 //   - TenantID 为空时归一为 default（与 K8s 集群一致）；
 //   - CreatedAt 为空时填当前时间（新建场景）；
 //   - UpdatedAt 始终刷新为当前时间。
-func (m *MemoryStore) CreateSLO(tenantID string, slo *SLO) *SLO {
+func (m *MemoryStore) CreateSLO(ctx context.Context, tenantID string, slo *SLO) *SLO {
 	if slo == nil {
 		return nil
 	}
@@ -49,7 +50,7 @@ func (m *MemoryStore) CreateSLO(tenantID string, slo *SLO) *SLO {
 }
 
 // GetSLO 按 (tenantID, id) 返回单个 SLO（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (m *MemoryStore) GetSLO(tenantID, id string) (*SLO, bool) {
+func (m *MemoryStore) GetSLO(ctx context.Context, tenantID, id string) (*SLO, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	slo, ok := m.slos[id]
@@ -70,7 +71,7 @@ func (m *MemoryStore) GetSLO(tenantID, id string) (*SLO, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的 SLO（深拷贝）。
-func (m *MemoryStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
+func (m *MemoryStore) UpdateSLO(ctx context.Context, tenantID string, slo *SLO) (*SLO, bool) {
 	if slo == nil || slo.ID == "" {
 		return nil, false
 	}
@@ -94,7 +95,7 @@ func (m *MemoryStore) UpdateSLO(tenantID string, slo *SLO) (*SLO, bool) {
 }
 
 // ListSLOs 返回指定租户的全部 SLO（按创建时间升序；深拷贝）。
-func (m *MemoryStore) ListSLOs(tenantID string) []*SLO {
+func (m *MemoryStore) ListSLOs(ctx context.Context, tenantID string) []*SLO {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*SLO, 0, len(m.slos))
@@ -117,7 +118,7 @@ func (m *MemoryStore) ListSLOs(tenantID string) []*SLO {
 }
 
 // DeleteSLO 删除 SLO，返回是否删除成功（不存在或租户不匹配返回 false）。
-func (m *MemoryStore) DeleteSLO(tenantID, id string) bool {
+func (m *MemoryStore) DeleteSLO(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	slo, ok := m.slos[id]
@@ -138,7 +139,7 @@ func (m *MemoryStore) DeleteSLO(tenantID, id string) bool {
 // （注释自认"MVP 模拟值 / 假定满足"），而 `/api/v1/slos/{id}/status` 是对外承诺的 SLA 口径
 // ⇒ 内存后端下任何 SLO 都恒报达标，客户据此做的 SLA 复盘是编造出来的。
 // 现在按真实聚合走：有样本就算均值、没样本就 nodata，判定与 SQL 后端共用 evaluateSLI。
-func (m *MemoryStore) SLIStatus(tenantID, id string) []*SLIStatus {
+func (m *MemoryStore) SLIStatus(ctx context.Context, tenantID, id string) []*SLIStatus {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	slo, ok := m.slos[id]

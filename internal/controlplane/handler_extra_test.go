@@ -841,7 +841,7 @@ func TestHandleAudits_TenantIsolation(t *testing.T) {
 	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	s.store.Register(&proto.AgentInfo{Segment: "seg-b", TenantID: "t2"})
 	// 手动写一条 t2 的审计
-	s.store.Audit(&proto.AuditEvent{TenantID: "t2", Action: "create_task", Target: "t2-task"})
+	s.store.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "create_task", Target: "t2-task"})
 
 	// 以 t1 身份查询，?tenant=t2 试图越权 -> handler 强制取 actx.TenantID=t1
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?tenant=t2", nil)
@@ -889,7 +889,7 @@ func TestHandleAudits_TimeWindow(t *testing.T) {
 func TestHandleAudits_Limit(t *testing.T) {
 	s := newExtraTestServer()
 	for i := 0; i < 5; i++ {
-		s.store.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
+		s.store.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?limit=2", nil)
 	req.Header.Set("X-Tenant-ID", "t1")

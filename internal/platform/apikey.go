@@ -14,6 +14,7 @@
 package platform
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -90,7 +91,7 @@ func (m *APIKeyManager) ValidateKey(key string) (*APIKey, error) {
 	// L2 时序攻击加固：用 crypto/subtle.ConstantTimeCompare 替代 == 比较 hash。
 	// k.Key 字段存的是 SHA-256 hex hash（非明文），与本次计算的 hash 常时比较，
 	// 避免攻击者通过响应时间差异逐字节猜测 hash。
-	keys := m.store.ListAPIKeys("")
+	keys := m.store.ListAPIKeys(context.Background(), "")
 	for _, k := range keys {
 		if k == nil {
 			continue

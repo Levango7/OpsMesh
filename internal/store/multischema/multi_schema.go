@@ -798,27 +798,27 @@ func (m *MultiSchemaStore) ListQuotas(ctx context.Context) ([]*QuotaConfig, erro
 // ============================================================================
 
 // Audit 记录审计事件：从 e.TenantID 路由。
-func (m *MultiSchemaStore) Audit(e *proto.AuditEvent) {
+func (m *MultiSchemaStore) Audit(ctx context.Context, e *proto.AuditEvent) {
 	if e == nil {
 		return
 	}
 	s, err := m.storeFor(e.TenantID)
 	if err != nil {
 		// 审计留痕不应因路由失败而丢弃，降级到所有 schema 各记一份（确保留痕）。
-		storefail.Record("[multi-schema] Audit 路由失败 tenant=%q，降级广播: %v", e.TenantID, err)
+		storefail.RecordCtx(ctx, "[multi-schema] Audit 路由失败 tenant=%q，降级广播: %v", e.TenantID, err)
 		for _, s := range m.allStores() {
-			s.Audit(e)
+			s.Audit(ctx, e)
 		}
 		return
 	}
-	s.Audit(e)
+	s.Audit(ctx, e)
 }
 
 // Audits 返回审计事件：遍历所有 schema 合并（按时间倒序排列）。
-func (m *MultiSchemaStore) Audits() []*proto.AuditEvent {
+func (m *MultiSchemaStore) Audits(ctx context.Context) []*proto.AuditEvent {
 	var out []*proto.AuditEvent
 	for _, s := range m.allStores() {
-		out = append(out, s.Audits()...)
+		out = append(out, s.Audits(ctx)...)
 	}
 	// 按时间倒序排列（跨 schema 合并后重排）。
 	sortAuditsDesc(out)
@@ -826,18 +826,18 @@ func (m *MultiSchemaStore) Audits() []*proto.AuditEvent {
 }
 
 // QueryAudits 按条件过滤审计事件：tenant 非空时直接路由；为空时遍历所有 schema 合并。
-func (m *MultiSchemaStore) QueryAudits(tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
+func (m *MultiSchemaStore) QueryAudits(ctx context.Context, tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
 	if tenant != "" {
 		s, err := m.storeFor(tenant)
 		if err != nil {
 			return nil
 		}
-		return s.QueryAudits(tenant, action, since, until, limit)
+		return s.QueryAudits(ctx, tenant, action, since, until, limit)
 	}
 	// tenant 为空：跨 schema 合并。
 	var out []*proto.AuditEvent
 	for _, s := range m.allStores() {
-		out = append(out, s.QueryAudits("", action, since, until, 0)...)
+		out = append(out, s.QueryAudits(ctx, "", action, since, until, 0)...)
 	}
 	sortAuditsDesc(out)
 	if limit > 0 && len(out) > limit {
@@ -847,18 +847,18 @@ func (m *MultiSchemaStore) QueryAudits(tenant, action string, since, until time.
 }
 
 // QueryHighRiskAudits 返回指定租户的高风险审计事件：tenant 非空时直接路由；为空时遍历所有 schema 合并。
-func (m *MultiSchemaStore) QueryHighRiskAudits(tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
+func (m *MultiSchemaStore) QueryHighRiskAudits(ctx context.Context, tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
 	if tenant != "" {
 		s, err := m.storeFor(tenant)
 		if err != nil {
 			return nil
 		}
-		return s.QueryHighRiskAudits(tenant, since, until, limit)
+		return s.QueryHighRiskAudits(ctx, tenant, since, until, limit)
 	}
 	// tenant 为空：跨 schema 合并。
 	var out []*proto.AuditEvent
 	for _, s := range m.allStores() {
-		out = append(out, s.QueryHighRiskAudits("", since, until, 0)...)
+		out = append(out, s.QueryHighRiskAudits(ctx, "", since, until, 0)...)
 	}
 	sortAuditsDesc(out)
 	if limit > 0 && len(out) > limit {
@@ -896,7 +896,7 @@ func (m *MultiSchemaStore) namedStores() []namedStore {
 //   - tenant 非空（租户自检 / 对外 API）：只路由该租户 schema，输出不含其他租户信息；
 //   - tenant 为空（平台级自检，仅服务端 leader 使用）：逐 schema 校验后汇总。
 //     各 schema 的链彼此独立，故不合并 id 区间，只在 Note 中逐 schema 列明。
-func (m *MultiSchemaStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerifyResult, error) {
+func (m *MultiSchemaStore) VerifyAuditChain(ctx context.Context, tenant string, limit int) (*AuditChainVerifyResult, error) {
 	if tenant != "" {
 		s, err := m.storeFor(tenant)
 		if err != nil {
@@ -905,12 +905,12 @@ func (m *MultiSchemaStore) VerifyAuditChain(tenant string, limit int) (*AuditCha
 				Note:      fmt.Sprintf("租户 %q 的 schema 不可用: %v", tenant, err),
 			}, nil
 		}
-		return s.VerifyAuditChain(tenant, limit)
+		return s.VerifyAuditChain(ctx, tenant, limit)
 	}
 	agg := &AuditChainVerifyResult{OK: true, HeadConsistent: true}
 	var notes []string
 	for _, ns := range m.namedStores() {
-		res, err := ns.store.VerifyAuditChain("", limit)
+		res, err := ns.store.VerifyAuditChain(ctx, "", limit)
 		if err != nil {
 			return nil, fmt.Errorf("schema %s 审计链校验失败: %w", ns.name, err)
 		}
@@ -943,16 +943,16 @@ func (m *MultiSchemaStore) VerifyAuditChain(tenant string, limit int) (*AuditCha
 
 // ArchiveAuditLog 逐 schema 归档超龄审计行（各 schema 独立，单个失败不阻断其余）。
 // 返回归档总行数；首个错误通过返回值的 error 上报（便于 leader 日志告警）。
-func (m *MultiSchemaStore) ArchiveAuditLog(retainDays, batch int) (int, error) {
+func (m *MultiSchemaStore) ArchiveAuditLog(ctx context.Context, retainDays, batch int) (int, error) {
 	if retainDays <= 0 {
 		return 0, nil
 	}
 	total := 0
 	var firstErr error
 	for _, ns := range m.namedStores() {
-		n, err := ns.store.ArchiveAuditLog(retainDays, batch)
+		n, err := ns.store.ArchiveAuditLog(ctx, retainDays, batch)
 		if err != nil {
-			storefail.Record("[multi-schema] schema %s 审计归档失败: %v", ns.name, err)
+			storefail.RecordCtx(ctx, "[multi-schema] schema %s 审计归档失败: %v", ns.name, err)
 			if firstErr == nil {
 				firstErr = fmt.Errorf("schema %s: %w", ns.name, err)
 			}
@@ -1170,48 +1170,48 @@ func (m *MultiSchemaStore) ChangePassword(userID, newPasswordHash string) bool {
 }
 
 // GetRole 按 ID 返回单角色（路由到全局 store）。
-func (m *MultiSchemaStore) GetRole(id string) *Role {
+func (m *MultiSchemaStore) GetRole(ctx context.Context, id string) *Role {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetRole(id)
+	return s.GetRole(ctx, id)
 }
 
 // ListRoles 返回全部角色（路由到全局 store）。
-func (m *MultiSchemaStore) ListRoles() []*Role {
+func (m *MultiSchemaStore) ListRoles(ctx context.Context) []*Role {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListRoles()
+	return s.ListRoles(ctx)
 }
 
 // CreateRole 创建角色（路由到全局 store）。
-func (m *MultiSchemaStore) CreateRole(r *Role) *Role {
+func (m *MultiSchemaStore) CreateRole(ctx context.Context, r *Role) *Role {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.CreateRole(r)
+	return s.CreateRole(ctx, r)
 }
 
 // UpdateRole 更新角色（路由到全局 store）。
-func (m *MultiSchemaStore) UpdateRole(r *Role) bool {
+func (m *MultiSchemaStore) UpdateRole(ctx context.Context, r *Role) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.UpdateRole(r)
+	return s.UpdateRole(ctx, r)
 }
 
 // DeleteRole 删除角色（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteRole(id string) bool {
+func (m *MultiSchemaStore) DeleteRole(ctx context.Context, id string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteRole(id)
+	return s.DeleteRole(ctx, id)
 }
 
 // ListPermissions 返回全部预定义权限（路由到全局 store）。
@@ -1481,50 +1481,50 @@ func (m *MultiSchemaStore) DeleteMiddlewareTemplate(id string) bool {
 // ============================================================================
 
 // SaveRefreshToken 保存/更新 refresh token（路由到全局 store），返回持久化错误。
-func (m *MultiSchemaStore) SaveRefreshToken(rt *RefreshToken) error {
+func (m *MultiSchemaStore) SaveRefreshToken(ctx context.Context, rt *RefreshToken) error {
 	s, err := m.globalStore()
 	if err != nil {
 		return err
 	}
-	return s.SaveRefreshToken(rt)
+	return s.SaveRefreshToken(ctx, rt)
 }
 
 // GetRefreshToken 按 token_hash 返回单个 refresh token（路由到全局 store）。
-func (m *MultiSchemaStore) GetRefreshToken(tokenHash string) *RefreshToken {
+func (m *MultiSchemaStore) GetRefreshToken(ctx context.Context, tokenHash string) *RefreshToken {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetRefreshToken(tokenHash)
+	return s.GetRefreshToken(ctx, tokenHash)
 }
 
 // DeleteRefreshToken 按 token_hash 删除 refresh token（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteRefreshToken(tokenHash string) bool {
+func (m *MultiSchemaStore) DeleteRefreshToken(ctx context.Context, tokenHash string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteRefreshToken(tokenHash)
+	return s.DeleteRefreshToken(ctx, tokenHash)
 }
 
 // ConsumeRefreshToken 原子消费 refresh token（路由到全局 store）。
 // token_hash 为全局唯一主键，跨 schema 查询需全局视角，与 Save/Get/Delete 同模式。
-func (m *MultiSchemaStore) ConsumeRefreshToken(tokenHash string) (*RefreshToken, bool) {
+func (m *MultiSchemaStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (*RefreshToken, bool) {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil, false
 	}
-	return s.ConsumeRefreshToken(tokenHash)
+	return s.ConsumeRefreshToken(ctx, tokenHash)
 }
 
 // CleanupRefreshTokens 清理过期 refresh token（路由到全局 store）。
 // 仅 leader 周期调用，返回清理条数。DB 不可用时返回 0。
-func (m *MultiSchemaStore) CleanupRefreshTokens() int {
+func (m *MultiSchemaStore) CleanupRefreshTokens(ctx context.Context) int {
 	s, err := m.globalStore()
 	if err != nil {
 		return 0
 	}
-	return s.CleanupRefreshTokens()
+	return s.CleanupRefreshTokens(ctx)
 }
 
 // ============================================================================
@@ -1569,91 +1569,91 @@ func (m *MultiSchemaStore) GetSilence(ctx context.Context, id string) *SilenceRu
 }
 
 // CreateNotifyChannel 创建通知渠道（路由到全局 store）。
-func (m *MultiSchemaStore) CreateNotifyChannel(c *NotifyChannel) *NotifyChannel {
+func (m *MultiSchemaStore) CreateNotifyChannel(ctx context.Context, c *NotifyChannel) *NotifyChannel {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.CreateNotifyChannel(c)
+	return s.CreateNotifyChannel(ctx, c)
 }
 
 // UpdateNotifyChannel 更新通知渠道（路由到全局 store）。
-func (m *MultiSchemaStore) UpdateNotifyChannel(c *NotifyChannel) bool {
+func (m *MultiSchemaStore) UpdateNotifyChannel(ctx context.Context, c *NotifyChannel) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.UpdateNotifyChannel(c)
+	return s.UpdateNotifyChannel(ctx, c)
 }
 
 // DeleteNotifyChannel 删除通知渠道（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteNotifyChannel(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteNotifyChannel(ctx context.Context, id, tenantID string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteNotifyChannel(id, tenantID)
+	return s.DeleteNotifyChannel(ctx, id, tenantID)
 }
 
 // GetNotifyChannel 按 ID 返回单个通知渠道（路由到全局 store）。
-func (m *MultiSchemaStore) GetNotifyChannel(id string) *NotifyChannel {
+func (m *MultiSchemaStore) GetNotifyChannel(ctx context.Context, id string) *NotifyChannel {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetNotifyChannel(id)
+	return s.GetNotifyChannel(ctx, id)
 }
 
 // ListNotifyChannels 返回通知渠道（路由到全局 store）。
-func (m *MultiSchemaStore) ListNotifyChannels(tenantID string) []*NotifyChannel {
+func (m *MultiSchemaStore) ListNotifyChannels(ctx context.Context, tenantID string) []*NotifyChannel {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListNotifyChannels(tenantID)
+	return s.ListNotifyChannels(ctx, tenantID)
 }
 
 // CreateNotifyTemplate 创建通知模板（路由到全局 store）。
-func (m *MultiSchemaStore) CreateNotifyTemplate(t *NotifyTemplate) *NotifyTemplate {
+func (m *MultiSchemaStore) CreateNotifyTemplate(ctx context.Context, t *NotifyTemplate) *NotifyTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.CreateNotifyTemplate(t)
+	return s.CreateNotifyTemplate(ctx, t)
 }
 
 // UpdateNotifyTemplate 更新通知模板（路由到全局 store）。
-func (m *MultiSchemaStore) UpdateNotifyTemplate(t *NotifyTemplate) bool {
+func (m *MultiSchemaStore) UpdateNotifyTemplate(ctx context.Context, t *NotifyTemplate) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.UpdateNotifyTemplate(t)
+	return s.UpdateNotifyTemplate(ctx, t)
 }
 
 // DeleteNotifyTemplate 删除通知模板（路由到全局 store）。
-func (m *MultiSchemaStore) DeleteNotifyTemplate(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeleteNotifyTemplate(ctx context.Context, id, tenantID string) bool {
 	s, err := m.globalStore()
 	if err != nil {
 		return false
 	}
-	return s.DeleteNotifyTemplate(id, tenantID)
+	return s.DeleteNotifyTemplate(ctx, id, tenantID)
 }
 
 // GetNotifyTemplate 按 ID 返回单个通知模板（路由到全局 store）。
-func (m *MultiSchemaStore) GetNotifyTemplate(id string) *NotifyTemplate {
+func (m *MultiSchemaStore) GetNotifyTemplate(ctx context.Context, id string) *NotifyTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.GetNotifyTemplate(id)
+	return s.GetNotifyTemplate(ctx, id)
 }
 
 // ListNotifyTemplates 返回通知模板（路由到全局 store）。
-func (m *MultiSchemaStore) ListNotifyTemplates(tenantID string) []*NotifyTemplate {
+func (m *MultiSchemaStore) ListNotifyTemplates(ctx context.Context, tenantID string) []*NotifyTemplate {
 	s, err := m.globalStore()
 	if err != nil {
 		return nil
 	}
-	return s.ListNotifyTemplates(tenantID)
+	return s.ListNotifyTemplates(ctx, tenantID)
 }

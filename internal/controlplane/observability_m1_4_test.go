@@ -69,7 +69,7 @@ func TestAuditHelper_InjectsTraceID(t *testing.T) {
 	}
 
 	// 验证审计事件已写入 store 且 TraceID 持久化。
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	if len(audits) == 0 {
 		t.Fatal("审计事件未写入 store")
 	}
@@ -213,7 +213,7 @@ func TestHTTPHandlerAuditCarriesTraceID(t *testing.T) {
 	}
 
 	// 验证 store 中的审计日志携带 trace_id。
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	if len(audits) == 0 {
 		t.Fatal("审计事件未写入 store")
 	}

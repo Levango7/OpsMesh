@@ -12,6 +12,7 @@
 package store
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -36,7 +37,7 @@ func TestConsumeRefreshToken_MemoryStoreConcurrent(t *testing.T) {
 		DeviceFP:  "fp-1",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := m.SaveRefreshToken(rt); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
@@ -48,7 +49,7 @@ func TestConsumeRefreshToken_MemoryStoreConcurrent(t *testing.T) {
 	for i := 0; i < N; i++ {
 		go func() {
 			defer wg.Done()
-			got, ok := m.ConsumeRefreshToken("test-hash-concurrent")
+			got, ok := m.ConsumeRefreshToken(context.Background(), "test-hash-concurrent")
 			if ok {
 				if got == nil {
 					t.Error("ok=true 但返回 nil token")
@@ -77,7 +78,7 @@ func TestConsumeRefreshToken_MemoryStoreConcurrent(t *testing.T) {
 		t.Errorf("expected exactly %d failures, got %d", N-1, failCount)
 	}
 	// 消费后 token 应已从 store 中删除。
-	if got := m.GetRefreshToken("test-hash-concurrent"); got != nil {
+	if got := m.GetRefreshToken(context.Background(), "test-hash-concurrent"); got != nil {
 		t.Errorf("消费后 GetRefreshToken 应返回 nil; got=%+v", got)
 	}
 }
@@ -85,7 +86,7 @@ func TestConsumeRefreshToken_MemoryStoreConcurrent(t *testing.T) {
 // TestConsumeRefreshToken_MemoryStoreNonExistent 消费不存在的 token 应返回 (nil, false)。
 func TestConsumeRefreshToken_MemoryStoreNonExistent(t *testing.T) {
 	m := NewMemoryStore()
-	got, ok := m.ConsumeRefreshToken("non-existent-hash")
+	got, ok := m.ConsumeRefreshToken(context.Background(), "non-existent-hash")
 	if ok {
 		t.Fatal("不存在的 token 不应消费成功")
 	}
@@ -104,11 +105,11 @@ func TestConsumeRefreshToken_MemoryStoreEmptyHash(t *testing.T) {
 		TenantID:  "default",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := m.SaveRefreshToken(rt); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
-	got, ok := m.ConsumeRefreshToken("")
+	got, ok := m.ConsumeRefreshToken(context.Background(), "")
 	if ok {
 		t.Fatal("空 hash 不应消费成功")
 	}
@@ -116,7 +117,7 @@ func TestConsumeRefreshToken_MemoryStoreEmptyHash(t *testing.T) {
 		t.Fatalf("空 hash 应返回 nil; got=%+v", got)
 	}
 	// 空 hash 不应误删已有 token。
-	if got := m.GetRefreshToken("some-hash"); got == nil {
+	if got := m.GetRefreshToken(context.Background(), "some-hash"); got == nil {
 		t.Fatal("空 hash 消费不应影响已有 token")
 	}
 }
@@ -132,12 +133,12 @@ func TestConsumeRefreshToken_MemoryStoreDoubleConsume(t *testing.T) {
 		DeviceFP:  "fp-2",
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := m.SaveRefreshToken(rt); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("SaveRefreshToken: %v", err)
 	}
 
 	// 第一次消费：应成功。
-	got1, ok1 := m.ConsumeRefreshToken("test-hash-double")
+	got1, ok1 := m.ConsumeRefreshToken(context.Background(), "test-hash-double")
 	if !ok1 {
 		t.Fatal("第一次消费应成功")
 	}
@@ -146,7 +147,7 @@ func TestConsumeRefreshToken_MemoryStoreDoubleConsume(t *testing.T) {
 	}
 
 	// 第二次消费同一 token：应失败（已被删除）。
-	got2, ok2 := m.ConsumeRefreshToken("test-hash-double")
+	got2, ok2 := m.ConsumeRefreshToken(context.Background(), "test-hash-double")
 	if ok2 {
 		t.Fatal("第二次消费同一 token 不应成功")
 	}

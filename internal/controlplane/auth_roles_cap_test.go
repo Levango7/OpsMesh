@@ -6,6 +6,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -45,7 +46,7 @@ func TestHandleCreateRole_RejectsUngrantablePermission(t *testing.T) {
 		t.Fatalf("授予未持有权限应返回 403，得到 %d；body=%s", rec.Code, rec.Body.String())
 	}
 	// 被拒绝后角色不得落库。
-	for _, r := range s.store.ListRoles() {
+	for _, r := range s.store.ListRoles(context.Background()) {
 		if r != nil && r.Name == "escalated-role" {
 			t.Fatalf("越权角色不应被创建：%+v", r)
 		}

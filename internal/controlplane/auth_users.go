@@ -155,7 +155,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	// P3 角色引用校验：role_ids 若存在须全部指向真实角色，避免写入无效角色引用。
 	for _, rid := range body.RoleIDs {
-		if rid != "" && s.store.GetRole(rid) == nil {
+		if rid != "" && s.store.GetRole(r.Context(), rid) == nil {
 			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "unknown role id: " + rid})
 			return
 		}

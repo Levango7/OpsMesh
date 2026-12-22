@@ -1035,7 +1035,7 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	warnPlaintextSecrets(st)
 	// TD-88 全链路 + TD-92 第二批：notify-channels 表自本批起真正参与自动外发，
 	// 启动期扫一遍明文存量（写入期那一环在 createNotifyChannel/updateNotifyChannel）。
-	warnPlaintextNotifyChannels(st)
+	warnPlaintextNotifyChannels(context.Background(), st)
 	// 启动时将预置 OS/中间件模板幂等写入 store（按 ID 去重，已存在不覆盖）。
 	// 使模板支持在线 CRUD；store 为空时 API 回退到内存常量（向后兼容）。
 	s.seedPresetOSTemplates()
@@ -1336,5 +1336,5 @@ func (s *Server) audit(ctx context.Context, e *proto.AuditEvent) {
 	if e.TraceID == "" {
 		e.TraceID = otelx.TraceIDFromContext(ctx)
 	}
-	s.store.Audit(e)
+	s.store.Audit(ctx, e)
 }

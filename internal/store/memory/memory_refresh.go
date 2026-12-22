@@ -13,6 +13,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -25,7 +26,7 @@ import (
 //   - TokenHash 为空时拒绝（主键不可空），返回错误；
 //   - TenantID 为空时归一为 default（与其他领域一致）；
 //   - CreatedAt 为零值时填当前时间（新建场景）。
-func (m *MemoryStore) SaveRefreshToken(rt *RefreshToken) error {
+func (m *MemoryStore) SaveRefreshToken(ctx context.Context, rt *RefreshToken) error {
 	if rt == nil {
 		return nil
 	}
@@ -46,7 +47,7 @@ func (m *MemoryStore) SaveRefreshToken(rt *RefreshToken) error {
 }
 
 // GetRefreshToken 按 TokenHash 返回单个 refresh token（深拷贝；不存在返回 nil）。
-func (m *MemoryStore) GetRefreshToken(tokenHash string) *RefreshToken {
+func (m *MemoryStore) GetRefreshToken(ctx context.Context, tokenHash string) *RefreshToken {
 	if tokenHash == "" {
 		return nil
 	}
@@ -61,7 +62,7 @@ func (m *MemoryStore) GetRefreshToken(tokenHash string) *RefreshToken {
 }
 
 // DeleteRefreshToken 按 TokenHash 删除 refresh token，返回是否删除成功（不存在返回 false）。
-func (m *MemoryStore) DeleteRefreshToken(tokenHash string) bool {
+func (m *MemoryStore) DeleteRefreshToken(ctx context.Context, tokenHash string) bool {
 	if tokenHash == "" {
 		return false
 	}
@@ -77,7 +78,7 @@ func (m *MemoryStore) DeleteRefreshToken(tokenHash string) bool {
 // ConsumeRefreshToken 原子消费 refresh token：读取并立即删除（互斥锁保护，单次原子完成）。
 // 多副本并发下同一 token 只能被消费一次，防重放。
 // 不存在返回 (nil, false)。返回深拷贝避免外部修改破坏内部状态。
-func (m *MemoryStore) ConsumeRefreshToken(tokenHash string) (*RefreshToken, bool) {
+func (m *MemoryStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (*RefreshToken, bool) {
 	if tokenHash == "" {
 		return nil, false
 	}
@@ -95,7 +96,7 @@ func (m *MemoryStore) ConsumeRefreshToken(tokenHash string) (*RefreshToken, bool
 
 // CleanupRefreshTokens 清理过期 refresh token。
 // 仅删除 ExpiresAt < now 的条目，未过期的不动。
-func (m *MemoryStore) CleanupRefreshTokens() int {
+func (m *MemoryStore) CleanupRefreshTokens(ctx context.Context) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := time.Now()

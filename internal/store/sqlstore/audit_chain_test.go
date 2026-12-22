@@ -213,7 +213,7 @@ func writeChainedAudit(t *testing.T, s *SQLStore, tenant, action string, n int, 
 	t.Helper()
 	ids := make([]int64, 0, n)
 	for i := 0; i < n; i++ {
-		s.Audit(&proto.AuditEvent{
+		s.Audit(context.Background(), &proto.AuditEvent{
 			TenantID: tenant, UserID: "u1", Action: action,
 			Target: fmt.Sprintf("target-%d", i), Detail: fmt.Sprintf("detail-%d", i),
 			CreatedAt: base.Add(time.Duration(i) * time.Second), TraceID: "trace-int",
@@ -247,7 +247,7 @@ func TestAuditChainIntegration_WriteVerify(t *testing.T) {
 	if len(ids) != 5 {
 		t.Fatalf("写入行数错误: %d", len(ids))
 	}
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -287,7 +287,7 @@ func TestAuditChainIntegration_TamperDetected(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE audit_log SET detail='被改过的内容' WHERE id=?`, ids[2]); err != nil {
 		t.Fatalf("模拟篡改失败: %v", err)
 	}
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -308,7 +308,7 @@ func TestAuditChainIntegration_DeleteMiddle(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE id=?`, ids[1]); err != nil {
 		t.Fatalf("删除中间行失败: %v", err)
 	}
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -330,7 +330,7 @@ func TestAuditChainIntegration_DeleteTail(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM audit_log WHERE id=?`, ids[3]); err != nil {
 		t.Fatalf("删除尾部行失败: %v", err)
 	}
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -360,7 +360,7 @@ func TestAuditChainIntegration_LegacyRows(t *testing.T) {
 		 VALUES ('t1','legacy','legacy_action','t','d', ?)`, time.Now().UTC()); err != nil {
 		t.Fatalf("写入遗留行失败: %v", err)
 	}
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestAuditChainIntegration_LegacyRows(t *testing.T) {
 	}
 	// 再写一条链式行：其 prev 为空串（创世），窗口应通过且说明存在链前遗留行。
 	writeChainedAudit(t, s, "t1", "chain_after_legacy", 1, time.Now().UTC().Truncate(time.Second))
-	res2, err := s.VerifyAuditChain("", 100)
+	res2, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -392,7 +392,7 @@ func TestAuditChainIntegration_TenantScope(t *testing.T) {
 	writeChainedAudit(t, s, "tA", "scope_a2", 1, base.Add(2*time.Second))
 	writeChainedAudit(t, s, "tB", "scope_b2", 1, base.Add(3*time.Second))
 
-	resA, err := s.VerifyAuditChain("tA", 100)
+	resA, err := s.VerifyAuditChain(context.Background(), "tA", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}
@@ -406,7 +406,7 @@ func TestAuditChainIntegration_TenantScope(t *testing.T) {
 		t.Fatalf("非链尾窗口应在 Note 说明链头一致性未判定；got %q", resA.Note)
 	}
 	// 平台级（tenant 为空）覆盖全部 4 行且覆盖链尾。
-	resAll, err := s.VerifyAuditChain("", 100)
+	resAll, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("平台级校验报错: %v", err)
 	}
@@ -426,10 +426,10 @@ func TestAuditChainIntegration_Archive(t *testing.T) {
 	liveIDs := writeChainedAudit(t, s, "t1", "arch_live", 2, now)
 
 	// retainDays=0 → 空操作。
-	if n, err := s.ArchiveAuditLog(0, 100); err != nil || n != 0 {
+	if n, err := s.ArchiveAuditLog(context.Background(), 0, 100); err != nil || n != 0 {
 		t.Fatalf("retainDays=0 应为空操作；got n=%d err=%v", n, err)
 	}
-	n, err := s.ArchiveAuditLog(30, 100)
+	n, err := s.ArchiveAuditLog(context.Background(), 30, 100)
 	if err != nil {
 		t.Fatalf("归档报错: %v", err)
 	}
@@ -464,7 +464,7 @@ func TestAuditChainIntegration_Archive(t *testing.T) {
 		t.Fatal("归档水位（archived_through_id）未推进")
 	}
 	// 删除后验证：在线窗口首行必须与归档边界链接（否则会被误报为断链）。
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("归档后校验报错: %v", err)
 	}
@@ -490,7 +490,7 @@ func TestAuditChainIntegration_ArchiveTailRollback(t *testing.T) {
 	liveIDs := writeChainedAudit(t, s, "t1", "roll_live", 2, now)
 	oldIDs := writeChainedAudit(t, s, "t1", "roll_old", 3, now.AddDate(0, 0, -40))
 
-	n, err := s.ArchiveAuditLog(30, 100)
+	n, err := s.ArchiveAuditLog(context.Background(), 30, 100)
 	if err != nil {
 		t.Fatalf("归档报错: %v", err)
 	}
@@ -516,7 +516,7 @@ func TestAuditChainIntegration_ArchiveTailRollback(t *testing.T) {
 		t.Fatal("测试前提错误：补历史行与在线行 id 应不同")
 	}
 	// 回退后校验应通过（不把归档误报成尾部被删除）。
-	res, err := s.VerifyAuditChain("", 100)
+	res, err := s.VerifyAuditChain(context.Background(), "", 100)
 	if err != nil {
 		t.Fatalf("校验报错: %v", err)
 	}

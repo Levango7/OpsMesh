@@ -11,6 +11,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -82,7 +83,7 @@ func TestABACEnforce_EmptyAllowlistIsKillSwitch(t *testing.T) {
 	if got := ABACEnforceDeniedTotal.Load() - beforeDeny; got != 0 {
 		t.Fatalf("空白名单不得拒绝，拒绝计数增量=%d", got)
 	}
-	if findABACEnforceAudit(st.Audits(), "abac_enforce_denied") != nil {
+	if findABACEnforceAudit(st.Audits(context.Background()), "abac_enforce_denied") != nil {
 		t.Fatal("空白名单不得写 abac_enforce_denied 审计")
 	}
 	if !strings.Contains(s.metrics.Render(), `opsmesh_abac_enforce_decisions_total{decision="deny",method="DELETE"} 0`) {
@@ -121,7 +122,7 @@ func TestABACEnforce_DefaultDenyReturns403AuditAndMetric(t *testing.T) {
 		t.Fatalf("拒绝计数=%d, want 1", got)
 	}
 
-	ev := findABACEnforceAudit(st.Audits(), "abac_enforce_denied")
+	ev := findABACEnforceAudit(st.Audits(context.Background()), "abac_enforce_denied")
 	if ev == nil {
 		t.Fatal("缺少 abac_enforce_denied 审计事件")
 	}
@@ -153,7 +154,7 @@ func TestABACEnforce_AllowPolicyPassesThrough(t *testing.T) {
 	if rec.Body.String() != abacEnforceNextBody {
 		t.Fatalf("allow 路径不得改写响应体: %q", rec.Body.String())
 	}
-	if findABACEnforceAudit(st.Audits(), "abac_enforce_denied") != nil {
+	if findABACEnforceAudit(st.Audits(context.Background()), "abac_enforce_denied") != nil {
 		t.Fatal("allow 决策不得写拒绝审计")
 	}
 	if !strings.Contains(s.metrics.Render(), `opsmesh_abac_enforce_decisions_total{decision="allow",method="DELETE"} 1`) {

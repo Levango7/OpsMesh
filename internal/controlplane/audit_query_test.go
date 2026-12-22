@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -66,13 +67,13 @@ func TestHandleAuditEvents_WithEvents(t *testing.T) {
 	auth := loginAsAdmin(t, s)
 
 	// 直接写审计事件到 store（用独立 action）。
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "default",
 		UserID:   "admin",
 		Action:   "test_with_events",
 		Target:   "dev-1",
 	})
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "default",
 		UserID:   "operator",
 		Action:   "test_with_events",
@@ -105,12 +106,12 @@ func TestHandleAuditEvents_UserFilter(t *testing.T) {
 	s := newAuditQueryTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "default",
 		UserID:   "admin",
 		Action:   "test_user_filter",
 	})
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "default",
 		UserID:   "operator",
 		Action:   "test_user_filter",
@@ -141,7 +142,7 @@ func TestHandleAuditExport(t *testing.T) {
 	s := newAuditQueryTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: "default",
 		UserID:   "admin",
 		Action:   "test_export",

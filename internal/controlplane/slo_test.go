@@ -18,6 +18,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -77,7 +78,7 @@ func TestHandleListSLOs_AfterCreate(t *testing.T) {
 	s := newSLOTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateSLO("default", &store.SLO{
+	s.store.CreateSLO(context.Background(), "default", &store.SLO{
 		Name:        "list-test",
 		ServiceName: "api-server",
 		Target:      99.9,
@@ -156,7 +157,7 @@ func TestHandleCreateSLO(t *testing.T) {
 		t.Fatalf("SLIs[0].Name=%q, want cpu-low", slo.SLIs[0].Name)
 	}
 	// 确认 SLO 已持久化到 store
-	got, ok := s.store.GetSLO("default", slo.ID)
+	got, ok := s.store.GetSLO(context.Background(), "default", slo.ID)
 	if !ok || got == nil {
 		t.Fatal("GetSLO returned nil after create")
 	}
@@ -186,7 +187,7 @@ func TestHandleCreateSLO_UnsupportedSLIMetric(t *testing.T) {
 		t.Fatalf("body=%s, want 包含 unsupported SLI metric 文案", w.Body.String())
 	}
 	// 必须"拒了就什么都没写"：不能出现 400 与半条持久化并存。
-	for _, slo := range s.store.ListSLOs("default") {
+	for _, slo := range s.store.ListSLOs(context.Background(), "default") {
 		if slo.Name == "bad-slo" {
 			t.Fatal("400 之后 bad-slo 仍被写入 store")
 		}
@@ -219,7 +220,7 @@ func TestHandleGetSLO(t *testing.T) {
 	s := newSLOTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateSLO("default", &store.SLO{Name: "get-test", Target: 99.5})
+	created := s.store.CreateSLO(context.Background(), "default", &store.SLO{Name: "get-test", Target: 99.5})
 	if created == nil {
 		t.Fatal("CreateSLO returned nil")
 	}
@@ -268,7 +269,7 @@ func TestHandleUpdateSLO(t *testing.T) {
 	s := newSLOTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateSLO("default", &store.SLO{Name: "update-test", Target: 99.0})
+	created := s.store.CreateSLO(context.Background(), "default", &store.SLO{Name: "update-test", Target: 99.0})
 	if created == nil {
 		t.Fatal("CreateSLO returned nil")
 	}
@@ -307,7 +308,7 @@ func TestHandleDeleteSLO(t *testing.T) {
 	s := newSLOTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateSLO("default", &store.SLO{Name: "delete-test"})
+	created := s.store.CreateSLO(context.Background(), "default", &store.SLO{Name: "delete-test"})
 	if created == nil {
 		t.Fatal("CreateSLO returned nil")
 	}
@@ -321,7 +322,7 @@ func TestHandleDeleteSLO(t *testing.T) {
 		t.Fatalf("status=%d, want 204; body=%s", w.Code, w.Body.String())
 	}
 	// 确认已删除
-	if _, ok := s.store.GetSLO("default", created.ID); ok {
+	if _, ok := s.store.GetSLO(context.Background(), "default", created.ID); ok {
 		t.Fatal("SLO still exists after delete")
 	}
 }
@@ -354,7 +355,7 @@ func TestHandleSLOStatus(t *testing.T) {
 	s := newSLOTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateSLO("default", &store.SLO{
+	created := s.store.CreateSLO(context.Background(), "default", &store.SLO{
 		Name:   "status-test",
 		Target: 99.9,
 		SLIs: []store.SLI{

@@ -2,13 +2,14 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // CreatePlugin 创建插件（按 ID 幂等；ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreatePlugin(plugin *Plugin) *Plugin {
+func (m *MemoryStore) CreatePlugin(ctx context.Context, plugin *Plugin) *Plugin {
 	if plugin == nil {
 		return nil
 	}
@@ -25,7 +26,7 @@ func (m *MemoryStore) CreatePlugin(plugin *Plugin) *Plugin {
 }
 
 // GetPlugin 按 ID 返回单个插件（深拷贝；不存在返回 (nil, false)）。
-func (m *MemoryStore) GetPlugin(id string) (*Plugin, bool) {
+func (m *MemoryStore) GetPlugin(ctx context.Context, id string) (*Plugin, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	p, ok := m.plugins[id]
@@ -36,7 +37,7 @@ func (m *MemoryStore) GetPlugin(id string) (*Plugin, bool) {
 }
 
 // UpdatePlugin 更新插件（按 plugin.ID 定位）。
-func (m *MemoryStore) UpdatePlugin(plugin *Plugin) (*Plugin, bool) {
+func (m *MemoryStore) UpdatePlugin(ctx context.Context, plugin *Plugin) (*Plugin, bool) {
 	if plugin == nil || plugin.ID == "" {
 		return nil, false
 	}
@@ -53,7 +54,7 @@ func (m *MemoryStore) UpdatePlugin(plugin *Plugin) (*Plugin, bool) {
 }
 
 // ListPlugins 返回全部插件（按创建时间升序）。
-func (m *MemoryStore) ListPlugins() []*Plugin {
+func (m *MemoryStore) ListPlugins(ctx context.Context) []*Plugin {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Plugin, 0, len(m.plugins))
@@ -71,7 +72,7 @@ func (m *MemoryStore) ListPlugins() []*Plugin {
 }
 
 // DeletePlugin 按 ID 删除插件。不存在返回 false。（tenantID 参数保留用于接口兼容；插件为平台级资源，不做租户隔离）
-func (m *MemoryStore) DeletePlugin(id, tenantID string) bool {
+func (m *MemoryStore) DeletePlugin(ctx context.Context, id, tenantID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.plugins[id]; !ok {

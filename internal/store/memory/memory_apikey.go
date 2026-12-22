@@ -2,13 +2,14 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
 )
 
 // CreateAPIKey 创建 API Key（按 ID 幂等；ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
+func (m *MemoryStore) CreateAPIKey(ctx context.Context, tenantID string, key *APIKey) *APIKey {
 	if key == nil {
 		return nil
 	}
@@ -29,7 +30,7 @@ func (m *MemoryStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
 }
 
 // GetAPIKey 按 (tenantID, id) 返回单个 API Key（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (m *MemoryStore) GetAPIKey(tenantID, id string) (*APIKey, bool) {
+func (m *MemoryStore) GetAPIKey(ctx context.Context, tenantID, id string) (*APIKey, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	k, ok := m.apiKeys[id]
@@ -43,7 +44,7 @@ func (m *MemoryStore) GetAPIKey(tenantID, id string) (*APIKey, bool) {
 }
 
 // UpdateAPIKey 更新 API Key（按 key.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool) {
+func (m *MemoryStore) UpdateAPIKey(ctx context.Context, tenantID string, key *APIKey) (*APIKey, bool) {
 	if key == nil || key.ID == "" {
 		return nil, false
 	}
@@ -65,7 +66,7 @@ func (m *MemoryStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool)
 
 // ListAPIKeys 返回指定租户的全部 API Key（按创建时间降序）。
 // tenantID 为空串时返回全部租户的 API Key。
-func (m *MemoryStore) ListAPIKeys(tenantID string) []*APIKey {
+func (m *MemoryStore) ListAPIKeys(ctx context.Context, tenantID string) []*APIKey {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*APIKey, 0, len(m.apiKeys))
@@ -87,7 +88,7 @@ func (m *MemoryStore) ListAPIKeys(tenantID string) []*APIKey {
 }
 
 // DeleteAPIKey 删除 API Key，返回是否删除成功。
-func (m *MemoryStore) DeleteAPIKey(tenantID, id string) bool {
+func (m *MemoryStore) DeleteAPIKey(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	k, ok := m.apiKeys[id]

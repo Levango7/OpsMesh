@@ -133,7 +133,7 @@ func TestPredefinedData(t *testing.T) {
 	}
 
 	// 预定义角色：admin / operator / viewer。
-	roles := s.store.ListRoles()
+	roles := s.store.ListRoles(context.Background())
 	if len(roles) != 3 {
 		t.Fatalf("roles count = %d, want 3", len(roles))
 	}

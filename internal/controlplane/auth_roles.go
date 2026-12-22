@@ -41,7 +41,7 @@ func (s *Server) handleListRoles(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
 	}
-	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"roles": s.store.ListRoles()})
+	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"roles": s.store.ListRoles(r.Context())})
 }
 
 // ensureGrantablePermissions 校验「权限上限」：调用方只能授予自己已持有的权限。
@@ -95,7 +95,7 @@ func (s *Server) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		Description: body.Description,
 		Permissions: body.Permissions,
 	}
-	if s.store.CreateRole(role) == nil {
+	if s.store.CreateRole(r.Context(), role) == nil {
 		paginate.WriteJSON(w, http.StatusConflict, map[string]string{"error": "role name already exists"})
 		return
 	}
@@ -139,7 +139,7 @@ func (s *Server) handleGetRole(w http.ResponseWriter, r *http.Request, id string
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
 		return
 	}
-	role := s.store.GetRole(id)
+	role := s.store.GetRole(r.Context(), id)
 	if role == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
 		return
@@ -163,7 +163,7 @@ func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request, id str
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
 		return
 	}
-	existing := s.store.GetRole(id)
+	existing := s.store.GetRole(r.Context(), id)
 	if existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
 		return
@@ -180,7 +180,7 @@ func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request, id str
 		}
 		existing.Permissions = body.Permissions
 	}
-	if !s.store.UpdateRole(existing) {
+	if !s.store.UpdateRole(r.Context(), existing) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
 		return
 	}
@@ -188,7 +188,7 @@ func (s *Server) handleUpdateRole(w http.ResponseWriter, r *http.Request, id str
 	s.audit(r.Context(), &proto.AuditEvent{
 		TenantID: "default", UserID: caller.ID, Action: "role_update", Target: id, Detail: "updated via HTTP",
 	})
-	paginate.WriteJSON(w, http.StatusOK, s.store.GetRole(id))
+	paginate.WriteJSON(w, http.StatusOK, s.store.GetRole(r.Context(), id))
 }
 
 // handleDeleteRole 处理 DELETE /api/v1/roles/{id}：删除角色（需 role:delete 权限）。
@@ -197,11 +197,11 @@ func (s *Server) handleDeleteRole(w http.ResponseWriter, r *http.Request, id str
 	if !ok {
 		return
 	}
-	if s.store.GetRole(id) == nil {
+	if s.store.GetRole(r.Context(), id) == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
 		return
 	}
-	if !s.store.DeleteRole(id) {
+	if !s.store.DeleteRole(r.Context(), id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "role not found"})
 		return
 	}

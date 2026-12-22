@@ -2,6 +2,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -91,7 +92,7 @@ func TestHandleCreateTenant_MissingName(t *testing.T) {
 func TestHandleGetTenant(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateTenant(&store.Tenant{Name: "acme", DisplayName: "ACME"})
+	created := s.store.CreateTenant(context.Background(), &store.Tenant{Name: "acme", DisplayName: "ACME"})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/tenants/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -125,7 +126,7 @@ func TestHandleGetTenant_NotFound(t *testing.T) {
 func TestHandleUpdateTenant(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateTenant(&store.Tenant{Name: "acme"})
+	created := s.store.CreateTenant(context.Background(), &store.Tenant{Name: "acme"})
 	body := `{"name":"acme-updated","displayName":"ACME Updated"}`
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tenants/"+created.ID, strings.NewReader(body))
 	req.Header.Set("Authorization", auth)
@@ -148,7 +149,7 @@ func TestHandleUpdateTenant(t *testing.T) {
 func TestHandleDeleteTenant(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateTenant(&store.Tenant{Name: "acme"})
+	created := s.store.CreateTenant(context.Background(), &store.Tenant{Name: "acme"})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tenants/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -156,7 +157,7 @@ func TestHandleDeleteTenant(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
-	if _, ok := s.store.GetTenant(created.ID); ok {
+	if _, ok := s.store.GetTenant(context.Background(), created.ID); ok {
 		t.Fatal("GetTenant returned ok after delete")
 	}
 }
@@ -165,7 +166,7 @@ func TestHandleDeleteTenant(t *testing.T) {
 func TestHandleSuspendTenant(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateTenant(&store.Tenant{Name: "acme", Status: store.TenantStatusActive})
+	created := s.store.CreateTenant(context.Background(), &store.Tenant{Name: "acme", Status: store.TenantStatusActive})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/"+created.ID+"/suspend", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -186,7 +187,7 @@ func TestHandleSuspendTenant(t *testing.T) {
 func TestHandleActivateTenant(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateTenant(&store.Tenant{Name: "acme", Status: store.TenantStatusSuspended})
+	created := s.store.CreateTenant(context.Background(), &store.Tenant{Name: "acme", Status: store.TenantStatusSuspended})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tenants/"+created.ID+"/activate", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -232,7 +233,7 @@ func TestHandleDeleteTenant_DefaultProtected(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
 	// 确保 default 租户存在。
-	s.store.CreateTenant(&store.Tenant{ID: "default", Name: "default", Status: store.TenantStatusActive})
+	s.store.CreateTenant(context.Background(), &store.Tenant{ID: "default", Name: "default", Status: store.TenantStatusActive})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/tenants/default", nil)
 	req.Header.Set("Authorization", auth)
 	w := httptest.NewRecorder()
@@ -241,7 +242,7 @@ func TestHandleDeleteTenant_DefaultProtected(t *testing.T) {
 		t.Fatalf("status=%d, want 409; body=%s", w.Code, w.Body.String())
 	}
 	// 确认 default 租户仍存在。
-	if _, ok := s.store.GetTenant("default"); !ok {
+	if _, ok := s.store.GetTenant(context.Background(), "default"); !ok {
 		t.Fatal("default tenant was deleted, should be protected")
 	}
 }
@@ -251,13 +252,13 @@ func TestHandleDeleteTenant_CascadeCleansThreeDomains(t *testing.T) {
 	s := newTenantTestServer()
 	auth := loginAsAdmin(t, s)
 	// 构造一个非 default 租户 + 三域资源。
-	s.store.CreateTenant(&store.Tenant{ID: "t1", Name: "acme", Status: store.TenantStatusActive})
-	s.store.CreateAPIKey("t1", &store.APIKey{Name: "k1", Key: "hash1", Scopes: []string{"read"}})
+	s.store.CreateTenant(context.Background(), &store.Tenant{ID: "t1", Name: "acme", Status: store.TenantStatusActive})
+	s.store.CreateAPIKey(context.Background(), "t1", &store.APIKey{Name: "k1", Key: "hash1", Scopes: []string{"read"}})
 	s.store.CreateWebhook("t1", &store.Webhook{Name: "w1", URL: "https://example.com", Events: []string{"task.succeeded"}})
 	s.store.CreateScript("t1", &store.Script{Name: "sc1", Content: "echo hi", Language: "shell", TimeoutSec: 10})
 	// 前置断言：三域各有 1 条。
-	if len(s.store.ListAPIKeys("t1")) != 1 {
-		t.Fatalf("APIKeys before delete=%d, want 1", len(s.store.ListAPIKeys("t1")))
+	if len(s.store.ListAPIKeys(context.Background(), "t1")) != 1 {
+		t.Fatalf("APIKeys before delete=%d, want 1", len(s.store.ListAPIKeys(context.Background(), "t1")))
 	}
 	if len(s.store.ListWebhooks("t1")) != 1 {
 		t.Fatalf("Webhooks before delete=%d, want 1", len(s.store.ListWebhooks("t1")))
@@ -273,8 +274,8 @@ func TestHandleDeleteTenant_CascadeCleansThreeDomains(t *testing.T) {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
 	// 后置断言：三域被清空。
-	if len(s.store.ListAPIKeys("t1")) != 0 {
-		t.Fatalf("APIKeys after delete=%d, want 0 (cascade cleaned)", len(s.store.ListAPIKeys("t1")))
+	if len(s.store.ListAPIKeys(context.Background(), "t1")) != 0 {
+		t.Fatalf("APIKeys after delete=%d, want 0 (cascade cleaned)", len(s.store.ListAPIKeys(context.Background(), "t1")))
 	}
 	if len(s.store.ListWebhooks("t1")) != 0 {
 		t.Fatalf("Webhooks after delete=%d, want 0 (cascade cleaned)", len(s.store.ListWebhooks("t1")))

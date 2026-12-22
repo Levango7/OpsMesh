@@ -16,6 +16,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -884,7 +885,7 @@ func TestHandleCreateMiddlewareTemplate_AuditLogged(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, want 201; body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "mw_template_create" {
@@ -908,7 +909,7 @@ func TestHandleDeleteMiddlewareTemplate_AuditLogged(t *testing.T) {
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status=%d, want 204; body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "mw_template_delete" {
@@ -934,7 +935,7 @@ func TestHandleUpdateMiddlewareTemplate_AuditLogged(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "mw_template_update" {
@@ -959,7 +960,7 @@ func TestHandleDeployMiddlewareTemplate_AuditLogged(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d, want 201; body=%s", rec.Code, rec.Body.String())
 	}
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	found := false
 	for _, a := range audits {
 		if a.Action == "deploy_middleware" {

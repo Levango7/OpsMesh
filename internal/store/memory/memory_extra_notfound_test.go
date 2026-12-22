@@ -46,10 +46,10 @@ func TestMemoryStore_DeleteUser_NotFound(t *testing.T) {
 // TestMemoryStore_UpdateRole_NotFound 验证 UpdateRole 不存在时返回 false。
 func TestMemoryStore_UpdateRole_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.UpdateRole(&Role{ID: "no-exist", Description: "x"}) {
+	if m.UpdateRole(context.Background(), &Role{ID: "no-exist", Description: "x"}) {
 		t.Fatal("UpdateRole 不存在 ID 应返回 false")
 	}
-	if m.UpdateRole(nil) {
+	if m.UpdateRole(context.Background(), nil) {
 		t.Fatal("UpdateRole nil 应返回 false")
 	}
 }
@@ -57,7 +57,7 @@ func TestMemoryStore_UpdateRole_NotFound(t *testing.T) {
 // TestMemoryStore_DeleteRole_NotFound 验证 DeleteRole 不存在时返回 false。
 func TestMemoryStore_DeleteRole_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteRole("no-exist") {
+	if m.DeleteRole(context.Background(), "no-exist") {
 		t.Fatal("DeleteRole 不存在 ID 应返回 false")
 	}
 }
@@ -71,7 +71,7 @@ func TestMemoryStore_GetUser_GetRole_NotFound(t *testing.T) {
 	if m.GetUserByUsername("no-exist") != nil {
 		t.Fatal("GetUserByUsername 不存在应返回 nil")
 	}
-	if m.GetRole("no-exist") != nil {
+	if m.GetRole(context.Background(), "no-exist") != nil {
 		t.Fatal("GetRole 不存在应返回 nil")
 	}
 }
@@ -90,10 +90,10 @@ func TestMemoryStore_CreateUser_EmptyUsername(t *testing.T) {
 // TestMemoryStore_CreateRole_EmptyName 验证 CreateRole 名称为空返回 nil。
 func TestMemoryStore_CreateRole_EmptyName(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateRole(&Role{ID: "r1"}) != nil {
+	if m.CreateRole(context.Background(), &Role{ID: "r1"}) != nil {
 		t.Fatal("CreateRole 空名称应返回 nil")
 	}
-	if m.CreateRole(nil) != nil {
+	if m.CreateRole(context.Background(), nil) != nil {
 		t.Fatal("CreateRole nil 应返回 nil")
 	}
 }
@@ -136,10 +136,10 @@ func TestMemoryStore_CreateAlertRule_Nil(t *testing.T) {
 // TestMemoryStore_UpdateNotifyChannel_NotFound 验证 UpdateNotifyChannel 不存在返回 false。
 func TestMemoryStore_UpdateNotifyChannel_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.UpdateNotifyChannel(&NotifyChannel{ID: "no-exist"}) {
+	if m.UpdateNotifyChannel(context.Background(), &NotifyChannel{ID: "no-exist"}) {
 		t.Fatal("UpdateNotifyChannel 不存在应返回 false")
 	}
-	if m.UpdateNotifyChannel(nil) {
+	if m.UpdateNotifyChannel(context.Background(), nil) {
 		t.Fatal("UpdateNotifyChannel nil 应返回 false")
 	}
 }
@@ -147,16 +147,16 @@ func TestMemoryStore_UpdateNotifyChannel_NotFound(t *testing.T) {
 // TestMemoryStore_DeleteNotifyChannel_NotFound 验证 DeleteNotifyChannel 不存在/越权返回 false。
 func TestMemoryStore_DeleteNotifyChannel_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteNotifyChannel("no-exist", "") {
+	if m.DeleteNotifyChannel(context.Background(), "no-exist", "") {
 		t.Fatal("DeleteNotifyChannel 不存在应返回 false")
 	}
 	// 越权
-	c := m.CreateNotifyChannel(&NotifyChannel{Name: "ch1", TenantID: "t1"})
-	if m.DeleteNotifyChannel(c.ID, "t2") {
+	c := m.CreateNotifyChannel(context.Background(), &NotifyChannel{Name: "ch1", TenantID: "t1"})
+	if m.DeleteNotifyChannel(context.Background(), c.ID, "t2") {
 		t.Fatal("DeleteNotifyChannel 越权应返回 false")
 	}
 	// 正常删除
-	if !m.DeleteNotifyChannel(c.ID, "t1") {
+	if !m.DeleteNotifyChannel(context.Background(), c.ID, "t1") {
 		t.Fatal("DeleteNotifyChannel 同租户应返回 true")
 	}
 }
@@ -164,7 +164,7 @@ func TestMemoryStore_DeleteNotifyChannel_NotFound(t *testing.T) {
 // TestMemoryStore_GetNotifyChannel_NotFound 验证 GetNotifyChannel 不存在返回 nil。
 func TestMemoryStore_GetNotifyChannel_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetNotifyChannel("no-exist") != nil {
+	if m.GetNotifyChannel(context.Background(), "no-exist") != nil {
 		t.Fatal("GetNotifyChannel 不存在应返回 nil")
 	}
 }
@@ -172,7 +172,7 @@ func TestMemoryStore_GetNotifyChannel_NotFound(t *testing.T) {
 // TestMemoryStore_CreateNotifyChannel_Nil 验证 CreateNotifyChannel nil 返回 nil。
 func TestMemoryStore_CreateNotifyChannel_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateNotifyChannel(nil) != nil {
+	if m.CreateNotifyChannel(context.Background(), nil) != nil {
 		t.Fatal("CreateNotifyChannel nil 应返回 nil")
 	}
 }
@@ -180,10 +180,10 @@ func TestMemoryStore_CreateNotifyChannel_Nil(t *testing.T) {
 // TestMemoryStore_UpdateNotifyTemplate_NotFound 验证 UpdateNotifyTemplate 不存在返回 false。
 func TestMemoryStore_UpdateNotifyTemplate_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.UpdateNotifyTemplate(&NotifyTemplate{ID: "no-exist"}) {
+	if m.UpdateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "no-exist"}) {
 		t.Fatal("UpdateNotifyTemplate 不存在应返回 false")
 	}
-	if m.UpdateNotifyTemplate(nil) {
+	if m.UpdateNotifyTemplate(context.Background(), nil) {
 		t.Fatal("UpdateNotifyTemplate nil 应返回 false")
 	}
 }
@@ -191,14 +191,14 @@ func TestMemoryStore_UpdateNotifyTemplate_NotFound(t *testing.T) {
 // TestMemoryStore_DeleteNotifyTemplate_NotFound 验证 DeleteNotifyTemplate 不存在/越权返回 false。
 func TestMemoryStore_DeleteNotifyTemplate_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.DeleteNotifyTemplate("no-exist", "") {
+	if m.DeleteNotifyTemplate(context.Background(), "no-exist", "") {
 		t.Fatal("DeleteNotifyTemplate 不存在应返回 false")
 	}
-	tpl := m.CreateNotifyTemplate(&NotifyTemplate{Name: "t1", TenantID: "t1"})
-	if m.DeleteNotifyTemplate(tpl.ID, "t2") {
+	tpl := m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{Name: "t1", TenantID: "t1"})
+	if m.DeleteNotifyTemplate(context.Background(), tpl.ID, "t2") {
 		t.Fatal("DeleteNotifyTemplate 越权应返回 false")
 	}
-	if !m.DeleteNotifyTemplate(tpl.ID, "t1") {
+	if !m.DeleteNotifyTemplate(context.Background(), tpl.ID, "t1") {
 		t.Fatal("DeleteNotifyTemplate 同租户应返回 true")
 	}
 }
@@ -206,7 +206,7 @@ func TestMemoryStore_DeleteNotifyTemplate_NotFound(t *testing.T) {
 // TestMemoryStore_GetNotifyTemplate_NotFound 验证 GetNotifyTemplate 不存在返回 nil。
 func TestMemoryStore_GetNotifyTemplate_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetNotifyTemplate("no-exist") != nil {
+	if m.GetNotifyTemplate(context.Background(), "no-exist") != nil {
 		t.Fatal("GetNotifyTemplate 不存在应返回 nil")
 	}
 }
@@ -214,7 +214,7 @@ func TestMemoryStore_GetNotifyTemplate_NotFound(t *testing.T) {
 // TestMemoryStore_CreateNotifyTemplate_Nil 验证 CreateNotifyTemplate nil 返回 nil。
 func TestMemoryStore_CreateNotifyTemplate_Nil(t *testing.T) {
 	m := NewMemoryStore()
-	if m.CreateNotifyTemplate(nil) != nil {
+	if m.CreateNotifyTemplate(context.Background(), nil) != nil {
 		t.Fatal("CreateNotifyTemplate nil 应返回 nil")
 	}
 }
@@ -300,23 +300,23 @@ func TestMemoryStore_Middleware_Template_NotFound(t *testing.T) {
 // TestMemoryStore_RefreshToken_NotFound 验证 refresh token not found 路径。
 func TestMemoryStore_RefreshToken_NotFound(t *testing.T) {
 	m := NewMemoryStore()
-	if m.GetRefreshToken("no-exist") != nil {
+	if m.GetRefreshToken(context.Background(), "no-exist") != nil {
 		t.Fatal("GetRefreshToken 不存在应返回 nil")
 	}
-	if m.DeleteRefreshToken("no-exist") {
+	if m.DeleteRefreshToken(context.Background(), "no-exist") {
 		t.Fatal("DeleteRefreshToken 不存在应返回 false")
 	}
-	if rt, ok := m.ConsumeRefreshToken("no-exist"); rt != nil || ok {
+	if rt, ok := m.ConsumeRefreshToken(context.Background(), "no-exist"); rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken 不存在应返回 (nil,false)")
 	}
 	// 空字符串
-	if m.GetRefreshToken("") != nil {
+	if m.GetRefreshToken(context.Background(), "") != nil {
 		t.Fatal("GetRefreshToken 空串应返回 nil")
 	}
-	if m.DeleteRefreshToken("") {
+	if m.DeleteRefreshToken(context.Background(), "") {
 		t.Fatal("DeleteRefreshToken 空串应返回 false")
 	}
-	if rt, ok := m.ConsumeRefreshToken(""); rt != nil || ok {
+	if rt, ok := m.ConsumeRefreshToken(context.Background(), ""); rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken 空串应返回 (nil,false)")
 	}
 }
@@ -324,10 +324,10 @@ func TestMemoryStore_RefreshToken_NotFound(t *testing.T) {
 // TestMemoryStore_SaveRefreshToken_InvalidHash 验证 SaveRefreshToken 空 hash 返回错误。
 func TestMemoryStore_SaveRefreshToken_InvalidHash(t *testing.T) {
 	m := NewMemoryStore()
-	if err := m.SaveRefreshToken(&RefreshToken{UserID: "u1"}); err == nil {
+	if err := m.SaveRefreshToken(context.Background(), &RefreshToken{UserID: "u1"}); err == nil {
 		t.Fatal("SaveRefreshToken 空 TokenHash 应返回错误")
 	}
-	if err := m.SaveRefreshToken(nil); err != nil {
+	if err := m.SaveRefreshToken(context.Background(), nil); err != nil {
 		t.Fatalf("SaveRefreshToken nil 应返回 nil, got %v", err)
 	}
 }
@@ -469,15 +469,15 @@ func TestMemoryStore_ListMethods_TenantFilter(t *testing.T) {
 		t.Fatalf("ListSilences(t1) = %+v, want t1", got)
 	}
 
-	m.CreateNotifyChannel(&NotifyChannel{TenantID: "t1", Name: "ch1"})
-	m.CreateNotifyChannel(&NotifyChannel{TenantID: "t2", Name: "ch2"})
-	if got := m.ListNotifyChannels("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.CreateNotifyChannel(context.Background(), &NotifyChannel{TenantID: "t1", Name: "ch1"})
+	m.CreateNotifyChannel(context.Background(), &NotifyChannel{TenantID: "t2", Name: "ch2"})
+	if got := m.ListNotifyChannels(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListNotifyChannels(t1) = %+v, want t1", got)
 	}
 
-	m.CreateNotifyTemplate(&NotifyTemplate{TenantID: "t1", Name: "n1"})
-	m.CreateNotifyTemplate(&NotifyTemplate{TenantID: "t2", Name: "n2"})
-	if got := m.ListNotifyTemplates("t1"); len(got) != 1 || got[0].TenantID != "t1" {
+	m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{TenantID: "t1", Name: "n1"})
+	m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{TenantID: "t2", Name: "n2"})
+	if got := m.ListNotifyTemplates(context.Background(), "t1"); len(got) != 1 || got[0].TenantID != "t1" {
 		t.Fatalf("ListNotifyTemplates(t1) = %+v, want t1", got)
 	}
 
@@ -623,40 +623,40 @@ func TestMemoryStore_DeviceMetricsHistory_SinceFilter(t *testing.T) {
 func TestMemoryStore_QueryAudits_Filters(t *testing.T) {
 	m := NewMemoryStore()
 	now := time.Now()
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1", CreatedAt: now})
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "t1", CreatedAt: now.Add(time.Second)})
-	m.Audit(&proto.AuditEvent{TenantID: "t2", Action: "register", Target: "a2", CreatedAt: now.Add(2 * time.Second)})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "register", Target: "a1", CreatedAt: now})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "t1", CreatedAt: now.Add(time.Second)})
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t2", Action: "register", Target: "a2", CreatedAt: now.Add(2 * time.Second)})
 
 	// 全量
-	if got := m.QueryAudits("", "", time.Time{}, time.Time{}, 0); len(got) != 3 {
+	if got := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 0); len(got) != 3 {
 		t.Fatalf("QueryAudits 全量 = %d, want 3", len(got))
 	}
 	// 按租户
-	if got := m.QueryAudits("t1", "", time.Time{}, time.Time{}, 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "t1", "", time.Time{}, time.Time{}, 0); len(got) != 2 {
 		t.Fatalf("QueryAudits(t1) = %d, want 2", len(got))
 	}
 	// 按动作
-	if got := m.QueryAudits("", "register", time.Time{}, time.Time{}, 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "", "register", time.Time{}, time.Time{}, 0); len(got) != 2 {
 		t.Fatalf("QueryAudits(register) = %d, want 2", len(got))
 	}
 	// 租户+动作
-	if got := m.QueryAudits("t1", "register", time.Time{}, time.Time{}, 0); len(got) != 1 {
+	if got := m.QueryAudits(context.Background(), "t1", "register", time.Time{}, time.Time{}, 0); len(got) != 1 {
 		t.Fatalf("QueryAudits(t1,register) = %d, want 1", len(got))
 	}
 	// since 过滤
-	if got := m.QueryAudits("", "", now.Add(time.Second), time.Time{}, 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "", "", now.Add(time.Second), time.Time{}, 0); len(got) != 2 {
 		t.Fatalf("QueryAudits since = %d, want 2", len(got))
 	}
 	// until 过滤
-	if got := m.QueryAudits("", "", time.Time{}, now.Add(time.Second), 0); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "", "", time.Time{}, now.Add(time.Second), 0); len(got) != 2 {
 		t.Fatalf("QueryAudits until = %d, want 2", len(got))
 	}
 	// limit
-	if got := m.QueryAudits("", "", time.Time{}, time.Time{}, 2); len(got) != 2 {
+	if got := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 2); len(got) != 2 {
 		t.Fatalf("QueryAudits limit=2 = %d, want 2", len(got))
 	}
 	// 倒序：最新在前
-	got := m.QueryAudits("", "", time.Time{}, time.Time{}, 1)
+	got := m.QueryAudits(context.Background(), "", "", time.Time{}, time.Time{}, 1)
 	if len(got) != 1 || got[0].Target != "a2" {
 		t.Fatalf("QueryAudits limit=1 = %+v, want a2 (最新)", got)
 	}
@@ -666,8 +666,8 @@ func TestMemoryStore_QueryAudits_Filters(t *testing.T) {
 func TestMemoryStore_Audit_ZeroCreatedAt(t *testing.T) {
 	m := NewMemoryStore()
 	before := time.Now()
-	m.Audit(&proto.AuditEvent{TenantID: "t1", Action: "test"})
-	audits := m.Audits()
+	m.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "test"})
+	audits := m.Audits(context.Background())
 	if len(audits) != 1 {
 		t.Fatalf("Audits = %d, want 1", len(audits))
 	}

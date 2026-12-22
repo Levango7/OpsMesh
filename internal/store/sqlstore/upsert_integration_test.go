@@ -335,13 +335,13 @@ func TestUpsertCrossUniqueKeyIsStrictOnPostgres(t *testing.T) {
 		defer cleanup()
 
 		first := &Tenant{ID: "t-cross-my-1", Name: "dup-name-cross", DisplayName: "first"}
-		if s.CreateTenant(first) == nil {
+		if s.CreateTenant(context.Background(), first) == nil {
 			t.Fatal("首次 CreateTenant 应成功")
 		}
 		// 命中已存在 name：保持既有行为（MySQL 的 ON DUPLICATE KEY
 		// UPDATE 在任意唯一键冲突时触发，既有行为是把原行覆盖更新，
 		// 不新增报错断言）。只断言行为不退化：不产生第二行、原 ID 可读。
-		s.CreateTenant(&Tenant{ID: "t-cross-my-2", Name: "dup-name-cross", DisplayName: "second"})
+		s.CreateTenant(context.Background(), &Tenant{ID: "t-cross-my-2", Name: "dup-name-cross", DisplayName: "second"})
 
 		var nameCount int
 		if err := s.db.QueryRowContext(context.Background(),
@@ -351,7 +351,7 @@ func TestUpsertCrossUniqueKeyIsStrictOnPostgres(t *testing.T) {
 		if nameCount != 1 {
 			t.Fatalf("同名租户数=%d, want 1（不得新增第二行）", nameCount)
 		}
-		got, ok := s.GetTenant("t-cross-my-1")
+		got, ok := s.GetTenant(context.Background(), "t-cross-my-1")
 		if !ok || got == nil {
 			t.Fatal("原租户 ID 应仍可读")
 		}

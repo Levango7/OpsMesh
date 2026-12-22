@@ -8,6 +8,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"time"
@@ -26,7 +27,7 @@ func (s *Server) userPermissions(u *store.User) []string {
 	seen := make(map[string]bool)
 	var out []string
 	for _, rid := range u.RoleIDs {
-		r := s.store.GetRole(rid)
+		r := s.store.GetRole(context.Background(), rid)
 		if r == nil {
 			continue
 		}

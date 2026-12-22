@@ -88,7 +88,7 @@ func TestMultiSchema_ChangePassword_FailFactory(t *testing.T) {
 // TestMultiSchema_GetRole_FailFactory 验证 GetRole 在工厂失败时返回 nil。
 func TestMultiSchema_GetRole_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetRole("r1"); r != nil {
+	if r := m.GetRole(context.Background(), "r1"); r != nil {
 		t.Fatal("GetRole 工厂失败应返回 nil")
 	}
 }
@@ -96,7 +96,7 @@ func TestMultiSchema_GetRole_FailFactory(t *testing.T) {
 // TestMultiSchema_ListRoles_FailFactory 验证 ListRoles 在工厂失败时返回 nil。
 func TestMultiSchema_ListRoles_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListRoles(); r != nil {
+	if r := m.ListRoles(context.Background()); r != nil {
 		t.Fatal("ListRoles 工厂失败应返回 nil")
 	}
 }
@@ -104,7 +104,7 @@ func TestMultiSchema_ListRoles_FailFactory(t *testing.T) {
 // TestMultiSchema_CreateRole_FailFactory 验证 CreateRole 在工厂失败时返回 nil。
 func TestMultiSchema_CreateRole_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.CreateRole(&Role{ID: "r1"}); r != nil {
+	if r := m.CreateRole(context.Background(), &Role{ID: "r1"}); r != nil {
 		t.Fatal("CreateRole 工厂失败应返回 nil")
 	}
 }
@@ -112,7 +112,7 @@ func TestMultiSchema_CreateRole_FailFactory(t *testing.T) {
 // TestMultiSchema_UpdateRole_FailFactory 验证 UpdateRole 在工厂失败时返回 false。
 func TestMultiSchema_UpdateRole_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.UpdateRole(&Role{ID: "r1"}) {
+	if m.UpdateRole(context.Background(), &Role{ID: "r1"}) {
 		t.Fatal("UpdateRole 工厂失败应返回 false")
 	}
 }
@@ -120,7 +120,7 @@ func TestMultiSchema_UpdateRole_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteRole_FailFactory 验证 DeleteRole 在工厂失败时返回 false。
 func TestMultiSchema_DeleteRole_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteRole("r1") {
+	if m.DeleteRole(context.Background(), "r1") {
 		t.Fatal("DeleteRole 工厂失败应返回 false")
 	}
 }
@@ -232,7 +232,7 @@ func TestMultiSchema_DeleteMiddlewareTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_SaveRefreshToken_FailFactory 验证 SaveRefreshToken 在工厂失败时返回错误。
 func TestMultiSchema_SaveRefreshToken_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if err := m.SaveRefreshToken(&RefreshToken{TokenHash: "h1"}); err == nil {
+	if err := m.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: "h1"}); err == nil {
 		t.Fatal("SaveRefreshToken 工厂失败应返回错误")
 	}
 }
@@ -240,7 +240,7 @@ func TestMultiSchema_SaveRefreshToken_FailFactory(t *testing.T) {
 // TestMultiSchema_GetRefreshToken_FailFactory 验证 GetRefreshToken 在工厂失败时返回 nil。
 func TestMultiSchema_GetRefreshToken_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetRefreshToken("h1"); r != nil {
+	if r := m.GetRefreshToken(context.Background(), "h1"); r != nil {
 		t.Fatal("GetRefreshToken 工厂失败应返回 nil")
 	}
 }
@@ -248,7 +248,7 @@ func TestMultiSchema_GetRefreshToken_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteRefreshToken_FailFactory 验证 DeleteRefreshToken 在工厂失败时返回 false。
 func TestMultiSchema_DeleteRefreshToken_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteRefreshToken("h1") {
+	if m.DeleteRefreshToken(context.Background(), "h1") {
 		t.Fatal("DeleteRefreshToken 工厂失败应返回 false")
 	}
 }
@@ -256,7 +256,7 @@ func TestMultiSchema_DeleteRefreshToken_FailFactory(t *testing.T) {
 // TestMultiSchema_ConsumeRefreshToken_FailFactory 验证 ConsumeRefreshToken 在工厂失败时返回 nil, false。
 func TestMultiSchema_ConsumeRefreshToken_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	rt, ok := m.ConsumeRefreshToken("h1")
+	rt, ok := m.ConsumeRefreshToken(context.Background(), "h1")
 	if rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken 工厂失败应返回 nil, false")
 	}
@@ -297,7 +297,7 @@ func TestMultiSchema_GetSilence_FailFactory(t *testing.T) {
 // TestMultiSchema_CreateNotifyChannel_FailFactory 验证 CreateNotifyChannel 在工厂失败时返回 nil。
 func TestMultiSchema_CreateNotifyChannel_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.CreateNotifyChannel(&NotifyChannel{ID: "ch1"}); r != nil {
+	if r := m.CreateNotifyChannel(context.Background(), &NotifyChannel{ID: "ch1"}); r != nil {
 		t.Fatal("CreateNotifyChannel 工厂失败应返回 nil")
 	}
 }
@@ -305,7 +305,7 @@ func TestMultiSchema_CreateNotifyChannel_FailFactory(t *testing.T) {
 // TestMultiSchema_UpdateNotifyChannel_FailFactory 验证 UpdateNotifyChannel 在工厂失败时返回 false。
 func TestMultiSchema_UpdateNotifyChannel_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.UpdateNotifyChannel(&NotifyChannel{ID: "ch1"}) {
+	if m.UpdateNotifyChannel(context.Background(), &NotifyChannel{ID: "ch1"}) {
 		t.Fatal("UpdateNotifyChannel 工厂失败应返回 false")
 	}
 }
@@ -313,7 +313,7 @@ func TestMultiSchema_UpdateNotifyChannel_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteNotifyChannel_FailFactory 验证 DeleteNotifyChannel 在工厂失败时返回 false。
 func TestMultiSchema_DeleteNotifyChannel_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteNotifyChannel("ch1", "t1") {
+	if m.DeleteNotifyChannel(context.Background(), "ch1", "t1") {
 		t.Fatal("DeleteNotifyChannel 工厂失败应返回 false")
 	}
 }
@@ -321,7 +321,7 @@ func TestMultiSchema_DeleteNotifyChannel_FailFactory(t *testing.T) {
 // TestMultiSchema_GetNotifyChannel_FailFactory 验证 GetNotifyChannel 在工厂失败时返回 nil。
 func TestMultiSchema_GetNotifyChannel_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetNotifyChannel("ch1"); r != nil {
+	if r := m.GetNotifyChannel(context.Background(), "ch1"); r != nil {
 		t.Fatal("GetNotifyChannel 工厂失败应返回 nil")
 	}
 }
@@ -329,7 +329,7 @@ func TestMultiSchema_GetNotifyChannel_FailFactory(t *testing.T) {
 // TestMultiSchema_ListNotifyChannels_FailFactory 验证 ListNotifyChannels 在工厂失败时返回 nil。
 func TestMultiSchema_ListNotifyChannels_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListNotifyChannels("t1"); r != nil {
+	if r := m.ListNotifyChannels(context.Background(), "t1"); r != nil {
 		t.Fatal("ListNotifyChannels 工厂失败应返回 nil")
 	}
 }
@@ -337,7 +337,7 @@ func TestMultiSchema_ListNotifyChannels_FailFactory(t *testing.T) {
 // TestMultiSchema_CreateNotifyTemplate_FailFactory 验证 CreateNotifyTemplate 在工厂失败时返回 nil。
 func TestMultiSchema_CreateNotifyTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.CreateNotifyTemplate(&NotifyTemplate{ID: "tpl1"}); r != nil {
+	if r := m.CreateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "tpl1"}); r != nil {
 		t.Fatal("CreateNotifyTemplate 工厂失败应返回 nil")
 	}
 }
@@ -345,7 +345,7 @@ func TestMultiSchema_CreateNotifyTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_UpdateNotifyTemplate_FailFactory 验证 UpdateNotifyTemplate 在工厂失败时返回 false。
 func TestMultiSchema_UpdateNotifyTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.UpdateNotifyTemplate(&NotifyTemplate{ID: "tpl1"}) {
+	if m.UpdateNotifyTemplate(context.Background(), &NotifyTemplate{ID: "tpl1"}) {
 		t.Fatal("UpdateNotifyTemplate 工厂失败应返回 false")
 	}
 }
@@ -353,7 +353,7 @@ func TestMultiSchema_UpdateNotifyTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_DeleteNotifyTemplate_FailFactory 验证 DeleteNotifyTemplate 在工厂失败时返回 false。
 func TestMultiSchema_DeleteNotifyTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if m.DeleteNotifyTemplate("tpl1", "t1") {
+	if m.DeleteNotifyTemplate(context.Background(), "tpl1", "t1") {
 		t.Fatal("DeleteNotifyTemplate 工厂失败应返回 false")
 	}
 }
@@ -361,7 +361,7 @@ func TestMultiSchema_DeleteNotifyTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_GetNotifyTemplate_FailFactory 验证 GetNotifyTemplate 在工厂失败时返回 nil。
 func TestMultiSchema_GetNotifyTemplate_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.GetNotifyTemplate("tpl1"); r != nil {
+	if r := m.GetNotifyTemplate(context.Background(), "tpl1"); r != nil {
 		t.Fatal("GetNotifyTemplate 工厂失败应返回 nil")
 	}
 }
@@ -369,7 +369,7 @@ func TestMultiSchema_GetNotifyTemplate_FailFactory(t *testing.T) {
 // TestMultiSchema_ListNotifyTemplates_FailFactory 验证 ListNotifyTemplates 在工厂失败时返回 nil。
 func TestMultiSchema_ListNotifyTemplates_FailFactory(t *testing.T) {
 	m := newMultiSchemaWithFailFactory()
-	if r := m.ListNotifyTemplates("t1"); r != nil {
+	if r := m.ListNotifyTemplates(context.Background(), "t1"); r != nil {
 		t.Fatal("ListNotifyTemplates 工厂失败应返回 nil")
 	}
 }

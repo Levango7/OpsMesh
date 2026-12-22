@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -162,7 +163,7 @@ func TestHandleAudits(t *testing.T) {
 	s := newTestServer()
 	s.store.Register(&proto.AgentInfo{Segment: "seg-a", TenantID: "t1"})
 	// Register 自身会产 register 审计；此处额外写一条 create_task 以验证动作过滤。
-	s.store.Audit(&proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
+	s.store.Audit(context.Background(), &proto.AuditEvent{TenantID: "t1", Action: "create_task", Target: "x"})
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/audits?action=create_task", nil)
 	req.Header.Set("X-Tenant-ID", "t1")

@@ -10,6 +10,7 @@ package controlplane
 // 资源对象内部新增字段不受此门禁限制（§2.1）。断言只看键集合与类型，不看 JSON 顺序。
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -201,7 +202,7 @@ func seedContractTasks(s *Server) {
 }
 
 func seedContractAudits(s *Server) {
-	s.store.Audit(&proto.AuditEvent{
+	s.store.Audit(context.Background(), &proto.AuditEvent{
 		TenantID:  "t1",
 		Action:    "contract_probe",
 		Target:    "contract-audit-1",
@@ -212,7 +213,7 @@ func seedContractAudits(s *Server) {
 
 func seedContractTenants(s *Server) {
 	for _, id := range []string{"contract-tenant-a", "contract-tenant-b"} {
-		s.store.CreateTenant(&store.Tenant{ID: id, Name: id})
+		s.store.CreateTenant(context.Background(), &store.Tenant{ID: id, Name: id})
 	}
 }
 

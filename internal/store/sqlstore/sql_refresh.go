@@ -51,7 +51,7 @@ func scanRefreshToken(row rowScanner) *RefreshToken {
 //   - CreatedAt 为零值时填当前时间（新建场景）。
 //
 // 持久化失败上抛错误（范式：DB 失败不再假装成功）。
-func (s *SQLStore) SaveRefreshToken(rt *RefreshToken) error {
+func (s *SQLStore) SaveRefreshToken(ctx context.Context, rt *RefreshToken) error {
 	if rt == nil {
 		return nil
 	}
@@ -75,30 +75,30 @@ func (s *SQLStore) SaveRefreshToken(rt *RefreshToken) error {
 		[]string{"token_hash"},
 		[]string{"user_id", "tenant_id", "device_fp", "expires_at", "created_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		rt.TokenHash, rt.UserID, rt.TenantID, rt.DeviceFP, rt.ExpiresAt, rt.CreatedAt); err != nil {
-		storefail.Record("store: SaveRefreshToken 失败: %v", err)
+		storefail.RecordCtx(ctx, "store: SaveRefreshToken 失败: %v", err)
 		return fmt.Errorf("store: save refresh token: %w", err)
 	}
 	return nil
 }
 
 // GetRefreshToken 按 token_hash 返回单个 refresh token（不存在返回 nil）。
-func (s *SQLStore) GetRefreshToken(tokenHash string) *RefreshToken {
+func (s *SQLStore) GetRefreshToken(ctx context.Context, tokenHash string) *RefreshToken {
 	if tokenHash == "" {
 		return nil
 	}
-	row := s.db.QueryRowContext(context.Background(),
+	row := s.db.QueryRowContext(ctx,
 		`SELECT token_hash, user_id, tenant_id, device_fp, expires_at, created_at FROM refresh_tokens WHERE token_hash=?`, tokenHash)
 	return scanRefreshToken(row)
 }
 
 // DeleteRefreshToken 按 token_hash 删除 refresh token，返回是否删除成功（不存在返回 false）。
-func (s *SQLStore) DeleteRefreshToken(tokenHash string) bool {
+func (s *SQLStore) DeleteRefreshToken(ctx context.Context, tokenHash string) bool {
 	if tokenHash == "" {
 		return false
 	}
-	res, err := s.db.ExecContext(context.Background(), `DELETE FROM refresh_tokens WHERE token_hash=?`, tokenHash)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM refresh_tokens WHERE token_hash=?`, tokenHash)
 	if err != nil {
 		return false
 	}
@@ -111,19 +111,19 @@ func (s *SQLStore) DeleteRefreshToken(tokenHash string) bool {
 
 // CleanupRefreshTokens 清理过期 refresh token，返回清理条数。
 // 仅 leader 周期调用，DB 不可用时返回 0。
-func (s *SQLStore) CleanupRefreshTokens() int {
+func (s *SQLStore) CleanupRefreshTokens(ctx context.Context) int {
 	if s.db == nil {
 		return 0
 	}
-	res, err := s.db.ExecContext(context.Background(),
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM refresh_tokens WHERE expires_at < ?`, time.Now().UTC())
 	if err != nil {
-		storefail.Record("store: CleanupRefreshTokens 失败: %v", err)
+		storefail.RecordCtx(ctx, "store: CleanupRefreshTokens 失败: %v", err)
 		return 0
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		logx.Error(context.Background(), "store: CleanupRefreshTokens RowsAffected 错误", rowsErr)
+		logx.Error(ctx, "store: CleanupRefreshTokens RowsAffected 错误", rowsErr)
 		return 0
 	}
 	return int(n)
@@ -136,14 +136,13 @@ func (s *SQLStore) CleanupRefreshTokens() int {
 // 其余并发请求在获得锁后 SELECT 不到该行（已被删除），直接返回 (nil, false)。
 //
 // DB 不可用或 token 不存在返回 (nil, false)，不 panic。
-func (s *SQLStore) ConsumeRefreshToken(tokenHash string) (*RefreshToken, bool) {
+func (s *SQLStore) ConsumeRefreshToken(ctx context.Context, tokenHash string) (*RefreshToken, bool) {
 	if tokenHash == "" {
 		return nil, false
 	}
 	if s.db == nil {
 		return nil, false
 	}
-	ctx := context.Background()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, false

@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -208,7 +209,7 @@ func TestMiddlewareInstanceKey_DeployUninstallConsistent(t *testing.T) {
 
 	// 审计 Detail 同样必须携带相同的 instance 键。
 	var auditDeployKey, auditUninstallKey string
-	for _, ev := range s.store.Audits() {
+	for _, ev := range s.store.Audits(context.Background()) {
 		switch ev.Action {
 		case "deploy_middleware":
 			auditDeployKey = parseAuditDetail(ev.Detail)["instance"]

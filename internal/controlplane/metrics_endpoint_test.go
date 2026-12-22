@@ -11,6 +11,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -81,10 +82,10 @@ func TestHandlePrometheusMetrics_WithTickets(t *testing.T) {
 	s := newMetricsTestServer()
 
 	// 创建 2 个 open 工单 + 1 个 closed 工单。
-	s.store.CreateTicket("default", &store.Ticket{Title: "open-1", Status: "open"})
-	s.store.CreateTicket("default", &store.Ticket{Title: "open-2", Status: "open"})
-	closed := s.store.CreateTicket("default", &store.Ticket{Title: "closed-1", Status: "open"})
-	s.store.CloseTicket("default", closed.ID)
+	s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "open-1", Status: "open"})
+	s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "open-2", Status: "open"})
+	closed := s.store.CreateTicket(context.Background(), "default", &store.Ticket{Title: "closed-1", Status: "open"})
+	s.store.CloseTicket(context.Background(), "default", closed.ID)
 
 	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
 	w := httptest.NewRecorder()

@@ -189,7 +189,7 @@ func (s *SQLStore) Register(a *proto.AgentInfo) *proto.AgentInfo {
 	s.cacheAgent(a)
 	s.publish(events.Event{Action: "register", Target: a.AgentID, TenantID: a.TenantID, Level: events.LevelInfo})
 	// 审计留痕（等保三级：注册 100% 入审计轨迹；存储层统一产出，避免与 handler 重复）。
-	s.Audit(&proto.AuditEvent{
+	s.Audit(context.Background(), &proto.AuditEvent{
 		TenantID: a.TenantID,
 		Action:   "register",
 		Target:   a.AgentID,

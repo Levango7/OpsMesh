@@ -404,13 +404,13 @@ func (s *Server) auditMaintenanceLoop(ctx context.Context) {
 // runAuditMaintenance 执行一次审计维护：归档 + 链自检（仅 leader 调用）。
 func (s *Server) runAuditMaintenance(ctx context.Context) {
 	// 1) 归档：把超过 AuditRetentionDays 的在线行搬入 audit_log_archive（0=永久保留）。
-	if n, err := s.store.ArchiveAuditLog(s.cfg.AuditRetentionDays, 500); err != nil {
+	if n, err := s.store.ArchiveAuditLog(ctx, s.cfg.AuditRetentionDays, 500); err != nil {
 		logx.Warn(ctx, "审计日志归档失败", "err", err)
 	} else if n > 0 {
 		logx.Info(ctx, "审计日志归档", "archived", n, "retain_days", s.cfg.AuditRetentionDays)
 	}
 	// 2) 链自检（平台级，tenant 为空）：结果写入指标；发现不一致时高声告警。
-	res, err := s.store.VerifyAuditChain("", 1000)
+	res, err := s.store.VerifyAuditChain(ctx, "", 1000)
 	if err != nil {
 		logx.Warn(ctx, "审计链自检失败", "err", err)
 		return
@@ -454,7 +454,7 @@ func (s *Server) reclaimLoop(ctx context.Context) {
 			// 终态+36h 兜底删除，进行中批次不被误删。
 			s.batches.cleanupDoneBatches()
 			// P2-2：顺带清理过期 refresh token（登录防爆破 + 内存/DB 容量）。
-			if n := s.store.CleanupRefreshTokens(); n > 0 {
+			if n := s.store.CleanupRefreshTokens(ctx); n > 0 {
 				logx.Info(ctx, "refresh token 过期清理", "cleaned", n)
 			}
 		}

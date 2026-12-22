@@ -63,7 +63,7 @@ func (m *MultiSchemaStore) DeleteReport(ctx context.Context, tenantID, id string
 // ============================================================================
 
 // CreateBackup 创建备份记录：用参数 tenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) CreateBackup(tenantID string, b *BackupRecord) *BackupRecord {
+func (m *MultiSchemaStore) CreateBackup(ctx context.Context, tenantID string, b *BackupRecord) *BackupRecord {
 	if b == nil {
 		return nil
 	}
@@ -74,38 +74,38 @@ func (m *MultiSchemaStore) CreateBackup(tenantID string, b *BackupRecord) *Backu
 	if err != nil {
 		return nil
 	}
-	return s.CreateBackup(tenantID, b)
+	return s.CreateBackup(ctx, tenantID, b)
 }
 
 // GetBackup 按 (tenantID, id) 返回单个备份记录：用 tenantID 路由。
-func (m *MultiSchemaStore) GetBackup(tenantID, id string) (*BackupRecord, bool) {
+func (m *MultiSchemaStore) GetBackup(ctx context.Context, tenantID, id string) (*BackupRecord, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetBackup(tenantID, id)
+	return s.GetBackup(ctx, tenantID, id)
 }
 
 // ListBackups 返回指定租户的全部备份记录：用 tenantID 路由。
-func (m *MultiSchemaStore) ListBackups(tenantID string) []*BackupRecord {
+func (m *MultiSchemaStore) ListBackups(ctx context.Context, tenantID string) []*BackupRecord {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListBackups(tenantID)
+	return s.ListBackups(ctx, tenantID)
 }
 
 // DeleteBackup 删除备份记录：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteBackup(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteBackup(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteBackup(tenantID, id)
+	return s.DeleteBackup(ctx, tenantID, id)
 }
 
 // UpdateBackup 更新备份记录状态机字段：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateBackup(tenantID string, rec *BackupRecord) bool {
+func (m *MultiSchemaStore) UpdateBackup(ctx context.Context, tenantID string, rec *BackupRecord) bool {
 	if rec == nil || rec.ID == "" {
 		return false
 	}
@@ -113,5 +113,5 @@ func (m *MultiSchemaStore) UpdateBackup(tenantID string, rec *BackupRecord) bool
 	if err != nil {
 		return false
 	}
-	return s.UpdateBackup(tenantID, rec)
+	return s.UpdateBackup(ctx, tenantID, rec)
 }

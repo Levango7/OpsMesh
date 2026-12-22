@@ -25,7 +25,7 @@ import (
 // TestSQLStore_SaveRefreshToken_Nil 验证 SaveRefreshToken(nil) 返回 nil。
 func TestSQLStore_SaveRefreshToken_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveRefreshToken(nil); err != nil {
+	if err := s.SaveRefreshToken(context.Background(), nil); err != nil {
 		t.Fatalf("SaveRefreshToken(nil) 应返回 nil, got %v", err)
 	}
 }
@@ -33,7 +33,7 @@ func TestSQLStore_SaveRefreshToken_Nil(t *testing.T) {
 // TestSQLStore_SaveRefreshToken_EmptyHash 验证 SaveRefreshToken 空 hash 返回错误。
 func TestSQLStore_SaveRefreshToken_EmptyHash(t *testing.T) {
 	s := newSQLStoreForTest()
-	if err := s.SaveRefreshToken(&RefreshToken{TokenHash: ""}); err == nil {
+	if err := s.SaveRefreshToken(context.Background(), &RefreshToken{TokenHash: ""}); err == nil {
 		t.Fatal("SaveRefreshToken 空 hash 应返回错误")
 	}
 }
@@ -41,7 +41,7 @@ func TestSQLStore_SaveRefreshToken_EmptyHash(t *testing.T) {
 // TestSQLStore_GetRefreshToken_Empty 验证 GetRefreshToken("") 返回 nil。
 func TestSQLStore_GetRefreshToken_Empty(t *testing.T) {
 	s := newSQLStoreForTest()
-	if rt := s.GetRefreshToken(""); rt != nil {
+	if rt := s.GetRefreshToken(context.Background(), ""); rt != nil {
 		t.Fatal("GetRefreshToken(\"\") 应返回 nil")
 	}
 }
@@ -49,7 +49,7 @@ func TestSQLStore_GetRefreshToken_Empty(t *testing.T) {
 // TestSQLStore_DeleteRefreshToken_Empty 验证 DeleteRefreshToken("") 返回 false。
 func TestSQLStore_DeleteRefreshToken_Empty(t *testing.T) {
 	s := newSQLStoreForTest()
-	if s.DeleteRefreshToken("") {
+	if s.DeleteRefreshToken(context.Background(), "") {
 		t.Fatal("DeleteRefreshToken(\"\") 应返回 false")
 	}
 }
@@ -57,7 +57,7 @@ func TestSQLStore_DeleteRefreshToken_Empty(t *testing.T) {
 // TestSQLStore_ConsumeRefreshToken_Empty 验证 ConsumeRefreshToken("") 返回 nil, false。
 func TestSQLStore_ConsumeRefreshToken_Empty(t *testing.T) {
 	s := newSQLStoreForTest()
-	rt, ok := s.ConsumeRefreshToken("")
+	rt, ok := s.ConsumeRefreshToken(context.Background(), "")
 	if rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken(\"\") 应返回 nil, false")
 	}
@@ -66,7 +66,7 @@ func TestSQLStore_ConsumeRefreshToken_Empty(t *testing.T) {
 // TestSQLStore_ConsumeRefreshToken_NilDB 验证 ConsumeRefreshToken 在 db=nil 时返回 nil, false。
 func TestSQLStore_ConsumeRefreshToken_NilDB(t *testing.T) {
 	s := newSQLStoreForTest()
-	rt, ok := s.ConsumeRefreshToken("some-hash")
+	rt, ok := s.ConsumeRefreshToken(context.Background(), "some-hash")
 	if rt != nil || ok {
 		t.Fatal("ConsumeRefreshToken db=nil 应返回 nil, false")
 	}
@@ -149,7 +149,7 @@ func TestSQLStore_CreateSilence_Nil(t *testing.T) {
 // TestSQLStore_CreateNotifyChannel_Nil 验证 CreateNotifyChannel(nil) 返回 nil。
 func TestSQLStore_CreateNotifyChannel_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if c := s.CreateNotifyChannel(nil); c != nil {
+	if c := s.CreateNotifyChannel(context.Background(), nil); c != nil {
 		t.Fatal("CreateNotifyChannel(nil) 应返回 nil")
 	}
 }
@@ -157,7 +157,7 @@ func TestSQLStore_CreateNotifyChannel_Nil(t *testing.T) {
 // TestSQLStore_CreateNotifyTemplate_Nil 验证 CreateNotifyTemplate(nil) 返回 nil。
 func TestSQLStore_CreateNotifyTemplate_Nil(t *testing.T) {
 	s := newSQLStoreForTest()
-	if r := s.CreateNotifyTemplate(nil); r != nil {
+	if r := s.CreateNotifyTemplate(context.Background(), nil); r != nil {
 		t.Fatal("CreateNotifyTemplate(nil) 应返回 nil")
 	}
 }

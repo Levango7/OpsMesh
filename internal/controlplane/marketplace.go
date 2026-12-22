@@ -70,7 +70,7 @@ func (s *Server) handleListPlugins(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requirePermission(w, r, "plugin:read"); !ok {
 		return
 	}
-	plugins := s.store.ListPlugins()
+	plugins := s.store.ListPlugins(r.Context())
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"plugins": plugins})
 }
 
@@ -119,7 +119,7 @@ func (s *Server) handleCreatePlugin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	created := s.store.CreatePlugin(&body)
+	created := s.store.CreatePlugin(r.Context(), &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create plugin failed"})
 		return
@@ -174,7 +174,7 @@ func (s *Server) handleGetPlugin(w http.ResponseWriter, r *http.Request, id stri
 	if _, ok := s.requirePermission(w, r, "plugin:read"); !ok {
 		return
 	}
-	p, ok := s.store.GetPlugin(id)
+	p, ok := s.store.GetPlugin(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
@@ -189,7 +189,7 @@ func (s *Server) handleDeletePlugin(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	// 插件为平台级资源，tenantID 传 default 保持兼容。
-	if !s.store.DeletePlugin(id, "default") {
+	if !s.store.DeletePlugin(r.Context(), id, "default") {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
 	}
@@ -213,7 +213,7 @@ func (s *Server) handleInstallPlugin(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	p, ok := s.store.GetPlugin(id)
+	p, ok := s.store.GetPlugin(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
@@ -236,7 +236,7 @@ func (s *Server) handleInstallPlugin(w http.ResponseWriter, r *http.Request, id 
 	// 语义澄清（勿误读为"插件已生效"）：此处只把插件标记为已落盘且允许使用。
 	// 本文件无执行层——全仓无任何代码加载 plugin.bin，故 Enabled 暂无消费者。
 	// 详见文件头「能力边界」说明。补执行层属架构决策，未定方案前不擅自实现。
-	updated, ok := s.store.UpdatePlugin(p)
+	updated, ok := s.store.UpdatePlugin(r.Context(), p)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "install plugin failed"})
 		return
@@ -261,7 +261,7 @@ func (s *Server) handleUninstallPlugin(w http.ResponseWriter, r *http.Request, i
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	p, ok := s.store.GetPlugin(id)
+	p, ok := s.store.GetPlugin(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
@@ -281,7 +281,7 @@ func (s *Server) handleUninstallPlugin(w http.ResponseWriter, r *http.Request, i
 
 	p.Installed = false
 	p.Enabled = false
-	updated, ok := s.store.UpdatePlugin(p)
+	updated, ok := s.store.UpdatePlugin(r.Context(), p)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "uninstall plugin failed"})
 		return
@@ -358,13 +358,13 @@ func (s *Server) handleEnablePlugin(w http.ResponseWriter, r *http.Request, id s
 	if !ok {
 		return
 	}
-	p, ok := s.store.GetPlugin(id)
+	p, ok := s.store.GetPlugin(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
 	}
 	p.Enabled = true
-	updated, ok := s.store.UpdatePlugin(p)
+	updated, ok := s.store.UpdatePlugin(r.Context(), p)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "enable plugin failed"})
 		return
@@ -381,13 +381,13 @@ func (s *Server) handleDisablePlugin(w http.ResponseWriter, r *http.Request, id 
 	if !ok {
 		return
 	}
-	p, ok := s.store.GetPlugin(id)
+	p, ok := s.store.GetPlugin(r.Context(), id)
 	if !ok || p == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "plugin not found"})
 		return
 	}
 	p.Enabled = false
-	updated, ok := s.store.UpdatePlugin(p)
+	updated, ok := s.store.UpdatePlugin(r.Context(), p)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "disable plugin failed"})
 		return

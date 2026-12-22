@@ -1,6 +1,7 @@
 package controlplane
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,17 +31,17 @@ func TestRevokeRefreshToken_Extra(t *testing.T) {
 	s := newAuthTestServer(t)
 	// 先保存一个 refresh token
 	rt := &store.RefreshToken{TokenHash: hashRefreshToken("rt-id-1"), UserID: "u1", TenantID: "t1"}
-	if err := s.store.SaveRefreshToken(rt); err != nil {
+	if err := s.store.SaveRefreshToken(context.Background(), rt); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	// 确认存在
-	if got := s.store.GetRefreshToken(hashRefreshToken("rt-id-1")); got == nil {
+	if got := s.store.GetRefreshToken(context.Background(), hashRefreshToken("rt-id-1")); got == nil {
 		t.Fatal("refresh token not found before revoke")
 	}
 	// 吊销
 	s.revokeRefreshToken("rt-id-1")
 	// 确认已删除
-	if got := s.store.GetRefreshToken(hashRefreshToken("rt-id-1")); got != nil {
+	if got := s.store.GetRefreshToken(context.Background(), hashRefreshToken("rt-id-1")); got != nil {
 		t.Fatalf("refresh token still exists after revoke: %+v", got)
 	}
 }
@@ -372,7 +373,7 @@ func TestUserPermissions_NoRoles(t *testing.T) {
 func TestUserPermissions_WithRoles(t *testing.T) {
 	s := newAuthTestServer(t)
 	// 创建角色（用独特名称避免与预填充角色冲突）
-	r := s.store.CreateRole(&store.Role{ID: "r-perm-1", Name: "test-role-perm", Permissions: []string{"read", "write"}})
+	r := s.store.CreateRole(context.Background(), &store.Role{ID: "r-perm-1", Name: "test-role-perm", Permissions: []string{"read", "write"}})
 	if r == nil {
 		t.Fatal("CreateRole returned nil")
 	}

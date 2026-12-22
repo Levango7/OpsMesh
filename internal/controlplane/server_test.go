@@ -2,6 +2,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -55,8 +56,8 @@ func TestHandleCreateTask_TenantIsolation(t *testing.T) {
 	}
 
 	// 审计事件应已产出（register x2 + create_task x1）
-	if len(st.Audits()) < 3 {
-		t.Fatalf("audit events = %d, want >=3", len(st.Audits()))
+	if len(st.Audits(context.Background())) < 3 {
+		t.Fatalf("audit events = %d, want >=3", len(st.Audits(context.Background())))
 	}
 }
 

@@ -8,6 +8,7 @@
 package multischema
 
 import (
+	"context"
 	"strings"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -24,7 +25,7 @@ import (
 // 返回值携带分配后的 ID，调用方无感知（与 Memory 后端行为对齐）。
 // 注意：randTenantID 生成 "tenant-" + hex（含连字符），但 DefaultSchemaNamer 的
 // validateIdent 只允许 [a-zA-Z0-9_]，故把 "-" 替换为 "_" 以通过 schema 名校验。
-func (m *MultiSchemaStore) CreateTenant(tenant *Tenant) *Tenant {
+func (m *MultiSchemaStore) CreateTenant(ctx context.Context, tenant *Tenant) *Tenant {
 	if tenant == nil {
 		return nil
 	}
@@ -35,20 +36,20 @@ func (m *MultiSchemaStore) CreateTenant(tenant *Tenant) *Tenant {
 	if err != nil {
 		return nil
 	}
-	return s.CreateTenant(tenant)
+	return s.CreateTenant(ctx, tenant)
 }
 
 // GetTenant 按 ID 返回单个租户：用 ID 路由。
-func (m *MultiSchemaStore) GetTenant(id string) (*Tenant, bool) {
+func (m *MultiSchemaStore) GetTenant(ctx context.Context, id string) (*Tenant, bool) {
 	s, err := m.storeFor(id)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetTenant(id)
+	return s.GetTenant(ctx, id)
 }
 
 // UpdateTenant 更新租户：用 tenant.ID 路由。
-func (m *MultiSchemaStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
+func (m *MultiSchemaStore) UpdateTenant(ctx context.Context, tenant *Tenant) (*Tenant, bool) {
 	if tenant == nil {
 		return nil, false
 	}
@@ -56,25 +57,25 @@ func (m *MultiSchemaStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateTenant(tenant)
+	return s.UpdateTenant(ctx, tenant)
 }
 
 // ListTenants 返回全部租户：遍历全部租户 store 聚合。
-func (m *MultiSchemaStore) ListTenants() []*Tenant {
+func (m *MultiSchemaStore) ListTenants(ctx context.Context) []*Tenant {
 	out := make([]*Tenant, 0)
 	for _, s := range m.allStores() {
-		out = append(out, s.ListTenants()...)
+		out = append(out, s.ListTenants(ctx)...)
 	}
 	return out
 }
 
 // DeleteTenant 按 ID 删除租户：用 ID 路由。
-func (m *MultiSchemaStore) DeleteTenant(id string) bool {
+func (m *MultiSchemaStore) DeleteTenant(ctx context.Context, id string) bool {
 	s, err := m.storeFor(id)
 	if err != nil {
 		return false
 	}
-	return s.DeleteTenant(id)
+	return s.DeleteTenant(ctx, id)
 }
 
 // ============================================================================
@@ -82,7 +83,7 @@ func (m *MultiSchemaStore) DeleteTenant(id string) bool {
 // ============================================================================
 
 // CreateAPIKey 创建 API Key：用 tenantID 路由。
-func (m *MultiSchemaStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
+func (m *MultiSchemaStore) CreateAPIKey(ctx context.Context, tenantID string, key *APIKey) *APIKey {
 	if key == nil {
 		return nil
 	}
@@ -93,20 +94,20 @@ func (m *MultiSchemaStore) CreateAPIKey(tenantID string, key *APIKey) *APIKey {
 	if err != nil {
 		return nil
 	}
-	return s.CreateAPIKey(tenantID, key)
+	return s.CreateAPIKey(ctx, tenantID, key)
 }
 
 // GetAPIKey 按 (tenantID, id) 返回单个 API Key：用 tenantID 路由。
-func (m *MultiSchemaStore) GetAPIKey(tenantID, id string) (*APIKey, bool) {
+func (m *MultiSchemaStore) GetAPIKey(ctx context.Context, tenantID, id string) (*APIKey, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetAPIKey(tenantID, id)
+	return s.GetAPIKey(ctx, tenantID, id)
 }
 
 // UpdateAPIKey 更新 API Key：用 tenantID 路由。
-func (m *MultiSchemaStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, bool) {
+func (m *MultiSchemaStore) UpdateAPIKey(ctx context.Context, tenantID string, key *APIKey) (*APIKey, bool) {
 	if key == nil {
 		return nil, false
 	}
@@ -114,34 +115,34 @@ func (m *MultiSchemaStore) UpdateAPIKey(tenantID string, key *APIKey) (*APIKey, 
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdateAPIKey(tenantID, key)
+	return s.UpdateAPIKey(ctx, tenantID, key)
 }
 
 // ListAPIKeys 返回指定租户的全部 API Key：用 tenantID 路由。
 // tenantID 为空串时遍历全部租户 store 聚合。
-func (m *MultiSchemaStore) ListAPIKeys(tenantID string) []*APIKey {
+func (m *MultiSchemaStore) ListAPIKeys(ctx context.Context, tenantID string) []*APIKey {
 	if tenantID != "" {
 		s, err := m.storeFor(tenantID)
 		if err != nil {
 			return nil
 		}
-		return s.ListAPIKeys(tenantID)
+		return s.ListAPIKeys(ctx, tenantID)
 	}
 	// 空串=全部租户。
 	out := make([]*APIKey, 0)
 	for _, s := range m.allStores() {
-		out = append(out, s.ListAPIKeys("")...)
+		out = append(out, s.ListAPIKeys(ctx, "")...)
 	}
 	return out
 }
 
 // DeleteAPIKey 删除 API Key：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteAPIKey(tenantID, id string) bool {
+func (m *MultiSchemaStore) DeleteAPIKey(ctx context.Context, tenantID, id string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteAPIKey(tenantID, id)
+	return s.DeleteAPIKey(ctx, tenantID, id)
 }
 
 // ============================================================================
@@ -149,7 +150,7 @@ func (m *MultiSchemaStore) DeleteAPIKey(tenantID, id string) bool {
 // ============================================================================
 
 // CreatePlugin 创建插件：插件为全局资源，用 default 租户 store。
-func (m *MultiSchemaStore) CreatePlugin(plugin *Plugin) *Plugin {
+func (m *MultiSchemaStore) CreatePlugin(ctx context.Context, plugin *Plugin) *Plugin {
 	if plugin == nil {
 		return nil
 	}
@@ -157,20 +158,20 @@ func (m *MultiSchemaStore) CreatePlugin(plugin *Plugin) *Plugin {
 	if err != nil {
 		return nil
 	}
-	return s.CreatePlugin(plugin)
+	return s.CreatePlugin(ctx, plugin)
 }
 
 // GetPlugin 按 ID 返回单个插件：用 default 租户 store。
-func (m *MultiSchemaStore) GetPlugin(id string) (*Plugin, bool) {
+func (m *MultiSchemaStore) GetPlugin(ctx context.Context, id string) (*Plugin, bool) {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return nil, false
 	}
-	return s.GetPlugin(id)
+	return s.GetPlugin(ctx, id)
 }
 
 // UpdatePlugin 更新插件：用 default 租户 store。
-func (m *MultiSchemaStore) UpdatePlugin(plugin *Plugin) (*Plugin, bool) {
+func (m *MultiSchemaStore) UpdatePlugin(ctx context.Context, plugin *Plugin) (*Plugin, bool) {
 	if plugin == nil {
 		return nil, false
 	}
@@ -178,25 +179,25 @@ func (m *MultiSchemaStore) UpdatePlugin(plugin *Plugin) (*Plugin, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return s.UpdatePlugin(plugin)
+	return s.UpdatePlugin(ctx, plugin)
 }
 
 // ListPlugins 返回全部插件：用 default 租户 store。
-func (m *MultiSchemaStore) ListPlugins() []*Plugin {
+func (m *MultiSchemaStore) ListPlugins(ctx context.Context) []*Plugin {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return nil
 	}
-	return s.ListPlugins()
+	return s.ListPlugins(ctx)
 }
 
 // DeletePlugin 按 ID 删除插件：用 default 租户 store。（插件为平台级资源，tenantID 保留用于接口兼容）
-func (m *MultiSchemaStore) DeletePlugin(id, tenantID string) bool {
+func (m *MultiSchemaStore) DeletePlugin(ctx context.Context, id, tenantID string) bool {
 	s, err := m.storeFor("default")
 	if err != nil {
 		return false
 	}
-	return s.DeletePlugin(id, tenantID)
+	return s.DeletePlugin(ctx, id, tenantID)
 }
 
 // ============================================================================

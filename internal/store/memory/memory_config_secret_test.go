@@ -8,6 +8,7 @@
 package memory
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -19,19 +20,19 @@ func TestMemoryConfigCloneOnRead(t *testing.T) {
 	tenant := "t1"
 
 	// 写入初始配置。
-	m.SetConfig(&ConfigItem{
+	m.SetConfig(context.Background(), &ConfigItem{
 		Key: "app/db/pool", Value: "size=10", Format: "properties",
 		TenantID: tenant, UpdatedBy: "alice",
 	})
 
 	// GetConfig 返回副本，修改后内部应不受影响。
-	got1, ok := m.GetConfig(tenant, "app/db/pool")
+	got1, ok := m.GetConfig(context.Background(), tenant, "app/db/pool")
 	if !ok {
 		t.Fatalf("GetConfig 应找到配置")
 	}
 	got1.Value = "MUTATED"
 	got1.Version = 999
-	got2, ok := m.GetConfig(tenant, "app/db/pool")
+	got2, ok := m.GetConfig(context.Background(), tenant, "app/db/pool")
 	if !ok {
 		t.Fatalf("再次 GetConfig 应找到配置")
 	}
@@ -43,23 +44,23 @@ func TestMemoryConfigCloneOnRead(t *testing.T) {
 	}
 
 	// ListConfigs 返回副本。
-	list1 := m.ListConfigs(tenant)
+	list1 := m.ListConfigs(context.Background(), tenant)
 	if len(list1) != 1 {
 		t.Fatalf("ListConfigs 应返回 1 项, 得到 %d", len(list1))
 	}
 	list1[0].Value = "LIST_MUTATED"
-	list2 := m.ListConfigs(tenant)
+	list2 := m.ListConfigs(context.Background(), tenant)
 	if list2[0].Value == "LIST_MUTATED" {
 		t.Fatalf("ListConfigs 返回内部指针，外部修改污染了内部")
 	}
 
 	// PublishConfig 返回副本。
-	pub1, ok := m.PublishConfig(tenant, "app/db/pool")
+	pub1, ok := m.PublishConfig(context.Background(), tenant, "app/db/pool")
 	if !ok {
 		t.Fatalf("PublishConfig 应找到配置")
 	}
 	pub1.Value = "PUB_MUTATED"
-	pub2, ok := m.PublishConfig(tenant, "app/db/pool")
+	pub2, ok := m.PublishConfig(context.Background(), tenant, "app/db/pool")
 	if !ok {
 		t.Fatalf("再次 PublishConfig 应找到配置")
 	}
@@ -68,16 +69,16 @@ func TestMemoryConfigCloneOnRead(t *testing.T) {
 	}
 
 	// ConfigHistory 返回副本：再 Set 一次产生历史。
-	m.SetConfig(&ConfigItem{
+	m.SetConfig(context.Background(), &ConfigItem{
 		Key: "app/db/pool", Value: "size=20", Format: "properties",
 		TenantID: tenant, UpdatedBy: "bob",
 	})
-	hist1 := m.ConfigHistory(tenant, "app/db/pool")
+	hist1 := m.ConfigHistory(context.Background(), tenant, "app/db/pool")
 	if len(hist1) == 0 {
 		t.Fatalf("ConfigHistory 应有历史版本")
 	}
 	hist1[0].Value = "HIST_MUTATED"
-	hist2 := m.ConfigHistory(tenant, "app/db/pool")
+	hist2 := m.ConfigHistory(context.Background(), tenant, "app/db/pool")
 	if hist2[0].Value == "HIST_MUTATED" {
 		t.Fatalf("ConfigHistory 返回内部指针，外部修改污染了内部")
 	}
@@ -136,13 +137,13 @@ func TestMemoryDiscoveryCloneOnRead(t *testing.T) {
 		Metadata: map[string]string{"region": "us-east", "weight": "100"},
 		Status:   "healthy", TenantID: "t1",
 	}
-	m.RegisterService(inst)
+	m.RegisterService(context.Background(), inst)
 
 	// RegisterService 返回副本（含 Metadata map 深拷贝）。
-	reg1 := m.RegisterService(inst)
+	reg1 := m.RegisterService(context.Background(), inst)
 	reg1.Address = "MUTATED"
 	reg1.Metadata["region"] = "MUTATED"
-	reg2 := m.RegisterService(inst)
+	reg2 := m.RegisterService(context.Background(), inst)
 	if reg2.Address == "MUTATED" {
 		t.Fatalf("RegisterService 返回内部指针，外部修改污染了内部")
 	}
@@ -151,13 +152,13 @@ func TestMemoryDiscoveryCloneOnRead(t *testing.T) {
 	}
 
 	// ServiceInstances 返回副本。
-	si1 := m.ServiceInstances("t1", "orders")
+	si1 := m.ServiceInstances(context.Background(), "t1", "orders")
 	if len(si1) != 1 {
 		t.Fatalf("ServiceInstances 应返回 1 项")
 	}
 	si1[0].Address = "SI_MUTATED"
 	si1[0].Metadata["weight"] = "SI_MUTATED"
-	si2 := m.ServiceInstances("t1", "orders")
+	si2 := m.ServiceInstances(context.Background(), "t1", "orders")
 	if si2[0].Address == "SI_MUTATED" {
 		t.Fatalf("ServiceInstances 返回内部指针，外部修改污染了内部")
 	}
@@ -166,28 +167,28 @@ func TestMemoryDiscoveryCloneOnRead(t *testing.T) {
 	}
 
 	// AllServices 返回副本。
-	all1 := m.AllServices("t1")
+	all1 := m.AllServices(context.Background(), "t1")
 	if len(all1) != 1 {
 		t.Fatalf("AllServices 应返回 1 项")
 	}
 	all1[0].ServiceName = "ALL_MUTATED"
-	all2 := m.AllServices("t1")
+	all2 := m.AllServices(context.Background(), "t1")
 	if all2[0].ServiceName == "ALL_MUTATED" {
 		t.Fatalf("AllServices 返回内部指针，外部修改污染了内部")
 	}
 
 	// StaleServices 返回副本：注册一个实例并等待其过期。
-	m.RegisterService(&ServiceInstance{
+	m.RegisterService(context.Background(), &ServiceInstance{
 		ServiceID: "svc-stale", ServiceName: "stale-svc", Address: "10.0.0.9",
 		Status: "healthy", TenantID: "t1",
 	})
 	time.Sleep(20 * time.Millisecond)
-	stale1 := m.StaleServices("t1", 10*time.Millisecond)
+	stale1 := m.StaleServices(context.Background(), "t1", 10*time.Millisecond)
 	if len(stale1) == 0 {
 		t.Fatalf("StaleServices 应有过期实例")
 	}
 	stale1[0].Address = "STALE_MUTATED"
-	stale2 := m.StaleServices("t1", 10*time.Millisecond)
+	stale2 := m.StaleServices(context.Background(), "t1", 10*time.Millisecond)
 	if len(stale2) == 0 {
 		t.Fatalf("StaleServices 应仍有过期实例")
 	}
@@ -206,7 +207,7 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 	tenant := "t1"
 
 	// 预置初始数据。
-	m.SetConfig(&ConfigItem{Key: "k", Value: "v0", TenantID: tenant})
+	m.SetConfig(context.Background(), &ConfigItem{Key: "k", Value: "v0", TenantID: tenant})
 	m.SetSecret(&SecretItem{Key: "s", Value: "${vault:test/s0}", KeyType: "passphrase"}, tenant)
 
 	var wg sync.WaitGroup
@@ -222,7 +223,7 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 				return
 			default:
 			}
-			m.SetConfig(&ConfigItem{Key: "k", Value: "v", TenantID: tenant})
+			m.SetConfig(context.Background(), &ConfigItem{Key: "k", Value: "v", TenantID: tenant})
 			m.SetSecret(&SecretItem{Key: "s", Value: "${vault:test/s1}", KeyType: "passphrase"}, tenant)
 		}
 	}()
@@ -237,25 +238,25 @@ func TestMemoryConfigSecretConcurrentReadWrite(t *testing.T) {
 				return
 			default:
 			}
-			if c, ok := m.GetConfig(tenant, "k"); ok {
+			if c, ok := m.GetConfig(context.Background(), tenant, "k"); ok {
 				_ = c.Value // 触发读
 			}
 			if s, ok := m.GetSecret(tenant, "s"); ok {
 				_ = s.Value
 			}
-			for _, c := range m.ListConfigs(tenant) {
+			for _, c := range m.ListConfigs(context.Background(), tenant) {
 				_ = c.Value
 			}
 			for _, s := range m.ListSecrets(tenant) {
 				_ = s.Version
 			}
-			for _, h := range m.ConfigHistory(tenant, "k") {
+			for _, h := range m.ConfigHistory(context.Background(), tenant, "k") {
 				_ = h.Version
 			}
 			for _, v := range m.SecretVersions(tenant, "s") {
 				_ = v.Version
 			}
-			if p, ok := m.PublishConfig(tenant, "k"); ok {
+			if p, ok := m.PublishConfig(context.Background(), tenant, "k"); ok {
 				_ = p.Value
 			}
 		}
@@ -275,7 +276,7 @@ func TestMemoryDiscoveryConcurrentReadWrite(t *testing.T) {
 		ServiceID: "svc-1", ServiceName: "orders", Address: "10.0.0.1", Port: 8080,
 		Metadata: map[string]string{"region": "us-east"}, Status: "healthy", TenantID: "t1",
 	}
-	m.RegisterService(inst)
+	m.RegisterService(context.Background(), inst)
 
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
@@ -295,8 +296,8 @@ func TestMemoryDiscoveryConcurrentReadWrite(t *testing.T) {
 				Metadata: map[string]string{"region": "us-east", "tick": "x"},
 				Status:   "healthy", TenantID: "t1",
 			}
-			m.RegisterService(inst2)
-			m.HeartbeatService("t1", "svc-1", "healthy")
+			m.RegisterService(context.Background(), inst2)
+			m.HeartbeatService(context.Background(), "t1", "svc-1", "healthy")
 		}
 	}()
 
@@ -310,15 +311,15 @@ func TestMemoryDiscoveryConcurrentReadWrite(t *testing.T) {
 				return
 			default:
 			}
-			for _, s := range m.ServiceInstances("t1", "orders") {
+			for _, s := range m.ServiceInstances(context.Background(), "t1", "orders") {
 				_ = s.Address
 				_ = s.Metadata["region"]
 			}
-			for _, s := range m.AllServices("t1") {
+			for _, s := range m.AllServices(context.Background(), "t1") {
 				_ = s.ServiceName
 				_ = s.Metadata["region"]
 			}
-			for _, s := range m.StaleServices("t1", 1*time.Hour) {
+			for _, s := range m.StaleServices(context.Background(), "t1", 1*time.Hour) {
 				_ = s.Status
 			}
 		}

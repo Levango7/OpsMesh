@@ -89,7 +89,7 @@ func (s *Server) handleGetPlatformConfig(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	cfg := defaultPlatformConfig()
-	if item, ok := s.store.GetConfig("default", platformConfigStoreKey); ok && item != nil && item.Value != "" {
+	if item, ok := s.store.GetConfig(r.Context(), "default", platformConfigStoreKey); ok && item != nil && item.Value != "" {
 		if err := json.Unmarshal([]byte(item.Value), &cfg); err != nil {
 			// 存储数据损坏：回退默认，不阻断查询。
 			cfg = defaultPlatformConfig()
@@ -131,7 +131,7 @@ func (s *Server) handleUpdatePlatformConfig(w http.ResponseWriter, r *http.Reque
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "serialize config failed"})
 		return
 	}
-	item := s.store.SetConfig(&store.ConfigItem{
+	item := s.store.SetConfig(r.Context(), &store.ConfigItem{
 		Key:         platformConfigStoreKey,
 		TenantID:    "default",
 		Value:       string(raw),
@@ -192,12 +192,12 @@ func (s *Server) handlePlatformMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	metrics := PlatformMetrics{
-		Tenants:       len(s.store.ListTenants()),
+		Tenants:       len(s.store.ListTenants(r.Context())),
 		Devices:       len(s.store.Snapshot("")),
 		Tasks:         s.store.PendingDepth(),
 		Alerts:        len(s.store.Alerts("")),
-		APIKeys:       len(s.store.ListAPIKeys("")),
-		Plugins:       len(s.store.ListPlugins()),
+		APIKeys:       len(s.store.ListAPIKeys(r.Context(), "")),
+		Plugins:       len(s.store.ListPlugins(r.Context())),
 		Subscriptions: len(s.store.ListSubscriptions("")),
 		Invoices:      len(s.store.ListInvoices("")),
 	}

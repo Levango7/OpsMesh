@@ -95,7 +95,7 @@ func resolvedAtValue(rt *time.Time) sql.NullTime {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     tenant_id 仅插入不更新，防 upsert 改写归属；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
+func (s *SQLStore) CreateTicket(ctx context.Context, tenantID string, t *Ticket) *Ticket {
 	if t == nil {
 		return nil
 	}
@@ -129,19 +129,19 @@ func (s *SQLStore) CreateTicket(tenantID string, t *Ticket) *Ticket {
 		[]string{"id"},
 		[]string{"title", "description", "status", "priority", "category", "assignee_id", "creator_id", "related_device", "related_task", "tags", "updated_at", "resolved_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		t.ID, t.TenantID, t.Title, t.Description, t.Status, t.Priority, t.Category,
 		t.AssigneeID, t.CreatorID, t.RelatedDevice, t.RelatedTask, tagsJSON,
 		t.CreatedAt, t.UpdatedAt, resolvedAtValue(t.ResolvedAt)); err != nil {
-		storefail.Record("[store] CreateTicket 插入失败 (tenant=%s ticket=%s): %v", tenantID, t.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateTicket 插入失败 (tenant=%s ticket=%s): %v", tenantID, t.ID, err)
 		return nil
 	}
 	return model.CloneTicket(t)
 }
 
 // GetTicket 按 (tenantID, id) 返回单个工单（深拷贝；不存在或租户不匹配返回 (nil, false)）。
-func (s *SQLStore) GetTicket(tenantID, id string) (*Ticket, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, tenant_id, title, description, status, priority, category, assignee_id,
 		 creator_id, related_device, related_task, tags, created_at, updated_at, resolved_at
 		  FROM tickets WHERE id=? AND tenant_id=?`, id, tenantID)
@@ -160,12 +160,12 @@ func (s *SQLStore) GetTicket(tenantID, id string) (*Ticket, bool) {
 //   - CreatedAt / TenantID 不可改（保留原值，防越权改归属）；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的工单（深拷贝）。
-func (s *SQLStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
+func (s *SQLStore) UpdateTicket(ctx context.Context, tenantID string, t *Ticket) (*Ticket, bool) {
 	if t == nil || t.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetTicket(tenantID, t.ID)
+	existing, ok := s.GetTicket(ctx, tenantID, t.ID)
 	if !ok {
 		return nil, false
 	}
@@ -175,14 +175,14 @@ func (s *SQLStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
 	t.CreatedAt = existing.CreatedAt
 	t.UpdatedAt = time.Now().UTC()
 	tagsJSON := marshalTags(t.Tags)
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE tickets SET title=?, description=?, status=?, priority=?, category=?,
 		 assignee_id=?, creator_id=?, related_device=?, related_task=?, tags=?,
 		 updated_at=?, resolved_at=? WHERE id=? AND tenant_id=?`,
 		t.Title, t.Description, t.Status, t.Priority, t.Category, t.AssigneeID,
 		t.CreatorID, t.RelatedDevice, t.RelatedTask, tagsJSON, t.UpdatedAt,
 		resolvedAtValue(t.ResolvedAt), t.ID, t.TenantID); err != nil {
-		storefail.Record("[store] UpdateTicket 更新失败 (tenant=%s ticket=%s): %v", tenantID, t.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateTicket 更新失败 (tenant=%s ticket=%s): %v", tenantID, t.ID, err)
 		return nil, false
 	}
 	return model.CloneTicket(t), true
@@ -192,7 +192,7 @@ func (s *SQLStore) UpdateTicket(tenantID string, t *Ticket) (*Ticket, bool) {
 //
 // filter 字段为空串时表示不过滤该字段。返回深拷贝避免外部修改。
 // 动态拼接 WHERE 子句 + args（与 sql_k8s.go ListK8sClusters 风格一致）。
-func (s *SQLStore) ListTickets(tenantID string, filter TicketFilter) []*Ticket {
+func (s *SQLStore) ListTickets(ctx context.Context, tenantID string, filter TicketFilter) []*Ticket {
 	q := `SELECT id, tenant_id, title, description, status, priority, category, assignee_id,
 	 creator_id, related_device, related_task, tags, created_at, updated_at, resolved_at
 	  FROM tickets WHERE tenant_id=?`
@@ -214,9 +214,9 @@ func (s *SQLStore) ListTickets(tenantID string, filter TicketFilter) []*Ticket {
 		args = append(args, filter.AssigneeID)
 	}
 	q += ` ORDER BY created_at DESC`
-	rows, err := s.db.QueryContext(context.Background(), q, args...)
+	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
-		storefail.Record("[store] ListTickets 查询失败 (tenant=%s): %v", tenantID, err)
+		storefail.RecordCtx(ctx, "[store] ListTickets 查询失败 (tenant=%s): %v", tenantID, err)
 		return []*Ticket{}
 	}
 	defer rows.Close()
@@ -227,24 +227,24 @@ func (s *SQLStore) ListTickets(tenantID string, filter TicketFilter) []*Ticket {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListTickets 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTickets 遍历失败: %v", err)
 	}
 	return out
 }
 
 // CloseTicket 关闭工单：置 Status="closed" + ResolvedAt=now + UpdatedAt=now。
 // 不存在或租户不匹配返回 (nil, false)。返回更新后的工单（深拷贝）。
-func (s *SQLStore) CloseTicket(tenantID, id string) (*Ticket, bool) {
+func (s *SQLStore) CloseTicket(ctx context.Context, tenantID, id string) (*Ticket, bool) {
 	// 先 SELECT 校验存在 + 租户归属。
-	existing, ok := s.GetTicket(tenantID, id)
+	existing, ok := s.GetTicket(ctx, tenantID, id)
 	if !ok {
 		return nil, false
 	}
 	now := time.Now().UTC()
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE tickets SET status='closed', resolved_at=?, updated_at=?
 		 WHERE id=? AND tenant_id=?`, now, now, id, tenantID); err != nil {
-		storefail.Record("[store] CloseTicket 更新失败 (tenant=%s ticket=%s): %v", tenantID, id, err)
+		storefail.RecordCtx(ctx, "[store] CloseTicket 更新失败 (tenant=%s ticket=%s): %v", tenantID, id, err)
 		return nil, false
 	}
 	// 返回更新后的工单（在 existing 基础上应用关闭语义，避免再次查询）。

@@ -12,6 +12,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -45,12 +46,12 @@ func waitBackupStatus(t *testing.T, s *Server, id, want string) *store.BackupRec
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if rec, ok := s.store.GetBackup("default", id); ok && rec.Status == want {
+		if rec, ok := s.store.GetBackup(context.Background(), "default", id); ok && rec.Status == want {
 			return rec
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	rec, _ := s.store.GetBackup("default", id)
+	rec, _ := s.store.GetBackup(context.Background(), "default", id)
 	t.Fatalf("backup %s 未在超时内达到 status=%s（当前: %+v）", id, want, rec)
 	return nil
 }
@@ -113,7 +114,7 @@ func TestHandleBackupList_AfterCreate(t *testing.T) {
 	s := newBackupAPITestServer(t)
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateBackup("default", &store.BackupRecord{
+	s.store.CreateBackup(context.Background(), "default", &store.BackupRecord{
 		Type:   "config",
 		Status: "completed",
 	})
@@ -213,7 +214,7 @@ func TestHandleBackupRestore_ArchiveMissing(t *testing.T) {
 	s := newBackupAPITestServer(t)
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateBackup("default", &store.BackupRecord{
+	created := s.store.CreateBackup(context.Background(), "default", &store.BackupRecord{
 		Type:   "full",
 		Status: "completed",
 		Path:   filepath.Join(s.backupDir, "backup-does-not-exist.tar.gz"),
@@ -235,7 +236,7 @@ func TestHandleBackupDeleteRouting(t *testing.T) {
 	s := newBackupAPITestServer(t)
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateBackup("default", &store.BackupRecord{
+	created := s.store.CreateBackup(context.Background(), "default", &store.BackupRecord{
 		Type:   "devices",
 		Status: "completed",
 	})

@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -32,7 +33,7 @@ func cloneServiceInstances(insts []*ServiceInstance) []*ServiceInstance {
 // RegisterService 注册一个服务实例（按 ServiceID 幂等 upsert）。
 // 已存在则更新可变字段（Address/Port/Metadata/Status/LastHeartbeat/TenantID），
 // 不存在则新建并填充 CreatedAt（若调用方未提供）。返回更新后的实例深拷贝副本。
-func (m *MemoryStore) RegisterService(inst *ServiceInstance) *ServiceInstance {
+func (m *MemoryStore) RegisterService(ctx context.Context, inst *ServiceInstance) *ServiceInstance {
 	if inst == nil {
 		return nil
 	}
@@ -77,7 +78,7 @@ func (m *MemoryStore) RegisterService(inst *ServiceInstance) *ServiceInstance {
 }
 
 // DeregisterService 反注册服务实例。返回是否删除成功。
-func (m *MemoryStore) DeregisterService(tenantID, serviceID string) bool {
+func (m *MemoryStore) DeregisterService(ctx context.Context, tenantID, serviceID string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	inst, ok := m.services[serviceID]
@@ -95,7 +96,7 @@ func (m *MemoryStore) DeregisterService(tenantID, serviceID string) bool {
 // ServiceInstances 返回指定服务名下的全部实例（按 tenantID 隔离）。
 // tenantID 空串=全部租户。结果按 ServiceID 升序稳定输出。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) ServiceInstances(tenantID, serviceName string) []*ServiceInstance {
+func (m *MemoryStore) ServiceInstances(ctx context.Context, tenantID, serviceName string) []*ServiceInstance {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*ServiceInstance
@@ -114,7 +115,7 @@ func (m *MemoryStore) ServiceInstances(tenantID, serviceName string) []*ServiceI
 
 // AllServices 返回全部服务实例（按 tenantID 隔离；空串=全部租户）。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) AllServices(tenantID string) []*ServiceInstance {
+func (m *MemoryStore) AllServices(ctx context.Context, tenantID string) []*ServiceInstance {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*ServiceInstance
@@ -129,7 +130,7 @@ func (m *MemoryStore) AllServices(tenantID string) []*ServiceInstance {
 }
 
 // HeartbeatService 服务实例心跳：刷新 LastHeartbeat 与 Status。返回是否已知该实例。
-func (m *MemoryStore) HeartbeatService(tenantID, serviceID, status string) bool {
+func (m *MemoryStore) HeartbeatService(ctx context.Context, tenantID, serviceID, status string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	inst, ok := m.services[serviceID]
@@ -149,7 +150,7 @@ func (m *MemoryStore) HeartbeatService(tenantID, serviceID, status string) bool 
 // StaleServices 返回最后心跳早于 maxAge 的不健康实例（按 tenantID 隔离）。
 // LastHeartbeat 早于 now-maxAge 视为过期；maxAge<=0 时不返回任何实例。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) StaleServices(tenantID string, maxAge time.Duration) []*ServiceInstance {
+func (m *MemoryStore) StaleServices(ctx context.Context, tenantID string, maxAge time.Duration) []*ServiceInstance {
 	if maxAge <= 0 {
 		return nil
 	}

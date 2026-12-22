@@ -153,7 +153,7 @@ func (a *storeAgentService) CancelledTaskIDs(agentID string) []string {
 // Audit 领域
 
 func (a *storeAgentService) Audit(event *proto.AuditEvent) {
-	a.store.Audit(event)
+	a.store.Audit(context.Background(), event)
 }
 
 // Log 领域

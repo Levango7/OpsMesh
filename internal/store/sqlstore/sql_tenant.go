@@ -92,7 +92,7 @@ func marshalResourceUsage(u ResourceUsage) string {
 //   - INSERT ... ON DUPLICATE KEY UPDATE 实现 upsert（按 id 幂等），
 //     created_at 仅插入不更新，防 upsert 改写创建时间；
 //   - DB 失败时 log.Printf + 返回 nil。
-func (s *SQLStore) CreateTenant(tenant *Tenant) *Tenant {
+func (s *SQLStore) CreateTenant(ctx context.Context, tenant *Tenant) *Tenant {
 	if tenant == nil {
 		return nil
 	}
@@ -116,18 +116,18 @@ func (s *SQLStore) CreateTenant(tenant *Tenant) *Tenant {
 		[]string{"id"},
 		[]string{"name", "display_name", "status", "quota", "usage_data", "updated_at"},
 	)
-	if _, err := s.db.ExecContext(context.Background(), query,
+	if _, err := s.db.ExecContext(ctx, query,
 		tenant.ID, tenant.Name, tenant.DisplayName, string(tenant.Status),
 		quotaJSON, usageJSON, tenant.CreatedAt, tenant.UpdatedAt); err != nil {
-		storefail.Record("[store] CreateTenant 插入失败 (tenant=%s): %v", tenant.ID, err)
+		storefail.RecordCtx(ctx, "[store] CreateTenant 插入失败 (tenant=%s): %v", tenant.ID, err)
 		return nil
 	}
 	return model.CloneTenant(tenant)
 }
 
 // GetTenant 按 ID 返回单个租户（深拷贝；不存在返回 (nil, false)）。
-func (s *SQLStore) GetTenant(id string) (*Tenant, bool) {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetTenant(ctx context.Context, id string) (*Tenant, bool) {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, name, display_name, status, quota, usage_data, created_at, updated_at
 		  FROM tenants WHERE id=?`, id)
 	t := scanTenant(row)
@@ -145,12 +145,12 @@ func (s *SQLStore) GetTenant(id string) (*Tenant, bool) {
 //   - CreatedAt 不可改（保留原值）；ID 不可改；
 //   - UpdatedAt 始终刷新为当前时间；
 //   - 返回更新后的 Tenant（深拷贝）。
-func (s *SQLStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
+func (s *SQLStore) UpdateTenant(ctx context.Context, tenant *Tenant) (*Tenant, bool) {
 	if tenant == nil || tenant.ID == "" {
 		return nil, false
 	}
 	// 先 SELECT 校验存在。
-	existing, ok := s.GetTenant(tenant.ID)
+	existing, ok := s.GetTenant(ctx, tenant.ID)
 	if !ok {
 		return nil, false
 	}
@@ -160,24 +160,24 @@ func (s *SQLStore) UpdateTenant(tenant *Tenant) (*Tenant, bool) {
 	tenant.UpdatedAt = time.Now().UTC()
 	quotaJSON := marshalTenantQuota(tenant.Quota)
 	usageJSON := marshalResourceUsage(tenant.Usage)
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`UPDATE tenants SET name=?, display_name=?, status=?, quota=?, usage=?, updated_at=?
 		 WHERE id=?`,
 		tenant.Name, tenant.DisplayName, string(tenant.Status), quotaJSON, usageJSON,
 		tenant.UpdatedAt, tenant.ID); err != nil {
-		storefail.Record("[store] UpdateTenant 更新失败 (tenant=%s): %v", tenant.ID, err)
+		storefail.RecordCtx(ctx, "[store] UpdateTenant 更新失败 (tenant=%s): %v", tenant.ID, err)
 		return nil, false
 	}
 	return model.CloneTenant(tenant), true
 }
 
 // ListTenants 返回全部租户（按创建时间升序；深拷贝）。
-func (s *SQLStore) ListTenants() []*Tenant {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListTenants(ctx context.Context) []*Tenant {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, display_name, status, quota, usage_data, created_at, updated_at
 		  FROM tenants ORDER BY created_at ASC`)
 	if err != nil {
-		storefail.Record("[store] ListTenants 查询失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTenants 查询失败: %v", err)
 		return []*Tenant{}
 	}
 	defer rows.Close()
@@ -188,22 +188,22 @@ func (s *SQLStore) ListTenants() []*Tenant {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListTenants 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListTenants 遍历失败: %v", err)
 	}
 	return out
 }
 
 // DeleteTenant 按 ID 删除租户。不存在返回 false。
-func (s *SQLStore) DeleteTenant(id string) bool {
-	res, err := s.db.ExecContext(context.Background(),
+func (s *SQLStore) DeleteTenant(ctx context.Context, id string) bool {
+	res, err := s.db.ExecContext(ctx,
 		`DELETE FROM tenants WHERE id=?`, id)
 	if err != nil {
-		storefail.Record("[store] DeleteTenant 失败 (tenant=%s): %v", id, err)
+		storefail.RecordCtx(ctx, "[store] DeleteTenant 失败 (tenant=%s): %v", id, err)
 		return false
 	}
 	n, rowsErr := res.RowsAffected()
 	if rowsErr != nil {
-		storefail.Record("[store] DeleteTenant RowsAffected 失败 (tenant=%s): %v", id, rowsErr)
+		storefail.RecordCtx(ctx, "[store] DeleteTenant RowsAffected 失败 (tenant=%s): %v", id, rowsErr)
 		return false
 	}
 	return n > 0

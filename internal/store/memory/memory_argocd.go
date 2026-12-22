@@ -13,6 +13,7 @@ package memory
 //   - SyncApp 将 Status 置为 "synced" 并刷新 HealthStatus。
 
 import (
+	"context"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/store/model"
@@ -28,7 +29,7 @@ func cloneArgoCDApp(a *ArgoCDApp) *ArgoCDApp {
 }
 
 // CreateApp 创建 ArgoCD 应用（ID 为空时分配随机 ID）。
-func (m *MemoryStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
+func (m *MemoryStore) CreateApp(ctx context.Context, tenantID string, a *ArgoCDApp) *ArgoCDApp {
 	if a == nil {
 		return nil
 	}
@@ -57,7 +58,7 @@ func (m *MemoryStore) CreateApp(tenantID string, a *ArgoCDApp) *ArgoCDApp {
 }
 
 // GetApp 按 (tenantID, id) 返回单个应用（深拷贝）。
-func (m *MemoryStore) GetApp(tenantID, id string) (*ArgoCDApp, bool) {
+func (m *MemoryStore) GetApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	a, ok := m.argocdApps[id]
@@ -71,7 +72,7 @@ func (m *MemoryStore) GetApp(tenantID, id string) (*ArgoCDApp, bool) {
 }
 
 // UpdateApp 更新应用（按 a.ID 定位，校验 tenantID 归属）。
-func (m *MemoryStore) UpdateApp(tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
+func (m *MemoryStore) UpdateApp(ctx context.Context, tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool) {
 	if a == nil || a.ID == "" {
 		return nil, false
 	}
@@ -92,7 +93,7 @@ func (m *MemoryStore) UpdateApp(tenantID string, a *ArgoCDApp) (*ArgoCDApp, bool
 }
 
 // ListApps 返回指定租户的全部应用（深拷贝，按创建时间降序）。
-func (m *MemoryStore) ListApps(tenantID string) []*ArgoCDApp {
+func (m *MemoryStore) ListApps(ctx context.Context, tenantID string) []*ArgoCDApp {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*ArgoCDApp, 0)
@@ -113,7 +114,7 @@ func (m *MemoryStore) ListApps(tenantID string) []*ArgoCDApp {
 }
 
 // DeleteApp 删除应用。
-func (m *MemoryStore) DeleteApp(tenantID, id string) bool {
+func (m *MemoryStore) DeleteApp(ctx context.Context, tenantID, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.argocdApps[id]
@@ -128,7 +129,7 @@ func (m *MemoryStore) DeleteApp(tenantID, id string) bool {
 }
 
 // SyncApp 触发同步：置 Status="synced" + HealthStatus="healthy"（模拟同步结果）。
-func (m *MemoryStore) SyncApp(tenantID, id string) (*ArgoCDApp, bool) {
+func (m *MemoryStore) SyncApp(ctx context.Context, tenantID, id string) (*ArgoCDApp, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a, ok := m.argocdApps[id]

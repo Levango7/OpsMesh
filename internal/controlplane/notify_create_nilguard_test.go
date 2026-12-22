@@ -16,6 +16,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -31,11 +32,11 @@ type nilCreateStore struct {
 	store.Store
 }
 
-func (n *nilCreateStore) CreateNotifyChannel(_ *store.NotifyChannel) *store.NotifyChannel {
+func (n *nilCreateStore) CreateNotifyChannel(ctx context.Context, _ *store.NotifyChannel) *store.NotifyChannel {
 	return nil
 }
 
-func (n *nilCreateStore) CreateNotifyTemplate(_ *store.NotifyTemplate) *store.NotifyTemplate {
+func (n *nilCreateStore) CreateNotifyTemplate(ctx context.Context, _ *store.NotifyTemplate) *store.NotifyTemplate {
 	return nil
 }
 

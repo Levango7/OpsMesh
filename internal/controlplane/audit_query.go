@@ -97,7 +97,7 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		until = t
 	}
-	events := s.store.QueryAudits(tenant, action, since, until, limit)
+	events := s.store.QueryAudits(r.Context(), tenant, action, since, until, limit)
 	// 按 user 过滤（QueryAudits 不支持 user 维度，内存过滤）。
 	if user != "" {
 		filtered := make([]*proto.AuditEvent, 0, len(events))
@@ -169,7 +169,7 @@ func (s *Server) handleAuditExport(w http.ResponseWriter, r *http.Request) {
 		}
 		until = t
 	}
-	events := s.store.QueryAudits(tenant, action, since, until, limit)
+	events := s.store.QueryAudits(r.Context(), tenant, action, since, until, limit)
 	paginate.WriteJSON(w, http.StatusOK, events)
 }
 
@@ -230,7 +230,7 @@ func (s *Server) handleHighRiskAudits(w http.ResponseWriter, r *http.Request) {
 		}
 		until = t
 	}
-	events := s.store.QueryHighRiskAudits(tenant, since, until, limit)
+	events := s.store.QueryHighRiskAudits(r.Context(), tenant, since, until, limit)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"events": events,
 		"count":  len(events),
@@ -274,7 +274,7 @@ func (s *Server) handleAuditVerify(w http.ResponseWriter, r *http.Request) {
 	if limit > verifyMaxLimit {
 		limit = verifyMaxLimit
 	}
-	res, err := s.store.VerifyAuditChain(actx.TenantID, limit)
+	res, err := s.store.VerifyAuditChain(r.Context(), actx.TenantID, limit)
 	if err != nil {
 		writeInternalError(r.Context(), w, "audit.verifyChain", err)
 		return

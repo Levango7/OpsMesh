@@ -47,7 +47,7 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	keys := s.store.ListAPIKeys(actx.TenantID)
+	keys := s.store.ListAPIKeys(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"apiKeys": keys})
 }
 
@@ -82,7 +82,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Key = hash
 	body.Enabled = true
-	created := s.store.CreateAPIKey(actx.TenantID, &body)
+	created := s.store.CreateAPIKey(r.Context(), actx.TenantID, &body)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create api key failed"})
 		return
@@ -147,7 +147,7 @@ func (s *Server) handleGetAPIKey(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	k, ok := s.store.GetAPIKey(actx.TenantID, id)
+	k, ok := s.store.GetAPIKey(r.Context(), actx.TenantID, id)
 	if !ok || k == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
@@ -175,7 +175,7 @@ func (s *Server) handleUpdateAPIKey(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	// 先取 existing，不存在返 404。
-	existing, ok := s.store.GetAPIKey(actx.TenantID, id)
+	existing, ok := s.store.GetAPIKey(r.Context(), actx.TenantID, id)
 	if !ok || existing == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
@@ -197,7 +197,7 @@ func (s *Server) handleUpdateAPIKey(w http.ResponseWriter, r *http.Request, id s
 	existing.Scopes = body.Scopes
 	// 强制保留：Enabled / Key / ID / TenantID / CreatedAt 等忽略 PUT 值。
 	// （body.Key 因 json:"-" 标签始终为空，此处显式不动 existing.Key 即可。）
-	updated, ok := s.store.UpdateAPIKey(actx.TenantID, existing)
+	updated, ok := s.store.UpdateAPIKey(r.Context(), actx.TenantID, existing)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
@@ -222,7 +222,7 @@ func (s *Server) handleDeleteAPIKey(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteAPIKey(actx.TenantID, id) {
+	if !s.store.DeleteAPIKey(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
 	}
@@ -246,13 +246,13 @@ func (s *Server) handleEnableAPIKey(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	k, ok := s.store.GetAPIKey(actx.TenantID, id)
+	k, ok := s.store.GetAPIKey(r.Context(), actx.TenantID, id)
 	if !ok || k == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
 	}
 	k.Enabled = true
-	updated, ok := s.store.UpdateAPIKey(actx.TenantID, k)
+	updated, ok := s.store.UpdateAPIKey(r.Context(), actx.TenantID, k)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "enable api key failed"})
 		return
@@ -277,13 +277,13 @@ func (s *Server) handleDisableAPIKey(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	k, ok := s.store.GetAPIKey(actx.TenantID, id)
+	k, ok := s.store.GetAPIKey(r.Context(), actx.TenantID, id)
 	if !ok || k == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "api key not found"})
 		return
 	}
 	k.Enabled = false
-	updated, ok := s.store.UpdateAPIKey(actx.TenantID, k)
+	updated, ok := s.store.UpdateAPIKey(r.Context(), actx.TenantID, k)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "disable api key failed"})
 		return

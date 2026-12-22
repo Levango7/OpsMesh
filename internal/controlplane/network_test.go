@@ -17,6 +17,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -433,7 +434,7 @@ func TestHandleCreateNetworkDevice_AuditLogged(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	// 断言审计日志含 network_device_create 事件，且 Target/UserID 正确。
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	var hit bool
 	for _, ev := range audits {
 		if ev.Action == "network_device_create" && ev.Target == dev.ID && ev.UserID != "" {

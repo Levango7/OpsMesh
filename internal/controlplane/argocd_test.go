@@ -15,6 +15,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -72,7 +73,7 @@ func TestHandleListArgoCDApps_AfterCreate(t *testing.T) {
 	s := newArgoCDTestServer()
 	auth := loginAsAdmin(t, s)
 
-	s.store.CreateApp("default", &store.ArgoCDApp{
+	s.store.CreateApp(context.Background(), "default", &store.ArgoCDApp{
 		Name:      "my-app",
 		Namespace: "production",
 		RepoURL:   "https://github.com/org/repo",
@@ -188,7 +189,7 @@ func TestHandleGetArgoCDApp(t *testing.T) {
 	s := newArgoCDTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateApp("default", &store.ArgoCDApp{Name: "get-test", Namespace: "prod"})
+	created := s.store.CreateApp(context.Background(), "default", &store.ArgoCDApp{Name: "get-test", Namespace: "prod"})
 	if created == nil {
 		t.Fatal("CreateApp returned nil")
 	}
@@ -237,7 +238,7 @@ func TestHandleUpdateArgoCDApp(t *testing.T) {
 	s := newArgoCDTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateApp("default", &store.ArgoCDApp{Name: "update-test", Namespace: "dev"})
+	created := s.store.CreateApp(context.Background(), "default", &store.ArgoCDApp{Name: "update-test", Namespace: "dev"})
 	if created == nil {
 		t.Fatal("CreateApp returned nil")
 	}
@@ -290,7 +291,7 @@ func TestHandleDeleteArgoCDApp(t *testing.T) {
 	s := newArgoCDTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateApp("default", &store.ArgoCDApp{Name: "delete-test"})
+	created := s.store.CreateApp(context.Background(), "default", &store.ArgoCDApp{Name: "delete-test"})
 	if created == nil {
 		t.Fatal("CreateApp returned nil")
 	}
@@ -303,7 +304,7 @@ func TestHandleDeleteArgoCDApp(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
-	if _, ok := s.store.GetApp("default", created.ID); ok {
+	if _, ok := s.store.GetApp(context.Background(), "default", created.ID); ok {
 		t.Fatal("app still exists after delete")
 	}
 }
@@ -332,7 +333,7 @@ func TestHandleSyncArgoCDApp(t *testing.T) {
 	s := newArgoCDTestServer()
 	auth := loginAsAdmin(t, s)
 
-	created := s.store.CreateApp("default", &store.ArgoCDApp{Name: "sync-test", Status: "outofsync"})
+	created := s.store.CreateApp(context.Background(), "default", &store.ArgoCDApp{Name: "sync-test", Status: "outofsync"})
 	if created == nil {
 		t.Fatal("CreateApp returned nil")
 	}

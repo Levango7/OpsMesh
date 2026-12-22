@@ -1,6 +1,7 @@
 package multischema
 
 import (
+	"context"
 	"time"
 )
 
@@ -22,7 +23,7 @@ import (
 // ============================================================================
 
 // RegisterService 注册服务实例：用 inst.TenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) RegisterService(inst *ServiceInstance) *ServiceInstance {
+func (m *MultiSchemaStore) RegisterService(ctx context.Context, inst *ServiceInstance) *ServiceInstance {
 	if inst == nil {
 		return nil
 	}
@@ -33,52 +34,52 @@ func (m *MultiSchemaStore) RegisterService(inst *ServiceInstance) *ServiceInstan
 	if err != nil {
 		return nil
 	}
-	return s.RegisterService(inst)
+	return s.RegisterService(ctx, inst)
 }
 
 // DeregisterService 反注册服务实例：用 tenantID 路由。
-func (m *MultiSchemaStore) DeregisterService(tenantID, serviceID string) bool {
+func (m *MultiSchemaStore) DeregisterService(ctx context.Context, tenantID, serviceID string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeregisterService(tenantID, serviceID)
+	return s.DeregisterService(ctx, tenantID, serviceID)
 }
 
 // ServiceInstances 返回指定服务名下的全部实例：用 tenantID 路由。
-func (m *MultiSchemaStore) ServiceInstances(tenantID, serviceName string) []*ServiceInstance {
+func (m *MultiSchemaStore) ServiceInstances(ctx context.Context, tenantID, serviceName string) []*ServiceInstance {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ServiceInstances(tenantID, serviceName)
+	return s.ServiceInstances(ctx, tenantID, serviceName)
 }
 
 // AllServices 返回全部服务实例：用 tenantID 路由。
-func (m *MultiSchemaStore) AllServices(tenantID string) []*ServiceInstance {
+func (m *MultiSchemaStore) AllServices(ctx context.Context, tenantID string) []*ServiceInstance {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.AllServices(tenantID)
+	return s.AllServices(ctx, tenantID)
 }
 
 // HeartbeatService 服务实例心跳：用 tenantID 路由。
-func (m *MultiSchemaStore) HeartbeatService(tenantID, serviceID, status string) bool {
+func (m *MultiSchemaStore) HeartbeatService(ctx context.Context, tenantID, serviceID, status string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.HeartbeatService(tenantID, serviceID, status)
+	return s.HeartbeatService(ctx, tenantID, serviceID, status)
 }
 
 // StaleServices 返回过期实例：用 tenantID 路由。
-func (m *MultiSchemaStore) StaleServices(tenantID string, maxAge time.Duration) []*ServiceInstance {
+func (m *MultiSchemaStore) StaleServices(ctx context.Context, tenantID string, maxAge time.Duration) []*ServiceInstance {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.StaleServices(tenantID, maxAge)
+	return s.StaleServices(ctx, tenantID, maxAge)
 }
 
 // ============================================================================
@@ -86,16 +87,16 @@ func (m *MultiSchemaStore) StaleServices(tenantID string, maxAge time.Duration) 
 // ============================================================================
 
 // GetConfig 按 (tenantID, key) 返回配置项：用 tenantID 路由。
-func (m *MultiSchemaStore) GetConfig(tenantID, key string) (*ConfigItem, bool) {
+func (m *MultiSchemaStore) GetConfig(ctx context.Context, tenantID, key string) (*ConfigItem, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.GetConfig(tenantID, key)
+	return s.GetConfig(ctx, tenantID, key)
 }
 
 // SetConfig 写入/更新配置：用 item.TenantID 路由（空串归一为 default）。
-func (m *MultiSchemaStore) SetConfig(item *ConfigItem) *ConfigItem {
+func (m *MultiSchemaStore) SetConfig(ctx context.Context, item *ConfigItem) *ConfigItem {
 	if item == nil {
 		return nil
 	}
@@ -106,43 +107,43 @@ func (m *MultiSchemaStore) SetConfig(item *ConfigItem) *ConfigItem {
 	if err != nil {
 		return nil
 	}
-	return s.SetConfig(item)
+	return s.SetConfig(ctx, item)
 }
 
 // DeleteConfig 删除配置：用 tenantID 路由。
-func (m *MultiSchemaStore) DeleteConfig(tenantID, key string) bool {
+func (m *MultiSchemaStore) DeleteConfig(ctx context.Context, tenantID, key string) bool {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return false
 	}
-	return s.DeleteConfig(tenantID, key)
+	return s.DeleteConfig(ctx, tenantID, key)
 }
 
 // ListConfigs 列出指定租户的全部配置：用 tenantID 路由。
-func (m *MultiSchemaStore) ListConfigs(tenantID string) []*ConfigItem {
+func (m *MultiSchemaStore) ListConfigs(ctx context.Context, tenantID string) []*ConfigItem {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ListConfigs(tenantID)
+	return s.ListConfigs(ctx, tenantID)
 }
 
 // ConfigHistory 返回版本历史：用 tenantID 路由。
-func (m *MultiSchemaStore) ConfigHistory(tenantID, key string) []*ConfigItem {
+func (m *MultiSchemaStore) ConfigHistory(ctx context.Context, tenantID, key string) []*ConfigItem {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil
 	}
-	return s.ConfigHistory(tenantID, key)
+	return s.ConfigHistory(ctx, tenantID, key)
 }
 
 // PublishConfig 发布配置变更：用 tenantID 路由。
-func (m *MultiSchemaStore) PublishConfig(tenantID, key string) (*ConfigItem, bool) {
+func (m *MultiSchemaStore) PublishConfig(ctx context.Context, tenantID, key string) (*ConfigItem, bool) {
 	s, err := m.storeFor(tenantID)
 	if err != nil {
 		return nil, false
 	}
-	return s.PublishConfig(tenantID, key)
+	return s.PublishConfig(ctx, tenantID, key)
 }
 
 // ============================================================================

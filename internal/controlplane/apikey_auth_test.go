@@ -14,6 +14,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -51,7 +52,7 @@ func createTestAPIKey(t *testing.T, s *Server, tenant, name string, scopes []str
 	if err != nil {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}
-	created := s.store.CreateAPIKey(tenant, &store.APIKey{
+	created := s.store.CreateAPIKey(context.Background(), tenant, &store.APIKey{
 		Name:      name,
 		Key:       hash,
 		Scopes:    scopes,
@@ -277,7 +278,7 @@ func TestApiKeyAuth_UsageCounted(t *testing.T) {
 	s := newAPIKeyAuthTestServer()
 	plain := createTestAPIKey(t, s, "tenant-a", "counted-key", []string{"device:read"}, true, time.Time{})
 	id := func() string {
-		for _, k := range s.store.ListAPIKeys("tenant-a") {
+		for _, k := range s.store.ListAPIKeys(context.Background(), "tenant-a") {
 			if k.Name == "counted-key" {
 				return k.ID
 			}

@@ -3,6 +3,7 @@ package controlplane
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -115,7 +116,7 @@ func TestHandleCreateAPIKey_MissingName(t *testing.T) {
 func TestHandleGetAPIKey(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/apikeys/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -144,7 +145,7 @@ func TestHandleGetAPIKey_NotFound(t *testing.T) {
 func TestHandleDeleteAPIKey(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/apikeys/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -159,7 +160,7 @@ func TestHandleDeleteAPIKey(t *testing.T) {
 func TestHandleDisableAPIKey(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: true})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys/"+created.ID+"/disable", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -181,7 +182,7 @@ func TestHandleDisableAPIKey(t *testing.T) {
 func TestHandleEnableAPIKey(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: false})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "test-key", Key: "hash", Enabled: false})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys/"+created.ID+"/enable", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -229,7 +230,7 @@ func TestHandleAPIKeyRouting_EmptyID(t *testing.T) {
 func TestHandleUpdateAPIKey_EnabledNotChanged(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name: "orig-key", Key: "orig-hash", Enabled: true, Scopes: []string{"device:read"},
 	})
 	// 客户端尝试 PUT {"enabled":false} 提权禁用绕过审计。
@@ -260,7 +261,7 @@ func TestHandleUpdateAPIKey_EnabledNotChanged(t *testing.T) {
 func TestHandleUpdateAPIKey_EmptyScopesRejected(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name: "orig-key", Key: "orig-hash", Enabled: true, Scopes: []string{"device:read"},
 	})
 	body := `{"name":"renamed","scopes":[]}`
@@ -281,7 +282,7 @@ func TestHandleUpdateAPIKey_KeyHashPreserved(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
 	const origHash = "secret-sha256-hash-xyz"
-	created := s.store.CreateAPIKey("default", &store.APIKey{
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{
 		Name: "orig-key", Key: origHash, Enabled: true, Scopes: []string{"device:read"},
 	})
 	body := `{"name":"renamed","scopes":["device:read","task:write"]}`
@@ -295,7 +296,7 @@ func TestHandleUpdateAPIKey_KeyHashPreserved(t *testing.T) {
 		t.Fatalf("status=%d, want 200; body=%s", w.Code, w.Body.String())
 	}
 	// 直接从 store 取，校验底层 KeyHash 未被覆盖。
-	k, ok := s.store.GetAPIKey("default", created.ID)
+	k, ok := s.store.GetAPIKey(context.Background(), "default", created.ID)
 	if !ok || k == nil {
 		t.Fatal("GetAPIKey returned not found after update")
 	}
@@ -388,7 +389,7 @@ func TestHandleAPIKeys_MethodNotAllowed(t *testing.T) {
 func TestHandleAPIKeyRouting_UnknownSubPath(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "k1", Key: "h", Enabled: true})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "k1", Key: "h", Enabled: true})
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys/"+created.ID+"/frobnicate", nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "default")
@@ -469,7 +470,7 @@ func TestHandleCreateAPIKey_ViewerForbidden(t *testing.T) {
 func TestHandleGetAPIKey_TenantIsolation(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
-	created := s.store.CreateAPIKey("default", &store.APIKey{Name: "k1", Key: "h", Enabled: true})
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "k1", Key: "h", Enabled: true})
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/apikeys/"+created.ID, nil)
 	req.Header.Set("Authorization", auth)
 	req.Header.Set("X-Tenant-ID", "other-tenant") // 跨租户头

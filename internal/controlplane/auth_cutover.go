@@ -199,7 +199,7 @@ func (s *Server) cutoverRouteRefresh(w http.ResponseWriter, r *http.Request, rtV
 	if rt == nil {
 		return false
 	}
-	row := s.store.GetRefreshToken(hashRefreshToken(rtValue))
+	row := s.store.GetRefreshToken(r.Context(), hashRefreshToken(rtValue))
 	localOwns := row != nil
 	inRoster := false
 	if localOwns {

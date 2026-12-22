@@ -174,7 +174,7 @@ func (m *MemoryStore) DeleteUser(id string) bool {
 // ============================================================================
 
 // GetRole 按 ID 返回单角色（深拷贝）。
-func (m *MemoryStore) GetRole(id string) *Role {
+func (m *MemoryStore) GetRole(ctx context.Context, id string) *Role {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	r, ok := m.roles[id]
@@ -189,7 +189,7 @@ func (m *MemoryStore) GetRole(id string) *Role {
 }
 
 // ListRoles 返回全部角色（深拷贝）。
-func (m *MemoryStore) ListRoles() []*Role {
+func (m *MemoryStore) ListRoles(ctx context.Context) []*Role {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*Role, 0, len(m.roles))
@@ -213,7 +213,7 @@ func (m *MemoryStore) ListRoles() []*Role {
 
 // CreateRole 创建角色。角色名重复时返回 nil。
 // r.ID 为空时由 store 分配随机 ID；CreatedAt 为空时填当前时间。
-func (m *MemoryStore) CreateRole(r *Role) *Role {
+func (m *MemoryStore) CreateRole(ctx context.Context, r *Role) *Role {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r == nil || r.Name == "" {
@@ -240,7 +240,7 @@ func (m *MemoryStore) CreateRole(r *Role) *Role {
 
 // UpdateRole 更新角色 description/permissions（按 r.ID 定位）。不存在返回 false。
 // Name 不可经此方法修改（避免误覆盖角色标识）。
-func (m *MemoryStore) UpdateRole(r *Role) bool {
+func (m *MemoryStore) UpdateRole(ctx context.Context, r *Role) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r == nil {
@@ -260,7 +260,7 @@ func (m *MemoryStore) UpdateRole(r *Role) bool {
 }
 
 // DeleteRole 按 ID 删除角色。不存在返回 false。
-func (m *MemoryStore) DeleteRole(id string) bool {
+func (m *MemoryStore) DeleteRole(ctx context.Context, id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.roles[id]; !ok {

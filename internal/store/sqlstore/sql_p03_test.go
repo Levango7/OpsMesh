@@ -282,7 +282,7 @@ func TestSQLStore_P03Config(t *testing.T) {
 	clearP03Tables(t, s)
 
 	// 1. SetConfig → GetConfig → 验证值一致
-	c1 := s.SetConfig(&ConfigItem{
+	c1 := s.SetConfig(context.Background(), &ConfigItem{
 		Key: "app/db/pool", Value: "size=10", Format: "properties",
 		Description: "DB 连接池", TenantID: "tenant-A", UpdatedBy: "user-1",
 	})
@@ -292,7 +292,7 @@ func TestSQLStore_P03Config(t *testing.T) {
 	if c1.Version != 1 {
 		t.Fatalf("首次写入版本应为 1；got=%d", c1.Version)
 	}
-	got, ok := s.GetConfig("tenant-A", "app/db/pool")
+	got, ok := s.GetConfig(context.Background(), "tenant-A", "app/db/pool")
 	if !ok || got == nil {
 		t.Fatal("GetConfig 应返回已写入的配置")
 	}
@@ -301,7 +301,7 @@ func TestSQLStore_P03Config(t *testing.T) {
 	}
 
 	// 2. SetConfig 再次 → 验证版本递增 + ConfigHistory
-	c2 := s.SetConfig(&ConfigItem{
+	c2 := s.SetConfig(context.Background(), &ConfigItem{
 		Key: "app/db/pool", Value: "size=20", Format: "properties",
 		Description: "DB 连接池扩容", TenantID: "tenant-A", UpdatedBy: "user-2",
 	})
@@ -311,7 +311,7 @@ func TestSQLStore_P03Config(t *testing.T) {
 	if c2.Version != 2 {
 		t.Fatalf("二次写入版本应为 2；got=%d", c2.Version)
 	}
-	hist := s.ConfigHistory("tenant-A", "app/db/pool")
+	hist := s.ConfigHistory(context.Background(), "tenant-A", "app/db/pool")
 	if len(hist) != 1 {
 		t.Fatalf("ConfigHistory 应返回 1 个历史版本；got=%d", len(hist))
 	}
@@ -320,35 +320,35 @@ func TestSQLStore_P03Config(t *testing.T) {
 	}
 
 	// 3. ListConfigs → 验证列表
-	s.SetConfig(&ConfigItem{
+	s.SetConfig(context.Background(), &ConfigItem{
 		Key: "app/log/level", Value: "info", Format: "text",
 		TenantID: "tenant-A", UpdatedBy: "user-1",
 	})
-	list := s.ListConfigs("tenant-A")
+	list := s.ListConfigs(context.Background(), "tenant-A")
 	if len(list) != 2 {
 		t.Fatalf("ListConfigs 应返回 2 个配置；got=%d", len(list))
 	}
 
 	// 4. DeleteConfig → 验证删除成功 + 历史清空
-	if !s.DeleteConfig("tenant-A", "app/db/pool") {
+	if !s.DeleteConfig(context.Background(), "tenant-A", "app/db/pool") {
 		t.Fatal("DeleteConfig 应返回 true")
 	}
-	if _, ok := s.GetConfig("tenant-A", "app/db/pool"); ok {
+	if _, ok := s.GetConfig(context.Background(), "tenant-A", "app/db/pool"); ok {
 		t.Fatal("删除后 GetConfig 应返回 false")
 	}
-	if hist := s.ConfigHistory("tenant-A", "app/db/pool"); len(hist) != 0 {
+	if hist := s.ConfigHistory(context.Background(), "tenant-A", "app/db/pool"); len(hist) != 0 {
 		t.Fatalf("删除后历史应清空；got=%d", len(hist))
 	}
 
 	// 5. 租户隔离：tenant-A 的 config 对 tenant-B 不可见
-	s.SetConfig(&ConfigItem{
+	s.SetConfig(context.Background(), &ConfigItem{
 		Key: "isolated/cfg", Value: "v-A", Format: "text",
 		TenantID: "tenant-A", UpdatedBy: "user-1",
 	})
-	if _, ok := s.GetConfig("tenant-B", "isolated/cfg"); ok {
+	if _, ok := s.GetConfig(context.Background(), "tenant-B", "isolated/cfg"); ok {
 		t.Fatal("tenant-A 的配置不应对 tenant-B 可见")
 	}
-	if listB := s.ListConfigs("tenant-B"); len(listB) != 0 {
+	if listB := s.ListConfigs(context.Background(), "tenant-B"); len(listB) != 0 {
 		t.Fatalf("tenant-B 不应看到 tenant-A 的配置；got=%d", len(listB))
 	}
 }
@@ -372,10 +372,10 @@ func TestSQLStore_P03Discovery(t *testing.T) {
 		Address: "10.0.0.1", Port: 8080, Metadata: map[string]string{"region": "us-east"},
 		Status: "healthy",
 	}
-	if ret := s.RegisterService(inst1); ret == nil {
+	if ret := s.RegisterService(context.Background(), inst1); ret == nil {
 		t.Fatal("RegisterService 返回 nil")
 	}
-	instances := s.ServiceInstances("tenant-A", "user-api")
+	instances := s.ServiceInstances(context.Background(), "tenant-A", "user-api")
 	if len(instances) != 1 {
 		t.Fatalf("ServiceInstances 应返回 1 个实例；got=%d", len(instances))
 	}
@@ -387,37 +387,37 @@ func TestSQLStore_P03Discovery(t *testing.T) {
 	}
 
 	// 2. HeartbeatService → 验证心跳更新成功
-	if !s.HeartbeatService("tenant-A", "svc-1", "healthy") {
+	if !s.HeartbeatService(context.Background(), "tenant-A", "svc-1", "healthy") {
 		t.Fatal("HeartbeatService 应返回 true")
 	}
 
 	// 3. AllServices → 验证列表（按租户隔离）
-	s.RegisterService(&ServiceInstance{
+	s.RegisterService(context.Background(), &ServiceInstance{
 		ServiceID: "svc-2", TenantID: "tenant-A", ServiceName: "order-api",
 		Address: "10.0.0.2", Port: 9090, Status: "healthy",
 	})
-	all := s.AllServices("tenant-A")
+	all := s.AllServices(context.Background(), "tenant-A")
 	if len(all) != 2 {
 		t.Fatalf("AllServices(tenant-A) 应返回 2 个实例；got=%d", len(all))
 	}
 
 	// 4. DeregisterService → 验证删除
-	if !s.DeregisterService("tenant-A", "svc-1") {
+	if !s.DeregisterService(context.Background(), "tenant-A", "svc-1") {
 		t.Fatal("DeregisterService 应返回 true")
 	}
-	if instances := s.ServiceInstances("tenant-A", "user-api"); len(instances) != 0 {
+	if instances := s.ServiceInstances(context.Background(), "tenant-A", "user-api"); len(instances) != 0 {
 		t.Fatalf("删除后 ServiceInstances 应为空；got=%d", len(instances))
 	}
 
 	// 5. 租户隔离：tenant-A 的服务对 tenant-B 不可见
-	s.RegisterService(&ServiceInstance{
+	s.RegisterService(context.Background(), &ServiceInstance{
 		ServiceID: "svc-iso", TenantID: "tenant-A", ServiceName: "iso-api",
 		Address: "10.0.0.9", Port: 7777, Status: "healthy",
 	})
-	if listB := s.AllServices("tenant-B"); len(listB) != 0 {
+	if listB := s.AllServices(context.Background(), "tenant-B"); len(listB) != 0 {
 		t.Fatalf("tenant-B 不应看到 tenant-A 的服务；got=%d", len(listB))
 	}
-	if instances := s.ServiceInstances("tenant-B", "iso-api"); len(instances) != 0 {
+	if instances := s.ServiceInstances(context.Background(), "tenant-B", "iso-api"); len(instances) != 0 {
 		t.Fatalf("tenant-B 不应查到 tenant-A 的服务实例；got=%d", len(instances))
 	}
 }

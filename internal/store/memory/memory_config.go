@@ -1,6 +1,7 @@
 package memory
 
 import (
+	"context"
 	"sort"
 	"time"
 )
@@ -35,7 +36,7 @@ func cloneConfigItem(item *ConfigItem) *ConfigItem {
 
 // GetConfig 按 (tenantID, key) 返回当前配置项；不存在返回 (nil, false)。
 // 返回内部数据的深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) GetConfig(tenantID, key string) (*ConfigItem, bool) {
+func (m *MemoryStore) GetConfig(ctx context.Context, tenantID, key string) (*ConfigItem, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	item, ok := m.configs[configKey(tenantID, key)]
@@ -47,7 +48,7 @@ func (m *MemoryStore) GetConfig(tenantID, key string) (*ConfigItem, bool) {
 
 // SetConfig 写入/更新配置（按 key 幂等）。已存在则 Version+1 并把前版本写入历史；
 // 不存在则 Version=1。返回更新后的配置项（深拷贝副本，外部修改不影响内部）。
-func (m *MemoryStore) SetConfig(item *ConfigItem) *ConfigItem {
+func (m *MemoryStore) SetConfig(ctx context.Context, item *ConfigItem) *ConfigItem {
 	if item == nil {
 		return nil
 	}
@@ -85,7 +86,7 @@ func (m *MemoryStore) SetConfig(item *ConfigItem) *ConfigItem {
 }
 
 // DeleteConfig 删除配置（按 tenantID + key，含版本历史）。返回是否删除成功。
-func (m *MemoryStore) DeleteConfig(tenantID, key string) bool {
+func (m *MemoryStore) DeleteConfig(ctx context.Context, tenantID, key string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	ck := configKey(tenantID, key)
@@ -99,7 +100,7 @@ func (m *MemoryStore) DeleteConfig(tenantID, key string) bool {
 
 // ListConfigs 列出指定租户的全部配置（按 key 升序）。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) ListConfigs(tenantID string) []*ConfigItem {
+func (m *MemoryStore) ListConfigs(ctx context.Context, tenantID string) []*ConfigItem {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []*ConfigItem
@@ -117,7 +118,7 @@ func (m *MemoryStore) ListConfigs(tenantID string) []*ConfigItem {
 // 注意：历史不含当前版本（当前版本在 GetConfig 中获取）；如需全量含当前版本，
 // 调用方可自行 append。这里保持与"版本历史"语义一致——历史=已过去的版本。
 // 返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) ConfigHistory(tenantID, key string) []*ConfigItem {
+func (m *MemoryStore) ConfigHistory(ctx context.Context, tenantID, key string) []*ConfigItem {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	hist := m.configHistory[configKey(tenantID, key)]
@@ -134,7 +135,7 @@ func (m *MemoryStore) ConfigHistory(tenantID, key string) []*ConfigItem {
 
 // PublishConfig 发布配置变更（MVP 仅返回当前配置；后续可触发事件总线）。
 // 不存在返回 (nil, false)。返回深拷贝副本，外部修改不影响内部状态。
-func (m *MemoryStore) PublishConfig(tenantID, key string) (*ConfigItem, bool) {
+func (m *MemoryStore) PublishConfig(ctx context.Context, tenantID, key string) (*ConfigItem, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	item, ok := m.configs[configKey(tenantID, key)]

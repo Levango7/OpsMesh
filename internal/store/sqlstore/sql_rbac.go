@@ -258,15 +258,15 @@ func (s *SQLStore) DeleteUser(id string) bool {
 // ============================================================================
 
 // GetRole 按 ID 返回单角色（不存在返回 nil）。
-func (s *SQLStore) GetRole(id string) *Role {
-	row := s.db.QueryRowContext(context.Background(),
+func (s *SQLStore) GetRole(ctx context.Context, id string) *Role {
+	row := s.db.QueryRowContext(ctx,
 		`SELECT id, name, description, permissions, created_at FROM roles WHERE id=?`, id)
 	return scanRole(row)
 }
 
 // ListRoles 返回全部角色（按创建时间升序）。
-func (s *SQLStore) ListRoles() []*Role {
-	rows, err := s.db.QueryContext(context.Background(),
+func (s *SQLStore) ListRoles(ctx context.Context) []*Role {
+	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, name, description, permissions, created_at FROM roles ORDER BY created_at ASC`)
 	if err != nil {
 		return nil
@@ -279,18 +279,18 @@ func (s *SQLStore) ListRoles() []*Role {
 		}
 	}
 	if err := rows.Err(); err != nil {
-		storefail.Record("[store] ListRoles 遍历失败: %v", err)
+		storefail.RecordCtx(ctx, "[store] ListRoles 遍历失败: %v", err)
 	}
 	return out
 }
 
 // CreateRole 创建角色。角色名重复时返回 nil。
-func (s *SQLStore) CreateRole(r *Role) *Role {
-	if s.GetRole(r.ID) != nil {
+func (s *SQLStore) CreateRole(ctx context.Context, r *Role) *Role {
+	if s.GetRole(ctx, r.ID) != nil {
 		return nil
 	}
 	perms, _ := json.Marshal(r.Permissions)
-	if _, err := s.db.ExecContext(context.Background(),
+	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO roles (id, name, description, permissions, created_at) VALUES (?, ?, ?, ?, ?)`,
 		r.ID, r.Name, r.Description, perms, time.Now().UTC()); err != nil {
 		return nil
@@ -299,9 +299,9 @@ func (s *SQLStore) CreateRole(r *Role) *Role {
 }
 
 // UpdateRole 更新角色 description/permissions（按 r.ID 定位）。不存在返回 false。
-func (s *SQLStore) UpdateRole(r *Role) bool {
+func (s *SQLStore) UpdateRole(ctx context.Context, r *Role) bool {
 	perms, _ := json.Marshal(r.Permissions)
-	res, err := s.db.ExecContext(context.Background(),
+	res, err := s.db.ExecContext(ctx,
 		`UPDATE roles SET description=?, permissions=? WHERE id=?`, r.Description, perms, r.ID)
 	if err != nil {
 		return false
@@ -314,8 +314,8 @@ func (s *SQLStore) UpdateRole(r *Role) bool {
 }
 
 // DeleteRole 按 ID 删除角色。不存在返回 false。
-func (s *SQLStore) DeleteRole(id string) bool {
-	res, err := s.db.ExecContext(context.Background(), `DELETE FROM roles WHERE id=?`, id)
+func (s *SQLStore) DeleteRole(ctx context.Context, id string) bool {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM roles WHERE id=?`, id)
 	if err != nil {
 		return false
 	}

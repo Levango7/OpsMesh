@@ -10,6 +10,7 @@
 package controlplane
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -57,7 +58,7 @@ func TestHandleCreateGatewayRoute_AuditLogged(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	// 断言审计日志含 gateway_route_create 事件，且 Target/UserID 正确。
-	audits := s.store.Audits()
+	audits := s.store.Audits(context.Background())
 	var hit bool
 	for _, ev := range audits {
 		if ev.Action == "gateway_route_create" && ev.Target == rule.ID && ev.UserID != "" {

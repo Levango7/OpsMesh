@@ -375,7 +375,7 @@ func (m *CMDBApprovalManager) audit(ctx context.Context, e *proto.AuditEvent) {
 	if m.store == nil || e == nil {
 		return
 	}
-	m.store.Audit(e)
+	m.store.Audit(ctx, e)
 }
 
 // ============================================================================

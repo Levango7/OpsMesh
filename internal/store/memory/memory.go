@@ -1433,7 +1433,7 @@ func (m *MemoryStore) ConsumeToken(ctx context.Context, token string) (deviceID,
 const auditCap = 10000
 
 // Audit 记录一条审计事件（等保三级：操作 100% 留痕）。
-func (m *MemoryStore) Audit(e *proto.AuditEvent) {
+func (m *MemoryStore) Audit(ctx context.Context, e *proto.AuditEvent) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.appendAudit(e)
@@ -1452,7 +1452,7 @@ func (m *MemoryStore) appendAudit(e *proto.AuditEvent) {
 }
 
 // Audits 返回已记录审计事件副本。
-func (m *MemoryStore) Audits() []*proto.AuditEvent {
+func (m *MemoryStore) Audits(ctx context.Context) []*proto.AuditEvent {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.AuditEvent, len(m.audits))
@@ -1463,7 +1463,7 @@ func (m *MemoryStore) Audits() []*proto.AuditEvent {
 // QueryAudits 按租户/动作/时间窗过滤审计事件（审计可查；等保三级留痕必须可检索）。
 // tenant/action 为空表示不限；since/until 为零值表示不限；limit<=0 表示不限制（返回全部匹配）。
 // 返回按时间倒序（最新在前）。
-func (m *MemoryStore) QueryAudits(tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
+func (m *MemoryStore) QueryAudits(ctx context.Context, tenant, action string, since, until time.Time, limit int) []*proto.AuditEvent {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.AuditEvent, 0, len(m.audits))
@@ -1495,7 +1495,7 @@ func (m *MemoryStore) QueryAudits(tenant, action string, since, until time.Time,
 // QueryHighRiskAudits 返回指定租户的高风险审计事件（e.HighRisk==true，由 AuditHighRisk 写入时置位）。
 // tenant 为空时返回全部租户；since/until 为零值表示不限；limit<=0 表示不限制。
 // 返回按时间倒序（最新在前）。
-func (m *MemoryStore) QueryHighRiskAudits(tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
+func (m *MemoryStore) QueryHighRiskAudits(ctx context.Context, tenant string, since, until time.Time, limit int) []*proto.AuditEvent {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]*proto.AuditEvent, 0, len(m.audits))
@@ -1526,7 +1526,7 @@ func (m *MemoryStore) QueryHighRiskAudits(tenant string, since, until time.Time,
 
 // VerifyAuditChain 内存态审计没有哈希链可校验：如实回报 Supported=false，
 // 而不是伪称「校验通过」（内存后端的定位是开发/测试；生产强制 SQL 后端）。
-func (m *MemoryStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVerifyResult, error) {
+func (m *MemoryStore) VerifyAuditChain(ctx context.Context, tenant string, limit int) (*AuditChainVerifyResult, error) {
 	return &AuditChainVerifyResult{
 		Supported: false,
 		Note:      "内存存储不维护审计哈希链（防篡改校验仅 SQL 后端提供）",
@@ -1536,7 +1536,7 @@ func (m *MemoryStore) VerifyAuditChain(tenant string, limit int) (*AuditChainVer
 // ArchiveAuditLog 内存态保留策略：直接丢弃早于 retainDays 的审计事件。
 // 内存态没有归档表，超龄即删除（SQL 后端是「先入归档表再删」，可追溯）。
 // batch 对内存实现无意义（整表线性扫描），保留形参以对齐接口。
-func (m *MemoryStore) ArchiveAuditLog(retainDays, batch int) (int, error) {
+func (m *MemoryStore) ArchiveAuditLog(ctx context.Context, retainDays, batch int) (int, error) {
 	if retainDays <= 0 {
 		return 0, nil // 永久保留
 	}

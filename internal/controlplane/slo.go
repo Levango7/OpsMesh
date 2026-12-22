@@ -53,7 +53,7 @@ func (s *Server) handleListSLOs(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	slos := s.store.ListSLOs(actx.TenantID)
+	slos := s.store.ListSLOs(r.Context(), actx.TenantID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"slos": slos})
 }
 
@@ -121,7 +121,7 @@ func (s *Server) handleCreateSLO(w http.ResponseWriter, r *http.Request) {
 		Window:      body.Window,
 		SLIs:        body.SLIs,
 	}
-	created := s.store.CreateSLO(actx.TenantID, slo)
+	created := s.store.CreateSLO(r.Context(), actx.TenantID, slo)
 	if created == nil {
 		paginate.WriteJSON(w, http.StatusInternalServerError, map[string]string{"error": "create SLO failed"})
 		return
@@ -187,7 +187,7 @@ func (s *Server) handleGetSLO(w http.ResponseWriter, r *http.Request, id string)
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	slo, ok := s.store.GetSLO(actx.TenantID, id)
+	slo, ok := s.store.GetSLO(r.Context(), actx.TenantID, id)
 	if !ok || slo == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "slo not found"})
 		return
@@ -235,7 +235,7 @@ func (s *Server) handleUpdateSLO(w http.ResponseWriter, r *http.Request, id stri
 		Window:      body.Window,
 		SLIs:        body.SLIs,
 	}
-	updated, ok := s.store.UpdateSLO(actx.TenantID, slo)
+	updated, ok := s.store.UpdateSLO(r.Context(), actx.TenantID, slo)
 	if !ok || updated == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "slo not found"})
 		return
@@ -260,7 +260,7 @@ func (s *Server) handleDeleteSLO(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "missing actx.TenantID context (X-Tenant-ID required)"})
 		return
 	}
-	if !s.store.DeleteSLO(actx.TenantID, id) {
+	if !s.store.DeleteSLO(r.Context(), actx.TenantID, id) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "slo not found"})
 		return
 	}
@@ -288,11 +288,11 @@ func (s *Server) handleSLOStatus(w http.ResponseWriter, r *http.Request, id stri
 		return
 	}
 	// 先校验 SLO 存在（不存在返回 404，与 ticket close 风格一致）。
-	slo, ok := s.store.GetSLO(actx.TenantID, id)
+	slo, ok := s.store.GetSLO(r.Context(), actx.TenantID, id)
 	if !ok || slo == nil {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "slo not found"})
 		return
 	}
-	statuses := s.store.SLIStatus(actx.TenantID, id)
+	statuses := s.store.SLIStatus(r.Context(), actx.TenantID, id)
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"statuses": statuses})
 }
