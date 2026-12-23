@@ -1199,7 +1199,9 @@ jobs:
           done
           echo "=== 签名完成 ==="
           ls -la dist/*.sig 2>/dev/null || echo "无签名文件生成"
-          # 把 .sig 签名文件上传到 GitHub Release（goreleaser 已创建 Release，此处追加资产）
+          # 把 .sig 签名文件上传到 GitHub Release（release.yml 的 github-release
+          # 是 Release 对象与正文的唯一创建者，本 job 只追加 .sig 资产——单一
+          # 所有者语义 2026-12-19，与上方「等待 Release 对象」步骤一致）。
           # tag 用 ${GITHUB_REF_NAME}（vX.Y.Z）：Release 的 tag 就是 ref 原名（goreleaser
           # 用 {{ .Tag }}、release.yml 的 softprops 用 github.ref_name）。原写法 #v 传的是
           # X.Y.Z，会找不到 Release——只在配置了 COSIGN_PRIVATE_KEY 时才会执行到，此前未暴露。
