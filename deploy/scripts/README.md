@@ -10,7 +10,7 @@
 |---|---|---|---|
 | `smoke-cutover.sh` | auth 域切流机制（名册、改密、切流/回退、真进程） | memory store，自包含二进制 | 非真栈；不涉及 MySQL/Redis/网关 |
 | `smoke-task-cutover.sh` | task 域切流机制（HTTP 代理/开关/联锁/回退 + §6 真 agent 经 task-svc gRPC 领取上报） | memory store；task-svc leader 为 stub | **不是 P3 真栈证据**；未验 MySQL 持久化 / mysql 选主 / 回退计时 |
-| `smoke-task-realstack.sh` | **P3 真栈 + leader=1 + P4 回退计时**（MySQL 8 + Redis 7 + `--session-store=redis://…` + task-svc sql/mysql leader + 真 agent 注册 + 重启持久化） | MySQL 8 + Redis 7 容器；controlplane `--store mysql`；dev-lab 姿态（`--allow-insecure-store --demo --trust-gateway-headers`） | 环境变量在启动时读取：软/硬回退耗时均含控制面重启 + mysql 初始化（非运行期热切）；`SKIP_BUILD=1` 会复用旧二进制（证据需注明） |
+| `smoke-task-realstack.sh` | **P3 真栈 + leader=1 + P4 回退计时**（MySQL 8 + Redis 7 + `--session-store=redis://…` + task-svc sql/mysql leader + 真 agent 注册 + 重启持久化 + 软回退热切 `POST /api/v1/admin/service-routing/task-owning`） | MySQL 8 + Redis 7 容器；controlplane `--store mysql`；dev-lab 姿态（`--allow-insecure-store --demo --trust-gateway-headers`） | 软回退运行期热切免重启（851ms）；硬回退需重启（含 mysql 初始化，15.2~28.4s 随负载）；`SKIP_BUILD=1` 会复用旧二进制（证据需注明，且新端点需重编译控制面） |
 | `smoke-device-cutover.sh` | device 域切流机制（gRPC 转发、租户闸门签名 JWT、401 守卫、双跳路由、重试/审计） | memory store，自包含二进制 | 非真栈；不涉及 MySQL/Redis |
 | `sim-users.sh` | 多用户/多角色模拟（含 `--mode=agent` 注册与任务流） | 需已有 controlplane（默认本机 gRPC 端口） | 手动演练辅助，非判据脚本 |
 

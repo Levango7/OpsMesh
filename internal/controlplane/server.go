@@ -857,7 +857,25 @@ func NewServer(cfg *config.Config) (*Server, error) {
 		// 现在：默认凭证取 --k8s-ssh-*，ClusterInfo 从已注册 K8sCluster 的 kubeconfig/server
 		// 推导控制面节点 host（NodeSpec 自带凭证优先于默认值）。
 		s.k8sLifecycleHandler.SetSSHDefaults(cfg.K8sSSHUser, cfg.K8sSSHKey, cfg.K8sSSHPassword, cfg.K8sSSHPort)
+		// 运维节点清单（可选）：多 CP + worker + 逐 CP SSH 凭证；未配置或未命中集群时
+		// 回落 kubeconfig/server 单 CP 推导（原行为）。配置了但文件不可读/非法 → 启动 fail-fast
+		// （声明了能力就必须真的具备，不静默退化为单 CP）。
+		var k8sInventory *k8slifecycle.NodeInventory
+		if cfg.K8sNodeInventory != "" {
+			inv, invErr := k8slifecycle.LoadNodeInventory(cfg.K8sNodeInventory)
+			if invErr != nil {
+				return nil, fmt.Errorf("--k8s-node-inventory: %w", invErr)
+			}
+			k8sInventory = inv
+			logx.Info(context.Background(), "k8s 生命周期节点清单已加载",
+				"path", cfg.K8sNodeInventory, "clusters", len(inv.Clusters))
+		}
 		s.k8sLifecycleHandler.SetClusterInfoSource(func(ctx context.Context, clusterID string) (*k8slifecycle.ClusterInfo, error) {
+			if k8sInventory != nil {
+				if info := k8sInventory.ClusterInfo(clusterID); info != nil {
+					return info, nil
+				}
+			}
 			c := st.GetK8sCluster(ctx, clusterID)
 			if c == nil {
 				return nil, fmt.Errorf("k8s cluster %q not found", clusterID)

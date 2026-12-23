@@ -329,16 +329,7 @@ func (s *Server) handleHAHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// registerControlplaneHARoutes 挂载控制面 HA 管理面 4 条路由（与 ha_ops.go 的设备 HA 下发
-// registerHARoutes 区分命名：后者注册 POST /api/v1/ha）。
-// 审计发现：ha.go 的 handleHAStatus/Instances/Failover/Health 已实现且有单测，但全仓
-// 没有任何 mux 注册 ⇒ 线上 /api/v1/ha/* 全 404（dead handler）。这里统一挂载：
-// status/instances 需 ha:read、failover 需 ha:write（显式 501）、health 为匿名探针。
-// 鉴权统一走 requireProd（兼容 JWT / API Key / 网关头 / demo），与全站授权口径一致
-// （此前用 requirePermission 只认 JWT/Cookie，API Key 与网关头部署会被 401）。
-func (s *Server) registerControlplaneHARoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/v1/ha/status", s.handleHAStatus)
-	mux.HandleFunc("/api/v1/ha/instances", s.handleHAInstances)
-	mux.HandleFunc("/api/v1/ha/failover", s.handleHAFailover)
-	mux.HandleFunc("/api/v1/ha/health", s.handleHAHealth)
-}
+// 注：/api/v1/ha/{status,instances,failover,health} 路由在 server_lifecycle.go 的 Start()
+// Phase 3 路由表注册（e55b64d7 起）；此处不重复注册（ServeMux 对同一 pattern 重复注册会在
+// 启动时 panic）。鉴权已由 requirePermission 统一为 requireProd（兼容 JWT / API Key /
+// 网关头 / demo），与全站授权口径一致。

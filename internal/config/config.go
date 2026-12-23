@@ -256,6 +256,9 @@ type Config struct {
 	K8sSSHKey      string // --k8s-ssh-key / OPSMESH_K8S_SSH_KEY（私钥路径）
 	K8sSSHPassword string // --k8s-ssh-password / OPSMESH_K8S_SSH_PASSWORD
 	K8sSSHPort     int    // --k8s-ssh-port / OPSMESH_K8S_SSH_PORT（默认 22）
+	// K8sNodeInventory：运维节点拓扑清单 JSON 文件（多 CP + workers + 逐 CP SSH 凭证），
+	// 弥补仅从 K8sCluster kubeconfig/server 推导单个 CP 的不足；空=单 CP 推导（原行为）。
+	K8sNodeInventory string // --k8s-node-inventory / OPSMESH_K8S_NODE_INVENTORY
 
 	// JWT 验签（网关公钥 RS256）：可选启用，启用后控制面自行校验 Authorization: Bearer <token>，
 	// 从 claims 提取 tenant_id/user_id/user_roles，不再纯依赖网关注入的 X-Tenant-ID 等头。
@@ -729,6 +732,7 @@ func Load() *Config {
 	k8sSSHKey := flag.String("k8s-ssh-key", "", "K8s 生命周期节点 SSH 私钥路径（ClusterInfo 节点自带 SSHKey 优先）")
 	k8sSSHPassword := flag.String("k8s-ssh-password", "", "K8s 生命周期节点 SSH 密码（ClusterInfo 节点自带 Password 优先；建议用 env）")
 	k8sSSHPort := flag.Int("k8s-ssh-port", 22, "K8s 生命周期节点 SSH 默认端口（ClusterInfo 节点自带 Port 优先）")
+	k8sNodeInventory := flag.String("k8s-node-inventory", "", "K8s 生命周期节点拓扑清单 JSON 文件（多 CP/worker/逐节点 SSH 凭证；空=从 K8sCluster kubeconfig/server 推导单 CP）")
 	jwtPublicKey := flag.String("jwt-public-key", "", "JWT 验签公钥 PEM 文件路径（RS256）；空=关闭 JWT 验签回退头注入模式（或 env OPSMESH_JWT_PUBLIC_KEY）")
 	jwtIssuer := flag.String("jwt-issuer", "", "预期 JWT issuer（iss claim）；非空时校验 iss 必须匹配（或 env OPSMESH_JWT_ISSUER）")
 	jwtSecret := flag.String("jwt-secret", "", "用户中心 JWT 签发密钥（HS256）；空=随机生成（重启后旧 token 失效）（或 env OPSMESH_JWT_SECRET）")
@@ -1027,6 +1031,7 @@ func Load() *Config {
 		K8sSSHKey:                val("k8s-ssh-key", *k8sSSHKey, "OPSMESH_K8S_SSH_KEY"),
 		K8sSSHPassword:           val("k8s-ssh-password", *k8sSSHPassword, "OPSMESH_K8S_SSH_PASSWORD"),
 		K8sSSHPort:               valInt("k8s-ssh-port", *k8sSSHPort, "OPSMESH_K8S_SSH_PORT"),
+		K8sNodeInventory:         val("k8s-node-inventory", *k8sNodeInventory, "OPSMESH_K8S_NODE_INVENTORY"),
 		JWTPublicKey:             val("jwt-public-key", *jwtPublicKey, "OPSMESH_JWT_PUBLIC_KEY"),
 		JWTIssuer:                val("jwt-issuer", *jwtIssuer, "OPSMESH_JWT_ISSUER"),
 		JWTSecret:                val("jwt-secret", *jwtSecret, "OPSMESH_JWT_SECRET"),

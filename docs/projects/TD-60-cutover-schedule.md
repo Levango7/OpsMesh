@@ -23,7 +23,9 @@
 | 原批次 4 | device-svc gRPC 退役语义 | ✅ 已完成（`status="retired"` 方案） | `392103f8` |
 | P0 | k8slifecycle SSH 凭证硬编码 + ClusterInfoSource 未装配 | ✅ 已修（单 CP 最小桥，见文末补记） | `dec38df9` |
 | P1 | task 真栈 Go/No-Go（MySQL 8 + Redis 7 / leader=1 / 回退计时） | ✅ 已过（PASS=14） | `b1023cc6` |
-| 旁支 | HA `/api/v1/ha/*` 路由未挂载 | ✅ 已挂载并统一 `requireProd` | `87eca7da` + 修正提交 |
+| 旁支 | HA `/api/v1/ha/*` | ⚠️ 更正：路由自 `e55b64d7` 起已在 `server_lifecycle.go` Phase3 路由表注册（“未挂载”为误报）；仅统一鉴权 `requireProd`（兼容 API Key/网关头/demo）；`87eca7da` 误加的重复注册已移除（重复注册会启动 panic） | 本批修正提交 |
+| ① | k8slifecycle 多 CP/worker 拓扑（`--k8s-node-inventory` JSON 清单 + 逐 CP 凭证；未命中回落单 CP 推导；配置非法启动 fail-fast） | ✅ 已完成（worker 仍 host 列表走全局 `--k8s-ssh-*`） | 本批修正提交 |
+| ② | 软回退运行期热切（`POST /api/v1/admin/service-routing/task-owning`，`platform:write` + 审计 + `os.Setenv`，Router 请求时读取立即生效；`GET service-routing` 暴露 `taskCutover`） | ✅ 已完成（真栈实测 851ms 免重启；硬回退仍需重启） | 本批修正提交 |
 
 
 ## 2026-11-19 预演结论（变更）
@@ -139,7 +141,7 @@ r2 剩余前置（任一未满足即 11-25 **HOLD**，用 11-24 缓冲日修复�
 | P1 | 一致性门禁绿 | `make td60-consistency` 退出 0；`python3 scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json --json` 的 `counts.p0 == 0`；`stale_baseline` 为空或逐条解释 | 归档 JSON 与退出码 | 门禁 owner |
 | P2 | 零新增 P0 | 本域在审计 §6 的 P0 清单为 0；device 必须额外确认 D-1/D-2/D-3 已闭合，且契约测试能判红 | 审计清单 + 契约测试记录 | 域 owner |
 | P3 | 真栈冒烟绿 | MySQL 8 + Redis 7 起真实双栈（Redis 须经 `--session-store=redis://…` 接管会话/黑名单/限流；仅 `--redis-addr` 只覆盖 SSE 扇出）；auth 跑 `bash deploy/scripts/smoke-cutover.sh`，task 跑 `bash deploy/scripts/smoke-task-realstack.sh`（原 `smoke-task-cutover.sh` 为 memory 机制面）；device 在 Go/No-Go 前补齐等价冒烟（审计 §7 第 5 条） | 冒烟日志与时间戳 | 执行 owner |
-| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果（task 2026-12-23 实测：软回退 27.6s / 硬回退 28.4s，均含控制面重启 + mysql store 初始化；现有实现软回退同样需重启进程，非运行期热切） | 回退演练记录（§7 模板） | 回退执行人 |
+| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果（task 2026-12-23 实测：运行期热切软回退 851ms（免重启，`POST /api/v1/admin/service-routing/task-owning`）；硬回退 15.2~28.4s（含控制面重启 + mysql store 初始化，随负载波动）；旧重启式软回退 27.6s 已被热切取代） | 回退演练记录（§7 模板） | 回退执行人 |
 | P5 | 基线指标已冻结 | 切流前 **7 个自然日**同域基线（用既有看板回溯导出，不是从 11-19 才开始采集）：5xx 率、p99、核心动作成功率、429、leader 数量、stale task、batch 计数 | 看板快照 + CSV | 观察员 |
 | P6 | 角色已填实 | §8 的角色表无「待填」 | 排期附件 | 项目 owner |
 | P7 | auth 运维前置 | `AUTH_SVC_HTTP_ENABLED=true`、`AUTH_SVC_URL` 已设、对侧 admin 已完成首登改密、本批一次性口令与「需重登一次」通知同批送达、`admin` 永不入册 | runbook §0/§1.1/§2 | 运维 |
@@ -468,16 +470,22 @@ PY
 
 - **P3 口径**：`smoke-task-realstack.sh` 已补 `--session-store=redis://127.0.0.1:16379` 并断言控制面日志
   `会话状态后端=redis`（此前只传 `--redis-addr`，Redis 仅承担 SSE 扇出、会话仍是进程内）；脚本同时断言会话后端走 Redis。
-- **P4 口径**：软/硬回退实测 27.6s / 28.4s，**均含控制面进程重启 + mysql store 初始化**（现有实现软回退
-  `TASK_SVC_OWNS_NEW_TASKS=false` 同样需重启进程生效，不是运行期热切）；不能用「只切开关的耗时」理解这组数字（同脚本第二次运行、主机负载回落时测得软 16.1s / 硬 15.5s——数值随负载波动，口径不变：均含控制面重启 + mysql 初始化）。
-- **k8slifecycle P0 边界**：`ClusterInfoSource` 目前是**单 CP 最小桥**——从 `K8sCluster.Kubeconfig`/`Server`
-  取第一个 `server:` 行解析 host；`WorkerNodes` 为空；NodeSpec 凭证取全局 `--k8s-ssh-*`。
-  多 CP/多 worker 拓扑与逐节点凭证需后续扩集群节点清单（当前 P0 只修了"必失败"，不等于真集群多节点可用）。
+- **P4 口径（2026-12-23 傍晚更新）**：已新增运行期热切 `POST /api/v1/admin/service-routing/task-owning`
+  （`platform:write` + 审计 + 进程内 `os.Setenv`；`cutover.Router` 每次请求读 env 无缓存）→ 软回退**免重启**，
+  真栈实测 851ms；硬回退（总闸 `TASK_SVC_PROXY_ENABLED=false`）为启动期结构，仍需重启，实测 15.2~28.4s
+  （含控制面重启 + mysql store 初始化，随主机负载波动）。旧的重启式软回退（27.6s）已被热切取代。
+- **k8slifecycle 拓扑（2026-12-23 傍晚更新）**：已加运维节点清单源 `--k8s-node-inventory`
+  （env `OPSMESH_K8S_NODE_INVENTORY`，JSON `{"clusters":{"<id>":{"cpNodes":[NodeSpec...],"workers":["host"...],"currentVersion":"..."}}}`）→
+  支持多 CP + workers + 逐 CP 节点 Port/User/SSHKey/Password；清单未命中的集群回落 kubeconfig/server 单 CP 推导；
+  配置了但文件非法 → 启动 fail-fast。约定：worker 仅 host 列表（`ClusterInfo.WorkerNodes` 为 []string），其 SSH 凭证走全局 `--k8s-ssh-*`；
+  空 user/port/sshKey/password 回落 sshDefaults。仍未做 kind/真集群 E2E。
 - **k8slifecycle 补修**：`distributeCertsViaSCP` 对目标节点 chmod 失败由「warn 后返回 nil」改为**返回 error**
   （避免假成功），并透传 ctx 以便取消重试。
 - **S7 缩比预演定位**：`docs/abac-s7-killswitch-scaled-drill-2026-12-23.md` 已降级为「单测级回归」，
   **不作为 D7 验收证据**；D7 正式验收仍要求 staging 12 台 + 真实配置投递 + agent 重启。
-- **HA 路由**：`/api/v1/ha/{status,instances,failover}` 鉴权由 `requirePermission`（仅 JWT/Cookie）统一为
-  `requireProd`（兼容 JWT / API Key / 网关头 / demo），与全站授权口径一致；`/api/v1/ha/health` 保持匿名探针。
+- **HA 路由（更正）**：`/api/v1/ha/{status,instances,failover,health}` 自 `e55b64d7` 起已在 `server_lifecycle.go`
+  Phase3 路由表注册（此前“未挂载 → dead handler”为本人检索漏报，误报）；`87eca7da` 在 Start 顶部新增的重复注册
+  会导致 ServeMux 启动 panic，已移除。保留：鉴权由 `requirePermission` 统一为 `requireProd`（兼容 JWT / API Key / 网关头 / demo），
+  补网关头 admin 200 测试；`health` 保持匿名探针。
 - **脚本总表**：`deploy/scripts/README.md` 新增「脚本 → 回答哪条判据 → 后端/边界」总表，避免再把
   memory 机制冒烟当作真栈证据。

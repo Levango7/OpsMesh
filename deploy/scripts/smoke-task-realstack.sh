@@ -11,8 +11,9 @@
 #   ③ 真栈任务流：controlplane 根路由（总闸开启）建任务 201 → task-svc 侧 200 → 重启 task-svc
 #      后仍可取回（MySQL 持久化）→ 重启 controlplane 后仍可读（真栈持久化）;
 #   ④ 回退计时（P4）：
-#        - 软回退（只关增量开关 TASK_SVC_OWNS_NEW_TASKS=false）：批次入口恢复本地 201，记录耗时；
-#        - 硬回退（TASK_SVC_PROXY_ENABLED=false 切回本地）：根路由建任务恢复本地 201，记录耗时。
+#        - 软回退（运行期热切 POST /api/v1/admin/service-routing/task-owning {"ownsNewTasks":false}，免重启）：
+#          批次入口立即恢复本地 201，记录耗时（应 ms 级）；
+#        - 硬回退（TASK_SVC_PROXY_ENABLED=false 切回本地，需重启）：根路由建任务恢复本地 201，记录耗时。
 #
 # 用法：bash deploy/scripts/smoke-task-realstack.sh   （约 2-4 分钟；需 docker、go、curl）
 #   环境变量：SKIP_BUILD=1 复用 /tmp/opsmesh-task-cutover-smoke/task-smoke-{cp,ts}.exe（省编译）
@@ -202,21 +203,14 @@ c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1
 if [ "$c" = "200" ]; then ok "controlplane 重启后经根路由仍可读任务（200）"; else no "controlplane 重启后读任务应 200，实得 $c"; fi
 
 echo "== 4. 回退计时（P4）=="
-# 4a 软回退：只关增量开关 TASK_SVC_OWNS_NEW_TASKS=false（总闸仍开）→ 批次入口恢复本地 201。
-purge_cp; sleep 1
+# 4a 软回退（运行期热切，不重启）：POST task-owning ownsNewTasks=false → Router 读 env 立即生效。
 T0=$(date +%s%3N 2>/dev/null || date +%s000)
-start_cp true false
-n=0; SC="000"; SBODY=""
-while [ "$n" -lt 40 ]; do
-  SRESP=$(curl -s -w '\n%{http_code}' -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -H 'X-User-Id: u-admin' \
-    -X POST "$CP/api/v1/tasks/batch" -d '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
-  SC="${SRESP##*$'\n'}"; SBODY="${SRESP%$'\n'*}"
-  [ "$SC" = "201" ] && break
-  sleep 0.5; n=$((n + 1))
-done
+TOG=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' \
+  -X POST "$CP/api/v1/admin/service-routing/task-owning" -d '{"ownsNewTasks":false}')
+SC=$(local_post /api/v1/tasks/batch '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
 T1=$(date +%s%3N 2>/dev/null || date +%s000)
 SOFT_MS=$((T1 - T0))
-if [ "$SC" = "201" ]; then ok "软回退（只关增量开关）批次入口恢复本地 201（耗时 ${SOFT_MS}ms，含进程重启）"; else no "软回退批次入口应 201，实得 $SC body=$SBODY"; fi
+if [ "$TOG" = "200" ] && [ "$SC" = "201" ]; then ok "软回退（运行期热切，免重启）toggle=200 + 批次入口恢复本地 201（耗时 ${SOFT_MS}ms）"; else no "软回退热切失败（toggle=$TOG，batch=$SC）"; fi
 # 4b 硬回退：关闭总闸 TASK_SVC_PROXY_ENABLED=false → 根路由单建恢复本地 201。
 purge_cp; sleep 1
 T0=$(date +%s%3N 2>/dev/null || date +%s000)
@@ -232,7 +226,7 @@ done
 T1=$(date +%s%3N 2>/dev/null || date +%s000)
 HARD_MS=$((T1 - T0))
 if [ "$HC" = "201" ]; then ok "硬回退（切回本地）根路由单建恢复本地 201（耗时 ${HARD_MS}ms，含进程重启）"; else no "硬回退根路由单建应 201，实得 $HC body=$HBODY"; fi
-echo "  回退耗时记录：软回退=${SOFT_MS}ms  硬回退=${HARD_MS}ms（起点为杀旧进程后、终点为首次 201；均含控制面重启与 mysql store 初始化）"
+echo "  回退耗时记录：软回退=${SOFT_MS}ms（运行期热切免重启）  硬回退=${HARD_MS}ms（含控制面重启与 mysql store 初始化）"
 
 echo
 echo "==================================================="

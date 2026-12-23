@@ -48,9 +48,6 @@ func (s *Server) Start() error {
 	// （per-agent HMAC + body digest），租户取自 agent 注册身份。
 	mux.HandleFunc(abacDecisionsRoute, s.handleAgentABACDecisions)
 	mux.HandleFunc("/api/v1/me", s.handleMe)
-	// HA 管理面（ha.go 已实现但此前未挂载路由 → dead handler）：status/instances 需 ha:read、
-	// failover 需 ha:write（显式 501）、health 匿名探针。
-	s.registerControlplaneHARoutes(mux)
 	// 商业授权状态（Open-Core）：社区版与授权版都能查，但需登录——
 	// 授权态含客户名与设备上限，属商务信息。端点本身不受 requireEnterpriseGate 约束，
 	// 否则未授权用户恰好无法查"为什么没授权"。
@@ -70,6 +67,8 @@ func (s *Server) Start() error {
 	mux.HandleFunc("/api/v1/admin/store-failures", s.handleAdminStoreFailures)
 	// TD-60 切流可见性：域 → 实际后端 → 启用状态 → 自检结论。
 	mux.HandleFunc("/api/v1/admin/service-routing", s.handleServiceRouting)
+	// 运行期软回退：切换 TASK_SVC_OWNS_NEW_TASKS（admin-only platform:write + 审计），免重启生效。
+	mux.HandleFunc("/api/v1/admin/service-routing/task-owning", s.handleTaskOwningSwitch)
 	// TD-60 逐域裁决取数：域 → 自启动以来真实请求数（按归一化路径前缀聚合）。
 	mux.HandleFunc("/api/v1/admin/service-traffic", s.handleAdminServiceTraffic)
 	// P1-6 可支撑性：pprof（默认关闭；开启后仍受 --metrics-allow-cidr 白名单约束）。
