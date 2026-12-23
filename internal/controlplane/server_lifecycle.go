@@ -48,9 +48,9 @@ func (s *Server) Start() error {
 	// （per-agent HMAC + body digest），租户取自 agent 注册身份。
 	mux.HandleFunc(abacDecisionsRoute, s.handleAgentABACDecisions)
 	mux.HandleFunc("/api/v1/me", s.handleMe)
-	// HA 管理面（ha.go 已实现但此前未挂载路由 → dead handler）：status/instances 需 ha:read、
-	// failover 需 ha:write（显式 501）、health 匿名探针。
-	s.registerControlplaneHARoutes(mux)
+	// 注意：不要在这里挂 registerControlplaneHARoutes——/api/v1/ha/{status,instances,failover,health}
+	// 在下方 Phase 3 路由块已注册（自 8052a62e 起），重复注册会让 ServeMux panic
+	// （TestRunMainControlplaneStartFail 复现）。registerControlplaneHARoutes 仅供单测直挂。
 	// 商业授权状态（Open-Core）：社区版与授权版都能查，但需登录——
 	// 授权态含客户名与设备上限，属商务信息。端点本身不受 requireEnterpriseGate 约束，
 	// 否则未授权用户恰好无法查"为什么没授权"。
