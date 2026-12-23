@@ -13,6 +13,19 @@
 
 ---
 
+## 当前批次状态（2026-12-23 复盘后）
+
+| 批次 | 内容 | 状态 | 提交/证据 |
+|---|---|---|---|
+| 原批次 1 | task 域 Go/No-Go（smoke §6 真 agent E2E） | ✅ 已完成，后被 P1 真栈证据补全 | `27bae4bc` |
+| 原批次 2 | K8s cert-rotate kind+sshd 夹具 | ⏸ 降级为可选（先修 P0 真缺陷；夹具未做） | — |
+| 原批次 3 | S7 kill-switch 缩比预演 | ⚠️ 降级为「单测级回归」，**不作为 D7 验收证据** | `8c05a616` |
+| 原批次 4 | device-svc gRPC 退役语义 | ✅ 已完成（`status="retired"` 方案） | `392103f8` |
+| P0 | k8slifecycle SSH 凭证硬编码 + ClusterInfoSource 未装配 | ✅ 已修（单 CP 最小桥，见文末补记） | `dec38df9` |
+| P1 | task 真栈 Go/No-Go（MySQL 8 + Redis 7 / leader=1 / 回退计时） | ✅ 已过（PASS=14） | `b1023cc6` |
+| 旁支 | HA `/api/v1/ha/*` 路由未挂载 | ✅ 已挂载并统一 `requireProd` | `87eca7da` + 修正提交 |
+
+
 ## 2026-11-19 预演结论（变更）
 
 > **依据**：`docs/auth-dualstack-rehearsal-2026-11-19.md`（真实 controlplane + auth-svc + 真实 MySQL 双栈预演，基线 commit `4cbb62c0`）。
@@ -125,8 +138,8 @@ r2 剩余前置（任一未满足即 11-25 **HOLD**，用 11-24 缓冲日修复�
 |---|---|---|---|---|
 | P1 | 一致性门禁绿 | `make td60-consistency` 退出 0；`python3 scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json --json` 的 `counts.p0 == 0`；`stale_baseline` 为空或逐条解释 | 归档 JSON 与退出码 | 门禁 owner |
 | P2 | 零新增 P0 | 本域在审计 §6 的 P0 清单为 0；device 必须额外确认 D-1/D-2/D-3 已闭合，且契约测试能判红 | 审计清单 + 契约测试记录 | 域 owner |
-| P3 | 真栈冒烟绿 | MySQL 8 + Redis 7 起真实双栈；auth 跑 `bash deploy/scripts/smoke-cutover.sh`，task 跑 `bash deploy/scripts/smoke-task-cutover.sh`；device 在 Go/No-Go 前补齐等价冒烟（审计 §7 第 5 条） | 冒烟日志与时间戳 | 执行 owner |
-| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果 | 回退演练记录（§7 模板） | 回退执行人 |
+| P3 | 真栈冒烟绿 | MySQL 8 + Redis 7 起真实双栈（Redis 须经 `--session-store=redis://…` 接管会话/黑名单/限流；仅 `--redis-addr` 只覆盖 SSE 扇出）；auth 跑 `bash deploy/scripts/smoke-cutover.sh`，task 跑 `bash deploy/scripts/smoke-task-realstack.sh`（原 `smoke-task-cutover.sh` 为 memory 机制面）；device 在 Go/No-Go 前补齐等价冒烟（审计 §7 第 5 条） | 冒烟日志与时间戳 | 执行 owner |
+| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果（task 2026-12-23 实测：软回退 27.6s / 硬回退 28.4s，均含控制面重启 + mysql store 初始化；现有实现软回退同样需重启进程，非运行期热切） | 回退演练记录（§7 模板） | 回退执行人 |
 | P5 | 基线指标已冻结 | 切流前 **7 个自然日**同域基线（用既有看板回溯导出，不是从 11-19 才开始采集）：5xx 率、p99、核心动作成功率、429、leader 数量、stale task、batch 计数 | 看板快照 + CSV | 观察员 |
 | P6 | 角色已填实 | §8 的角色表无「待填」 | 排期附件 | 项目 owner |
 | P7 | auth 运维前置 | `AUTH_SVC_HTTP_ENABLED=true`、`AUTH_SVC_URL` 已设、对侧 admin 已完成首登改密、本批一次性口令与「需重登一次」通知同批送达、`admin` 永不入册 | runbook §0/§1.1/§2 | 运维 |
@@ -207,7 +220,7 @@ PY
 | 顺序 | 域 | 理由 |
 |---:|---|---|
 | 1 | **auth** | 控制面 18 个操作全部在 auth-svc 有对应（仅 1 个服务侧多出的 `GET /roles/{id}`，能力增强）；剩余 P0 为 0；名册/搬号/回退机制与真进程冒烟已就绪；回退实测 20~23s/4~6s。堵点是 A-1/A-2/A-3 三个 P1 与运维交付，不是路由缺口。先切它可以用最小代码风险跑通「切换—观察—回退」全流程。 |
-| 2 | **task** | 控制面覆盖率 82.9%，7 个仅控制面操作全部是可枚举的 P1/P2（T-2/T-3/T-4/T-5/T-8），无剩余字段级 P0；leader 选主已交给 task-svc。但 agent gRPC 适配层未实现，任务建在 task-svc 后 agent 仍从 controlplane store 领取，必须先在准备阶段补齐——这是功能性硬前置，不是路由门禁能发现的。 |
+| 2 | **task** | 控制面覆盖率 82.9%，7 个仅控制面操作全部是可枚举的 P1/P2（T-2/T-3/T-4/T-5/T-8），无剩余字段级 P0；leader 选主已交给 task-svc。~~agent gRPC 适配层未实现，任务建在 task-svc 后 agent 仍从 controlplane store 领取~~（2026-12-23 更正确认：agent 端已直连 task-svc `--task-svc-grpc-addr` 领取/上报——`smoke-task-cutover.sh` §6 真 agent E2E 通过；controlplane `TaskRPC` 仅作旧 agent 兼容路径，有 fake-client 单测；task 域真栈证据见文末 2026-12-23 节）。 |
 | 3 | **device** | 路由覆盖率 93.8% 看似高，但并集一致率只有 45.5%（17 个服务侧多出的 agent/自举通道）；**唯一剩余的 3 个 P0 全在 device 字段契约**（D-1/D-2/D-3），切早了就是前端空白/系统页 404；federation 尚未下沉。放最后，先完成字段 DTO、`/system`、federation 与 device 冒烟。 |
 
 > 该顺序与 `docs/tech-debt.md:149` 的「auth 先走通（零代码）→ task leader 切换 → HTTP 切 →
@@ -449,3 +462,22 @@ PY
   （现代码的 agent 已直连 task-svc，不经过控制面 PullTasks）。
 - **遗留观测**：internal/controlplane/ha.go 定义了 handleHAStatus/Instances/Failover/Health 但全仓无 mux 注册（dead handler）；
   leader 观测目前走 /metrics opsmesh_leader_status（instanceHeartbeatLoop 每 10s 经 gRPC 刷新）。如需 HTTP 观测另开工单。
+
+
+### 复盘补记（2026-12-23 同日修正）
+
+- **P3 口径**：`smoke-task-realstack.sh` 已补 `--session-store=redis://127.0.0.1:16379` 并断言控制面日志
+  `会话状态后端=redis`（此前只传 `--redis-addr`，Redis 仅承担 SSE 扇出、会话仍是进程内）；脚本同时断言会话后端走 Redis。
+- **P4 口径**：软/硬回退实测 27.6s / 28.4s，**均含控制面进程重启 + mysql store 初始化**（现有实现软回退
+  `TASK_SVC_OWNS_NEW_TASKS=false` 同样需重启进程生效，不是运行期热切）；不能用「只切开关的耗时」理解这组数字（同脚本第二次运行、主机负载回落时测得软 16.1s / 硬 15.5s——数值随负载波动，口径不变：均含控制面重启 + mysql 初始化）。
+- **k8slifecycle P0 边界**：`ClusterInfoSource` 目前是**单 CP 最小桥**——从 `K8sCluster.Kubeconfig`/`Server`
+  取第一个 `server:` 行解析 host；`WorkerNodes` 为空；NodeSpec 凭证取全局 `--k8s-ssh-*`。
+  多 CP/多 worker 拓扑与逐节点凭证需后续扩集群节点清单（当前 P0 只修了"必失败"，不等于真集群多节点可用）。
+- **k8slifecycle 补修**：`distributeCertsViaSCP` 对目标节点 chmod 失败由「warn 后返回 nil」改为**返回 error**
+  （避免假成功），并透传 ctx 以便取消重试。
+- **S7 缩比预演定位**：`docs/abac-s7-killswitch-scaled-drill-2026-12-23.md` 已降级为「单测级回归」，
+  **不作为 D7 验收证据**；D7 正式验收仍要求 staging 12 台 + 真实配置投递 + agent 重启。
+- **HA 路由**：`/api/v1/ha/{status,instances,failover}` 鉴权由 `requirePermission`（仅 JWT/Cookie）统一为
+  `requireProd`（兼容 JWT / API Key / 网关头 / demo），与全站授权口径一致；`/api/v1/ha/health` 保持匿名探针。
+- **脚本总表**：`deploy/scripts/README.md` 新增「脚本 → 回答哪条判据 → 后端/边界」总表，避免再把
+  memory 机制冒烟当作真栈证据。

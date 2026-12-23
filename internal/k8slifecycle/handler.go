@@ -2160,7 +2160,7 @@ func (h *K8sLifecycleHandler) rotateAllCerts(ctx context.Context, jobID string, 
 		cmd := "kubeadm certs renew all"
 		if _, stderr, code, err := h.execSSH(context.Background(), cp.Host, cmd); err != nil || code != 0 {
 			// 本地续签失败时回退：从第一个 CP 节点分发已续签证书（复用既有 SCP 分发，仅对非首个节点）
-			if cp.Host != cluster.CPNodes[0].Host && h.distributeCertsViaSCP(cluster.CPNodes[0].Host, cp.Host) == nil {
+			if cp.Host != cluster.CPNodes[0].Host && h.distributeCertsViaSCP(ctx, cluster.CPNodes[0].Host, cp.Host) == nil {
 				logx.Warn(context.Background(), "本地续签失败，已改用首个 CP 节点分发证书", "host", cp.Host)
 				continue
 			}
@@ -2291,19 +2291,21 @@ func nodePort(node NodeSpec) int {
 	return 22
 }
 
-// distributeCertsViaSCP 通过 SCP 分发证书文件（备选方案）
-func (h *K8sLifecycleHandler) distributeCertsViaSCP(srcHost, dstHost string) error {
+// distributeCertsViaSCP 通过 SCP 分发证书文件（备选方案）。
+// 目标节点 chmod 失败必须返回 error：权限没修好时证书可能不可读，静默返回 nil 会让
+// rotateAllCerts 把"分发成功"当兜底成功（假成功）；ctx 透传便于上层取消重试。
+func (h *K8sLifecycleHandler) distributeCertsViaSCP(ctx context.Context, srcHost, dstHost string) error {
 	// 将 /etc/kubernetes/pki 目录通过 scp 复制到目标节点
 	// 注意：需要 SSH 密钥互信或密码认证
 	cmd := fmt.Sprintf("scp -r -o StrictHostKeyChecking=no /etc/kubernetes/pki %s:/etc/kubernetes/", dstHost)
-	if _, _, code, err := h.execSSH(context.Background(), srcHost, cmd); err != nil || code != 0 {
-		return fmt.Errorf("scp certs from %s to %s failed: %v", srcHost, dstHost, err)
+	if _, stderr, code, err := h.execSSH(ctx, srcHost, cmd); err != nil || code != 0 {
+		return fmt.Errorf("scp certs from %s to %s failed (code %d): %v, stderr: %s", srcHost, dstHost, code, err, stderr)
 	}
 
 	// 修复目标节点上的证书文件权限
 	cmd = "chmod 644 /etc/kubernetes/pki/*.crt /etc/kubernetes/pki/*.key 2>/dev/null; chmod 600 /etc/kubernetes/pki/etcd/*.crt /etc/kubernetes/pki/etcd/*.key 2>/dev/null"
-	if _, _, code, err := h.execSSH(context.Background(), dstHost, cmd); err != nil || code != 0 {
-		logx.Warn(context.Background(), "fix cert permissions warning", "host", dstHost)
+	if _, stderr, code, err := h.execSSH(ctx, dstHost, cmd); err != nil || code != 0 {
+		return fmt.Errorf("fix cert permissions on %s failed (code %d): %v, stderr: %s", dstHost, code, err, stderr)
 	}
 
 	return nil

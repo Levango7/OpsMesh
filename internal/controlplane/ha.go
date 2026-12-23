@@ -206,7 +206,7 @@ func (s *Server) haCurrentInstance() haInstanceInfo {
 // 审计整改批次16：多副本时经 controlplane_instances 心跳表枚举全部实例，
 // 而不是只返回当前实例 + "unknown" leader 占位。
 func (s *Server) handleHAStatus(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requirePermission(w, r, "ha:read"); !ok {
+	if _, ok := s.requireProd(w, r, "ha:read"); !ok {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -276,7 +276,7 @@ func (s *Server) haListInstances(ctx context.Context, current haInstanceInfo) []
 // 审计整改批次16：经 controlplane_instances 心跳表枚举（30s TTL）；
 // 无该能力时退回当前实例。
 func (s *Server) handleHAInstances(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requirePermission(w, r, "ha:read"); !ok {
+	if _, ok := s.requireProd(w, r, "ha:read"); !ok {
 		return
 	}
 	if r.Method != http.MethodGet {
@@ -298,7 +298,7 @@ func (s *Server) handleHAInstances(w http.ResponseWriter, r *http.Request) {
 // 为权威源，"强制作废当前 leader 租约" 的跨实例操作尚未接线 ⇒ 显式 501，
 // 并给出可执行的替代路径（摘掉当前 leader 实例，租约自然过期后重新选主）。
 func (s *Server) handleHAFailover(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requirePermission(w, r, "ha:write"); !ok {
+	if _, ok := s.requireProd(w, r, "ha:write"); !ok {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -329,11 +329,14 @@ func (s *Server) handleHAHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// registerHARoutes 挂载 HA 管理面 4 条路由。
+// registerControlplaneHARoutes 挂载控制面 HA 管理面 4 条路由（与 ha_ops.go 的设备 HA 下发
+// registerHARoutes 区分命名：后者注册 POST /api/v1/ha）。
 // 审计发现：ha.go 的 handleHAStatus/Instances/Failover/Health 已实现且有单测，但全仓
 // 没有任何 mux 注册 ⇒ 线上 /api/v1/ha/* 全 404（dead handler）。这里统一挂载：
 // status/instances 需 ha:read、failover 需 ha:write（显式 501）、health 为匿名探针。
-func (s *Server) registerHARoutes(mux *http.ServeMux) {
+// 鉴权统一走 requireProd（兼容 JWT / API Key / 网关头 / demo），与全站授权口径一致
+// （此前用 requirePermission 只认 JWT/Cookie，API Key 与网关头部署会被 401）。
+func (s *Server) registerControlplaneHARoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ha/status", s.handleHAStatus)
 	mux.HandleFunc("/api/v1/ha/instances", s.handleHAInstances)
 	mux.HandleFunc("/api/v1/ha/failover", s.handleHAFailover)

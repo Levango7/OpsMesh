@@ -4,7 +4,8 @@
 # 与 smoke-task-cutover.sh（memory 后端机制面）互补，本脚本验证履约排期 P1/P3/P4 的真实依赖面：
 #   ① 真栈：MySQL 8 容器 + Redis 7 容器；task-svc TASK_SVC_STORE_TYPE=sql + 默认 mysql 选主
 #      （TASK_SVC_LEADER_MODE=mysql，MySQLLeaseOps 自建 task_svc_leader_lease）；
-#      controlplane --store mysql --mysql-dsn ... --redis-addr ...（启动自动迁移 45 个 migration）;
+#      controlplane --store mysql --mysql-dsn ... --redis-addr ... --session-store redis://127.0.0.1:16379
+#      （启动自动迁移 45 个 migration；仅 --redis-addr 只覆盖 SSE 扇出，--session-store 才让会话/黑名单/限流走 Redis）;
 #   ② leader=1：task-svc 日志「选主=mysql」+ MySQL task_svc_leader_lease 行（holder=go-nogo-1 且未过期）
 #      + controlplane 日志「Task leader 客户端初始化成功」+ /metrics opsmesh_leader_status 1;
 #   ③ 真栈任务流：controlplane 根路由（总闸开启）建任务 201 → task-svc 侧 200 → 重启 task-svc
@@ -116,8 +117,13 @@ TASK_SVC_HTTP_PORT=19790 TASK_SVC_GRPC_PORT=19791 \
 TS_PID=$!
 wait_ts_up 25 || { no "task-svc 未就绪"; tail -10 "$OUT/tasksvc.log"; exit 2; }
 if grep -q '选主=mysql' "$OUT/tasksvc.log"; then ok "task-svc 启用 MySQL 真选主（选主=mysql）"; else no "task-svc 日志未见 选主=mysql"; fi
-LEASE_ROW=$(docker exec "$MYSQL_NAME" mysql -uopsmesh -popsmesh -N -B opsmesh -e \
-  "SELECT holder_identity, (lease_until > NOW(3)) FROM task_svc_leader_lease WHERE lease_name='$LEASE';" 2>/dev/null | tr -d '\r' | head -1)
+LEASE_ROW=""; n=0
+while [ "$n" -lt 15 ]; do
+  LEASE_ROW=$(docker exec "$MYSQL_NAME" mysql -uopsmesh -popsmesh -N -B opsmesh -e \
+    "SELECT holder_identity, (lease_until > NOW(3)) FROM task_svc_leader_lease WHERE lease_name='$LEASE';" 2>/dev/null | tr -d '\r' | head -1)
+  [ "$LEASE_ROW" = "$HOLDER	1" ] && break
+  sleep 1; n=$((n + 1))
+done
 if [ "$LEASE_ROW" = "$HOLDER	1" ]; then ok "MySQL task_svc_leader_lease 有有效租约：$HOLDER"; else no "leader 租约行不符（got [$LEASE_ROW]，want [$HOLDER<tab>1]）"; fi
 
 echo "== 2. 起 controlplane（--store mysql + --redis-addr）=="
@@ -126,6 +132,7 @@ start_cp(){
   TASK_SVC_PROXY_ENABLED="${1:-true}" TASK_SVC_OWNS_NEW_TASKS="${2:-true}" OPSMESH_SERVICE_PROXY="" \
   "$CPBIN" --http-port 19780 --grpc-port 19781 --metrics-port 19782 \
     --store mysql --mysql-dsn "$DSN" --redis-addr 127.0.0.1:16379 \
+    --session-store redis://127.0.0.1:16379 \
     --demo=true --allow-insecure-store --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
   CP_PID=$!
 }
@@ -140,6 +147,7 @@ purge_cp(){
 start_cp true true
 wait_cp_up 45 || { no "controlplane 未就绪（mysql 迁移可能失败）"; tail -15 "$OUT/cp.log"; exit 2; }
 ok "controlplane --store mysql 就绪（migration 完成）"
+if grep -q '会话状态后端=redis' "$OUT/cp.log"; then ok "controlplane 会话后端=Redis（--session-store 生效）"; else no "controlplane 会话状态后端未走 Redis"; fi
 if grep -q 'Task leader 客户端初始化成功' "$OUT/cp.log"; then ok "controlplane 已连上 task-svc LeaderElectorService（日志确认）"; else no "controlplane 日志未见 Task leader 客户端初始化成功"; fi
 LS=""; n=0
 while [ "$n" -lt 25 ]; do

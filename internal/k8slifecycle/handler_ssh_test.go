@@ -132,3 +132,22 @@ func TestHostFromKubeconfig(t *testing.T) {
 		}
 	}
 }
+
+// TestDistributeCertsViaSCP_ChmodFailureReturnsError 钉死修复：目标节点 chmod 失败不再
+// 静默返回 nil（此前只记 warn，rotateAllCerts 会当成 SCP 兜底成功 = 假成功）。
+func TestDistributeCertsViaSCP_ChmodFailureReturnsError(t *testing.T) {
+	h := NewK8sLifecycleHandler(nil)
+	h.execSSHOverride = func(ctx context.Context, host, cmd string) (string, string, int, error) {
+		if host == "10.0.0.2" {
+			return "", "chmod: permission denied", 1, errors.New("exit status 1")
+		}
+		return "ok", "", 0, nil
+	}
+	// 已取消的 ctx：首次失败后重试循环立即返回 ctx.Err，避免测试等待退避。
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := h.distributeCertsViaSCP(ctx, "10.0.0.1", "10.0.0.2")
+	if err == nil || !strings.Contains(err.Error(), "fix cert permissions") {
+		t.Fatalf("目标节点 chmod 失败应返回 error，got %v", err)
+	}
+}
