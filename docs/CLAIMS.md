@@ -171,8 +171,12 @@
 <<<<<<< HEAD
 [CLAIM] 2026-12-23T11:47:40Z from=kilo ttl=4h scope=deploy/scripts/smoke-task-realstack.sh,docs/projects/TD-60-cutover-schedule.md,docs/CLAIMS.md note=P1 task 域真栈 Go/No-Go：新增 smoke-task-realstack.sh——MySQL 8 容器 + Redis 容器，task-svc TASK_SVC_STORE_TYPE=sql/LEADER_MODE=mysql（查 task_svc_leader_lease holder+valid），controlplane --store mysql/--redis-addr（查 opsmesh_leader_status=1 与「Task leader 客户端初始化成功」），真栈建任务/读/重启持久化，软回退(只关 TASK_SVC_OWNS_NEW_TASKS)/硬回退(切回本地)耗时记录
 [DONE] 2026-12-23T12:33:45Z from=kilo ref=[CLAIM] 2026-12-23T11:47:40Z scope=deploy/scripts/smoke-task-realstack.sh,docs/projects/TD-60-cutover-schedule.md,docs/CLAIMS.md commit=b1023cc6 note=P1 task 真栈 Go/No-Go 证据已推送：smoke-task-realstack.sh（MySQL 8+Redis 7、task-svc sql/mysql leader、controlplane --store mysql）PASS=14 FAIL=0；leader=1（lease 表 holder=go-nogo-1 valid + opsmesh_leader_status=1）；真栈建任务/重启持久化；真 agent 注册；回退计时 软 27.6s / 硬 28.4s。另记录 ha.go HTTP handler 未注册路由（leader 走 /metrics）。
+<<<<<<< HEAD
 =======
 =======
 [CLAIM] 2026-12-23T12:21:03Z from=opencode ttl=24h scope=deploy/scripts/smoke-task-cutover.sh,docs/CLAIMS.md note=修复 build-test 红点：shell_grep_gate 禁止 producer | grep -q（pipefail 下 grep -q 命中即退、上游被 SIGPIPE 打成 141 反而判失败）；smoke-task-cutover.sh 注册等待循环改为先落变量再 grep -q herestring，循环语义不变（自 #337 收编，原独立 PR 关闭）
 >>>>>>> 534df54b (fix(smoke): replace curl pipe to grep -q with herestring match)
 >>>>>>> 6e6020ba (fix(smoke): replace curl pipe to grep -q with herestring match)
+=======
+[CLAIM] 2026-12-23T14:01:06Z from=kilo ttl=2h scope=internal/controlplane/ha.go,internal/controlplane/server_lifecycle.go,internal/controlplane/ha_test.go,docs/CLAIMS.md note=挂载 HA 管理面路由（ha.go 的 handleHAStatus/Instances/Failover/Health 此前已实现但全仓无 mux 注册 → dead handler）：新增 registerHARoutes 在 Start() 注册 /api/v1/ha/status|instances|failover|health，补路由注册测试
+>>>>>>> d601e5b3 (fix(ha): 挂载 /api/v1/ha/* 4 条路由（ha.go 已实现但此前无 mux 注册 → dead handler）)

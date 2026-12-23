@@ -328,3 +328,14 @@ func (s *Server) handleHAHealth(w http.ResponseWriter, r *http.Request) {
 		"timestamp": time.Now(),
 	})
 }
+
+// registerHARoutes 挂载 HA 管理面 4 条路由。
+// 审计发现：ha.go 的 handleHAStatus/Instances/Failover/Health 已实现且有单测，但全仓
+// 没有任何 mux 注册 ⇒ 线上 /api/v1/ha/* 全 404（dead handler）。这里统一挂载：
+// status/instances 需 ha:read、failover 需 ha:write（显式 501）、health 为匿名探针。
+func (s *Server) registerHARoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/ha/status", s.handleHAStatus)
+	mux.HandleFunc("/api/v1/ha/instances", s.handleHAInstances)
+	mux.HandleFunc("/api/v1/ha/failover", s.handleHAFailover)
+	mux.HandleFunc("/api/v1/ha/health", s.handleHAHealth)
+}
