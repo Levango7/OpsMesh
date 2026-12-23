@@ -120,7 +120,6 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  .github/workflows/soak-real-stack.yml,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
   deploy/scripts/smoke-task-cutover.sh,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
 
 TASKS:
