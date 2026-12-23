@@ -51,6 +51,9 @@ type Gateway struct {
 	// taskDispatcher 是可选注入的任务下发通道（TD-60 device 域 netsec 下沉）。
 	// 生产由 task-svc gRPC 实现；未注入时 netsec 端点返回 503（显式失败优先于假成功）。
 	taskDispatcher TaskDispatcher
+	// fed 联邦入站验签状态（TD-60 device federation 下沉）。
+	// nil=未配置任何联邦密钥，入站端点 fail-closed（403 federation not configured）。
+	fed *federationState
 }
 
 // NewGateway 构造 Gateway 实例。
@@ -103,6 +106,8 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux, auth func(http.Handler) htt
 	// 扩展网络安全（TD-60 device 域下沉）：脚本构建复用 pkg/netsec，
 	// 任务下发经 taskDispatcher（未注入时 503）。
 	g.RegisterNetSecRoutes(mux, auth)
+	// 联邦入站设备操作（TD-60 device federation 下沉）：自验 HMAC 签名，不套 requireTenant JWT 中间件。
+	g.RegisterFederationRoutes(mux)
 }
 
 // ============ 设备 ============

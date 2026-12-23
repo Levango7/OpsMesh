@@ -166,6 +166,14 @@ func main() {
 	}
 	httpGateway := httpgw.NewGateway(ds, as, cs, disc, provisionStore, advertiseAddr)
 	httpGateway.SetAgentBinDir(cfg.AgentBinDir)
+	// TD-60 device federation 下沉：联邦入站设备操作验签（peer HMAC，与 controlplane 同一 pkg/auth 协议）。
+	// 未配置任何密钥时端点保持 fail-closed（403）；配置后只接受已验签 peer 请求。
+	httpGateway.SetFederation(httpgw.FederationConfig{
+		Secret:      cfg.FederationSecret,
+		PeerSecrets: cfg.FederationPeerSecrets,
+		MaxSkew:     time.Duration(cfg.FederationMaxSkewSeconds) * time.Second,
+		NonceTTL:    time.Duration(cfg.FederationNonceTTLSeconds) * time.Second,
+	})
 	// TD-60 device 域下沉：netsec 端点的任务下发通道（gRPC → task-svc）。
 	// TASK_SVC_GRPC_ADDR 为空或连接失败时降级为「未注入」——netsec 端点返回 503
 	// （显式失败优先于假装成功），其余端点不受影响。

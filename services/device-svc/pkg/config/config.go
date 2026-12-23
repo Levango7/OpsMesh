@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -64,6 +65,16 @@ type Config struct {
 	// AllowInsecureDevSecret 仅供本地开发/CI 放行空签名密钥的显式逃生舱。
 	// P0 安全修复：JWTSecret 此前默认值是公开字面量，改为空 + 启动期强制校验。
 	AllowInsecureDevSecret bool `json:"allowInsecureDevSecret"`
+
+	// 联邦入站（TD-60 device federation 下沉）：与 controlplane 共用 pkg/auth 的 HMAC 协议。
+	// 入站端点 POST /api/v1/federation/forward/device-op 只接受已验签的 peer 请求；
+	// FederationSecret 与 FederationPeerSecrets 均为空时 fail-closed（403 federation not configured）。
+	// FederationSecret 应与 controlplane 的 --federation-secret（OPSMESH_FEDERATION_SECRET）相同，
+	// 供 controlplane 委派入站 peer 设备操作时使用同一全局密钥签名。
+	FederationSecret          string   `json:"federationSecret"`          // env DEVICE_SVC_FEDERATION_SECRET
+	FederationPeerSecrets     []string `json:"federationPeerSecrets"`     // env DEVICE_SVC_FEDERATION_PEER_SECRETS（逗号分隔，条目格式同 controlplane --federation-peer-secrets）
+	FederationMaxSkewSeconds  int      `json:"federationMaxSkewSeconds"`  // env DEVICE_SVC_FEDERATION_MAX_SKEW_SECONDS（默认 300）
+	FederationNonceTTLSeconds int      `json:"federationNonceTTLSeconds"` // env DEVICE_SVC_FEDERATION_NONCE_TTL_SECONDS（默认 2×maxSkew）
 }
 
 // Load returns a Config populated from environment variables with defaults.
@@ -91,6 +102,11 @@ func Load() *Config {
 		AutoProvisionMaxBackoff: getEnvDuration("DEVICE_SVC_AUTO_PROVISION_MAX_BACKOFF", 30*time.Minute),
 		SegmentCIDR:             getEnv("DEVICE_SVC_SEGMENT_CIDR", ""),
 		AgentBinDir:             getEnv("DEVICE_SVC_AGENT_BIN_DIR", ""),
+
+		FederationSecret:          getEnv("DEVICE_SVC_FEDERATION_SECRET", ""),
+		FederationPeerSecrets:     getEnvList("DEVICE_SVC_FEDERATION_PEER_SECRETS"),
+		FederationMaxSkewSeconds:  getEnvInt("DEVICE_SVC_FEDERATION_MAX_SKEW_SECONDS", 0),
+		FederationNonceTTLSeconds: getEnvInt("DEVICE_SVC_FEDERATION_NONCE_TTL_SECONDS", 0),
 
 		AllowInsecureDevSecret: getEnv("DEVICE_SVC_ALLOW_INSECURE_DEV_SECRET", "false") == "true",
 	}
@@ -146,6 +162,22 @@ func getEnvInt(key string, def int) int {
 		}
 	}
 	return def
+}
+
+// getEnvList 读取逗号分隔的环境变量并去空白/空项；未设置返回 nil。
+func getEnvList(key string) []string {
+	raw := os.Getenv(key)
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 func getEnvDuration(key string, def time.Duration) time.Duration {

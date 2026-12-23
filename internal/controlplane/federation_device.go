@@ -20,9 +20,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	authpkg "github.com/Levango7/OpsMesh/pkg/auth"
+	federationpkg "github.com/Levango7/OpsMesh/pkg/federation"
 	"github.com/Levango7/OpsMesh/pkg/netsec"
 
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
@@ -30,35 +32,14 @@ import (
 	"github.com/Levango7/OpsMesh/internal/proto"
 )
 
-// federationDeviceOpPath 设备操作转发的联邦端点路径（出站与入站共用）。
-const federationDeviceOpPath = "/api/v1/federation/forward/device-op"
-
-// federationDeviceOps 设备操作白名单（与 server_devices.go / netsec_ext_ops.go /
-// cmdb_collector.go 的真实操作一一对应）：
-//   - retire：DELETE /api/v1/devices/{id}（handleRetireDevice）
-//   - provision：POST /api/v1/devices/{id}/provision（handleProvision）
-//   - metrics：GET /api/v1/devices/{id}/metrics（handleDeviceMetrics）
-//   - system：GET /api/v1/devices/{id}/system（handleDeviceSystemInfo）
-//   - netsec：POST /api/v1/netsec/{capability}（handleNetSec）
-//   - cmdb-discover：POST /api/v1/cmdb/collect（handleCMDBCollect）
-var federationDeviceOps = map[string]bool{
-	"retire":        true,
-	"provision":     true,
-	"metrics":       true,
-	"system":        true,
-	"netsec":        true,
-	"cmdb-discover": true,
-}
+// federationDeviceOpPath 设备操作转发的联邦端点路径（出站/入站与 device-svc 共用 pkg/federation 权威定义）。
+const federationDeviceOpPath = federationpkg.DeviceOpPath
 
 // federationDeviceOpNames 返回白名单的稳定排序文案（错误信息用）。
-func federationDeviceOpNames() string {
-	return "retire|provision|metrics|system|netsec|cmdb-discover"
-}
+func federationDeviceOpNames() string { return federationpkg.DeviceOpNames() }
 
 // isAllowedFederationDeviceOp 判断 op 是否在白名单内。
-func isAllowedFederationDeviceOp(op string) bool {
-	return federationDeviceOps[op]
-}
+func isAllowedFederationDeviceOp(op string) bool { return federationpkg.IsAllowedDeviceOp(op) }
 
 // federationPeerStatusError peer 返回非 2xx 时携带状态码与原始 body，
 // 供 handler 原样透传给调用方（保持 peer 的错误语义，不把上游状态码抹成固定 502）。
@@ -246,19 +227,19 @@ func (s *Server) federationPeerOpAllowed(r *http.Request, op string) bool {
 	return false
 }
 
-// federationDeviceOpPayload 设备操作参数（payload 为 JSON 字节，按 op 取用相关字段）。
-type federationDeviceOpPayload struct {
-	DeviceID   string `json:"deviceID"`
-	Range      string `json:"range"`      // metrics：15m/1h/2h/6h/24h
-	Capability string `json:"capability"` // netsec：ips/siem/honeypot/traffic/vpn/zerotrust
-	Action     string `json:"action"`     // netsec：动作名
-}
+// federationDeviceOpPayload 设备操作参数（共享定义见 pkg/federation.DeviceOpPayload）。
+type federationDeviceOpPayload = federationpkg.DeviceOpPayload
 
 // executeFederationDeviceOp 在本地执行 peer 转发的设备操作。
 // 复用现有 HTTP handler（不复制业务逻辑），子请求保留当前请求的已验签 context 标记
 // 与 X-Federation-* 头，使 handler 内的 requireTenantContext/requireProd 走联邦分支
 // 且不会二次消费 nonce（见 verifyFederationRequest 的幂等标记）。
 func (s *Server) executeFederationDeviceOp(r *http.Request, op string, payload []byte) (int, []byte) {
+	// TD-60 device federation 下沉：device 域切流后由 device-svc 承担设备操作执行。
+	// 未设委派开关时仍在本地执行（切流前行为逐字一致）。
+	if base, ok := federationDeviceDelegateTarget(); ok {
+		return s.delegateFederationDeviceOp(r.Context(), base, r, op, payload)
+	}
 	var p federationDeviceOpPayload
 	if len(payload) > 0 {
 		if err := json.Unmarshal(payload, &p); err != nil {
@@ -319,22 +300,69 @@ func (s *Server) executeFederationDeviceOp(r *http.Request, op string, payload [
 
 // federationNetSecCapability 把 wire 上的 capability 名映射到 pkg/netsec 能力与本地路由段。
 func federationNetSecCapability(name string) (netsec.Capability, string, bool) {
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "ips", "ips_ids", "ids":
-		return netsec.CapIPSIDS, "ips", true
-	case "siem":
-		return netsec.CapSIEM, "siem", true
-	case "honeypot":
-		return netsec.CapHoneypot, "honeypot", true
-	case "traffic", "traffic_shaping":
-		return netsec.CapTrafficShaping, "traffic", true
-	case "vpn":
-		return netsec.CapVPN, "vpn", true
-	case "zerotrust", "zero-trust":
-		return netsec.CapZeroTrust, "zerotrust", true
-	default:
-		return "", "", false
+	return federationpkg.NetSecCapability(name)
+}
+
+// federationDeviceDelegateTarget 返回把入站 peer 设备操作委派给 device-svc 的目标基地址。
+//
+// 默认关闭（不设开关时 executeFederationDeviceOp 仍在本地执行，切流前行为逐字不变）。
+// device 域切流时运维设 DEVICE_SVC_FEDERATION_DELEGATE=true + DEVICE_SVC_URL=<device-svc>，
+// 让 peer 转发的设备操作由设备域权威（device-svc）执行，避免 controlplane 旧 handler 与
+// device-svc 双写分叉。
+func federationDeviceDelegateTarget() (string, bool) {
+	if os.Getenv("DEVICE_SVC_FEDERATION_DELEGATE") != "true" {
+		return "", false
 	}
+	base := strings.TrimSpace(os.Getenv("DEVICE_SVC_URL"))
+	if base == "" {
+		return "", false
+	}
+	return strings.TrimRight(base, "/"), true
+}
+
+// delegateFederationDeviceOp 把入站 peer 设备操作转交 device-svc 执行。
+//
+// 复用同一套联邦线协议与 HMAC 签名（pkg/auth 的 canonical 串）：用本地全局联邦密钥对发往
+// device-svc 的请求签名；device-svc 以相同 DEVICE_SVC_FEDERATION_SECRET 验签。身份头
+// （X-Tenant-ID/X-User-Id/X-User-Roles）原样透传参与签名，租户边界不丢失。
+// 返回 device-svc 的状态码与原始响应体（供调用方原样透传给 peer）。
+func (s *Server) delegateFederationDeviceOp(ctx context.Context, base string, r *http.Request, op string, payload []byte) (int, []byte) {
+	body, err := json.Marshal(struct {
+		Op      string `json:"op"`
+		Payload []byte `json:"payload"`
+	}{Op: op, Payload: payload})
+	if err != nil {
+		return http.StatusInternalServerError, jsonErrorBody("encode device op failed")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+federationDeviceOpPath, bytes.NewReader(body))
+	if err != nil {
+		return http.StatusBadGateway, jsonErrorBody("build device-svc request failed")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for _, h := range []string{"X-Tenant-ID", "X-User-Id", "X-User-Roles"} {
+		if v := r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	if s.fed == nil {
+		return http.StatusServiceUnavailable, jsonErrorBody("federation manager not configured")
+	}
+	if err := s.fed.signFederationRequest(req, body); err != nil {
+		logx.Error(ctx, "controlplane: 委派 device-svc 的联邦设备操作签名失败", err, "op", op)
+		return http.StatusBadGateway, jsonErrorBody("sign device-svc request failed")
+	}
+	resp, err := s.fed.httpClient.Do(req)
+	if err != nil {
+		logx.Error(ctx, "controlplane: 委派 device-svc 执行联邦设备操作失败", err, "op", op, "base", base)
+		return http.StatusBadGateway, jsonErrorBody("device-svc request failed")
+	}
+	defer resp.Body.Close()
+	respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, maxBodyBytes+1))
+	if readErr != nil {
+		logx.Error(ctx, "controlplane: 读取 device-svc 联邦设备操作响应失败", readErr, "op", op)
+		return http.StatusBadGateway, jsonErrorBody("read device-svc response failed")
+	}
+	return resp.StatusCode, respBody
 }
 
 // federationDeviceSubRequest 构造与当前请求共享 context/身份头的本地子请求。
