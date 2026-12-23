@@ -432,3 +432,20 @@ PY
 - `docs/td60-auth-cutover-runbook.md` / `docs/td60-task-cutover-runbook.md` —— 逐域执行手册
 - `docs/td60-cutover-decisions.md` —— 名册 / 搬号 / 重登 / 告知四项决策
 - `docs/api-versioning-policy.md` —— 切流期间的 API 兼容边界（默认形态冻结）
+
+
+## 2026-12-23 task 域真栈 Go/No-Go 证据（deploy/scripts/smoke-task-realstack.sh）
+
+- **真栈（P3）**：MySQL 8 容器 + Redis 7 容器；task-svc TASK_SVC_STORE_TYPE=sql + TASK_SVC_LEADER_MODE=mysql；
+  controlplane --store mysql --mysql-dsn ... --redis-addr ...（启动自动迁移 45 个 migration，--allow-insecure-store --demo --trust-gateway-headers 与 compose dev 同款）；
+  ash deploy/scripts/smoke-task-realstack.sh **PASS=14 FAIL=0**。
+- **leader=1**：task-svc 日志「选主=mysql」；MySQL 	ask_svc_leader_lease 行 holder_identity=go-nogo-1 且 lease_until > NOW(3)；
+  controlplane 日志「Task leader 客户端初始化成功」；/metrics opsmesh_leader_status 1。
+- **真栈持久化**：controlplane 根路由建任务 201 → task-svc 侧 200 → 重启 task-svc 后仍 200（MySQL）→ 重启 controlplane 后根路由仍 200；
+  真 agent（--mode=agent --control-addrs）注册进 MySQL store。
+- **P4 回退计时**（起点=杀旧进程后、终点=首次 201；均含控制面重启 + mysql store 初始化）：
+  软回退（只关 TASK_SVC_OWNS_NEW_TASKS）**27.6s**；硬回退（TASK_SVC_PROXY_ENABLED=false 切回本地）**28.4s**。
+- **P8**：smoke-task-cutover.sh 第 6 节真 agent 经 task-svc gRPC 领取/上报（PASS=20）；controlplane TaskRPC 适配层仍只有 fake-client 单测
+  （现代码的 agent 已直连 task-svc，不经过控制面 PullTasks）。
+- **遗留观测**：internal/controlplane/ha.go 定义了 handleHAStatus/Instances/Failover/Health 但全仓无 mux 注册（dead handler）；
+  leader 观测目前走 /metrics opsmesh_leader_status（instanceHeartbeatLoop 每 10s 经 gRPC 刷新）。如需 HTTP 观测另开工单。
