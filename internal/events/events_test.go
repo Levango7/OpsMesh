@@ -8,12 +8,20 @@ import (
 // TestBusKinds 验证 New 现在统一返回 stampingBus 包装（工程3），
 // 不再直接是底层 Bus；任意 kind 的 Publish 都不应 panic。
 func TestBusKinds(t *testing.T) {
-	for _, kind := range []string{"noop", "log", "", "kafka"} {
-		if _, ok := New(kind, "", "").(stampingBus); !ok {
+	for _, kind := range []string{"noop", "log", ""} {
+		bus, err := New(kind, "", "")
+		if err != nil {
+			t.Fatalf("kind %q should not error: %v", kind, err)
+		}
+		if _, ok := bus.(stampingBus); !ok {
 			t.Fatalf("kind %q should be wrapped in stampingBus", kind)
 		}
 	}
-	if err := New("log", "", "").Publish(context.Background(), Event{Action: "register", Level: LevelInfo}); err != nil {
+	bus, err := New("log", "", "")
+	if err != nil {
+		t.Fatalf("log bus error: %v", err)
+	}
+	if err := bus.Publish(context.Background(), Event{Action: "register", Level: LevelInfo}); err != nil {
 		t.Fatalf("Publish err: %v", err)
 	}
 }

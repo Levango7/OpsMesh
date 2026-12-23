@@ -5,6 +5,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 
@@ -77,7 +78,14 @@ func (s stampingBus) Publish(ctx context.Context, e Event) error {
 // New 按名称构造 Bus：noop | log | kafka。brokers/topic 仅 kafka 分支使用，
 // 经参数传递（替代 os.Setenv，避免并发不安全）。返回的 Bus 统一经
 // stampingBus 包装，确保发布时自动加盖契约版本（工程3）。
-func New(kind, brokers, topic string) Bus {
+//
+// kafka 分支构造失败（brokers/topic 为空，或 -tags kafka 构建下 WAL 构造
+// 失败）时返回错误而不是静默降级为 NoopBus：调用方显式选择了 kafka，
+// 静默丢弃事件是审计合规缺口（2026-11-17 审计建议「明确报错而非
+// NoopBus」）。默认构建下 config.Validate 已先行 fail-fast
+// （event-bus=kafka requires binary built with -tags kafka），这里对
+// newKafkaBus 仍返回 nil 的情况同样报错，双保险。
+func New(kind, brokers, topic string) (Bus, error) {
 	var inner Bus
 	switch kind {
 	case "log":
@@ -87,20 +95,22 @@ func New(kind, brokers, topic string) Bus {
 		// 后台重放，broker 故障期事件落盘、恢复后重放，不再静默丢失（issue #171 / #152 F-152-kafka-1）。
 		// 空（默认）保持向后兼容的无 WAL 路径（newKafkaBus 及其钉版测试不变）。
 		if walDir := kafkaWALDirFromEnv(); walDir != "" {
-			if b := newKafkaBusWithWALDir(brokers, topic, walDir); b != nil {
-				inner = b
-			} else {
-				inner = NoopBus{}
+			b := newKafkaBusWithWALDir(brokers, topic, walDir)
+			if b == nil {
+				return nil, fmt.Errorf("events: kafka bus with WAL construction failed (brokers/topic/WAL dir)")
 			}
-		} else if b := newKafkaBus(brokers, topic); b != nil {
 			inner = b
 		} else {
-			inner = NoopBus{} // 未配置 brokers/topic 时降级
+			b := newKafkaBus(brokers, topic)
+			if b == nil {
+				return nil, fmt.Errorf("events: event-bus=kafka requires non-empty --kafka-brokers and --kafka-topic")
+			}
+			inner = b
 		}
 	default: // "" / "noop" / 未知
 		inner = NoopBus{}
 	}
-	return stampingBus{inner: inner}
+	return stampingBus{inner: inner}, nil
 }
 
 // kafkaWALDirFromEnv 返回 WAL 目录；空串=禁用 WAL（默认，向后兼容无 WAL 路径）。
