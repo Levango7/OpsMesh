@@ -46,7 +46,10 @@ func (s *Server) handleTaskOwningSwitch(w http.ResponseWriter, r *http.Request) 
 		val = "true"
 	}
 	if err := os.Setenv(taskOwnsNewTasksEnv, val); err != nil {
-		paginate.JSONError(w, http.StatusInternalServerError, "set env failed: "+err.Error())
+		// 5xx 不回传原始 err.Error()（错误泄露门禁）：细节只进日志，客户端拿固定文案。
+		logx.Error(r.Context(), "运行期切换 task 归属开关失败（os.Setenv）", err,
+			"env", taskOwnsNewTasksEnv, "value", val)
+		paginate.JSONError(w, http.StatusInternalServerError, "set env failed")
 		return
 	}
 	tenantID, userID := "", ""
