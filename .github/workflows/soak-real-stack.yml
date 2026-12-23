@@ -1,0 +1,184 @@
+name: soak-real-stack
+
+# issue #97 真栈 60min 复测定性（docker compose 全栈，GitHub 托管 Linux runner = 独占机）。
+#
+# 为什么要有它：#97 的原始现象是真栈（compose 全栈 + 1 agent）运行约 20min 后
+# controlplane /healthz 10s 超时、整站失联，且当时宿主机被多栈挤占、Docker 引擎自己 502，
+# 无法取证。unit 级 soak.yml（TestControlPlane_SurvivalHealthz）只覆盖了进程内行为，
+# 无法回答「真栈 + 真 MySQL/Kafka + agent 心跳 + 宿主资源压力」的形态。
+# 本 workflow 在独占的 ubuntu-latest 上把 #97 的复测判据完整跑一遍：
+#   1) compose 全栈（controlplane + task-svc + mysql + redis + kafka + 1 agent）；
+#   2) 周期采 /healthz 延迟（deploy/scripts/soak-healthz.sh）+ pprof goroutine 数（泄漏趋势）；
+#   3) 周期采 docker stats（controlplane RSS/CPU 曲线）+ 宿主 loadavg；
+#   4) 连续 3 次 /healthz 失败 ⇒ 判停摆：立刻取证据（compose ps / docker stats /
+#      docker kill -s QUIT 让 Go runtime 把全部 goroutine 栈打到 stderr → docker logs 抓 dump）；
+#   5) 全部证据打 artifact（retention 7d），并校验证据里不落 JWT secret。
+#
+# 判据对齐 #97 正文：
+#   - 60min 跑满、0 停摆、goroutine 无单调增长 ⇒ 独占机上不复现，归因「宿主机资源」，
+#     按正文第 3 种形态登记后关闭 issue；
+#   - 复现停摆 ⇒ 用 goroutine dump + GC 日志（gctrace）按「泄漏 / 死锁 / GC / 资源」定性。
+#
+# 手动触发（workflow_dispatch）：60min 长跑不适合进常规 PR 流水线；
+# 需要夜间自动复测时再加 schedule（避免每夜烧 1h+ 托管 runner 分钟数）。
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: 'soak 时长（分钟）；60 = #97 原始窗口的 3 倍，>=20 即覆盖原始现象窗口'
+        required: false
+        default: '60'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: soak-real-stack-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  real-stack-soak:
+    name: compose 全栈 60min 存活 + 停摆取证（issue #97）
+    runs-on: ubuntu-latest
+    # soak 时长（<=120min）+ 镜像构建/拉取 + 取证 + 余量。
+    timeout-minutes: 150
+    env:
+      MYSQL_ROOT_PASSWORD: soakroot
+      MYSQL_USER: opsmesh
+      MYSQL_PASSWORD: soakpass
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+
+      - name: 记录环境
+        run: |
+          docker version
+          docker compose version
+          echo "runner: $(uname -a)"
+          nproc; free -m
+
+      - name: 预热镜像（TD-94：429/5xx 有界重试，compose 用到的全部外部镜像）
+        run: |
+          set -euo pipefail
+          # 数组化避免 SC2086 误判（CI actionlint 判红）；kafka 镜像从 compose 提取，缺失时兜底。
+          mapfile -t imgs < <(printf '%s\n' mysql:8 redis:7 apache/kafka:4.1.1; \
+            grep -hE '^[[:space:]]*FROM ' Dockerfile Dockerfile.agent Dockerfile.task-svc 2>/dev/null | awk '{for (i=2; i<=NF; i++) if ($i !~ /^--/) {print $i; break}}' | sort -u)
+          echo "本次预热 refs："; printf '  - %s\n' "${imgs[@]}"
+          bash deploy/scripts/docker-pull-retry.sh "${imgs[@]}"
+
+      - name: 生成每次运行独立的 JWT secret（不进日志，仅用于证据泄漏校验）
+        run: |
+          set -euo pipefail
+          echo "SOAK_JWT_SECRET=soak-$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+
+      - name: 写 compose override（只给本次 soak 开 pprof + gctrace，不改 docker-compose.yaml）
+        # environment 在 compose override 里按 key 合并，其余 env 原样保留；
+        # pprof 挂在 8080 的 B/S mux 上（registerPprof），非 production 即可从宿主访问。
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/soak-compose-override.yml" <<'YAML'
+          services:
+            controlplane:
+              environment:
+                OPSMESH_DEBUG_PPROF: "true"
+                GODEBUG: "gctrace=1"
+          YAML
+
+      - name: 启动整栈（docker compose，--build 重建避免旧镜像缓存）
+        env:
+          OPSMESH_JWT_SECRET: ${{ env.SOAK_JWT_SECRET }}
+        run: docker compose -f docker-compose.yaml -f "$RUNNER_TEMP/soak-compose-override.yml" up -d --build --wait
+
+      - name: 健康检查
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/healthz; then exit 0; fi
+            sleep 2
+          done
+          echo "controlplane 未在 60s 内就绪"; docker compose logs; exit 1
+
+      - name: 确认 agent 注册（诊断用，不阻断）
+        run: |
+          docker compose ps
+          echo "--- agent 日志 ---"
+          docker compose logs agent 2>&1 | tail -30
+
+      - name: 后台采样 docker stats + 宿主负载（每 60s，时长 = soak + 600s 兜底）
+        run: |
+          set -euo pipefail
+          DUR=$(( ${{ inputs.duration_minutes }} * 60 ))
+          EVID="$RUNNER_TEMP/soak-evidence"
+          mkdir -p "$EVID"
+          echo "SOAK_EVID=$EVID" >> "$GITHUB_ENV"
+          echo "$DUR" > "$EVID/duration-seconds.txt"
+          : > "$EVID/docker-stats.csv"
+          : > "$EVID/host-load.csv"
+          (
+            rounds=$(( (DUR + 600) / 60 ))
+            for _ in $(seq 1 "$rounds"); do
+              docker stats --no-stream --format '{{.Name}},{{.CPUPerc}},{{.MemUsage}},{{.MemPerc}}' >> "$EVID/docker-stats.csv" 2>/dev/null || true
+              echo "$(date -u +%FT%TZ),$(cat /proc/loadavg)" >> "$EVID/host-load.csv"
+              sleep 60
+            done
+          ) &
+          echo "采样器已启动"
+
+      - name: soak 主窗口（/healthz 延迟 + pprof goroutine；连续 3 次失败判停摆）
+        env:
+          OPSMESH_SOAK_BASE_URL: http://127.0.0.1:8080
+          OPSMESH_SOAK_INTERVAL: '30'
+          OPSMESH_SOAK_PPROF: '1'
+        run: |
+          DUR=$(( ${{ inputs.duration_minutes }} * 60 ))
+          export OPSMESH_SOAK_DURATION="$DUR"
+          export OPSMESH_SOAK_OUT_DIR="$SOAK_EVID"
+          set +e
+          bash deploy/scripts/soak-healthz.sh
+          soak_rc=$?
+          set -e
+          # rc 落盘给取证步骤区分「跑满 0 停摆」与「判停摆」（soak-healthz.sh 停摆时 exit 1）。
+          echo "$soak_rc" > "$SOAK_EVID/soak-rc.txt"
+          exit "$soak_rc"
+
+      - name: 取证（无论成败：compose 状态/日志 + 停摆时 SIGQUIT goroutine dump）
+        if: always()
+        run: |
+          set -uo pipefail
+          EVID="${SOAK_EVID:-$RUNNER_TEMP/soak-evidence}"
+          mkdir -p "$EVID"
+          docker compose ps > "$EVID/compose-ps.txt" 2>&1 || true
+          docker compose logs --tail 5000 controlplane > "$EVID/controlplane.log" 2>&1 || true
+          docker compose logs --tail 1000 agent > "$EVID/agent.log" 2>&1 || true
+          docker compose logs --tail 1000 task-svc > "$EVID/task-svc.log" 2>&1 || true
+          docker compose logs --tail 500 mysql > "$EVID/mysql.log" 2>&1 || true
+          docker stats --no-stream > "$EVID/dockerstats-final.txt" 2>&1 || true
+          free -m > "$EVID/host-free.txt" 2>&1 || true
+          RC_FILE="$EVID/soak-rc.txt"
+          soak_rc="$(cat "$RC_FILE" 2>/dev/null || echo 1)"
+          if [[ "$soak_rc" != "0" ]]; then
+            echo "soak 判停摆（rc=$soak_rc）：SIGQUIT 取 goroutine dump（Go runtime 全栈 → controlplane 日志）"
+            docker kill -s QUIT "$(docker compose ps -q controlplane)" 2>&1 || true
+            sleep 5
+            docker compose logs --tail 100000 controlplane > "$EVID/controlplane-sigquit.log" 2>&1 || true
+            echo "SIGQUIT dump 里 goroutine 头数：$(grep -c '^goroutine ' "$EVID/controlplane-sigquit.log" 2>/dev/null || echo 0)"
+          else
+            echo "soak 跑满窗口，0 停摆：采最终一次 pprof goroutine 数作为泄漏趋势终点"
+            curl -sS -m 10 'http://127.0.0.1:8080/debug/pprof/goroutine?debug=1' > "$EVID/goroutine-final.txt" 2>&1 || true
+          fi
+
+      - name: 证据泄漏校验（JWT secret 不得出现在任何证据文件）
+        if: always()
+        run: |
+          set -euo pipefail
+          if grep -rqF "$SOAK_JWT_SECRET" "$SOAK_EVID"; then
+            echo "❌ 证据里发现 JWT secret，拒绝上传"; exit 1
+          fi
+          echo "✅ 证据无凭据泄漏"
+
+      - name: 上传 soak 证据
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: soak-real-stack-evidence-${{ github.run_id }}
+          path: ${{ env.SOAK_EVID }}
+          retention-days: 7
+          if-no-files-found: warn
