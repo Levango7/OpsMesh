@@ -13,6 +13,9 @@
 #      即便两个开关都打开也**不得** 409——否则单体"读得到任务、建不了任务"，
 #      前端没有任何一条路可走（自伤式停摆）；
 #   ⑤ 回退：增量开关关回 false 后本地建任务立即恢复（**无需重启**——判据读 env 在请求时）。
+#   ⑥ P8/R2 agent gRPC E2E：真 agent 二进制（--mode=agent --task-svc-grpc-addr 指 task-svc gRPC）
+#      领取并完成 shell 任务（task-svc 侧 status=done）；负向断言控制面本地 store 无此任务
+#      （任务权威在 task-svc；控制面 --task-svc-agent-rpc 适配层同时开启，供旧 agent 经控制面转发）。
 #
 # 与 auth 域冒烟的差别（写清楚，避免照搬）：task 域**没有名册**——名册的键是用户名，
 # 而"任务归谁"是**新任务**的全局决策（存量任务在某一侧的 tasks 表里，没有按请求路由的键）。
@@ -47,12 +50,15 @@ kill_pid(){
 purge(){
   [ -n "${CP_PID:-}" ] && kill_pid "$CP_PID"
   [ -n "${TS_PID:-}" ] && kill_pid "$TS_PID"
+  [ -n "${AG_PID:-}" ] && kill_pid "$AG_PID"
   if command -v taskkill >/dev/null 2>&1; then
     MSYS_NO_PATHCONV=1 taskkill /IM "task-smoke-cp$EXE" /F >/dev/null 2>&1 || true
     MSYS_NO_PATHCONV=1 taskkill /IM "task-smoke-ts$EXE" /F >/dev/null 2>&1 || true
+    MSYS_NO_PATHCONV=1 taskkill /IM "task-smoke-agent$EXE" /F >/dev/null 2>&1 || true
   else
     pkill -f "task-smoke-cp$EXE" >/dev/null 2>&1 || true
     pkill -f "task-smoke-ts$EXE" >/dev/null 2>&1 || true
+    pkill -f "task-smoke-agent$EXE" >/dev/null 2>&1 || true
   fi
 }
 # purge_cp 只杀控制面——task-svc 全程存活（第 3/4/5 节只重启控制面翻转开关，
@@ -99,6 +105,7 @@ echo "== 起控制面（$CP，--demo 播种 agent-demo-*）=="
 start_cp(){
   OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
   TASK_SVC_PROXY_ENABLED=false TASK_SVC_OWNS_NEW_TASKS=false OPSMESH_SERVICE_PROXY="${1:-}" \
+  OPSMESH_TASK_SVC_AGENT_RPC="${2:-false}" \
   "$CPBIN" --http-port 19680 --grpc-port 19681 --metrics-port 19682 \
     --store memory --demo=true --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
   CP_PID=$!
@@ -191,6 +198,53 @@ echo "== 5. 回退：域恢复 + 增量开关关回 false（重启）后本地�
 purge_cp; sleep 1; start_cp ""; wait_cp_up 25 || true
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
 if [ "$c" = "201" ]; then ok "回退后本地建任务 201（域恢复 + 开关关）"; else no "回退后本地建任务应 201，实得 $c"; fi
+
+echo "== 6. agent gRPC E2E（P8/R2：真 agent 经 task-svc gRPC 领取/上报；控制面 --task-svc-agent-rpc 适配层同时开启）=="
+# 6a. 打开 agent gRPC 适配层开关重启控制面（默认 false=行为与切流前一致）。
+#     注意：域仍走本地（TASK_SVC_PROXY_ENABLED=false）——验证的是 agent 数据面经
+#     TaskRPC 适配层落到 task-svc，而不是靠 HTTP 根路由代理。
+purge_cp; sleep 1; start_cp "" true; wait_cp_up 25 || true
+# 6b. 起真 agent 二进制（独立 --data-dir，gRPC 显式指控制面 19681；与 sim-users 同法）。
+AGBIN="$OUT/task-smoke-agent$EXE"
+cp "$CPBIN" "$AGBIN"
+AGDIR="$OUT/agent6"; rm -rf "$AGDIR"; mkdir -p "$AGDIR"
+"$AGBIN" --mode=agent --control-addrs="127.0.0.1:19681" --task-svc-grpc-addr="127.0.0.1:19691" \
+  --data-dir "$AGDIR" --addr 127.0.0.1 > "$OUT/agent6.log" 2>&1 &
+AG_PID=$!
+AG_ID=""
+n=0
+while [ "$n" -lt 15 ]; do
+  if [ -f "$AGDIR/agent.id" ]; then AG_ID=$(cat "$AGDIR/agent.id"); [ -n "$AG_ID" ] && break; fi
+  sleep 1; n=$((n + 1))
+done
+if [ -n "$AG_ID" ]; then ok "真 agent 启动并落盘身份 $AG_ID"; else no "agent 未生成 agent.id"; tail -5 "$OUT/agent6.log"; fi
+# 等注册生效（控制面 agent 列表出现该 id；最多 10s）。
+n=0
+while [ "$n" -lt 10 ]; do
+  curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/agents" 2>/dev/null | grep -q "$AG_ID" && break
+  sleep 1; n=$((n + 1))
+done
+# 6c. 在 task-svc 侧直接建一个 shell 任务给该 agent（任务权威侧）。
+B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$TS/api/v1/tasks" \
+  -d "{\"agentID\":\"$AG_ID\",\"type\":\"shell\",\"command\":\"echo agent-e2e-ok\"}")
+TID=$(grep -o '"taskID":"[^"]*"' <<<"$B" | head -1 | cut -d'"' -f4)
+if [ -n "$TID" ]; then ok "task-svc 侧建任务 201（$TID）"; else no "task-svc 侧建任务失败：$B"; fi
+# 6d. 等 agent 经控制面 gRPC PullTasks→适配层→task-svc ClaimTask 领取并 ReportResult：
+#     task-svc 侧任务状态应变为 done（最多 25s）。
+ST=""
+n=0
+while [ "$n" -lt 25 ]; do
+  J=$(curl -s -H 'X-Tenant-ID: default' "$TS/api/v1/tasks/$TID" 2>/dev/null || true)
+  ST=$(grep -o '"status":"[^"]*"' <<<"$J" | head -1 | cut -d'"' -f4)
+  [ "$ST" = "done" ] && break
+  sleep 1; n=$((n + 1))
+done
+if [ "$ST" = "done" ]; then ok "agent 经 task-svc gRPC 领取并完成上报（task-svc status=done）"; else no "任务未在 25s 内变为 done（status=$ST）"; tail -8 "$OUT/agent6.log"; fi
+# 6e. 负向对照：控制面本地 store 不应存在该任务（根路由仍本地 404）——
+#     证明任务权威在 task-svc（非本地 store 双写）。
+c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1/tasks/$TID")
+if [ "$c" = "404" ]; then ok "控制面本地 store 无此任务（404；任务权威在 task-svc）"; else no "控制面本地不应有该任务（期望 404，实得 $c）"; fi
+kill_pid "$AG_PID" 2>/dev/null || true
 
 echo
 echo "==================================================="
