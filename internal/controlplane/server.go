@@ -852,6 +852,32 @@ func NewServer(cfg *config.Config) (*Server, error) {
 	// 此前无任何鉴权闸，匿名即可触发；本文件只做接线，升级/回滚/轮换的占位语义另行裁决。
 	if s.k8sLifecycleHandler != nil { // 防御：构造恒非空，此守卫与路由注册处对齐
 		s.k8sLifecycleHandler.Authorize = s.subsystemAuthorize
+		// P0 修复：此前生产从未装配 SSH 凭证与真实集群信息源 ⇒ execSSH 硬编码空凭证
+		// 必报 no auth method provided、预检恒报 cluster info source not configured。
+		// 现在：默认凭证取 --k8s-ssh-*，ClusterInfo 从已注册 K8sCluster 的 kubeconfig/server
+		// 推导控制面节点 host（NodeSpec 自带凭证优先于默认值）。
+		s.k8sLifecycleHandler.SetSSHDefaults(cfg.K8sSSHUser, cfg.K8sSSHKey, cfg.K8sSSHPassword, cfg.K8sSSHPort)
+		s.k8sLifecycleHandler.SetClusterInfoSource(func(ctx context.Context, clusterID string) (*k8slifecycle.ClusterInfo, error) {
+			c := st.GetK8sCluster(ctx, clusterID)
+			if c == nil {
+				return nil, fmt.Errorf("k8s cluster %q not found", clusterID)
+			}
+			host := k8slifecycle.HostFromKubeconfig(c.Kubeconfig, c.Server)
+			if host == "" {
+				return nil, fmt.Errorf("k8s cluster %q: cannot derive control-plane host from kubeconfig/server", clusterID)
+			}
+			return &k8slifecycle.ClusterInfo{
+				ClusterID: c.ID,
+				CPNodes: []k8slifecycle.NodeSpec{{
+					ID:       host,
+					Host:     host,
+					Port:     cfg.K8sSSHPort,
+					User:     cfg.K8sSSHUser,
+					SSHKey:   cfg.K8sSSHKey,
+					Password: cfg.K8sSSHPassword,
+				}},
+			}, nil
+		})
 		// 审计整改批次15：升级审批真实接入（替换 precheck 中的 TODO 占位）。
 		// 约定：审批请求 triggerType=k8s_upgrade、target=clusterId、detail=targetVersion。
 		// requestID 非空时精确校验该请求；否则在租户已批准请求中按三元组匹配。

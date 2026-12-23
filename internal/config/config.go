@@ -249,6 +249,14 @@ type Config struct {
 	// 空（默认）时回退 InsecureIgnoreHostKey（MVP 便利，生产必须配置）。
 	ProvisionSSHKnownHosts string
 
+	// K8s 生命周期（upgrade/rollback/cert-rotate/etcd/node-scale）节点 SSH 默认参数：
+	// 执行期按 host 回查 ClusterInfo.CPNodes 的 NodeSpec（优先），缺省回落这些默认值。
+	// key 与 password 皆空时执行期显式报错（修复前 execSSHOnce 硬编码空凭证必失败）。
+	K8sSSHUser     string // --k8s-ssh-user / OPSMESH_K8S_SSH_USER（默认 root）
+	K8sSSHKey      string // --k8s-ssh-key / OPSMESH_K8S_SSH_KEY（私钥路径）
+	K8sSSHPassword string // --k8s-ssh-password / OPSMESH_K8S_SSH_PASSWORD
+	K8sSSHPort     int    // --k8s-ssh-port / OPSMESH_K8S_SSH_PORT（默认 22）
+
 	// JWT 验签（网关公钥 RS256）：可选启用，启用后控制面自行校验 Authorization: Bearer <token>，
 	// 从 claims 提取 tenant_id/user_id/user_roles，不再纯依赖网关注入的 X-Tenant-ID 等头。
 	// 空（默认）=关闭，回退到 FromHTTPHeader 头注入模式（MVP 兼容）。
@@ -717,6 +725,10 @@ func Load() *Config {
 	provisionSSHKey := flag.String("provision-ssh-key", "", "B1 SSH 自动推送：SSH 私钥路径（空=关闭 SSH 推送）")
 	provisionSSHKP := flag.String("provision-ssh-key-pass", "", "B1 SSH 自动推送：SSH 密钥密码（推荐 OPSMESH_PROVISION_SSH_KEY_PASS 环境变量）")
 	provisionSSHKnownHosts := flag.String("provision-ssh-known-hosts", "", "B1 SSH KnownHosts 文件路径（等保加固）；空=InsecureIgnoreHostKey（生产务必配置）")
+	k8sSSHUser := flag.String("k8s-ssh-user", "root", "K8s 生命周期节点 SSH 默认用户（ClusterInfo 节点自带 User 优先）")
+	k8sSSHKey := flag.String("k8s-ssh-key", "", "K8s 生命周期节点 SSH 私钥路径（ClusterInfo 节点自带 SSHKey 优先）")
+	k8sSSHPassword := flag.String("k8s-ssh-password", "", "K8s 生命周期节点 SSH 密码（ClusterInfo 节点自带 Password 优先；建议用 env）")
+	k8sSSHPort := flag.Int("k8s-ssh-port", 22, "K8s 生命周期节点 SSH 默认端口（ClusterInfo 节点自带 Port 优先）")
 	jwtPublicKey := flag.String("jwt-public-key", "", "JWT 验签公钥 PEM 文件路径（RS256）；空=关闭 JWT 验签回退头注入模式（或 env OPSMESH_JWT_PUBLIC_KEY）")
 	jwtIssuer := flag.String("jwt-issuer", "", "预期 JWT issuer（iss claim）；非空时校验 iss 必须匹配（或 env OPSMESH_JWT_ISSUER）")
 	jwtSecret := flag.String("jwt-secret", "", "用户中心 JWT 签发密钥（HS256）；空=随机生成（重启后旧 token 失效）（或 env OPSMESH_JWT_SECRET）")
@@ -1011,6 +1023,10 @@ func Load() *Config {
 		ProvisionSSHKey:          val("provision-ssh-key", *provisionSSHKey, "OPSMESH_PROVISION_SSH_KEY"),
 		ProvisionSSHKP:           val("provision-ssh-key-pass", *provisionSSHKP, "OPSMESH_PROVISION_SSH_KEY_PASS"),
 		ProvisionSSHKnownHosts:   val("provision-ssh-known-hosts", *provisionSSHKnownHosts, "OPSMESH_PROVISION_SSH_KNOWN_HOSTS"),
+		K8sSSHUser:               val("k8s-ssh-user", *k8sSSHUser, "OPSMESH_K8S_SSH_USER"),
+		K8sSSHKey:                val("k8s-ssh-key", *k8sSSHKey, "OPSMESH_K8S_SSH_KEY"),
+		K8sSSHPassword:           val("k8s-ssh-password", *k8sSSHPassword, "OPSMESH_K8S_SSH_PASSWORD"),
+		K8sSSHPort:               valInt("k8s-ssh-port", *k8sSSHPort, "OPSMESH_K8S_SSH_PORT"),
 		JWTPublicKey:             val("jwt-public-key", *jwtPublicKey, "OPSMESH_JWT_PUBLIC_KEY"),
 		JWTIssuer:                val("jwt-issuer", *jwtIssuer, "OPSMESH_JWT_ISSUER"),
 		JWTSecret:                val("jwt-secret", *jwtSecret, "OPSMESH_JWT_SECRET"),

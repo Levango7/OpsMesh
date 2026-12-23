@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -450,12 +451,38 @@ type K8sLifecycleHandler struct {
 	// Authorize：失败时回调已写响应并返回 ok=false，调用方直接 return。
 	// nil 时不启用鉴权（独立使用与单测的向后兼容路径）。
 	Authorize func(w http.ResponseWriter, r *http.Request, perm string) (authctx.Context, bool)
+
+	// sshDefaults 节点未显式携带 SSH 凭证时的集群级默认参数（--k8s-ssh-* 注入）。
+	// 凭证解析优先级：ClusterInfo.CPNodes 里的 NodeSpec（按 host） > sshDefaults。
+	// 两者皆无密钥/密码时 execSSHOnce 显式报错——修复前这里硬编码 (root,22,"","")，
+	// 导致所有 execSSH 步骤在真集群上必然 "SSH connect ...: no auth method provided"。
+	sshDefaults NodeSpec
+
+	// nodesMu/nodes 缓存 getClusterInfo 返回的节点完整 NodeSpec。execSSH 只拿到 host
+	// 字符串，需回查 Port/User/SSHKey/Password 才能建立真实 SSH 连接。
+	nodesMu sync.RWMutex
+	nodes   map[string]NodeSpec
+
+	// execSSHOverride 测试 seam：非 nil 时 execSSHOnce 直接调用它，不建真实 SSH 连接。
+	execSSHOverride func(ctx context.Context, host, cmd string) (stdout, stderr string, code int, err error)
 }
 
 // SetClusterInfoSource 注入真实集群信息源（生产装配调用）。
 // fn 返回的 ClusterInfo 至少要有 1 个 CP 节点，否则预检拒绝执行。
 func (h *K8sLifecycleHandler) SetClusterInfoSource(fn func(ctx context.Context, clusterID string) (*ClusterInfo, error)) {
 	h.clusterInfo = fn
+}
+
+// SetSSHDefaults 注入节点未携带凭证时的默认 SSH 参数（生产装配调用）。
+// user 为空按 "root"，port<=0 按 22；keyPath/password 皆空时执行期显式报错（不静默回落）。
+func (h *K8sLifecycleHandler) SetSSHDefaults(user, keyPath, password string, port int) {
+	if user == "" {
+		user = "root"
+	}
+	if port <= 0 {
+		port = 22
+	}
+	h.sshDefaults = NodeSpec{User: user, SSHKey: keyPath, Password: password, Port: port}
 }
 
 // SetApprovalChecker 注入升级审批校验（生产装配调用，接 controlplane 审批引擎）。
@@ -1029,7 +1056,105 @@ func (h *K8sLifecycleHandler) getClusterInfo(ctx context.Context, clusterID stri
 	if len(info.CPNodes) == 0 {
 		return nil, fmt.Errorf("cluster %s has no control-plane nodes configured", clusterID)
 	}
+	// 缓存节点完整 NodeSpec（含 SSH 凭证）：后续 execSSH 只拿到 host，靠它回查凭证。
+	h.rememberNodes(info.CPNodes)
 	return info, nil
+}
+
+// rememberNodes 缓存（合并）节点 NodeSpec：新值非空字段覆盖旧值，空字段保留旧值，
+// 避免某次 ClusterInfo 只填了 Host 时把先前的 SSH 凭证冲掉。
+func (h *K8sLifecycleHandler) rememberNodes(nodes []NodeSpec) {
+	h.nodesMu.Lock()
+	defer h.nodesMu.Unlock()
+	if h.nodes == nil {
+		h.nodes = make(map[string]NodeSpec)
+	}
+	for _, n := range nodes {
+		if n.Host == "" {
+			continue
+		}
+		if old, ok := h.nodes[n.Host]; ok {
+			if n.Port <= 0 {
+				n.Port = old.Port
+			}
+			if n.User == "" {
+				n.User = old.User
+			}
+			if n.SSHKey == "" {
+				n.SSHKey = old.SSHKey
+			}
+			if n.Password == "" {
+				n.Password = old.Password
+			}
+		}
+		h.nodes[n.Host] = n
+	}
+}
+
+// resolveSSHNodeSpec 解析 host 的 SSH 连接参数：节点缓存（ClusterInfo.CPNodes）优先，
+// 缺省字段回落到 handler 级 sshDefaults；user 默认 root、port 默认 22。
+func (h *K8sLifecycleHandler) resolveSSHNodeSpec(host string) NodeSpec {
+	h.nodesMu.RLock()
+	n, ok := h.nodes[host]
+	h.nodesMu.RUnlock()
+	if !ok {
+		n = NodeSpec{}
+	}
+	n.Host = host
+	if n.User == "" {
+		if h.sshDefaults.User != "" {
+			n.User = h.sshDefaults.User
+		} else {
+			n.User = "root"
+		}
+	}
+	if n.Port <= 0 {
+		if h.sshDefaults.Port > 0 {
+			n.Port = h.sshDefaults.Port
+		} else {
+			n.Port = 22
+		}
+	}
+	if n.SSHKey == "" {
+		n.SSHKey = h.sshDefaults.SSHKey
+	}
+	if n.Password == "" {
+		n.Password = h.sshDefaults.Password
+	}
+	return n
+}
+
+// HostFromKubeconfig 从 K8sCluster 的 kubeconfig 内容（或 Server 字段回退）推导控制面 host。
+// 支持多行 kubeconfig 的 `server: https://...` 行与裸 URL 两种输入；无法解析返回 ""。
+func HostFromKubeconfig(kubeconfig, server string) string {
+	if h := hostFromServerLine(kubeconfig); h != "" {
+		return h
+	}
+	return hostFromServerLine(server)
+}
+
+func hostFromServerLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "server:") {
+			if h := hostFromURL(strings.TrimSpace(strings.TrimPrefix(t, "server:"))); h != "" {
+				return h
+			}
+		}
+	}
+	return hostFromURL(strings.TrimSpace(s))
+}
+
+func hostFromURL(raw string) string {
+	raw = strings.TrimSpace(strings.Trim(raw, `"'`))
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	return u.Hostname()
 }
 
 type ClusterInfo struct {
@@ -1073,7 +1198,14 @@ func (h *K8sLifecycleHandler) execSSHWithRetry(ctx context.Context, host, cmd st
 }
 
 func (h *K8sLifecycleHandler) execSSHOnce(ctx context.Context, host, cmd string) (string, string, int, error) {
-	client, err := ssh.NewPool().Get(host, 22, "root", "", "")
+	if h.execSSHOverride != nil {
+		return h.execSSHOverride(ctx, host, cmd)
+	}
+	spec := h.resolveSSHNodeSpec(host)
+	if spec.SSHKey == "" && spec.Password == "" {
+		return "", "", -1, fmt.Errorf("SSH credentials not configured for node %s: set NodeSpec.sshKey/password in ClusterInfo or controlplane --k8s-ssh-key / --k8s-ssh-password", host)
+	}
+	client, err := ssh.NewPool().Get(host, spec.Port, spec.User, spec.SSHKey, spec.Password)
 	if err != nil {
 		return "", "", -1, fmt.Errorf("SSH connect %s: %w", host, err)
 	}
