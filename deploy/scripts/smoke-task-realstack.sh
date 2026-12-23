@@ -163,7 +163,9 @@ while [ "$n" -lt 15 ]; do
 done
 n=0
 while [ "$n" -lt 10 ] && [ -n "$AG_ID" ]; do
-  curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/agents" 2>/dev/null | grep -q "$AG_ID" && break
+  # 同 smoke-task-cutover.sh：pipefail 下 grep -q 命中即退，curl 可能仍在校验和/尾块上被 SIGPIPE 打成 141。
+  AG_LIST=$(curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/agents" 2>/dev/null)
+  grep -q "$AG_ID" <<<"$AG_LIST" && break
   sleep 1; n=$((n + 1))
 done
 if [ -n "$AG_ID" ]; then ok "真 agent 注册进 MySQL store（$AG_ID）"; else no "agent 未生成/注册（agent.id 空）"; tail -5 "$OUT/agent.log"; fi
