@@ -111,6 +111,14 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 | OPS-RES-P0-04 | **已实施**（#227）：未收到回执但有 outbox 记录时显示投递状态 chip 与 `attempts`/`lastError`（`resolution_delivery`），不伪造 resolved。 |
 | OPS-ASSESS-P1-01 | **未实施**：全仓无 `RecommendationAssessment` 代码；仅已登记权限点 `recommendation:assess` / `knowledge:curate`（#215，`internal/store/model/perm.go`）。属需产品裁决的能力，不在本次状态刷新范围内。 |
 
+> **2026-12-23 备注（OPS-ASSESS-P1-01，待产品裁决）**：main 核对仍无 `RecommendationAssessment` 代码，只有 §9 已定的权限边界（`recommendation:assess` 与 `knowledge:curate` 分权、必须是人类 principal、Provider 不可代替）。在下列问题由 owner 拍板前，本条不进入实现队列，也不是可认领的独立修复：
+> 1. `RecommendationAssessment` 的字段与状态机（采纳/修改/拒绝、理由、置信度来源、是否与 `Resolution` 绑定或分离）；
+> 2. 人工评估能否影响 `learning_eligible` / 候选知识发布（现行口径：`learning_eligible` 只由经校验的 Resolution 给出）；
+> 3. 入口形态（API 路由、前端位置、是否只读展示模型建议）与授权 grain（租户/角色）；
+> 4. 「评估」与「变更结果」分开展示的边界（§5.1 验收：「评估与变更结果分开」）。
+>
+> 排期影响：§5.1 其余 P0-2 项均已实施；本项不阻塞已落地的 P0/P1 切片，仅作为 P1 人工评估面的缺口保留。
+
 ## 6. P1：MySQL 复制延迟证据包
 
 **2026-12-04 实现状态（P0-5a 证据入口）**：`POST /api/v1/aiops/propose` 已接受可选 `mysqlReplication` 观测，把真实 `SHOW SLAVE STATUS` 解析为 `mysql-replication-status/v1` 有界事实（Source/Replica 与 Master/Slave 别名、IO/SQL 线程、NULL/数值延迟、relay 位置/空间、GTID、错误号），生成带 SHA-256、机器观测信任和过期时间的 `metric` 证据，并复用现有 Proposal/outbox。原始文本和非白名单字段不进入 Proposal、outbox 或错误响应；相同证据仅在完整内容一致时去重，同 ID 冲突拒绝，多行/重复字段/混合别名 fail closed，调用方请求不被修改。该段记录的是**证据入口**首刀；复制专用 proposal 模板与三节点实验室此后已分别由 #219、#216 补齐（见下），仍缺的是拓扑/历史变更引用、审批后执行/验证与 Resolution，因此仍不宣称 P1 端到端完成。
