@@ -519,14 +519,12 @@ func (s *Server) Start() error {
 	mux.HandleFunc("GET /api/v1/audit/high-risk", s.handleHighRiskAudits)          // GET 高风险审计专项查询（Wave 5-C）
 	mux.HandleFunc("/api/v1/audit/verify", s.handleAuditVerify)                    // GET 校验审计哈希链（P1-3 防篡改）
 	mux.HandleFunc("/api/v1/audit/export", s.handleAuditExport)                    // GET 导出审计日志
-	mux.HandleFunc("/api/v1/ha/status", s.handleHAStatus)                          // GET HA 状态
-	mux.HandleFunc("/api/v1/ha/instances", s.handleHAInstances)                    // GET 实例列表
-	mux.HandleFunc("/api/v1/ha/failover", s.handleHAFailover)                      // POST 手动切换 leader
-	mux.HandleFunc("/api/v1/ha/health", s.handleHAHealth)                          // GET 健康检查
-	mux.HandleFunc("/api/v1/backup/create", s.handleBackupCreate)                  // POST 创建备份
-	mux.HandleFunc("/api/v1/backup/list", s.handleBackupList)                      // GET 列出备份
-	mux.HandleFunc("/api/v1/backup/restore", s.handleBackupRestore)                // POST 恢复备份
-	mux.HandleFunc("/api/v1/backup/", s.handleBackupDeleteRouting)                 // 子路径：{id} DELETE
+	// HA 管理面 4 条路由由 registerControlplaneHARoutes 统一挂载；
+	// 此处内联重复注册会与 ha.go 冲突 panic（ServeMux 禁止同 pattern 二次注册）。
+	mux.HandleFunc("/api/v1/backup/create", s.handleBackupCreate)   // POST 创建备份
+	mux.HandleFunc("/api/v1/backup/list", s.handleBackupList)       // GET 列出备份
+	mux.HandleFunc("/api/v1/backup/restore", s.handleBackupRestore) // POST 恢复备份
+	mux.HandleFunc("/api/v1/backup/", s.handleBackupDeleteRouting)  // 子路径：{id} DELETE
 	mux.HandleFunc("/metrics", s.handlePrometheusMetrics)
 
 	// 可观测性链路追踪：Jaeger 原生查询路径，不带 /api/v1 前缀。
