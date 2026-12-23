@@ -221,7 +221,10 @@ if [ -n "$AG_ID" ]; then ok "真 agent 启动并落盘身份 $AG_ID"; else no "a
 # 等注册生效（控制面 agent 列表出现该 id；最多 10s）。
 n=0
 while [ "$n" -lt 10 ]; do
-  curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/agents" 2>/dev/null | grep -q "$AG_ID" && break
+  # 不能写 `curl | grep -q`：pipefail 下 grep -q 命中即退出，curl 可能仍在校验和/
+  # 尾块上被 SIGPIPE 打成 141，整条管道反而失败（shell_grep_gate 的禁用原因）。
+  AG_LIST=$(curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/agents" 2>/dev/null)
+  grep -q "$AG_ID" <<<"$AG_LIST" && break
   sleep 1; n=$((n + 1))
 done
 # 6c. 在 task-svc 侧直接建一个 shell 任务给该 agent（任务权威侧）。
