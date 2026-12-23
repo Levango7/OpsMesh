@@ -48,8 +48,3 @@ func (s *Server) handleHA(w http.ResponseWriter, r *http.Request) {
 	}
 	paginate.WriteJSON(w, http.StatusAccepted, map[string]interface{}{"taskID": taskID, "action": req.Action})
 }
-
-// registerHARoutes 注册 HA 路由
-func (s *Server) registerHARoutes(mux *http.ServeMux) {
-	mux.HandleFunc("/api/v1/ha", s.handleHA)
-}

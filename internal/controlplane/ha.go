@@ -329,13 +329,16 @@ func (s *Server) handleHAHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// registerHARoutes 挂载 HA 管理面 4 条路由。
+// registerHARoutes 挂载 HA 路由：管理面 4 条 + 兼容旧单一入口 /api/v1/ha。
 // 审计发现：ha.go 的 handleHAStatus/Instances/Failover/Health 已实现且有单测，但全仓
 // 没有任何 mux 注册 ⇒ 线上 /api/v1/ha/* 全 404（dead handler）。这里统一挂载：
 // status/instances 需 ha:read、failover 需 ha:write（显式 501）、health 为匿名探针。
+// 旧 /api/v1/ha（ha_ops.go handleHA：Pacemaker/Keepalived/HAProxy 巡检与 failover
+// 等任务下发）保留注册，避免既有客户端调用面断裂。
 func (s *Server) registerHARoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/ha/status", s.handleHAStatus)
 	mux.HandleFunc("/api/v1/ha/instances", s.handleHAInstances)
 	mux.HandleFunc("/api/v1/ha/failover", s.handleHAFailover)
 	mux.HandleFunc("/api/v1/ha/health", s.handleHAHealth)
+	mux.HandleFunc("/api/v1/ha", s.handleHA)
 }

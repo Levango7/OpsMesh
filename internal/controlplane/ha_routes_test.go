@@ -3,6 +3,7 @@ package controlplane
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -32,5 +33,18 @@ func TestHARoutesRegistered(t *testing.T) {
 	mux.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/v1/ha/status admin 应 200，got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 兼容旧单一入口 /api/v1/ha（ha_ops.go handleHA）：必须已注册而非 404。
+	// GET 应 405；POST 非法 JSON 应 400（handleHA 先解码后下发任务）。
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/ha", nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET /api/v1/ha 应 405（旧路由已挂载），got %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/v1/ha", strings.NewReader("{")))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("POST /api/v1/ha 非法 JSON 应 400（旧路由已挂载），got %d", rec.Code)
 	}
 }
