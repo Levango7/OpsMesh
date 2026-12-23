@@ -177,13 +177,13 @@
     },
     {
       "id": "D-1",
-      "status": "open",
-      "note": "device list field names DeviceInfo vs models.Device (field-level)"
+      "status": "fixed",
+      "note": "device list field names DeviceInfo vs models.Device (field-level); FIXED 2026-12-23 (TestTD60D1_DeviceListFieldContract + smoke-device-cutover §4)"
     },
     {
       "id": "D-2",
-      "status": "open",
-      "note": "device detail field names (field-level)"
+      "status": "fixed",
+      "note": "device detail field names (field-level); FIXED 2026-12-23 (TestTD60D2_DeviceDetailFieldContract + smoke-device-cutover §4)"
     },
     {
       "id": "D-4",

@@ -26,6 +26,7 @@
 | 旁支 | HA `/api/v1/ha/*` | ⚠️ 更正：路由自 `e55b64d7` 起已在 `server_lifecycle.go` Phase3 路由表注册（“未挂载”为误报）；仅统一鉴权 `requireProd`（兼容 API Key/网关头/demo）；`87eca7da` 误加的重复注册已移除（重复注册会启动 panic） | 本批修正提交 |
 | ① | k8slifecycle 多 CP/worker 拓扑（`--k8s-node-inventory` JSON 清单 + 逐 CP 凭证；未命中回落单 CP 推导；配置非法启动 fail-fast） | ✅ 已完成（worker 仍 host 列表走全局 `--k8s-ssh-*`） | 本批修正提交 |
 | ② | 软回退运行期热切（`POST /api/v1/admin/service-routing/task-owning`，`platform:write` + 审计 + `os.Setenv`，Router 请求时读取立即生效；`GET service-routing` 暴露 `taskCutover`） | ✅ 已完成（真栈实测 851ms 免重启；硬回退仍需重启） | 本批修正提交 |
+| S5 device | device Go/No-Go 本地收口（D-1/D-2/D-3 闭合、federation 下沉、device runbook、回退演练 22.4s） | ✅ 本地材料齐（待 owner/staging 12-28 签字与 12-29 50% 窗口） | 本批提交 |
 
 
 ## 2026-11-19 预演结论（变更）
@@ -128,7 +129,7 @@ r2 剩余前置（任一未满足即 11-25 **HOLD**，用 11-24 缓冲日修复�
 | task 批次 / 灰度归属 | batch / canary 在代理模式下仍落本地；与 task-svc 的批次视图归属未定（T-2） | `docs/td60-consistency-2026-11-17.md:65` | 准备项，Go/No-Go 前必须拍板 |
 | device netsec 下沉 | `pkg/netsec` 已抽出，device-svc 已有端点与 `DeviceExtras` 代理规则 | `pkg/netsec/`；`internal/controlplane/svcproxy/proxy.go:231-318`；提交 `6cd411e5` | **已完成** |
 | device federation 下沉 | 已完成：共享线协议 `pkg/federation`；device-svc 入站 `POST /api/v1/federation/forward/device-op`（pkg/auth HMAC 验签/nonce 防重放/per-peer ops；复用 gateway 执行 retire/provision/metrics/system/netsec，cmdb-discover 显式 501）；controlplane 设 `DEVICE_SVC_FEDERATION_DELEGATE=true`+`DEVICE_SVC_URL` 时把入站 peer 设备操作委派 device-svc（默认本地，行为不变） | `pkg/federation/deviceop.go`；`services/device-svc/internal/http/federation.go`；`internal/controlplane/federation_device.go` | **已完成** |
-| device 字段契约 P0 | D-1（列表字段）、D-2（详情字段）、D-3（`/system`）仍未闭合 | `docs/td60-consistency-2026-11-17.md:80-83,157-164` | **未完成**，device 准备阶段必须清零 |
+| device 字段契约 P0 | ~~D-1（列表字段）、D-2（详情字段）、D-3（`/system`）仍未闭合~~ **2026-12-23 已闭合**：device-svc 网关返回 DeviceInfo/Domain 契约键 + `/system`；`TestTD60D1/D2/D3` + `smoke-device-cutover.sh` §4 断言 PASS=30；baseline D-1/D-2 标 fixed | `services/device-svc/internal/http/gateway_td60_device_test.go`；`deploy/scripts/smoke-device-cutover.sh` | **已完成**（待 S5 签字） |
 | 一致性门禁 | `make td60-consistency` 已落地；31 条已知差异登记在 baseline；新增未登记 P0 退出 1 | `Makefile:76-78`；`scripts/td60-consistency.py:16-20`；`scripts/td60-consistency-baseline.json` | **已完成**；注意它是路由级门禁，**看不见 D-1/D-2 字段级 P0** |
 | 阶段 2 收敛进度 | 2026-11-16 记录约 60%；2026-10-11 实测残余 5,980 行（task 2,691 / device 1,339 / auth 1,950） | `docs/tech-debt.md:149`；`docs/td60-domain-convergence-analysis-2026-10-11.md:19-24` | 删除量以 M4 逐域实测为准，不把 5,980 当作今天精确行数（charter:24-26「待复核」） |
 
@@ -141,7 +142,7 @@ r2 剩余前置（任一未满足即 11-25 **HOLD**，用 11-24 缓冲日修复�
 | P1 | 一致性门禁绿 | `make td60-consistency` 退出 0；`python3 scripts/td60-consistency.py --baseline scripts/td60-consistency-baseline.json --json` 的 `counts.p0 == 0`；`stale_baseline` 为空或逐条解释 | 归档 JSON 与退出码 | 门禁 owner |
 | P2 | 零新增 P0 | 本域在审计 §6 的 P0 清单为 0；device 必须额外确认 D-1/D-2/D-3 已闭合，且契约测试能判红 | 审计清单 + 契约测试记录 | 域 owner |
 | P3 | 真栈冒烟绿 | MySQL 8 + Redis 7 起真实双栈（Redis 须经 `--session-store=redis://…` 接管会话/黑名单/限流；仅 `--redis-addr` 只覆盖 SSE 扇出）；auth 跑 `bash deploy/scripts/smoke-cutover.sh`，task 跑 `bash deploy/scripts/smoke-task-realstack.sh`（原 `smoke-task-cutover.sh` 为 memory 机制面）；device 在 Go/No-Go 前补齐等价冒烟（审计 §7 第 5 条） | 冒烟日志与时间戳 | 执行 owner |
-| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果（task 2026-12-23 实测：运行期热切软回退 851ms（免重启，`POST /api/v1/admin/service-routing/task-owning`）；硬回退 15.2~28.4s（含控制面重启 + mysql store 初始化，随负载波动）；旧重启式软回退 27.6s 已被热切取代） | 回退演练记录（§7 模板） | 回退执行人 |
+| P4 | 逐域回退演练完成 | auth / task / device 各完成一次软/硬回退；记录实际耗时与回退后抽验结果（task 2026-12-23 实测：运行期热切软回退 851ms（免重启，`POST /api/v1/admin/service-routing/task-owning`）；硬回退 15.2~28.4s（含控制面重启 + mysql store 初始化，随负载波动）；旧重启式软回退 27.6s 已被热切取代）；device 2026-12-23 实测：`smoke-device-rollback.sh` PASS=6，回退 22.4s（≤5min，停用列表 `device` + 重启控制面） | 回退演练记录（§7 模板） | 回退执行人 |
 | P5 | 基线指标已冻结 | 切流前 **7 个自然日**同域基线（用既有看板回溯导出，不是从 11-19 才开始采集）：5xx 率、p99、核心动作成功率、429、leader 数量、stale task、batch 计数 | 看板快照 + CSV | 观察员 |
 | P6 | 角色已填实 | §8 的角色表无「待填」 | 排期附件 | 项目 owner |
 | P7 | auth 运维前置 | `AUTH_SVC_HTTP_ENABLED=true`、`AUTH_SVC_URL` 已设、对侧 admin 已完成首登改密、本批一次性口令与「需重登一次」通知同批送达、`admin` 永不入册 | runbook §0/§1.1/§2 | 运维 |
@@ -223,7 +224,7 @@ PY
 |---:|---|---|
 | 1 | **auth** | 控制面 18 个操作全部在 auth-svc 有对应（仅 1 个服务侧多出的 `GET /roles/{id}`，能力增强）；剩余 P0 为 0；名册/搬号/回退机制与真进程冒烟已就绪；回退实测 20~23s/4~6s。堵点是 A-1/A-2/A-3 三个 P1 与运维交付，不是路由缺口。先切它可以用最小代码风险跑通「切换—观察—回退」全流程。 |
 | 2 | **task** | 控制面覆盖率 82.9%，7 个仅控制面操作全部是可枚举的 P1/P2（T-2/T-3/T-4/T-5/T-8），无剩余字段级 P0；leader 选主已交给 task-svc。~~agent gRPC 适配层未实现，任务建在 task-svc 后 agent 仍从 controlplane store 领取~~（2026-12-23 更正确认：agent 端已直连 task-svc `--task-svc-grpc-addr` 领取/上报——`smoke-task-cutover.sh` §6 真 agent E2E 通过；controlplane `TaskRPC` 仅作旧 agent 兼容路径，有 fake-client 单测；task 域真栈证据见文末 2026-12-23 节）。 |
-| 3 | **device** | 路由覆盖率 93.8% 看似高，但并集一致率只有 45.5%（17 个服务侧多出的 agent/自举通道）；**唯一剩余的 3 个 P0 全在 device 字段契约**（D-1/D-2/D-3），切早了就是前端空白/系统页 404；federation 尚未下沉。放最后，先完成字段 DTO、`/system`、federation 与 device 冒烟。 |
+| 3 | **device** | 路由覆盖率 93.8% 看似高，但并集一致率只有 45.5%（17 个服务侧多出的 agent/自举通道）；**唯一剩余的 3 个 P0 全在 device 字段契约**（D-1/D-2/D-3），切早了就是前端空白/系统页 404；federation 尚未下沉。（**2026-12-23 更新**：D-1/D-2/D-3 已闭合（`TestTD60D1/D2/D3` + smoke 30/30）；federation 下沉已完成（device-svc 入站端点 + controlplane 委派开关 + 双端单测）；S5 本地材料见文末，待 staging 签字）放最后，先完成字段 DTO、`/system`、federation 与 device 冒烟。 |
 
 > 该顺序与 `docs/tech-debt.md:149` 的「auth 先走通（零代码）→ task leader 切换 → HTTP 切 →
 > agent 适配 → device 下沉+切」一致；`docs/td60-domain-convergence-analysis-2026-10-11.md:137`
@@ -489,3 +490,24 @@ PY
   补网关头 admin 200 测试；`health` 保持匿名探针。
 - **脚本总表**：`deploy/scripts/README.md` 新增「脚本 → 回答哪条判据 → 后端/边界」总表，避免再把
   memory 机制冒烟当作真栈证据。
+
+
+## 2026-12-23 device 域 S5 Go/No-Go 本地材料（`docs/td60-device-cutover-runbook.md`）
+
+- **D-1/D-2/D-3 闭合**：`services/device-svc/internal/http/gateway_td60_device_test.go`
+  的 `TestTD60D1_DeviceListFieldContract` / `TestTD60D2_DeviceDetailFieldContract` / `TestTD60D3_DeviceSystemEndpoint`；
+  `smoke-device-cutover.sh` §4 逐键断言（deviceID/segment/state/managed/taskState/lastResult/hostname/os/arch/environment、
+  详情 device 以 deviceID 为身份键、`/system` 404 文案一致）；baseline `documented_not_statically_compared`
+  的 D-1/D-2 标 fixed（门禁 `p0=0` 不变）。
+- **federation 下沉**：设备操作线协议抽到 `pkg/federation`；device-svc 入站 `POST /api/v1/federation/forward/device-op`
+  （pkg/auth HMAC 验签/nonce/per-peer ops；复用 gateway 执行 retire/provision/metrics/system/netsec；
+  `cmdb-discover` 显式 501）；controlplane `DEVICE_SVC_FEDERATION_DELEGATE=true`+`DEVICE_SVC_URL` 时委派；
+  单测 `services/device-svc/internal/http/federation_test.go`（8 例）与
+  `internal/controlplane/federation_device_delegate_test.go`（2 例）。
+- **device 冒烟**：`bash deploy/scripts/smoke-device-cutover.sh` PASS=30 FAIL=0（含租户 JWT 闸门 / 裸头 401 守卫 /
+  字段契约 / 退役 `status=retired`）。
+- **回退演练（P4）**：新增 `deploy/scripts/smoke-device-rollback.sh`（真进程）：
+  代理启用 `/api/v1/device-svc/devices` 200 → 停用列表 `OPSMESH_SERVICE_PROXY=device` + 重启 →
+  前缀 404、本地 `/api/v1/devices` 200；**回退耗时 22.4s**（≤5min 门槛，2026-12-23 PASS=6 FAIL=0）。
+- **Runbook**：新增 `docs/td60-device-cutover-runbook.md`（前置检查 / 开关语义 / 切流与抽验 / 回退 / 观察判据 / 记录模板 / S5 检查单 / 已知边界）。
+- **待 staging/owner**：S5 Go/No-Go 签字（12-28）、12-29 50% 切流窗口、staging 观察窗与影子读对账。
