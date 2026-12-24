@@ -194,6 +194,18 @@ DEVICE_SVC_URL=http://device-svc:8081 OPSMESH_SERVICE_PROXY="device" \
 | P9 federation 下沉 | device-svc 入站端点 + controlplane 委派开关 + 双端单测（`federation_test.go` / `federation_device_delegate_test.go`） | ✅（本地） |
 | 待 staging/owner | S5 Go/No-Go 签字、12-29 50% 切流窗口、staging 观察窗与影子读对账 | ⏳ 外部 |
 
+### 6.1 2026-12-25 本地预演复跑（签字前复核）
+
+> 在 `main@e73220ee` 上按上表逐条重跑，确认本地证据可复现；不替代 12-28 owner/域 owner 签字与 staging 复核。
+
+| 项 | 2026-12-25 实测结果 |
+|---|---|
+| TD-60 一致性门禁 | `td60-consistency.py --baseline scripts/td60-consistency-baseline.json` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（suppressed 20 known） |
+| 设备契约测试 | `go test ./services/device-svc/... -run 'TestTD60D[123]' -count=1 -v` → 3/3 PASS（TestTD60D1_DeviceListFieldContract / TestTD60D2_DeviceDetailFieldContract / TestTD60D3_DeviceSystemEndpoint，4 子用例） |
+| device 切流冒烟 | `smoke-device-cutover.sh` → **PASS=30 FAIL=0** |
+| device 回退演练 | `smoke-device-rollback.sh` → **PASS=6 FAIL=0，ROLLBACK_MS=19668（19.668s ≤ 5min）** |
+| 环境收尾 | 端口 19700/19701/19780/19781/19782 无残留监听；仓库无新增改动 |
+
 ---
 
 ## 7. 已知边界（不在 S5 判据内，避免误读）

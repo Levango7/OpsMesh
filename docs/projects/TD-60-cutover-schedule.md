@@ -511,4 +511,4 @@ PY
   前缀 404、本地 `/api/v1/devices` 200；**回退耗时 22.4s**（≤5min 门槛，2026-12-23 PASS=6 FAIL=0）。
 - **Runbook**：新增 `docs/td60-device-cutover-runbook.md`（前置检查 / 开关语义 / 切流与抽验 / 回退 / 观察判据 / 记录模板 / S5 检查单 / 已知边界）。
 - **待 staging/owner**：S5 Go/No-Go 签字（12-28）、12-29 50% 切流窗口、staging 观察窗与影子读对账。
-- **B5 可关闭两项**：D-7（DELETE 设备响应缺 deviceID）已闭合——device-svc 退役返回 status=retired + deviceID（`smoke-device-cutover` §5）；D-8（metrics 无数据语义）已对齐——controlplane `device_metrics.go` 与 device-svc 均 404（smoke 第 3 节）；baseline 两项标 fixed（2026-12-24）。B5 剩余 A-4/A-5/A-6/A-7、T-6/T-7 待 owner（修复或书面接受）。
+- **B5 可关闭两项**：D-7（DELETE 设备响应缺 deviceID）已闭合——device-svc 退役返回 status=retired + deviceID（`smoke-device-cutover` §5）；D-8（metrics 无数据语义）已对齐——controlplane `device_metrics.go` 与 device-svc 均 404（smoke 第 3 节）；baseline 两项标 fixed（2026-12-24）。B5 剩余 A-4/A-5/A-6/A-7、T-6/T-7 于 2026-12-17 已修或在 owner 决策文档定版（A-6 口令策略 2026-12-18 定「维持 12+四类」；A-4/A-5/A-7/T-6/T-7 见 `docs/td60-consistency-2026-11-17.md` §6 P2 行与 `docs/projects/owner-decisions-2026-12-17.md` B-3）；2026-12-25 台账收口，B5 8 项全部关闭（见 `docs/projects/delivery-schedule-2026-11-19.md` B5 行）。
