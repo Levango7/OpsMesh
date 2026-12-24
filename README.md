@@ -327,7 +327,7 @@
 | 单元测试 | vitest passed | 783 → **1121**（新增 338 用例，12 个 store 测试文件，commit ec30913） |
 | Lint | eslint errors / warnings（企业版 + 个人版） | **0 / 0**（企业版修复 12 warnings；个人版新增 eslint 配置，修复 24 个 `$` 语法错误 + flow.js duplicate export + 5 个 badge 函数移至 `render-common.js` + 清理 413 个未使用导入，commit fcd4853） |
 | 语法检查 | `node --check`（个人版 88 文件） | **88 / 88 通过** |
-| API 契约 | 后端 165 路由 vs 企业版 243 API vs 个人版 120 API | **匹配率 100%**，幽灵 API = 0（详见 `docs/api-contract-audit.md`） |
+| API 契约 | 后端 165 路由 vs 企业版 243 API vs 个人版 120 API（2026-09-03 审计快照；`docs/api/openapi.yaml` 2026-12-24 复核 175 paths / 219 operations） | **匹配率 100%**，幽灵 API = 0（详见 `docs/api-contract-audit.md`） |
 
 ---
 

@@ -1,6 +1,6 @@
 # OpsMesh 网段运维中枢 — 交付说明
 
-> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-12-19（P1 收敛后复测：代码规模/CI 状态按 `git ls-files` 刷新；SSE 事件数对齐 11 种）·  仓库：https://github.com/Levango7/OpsMesh
+> 版本：MVP（自研 gRPC 管控通道）·  数据刷新 2026-12-24（代码规模按 `git ls-files` 复测；2026-12-19 P1 收敛后曾刷新 CI 状态/SSE 事件数 11 种）·  仓库：https://github.com/Levango7/OpsMesh
 
 ## 1. 产品定位
 
@@ -8,21 +8,21 @@
 
 **管控通道（已冻结决策：自研 gRPC，2026-07-27）**：MVP 管控通道 = **自研 gRPC（direct + proxy）**。原"蓝鲸 GSE 社区版底座 / GSE 级联纳管"**移出 MVP、降格为可选增强**（未来超大规模级联再独立立项）。跨网段规模化改为「每段一套控制面 + agent 集群 + 控制面联邦 / 任务跨段转发」。
 
-## 2. 代码规模（实测 2026-12-19 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
+## 2. 代码规模（实测 2026-12-24 更新，含 services/ 13 微服务 + GPU/AIOps/ChatOps 新域）
 
 > 统计口径：`git ls-files` 枚举已跟踪文件 + Python 逐文件统计行数（`\n` 计数）；主模块 + operator 子模块 + `services/` 13 个模块（12 服务 + `tf-provider`，各自独立 go.mod）。
 > 前端按 `web/enterprise/src/` 下 `.js` + `.vue` 统计（不含 `.json` i18n 资源）。
-> 2026-12-19：P1 收敛删除 `api_gen.go`（45,214 行）等 18 个生成/死文件后复测，下表为删除后的数值。
+> 2026-12-24：代码规模按 `git ls-files` + Python `\n` 计数重新实测刷新；此前 2026-12-19 为 P1 收敛删除 `api_gen.go`（45,214 行）等 18 个生成/死文件后的复测值。
 
-| 指标 | 数值（实测 2026-12-19） |
+| 指标 | 数值（实测 2026-12-24） |
 |------|----------------------|
-| 仓库文件合计 | 2,811 |
-| Go 文件合计 | **1,771**（含 883 测试文件，7,528 个 `func Test`） |
-| Go 行数合计 | ~483,000（其中测试 ~217,600，生产 ~265,400；测试占比约 45.0%） |
-| 前端文件（`.js` + `.vue`） | 339（Vue 120 + JS 219，`web/enterprise/src/`） |
+| 仓库文件合计 | 2,902 |
+| Go 文件合计 | **1,820**（含 916 测试文件，7,611 个 `func Test`） |
+| Go 行数合计 | ~490,100（其中测试 ~221,200，生产 ~268,900；测试占比约 45.1%） |
+| 前端文件（`.js` + `.vue`） | 340（Vue 120 + JS 220，`web/enterprise/src/`） |
 | 微服务子模块 | 13 个（`services/`，独立 go.mod，与主模块双轨并存，见 README「services/ 微服务目录」） |
 
-> 分组实测（2026-12-19）：主模块 1,371 个 Go 文件 / 376,533 行（生产 199,928）；`services/` 388 个文件 / 103,602 行（生产 63,324）；`operator/` 12 个文件 / 2,847 行（生产 2,158）。
+> 分组实测（2026-12-24）：主模块 1,399 个 Go 文件 / 381,335 行（生产 202,274）；`services/` 409 个文件 / 105,928 行（生产 64,466）；`operator/` 12 个文件 / 2,847 行（生产 2,158）。
 
 直接依赖清单（主模块 `go.mod` 非 indirect）：
 - 数据/消息：`go-sql-driver/mysql`、`redis/go-redis/v9`、`segmentio/kafka-go`
@@ -131,7 +131,7 @@ operator 子模块额外引入 `sigs.k8s.io/controller-runtime`（K8s CRD 控制
 | 单元测试 | vitest passed | 783 → **1121**（新增 338 用例，12 个 store 测试文件，commit ec30913） |
 | Lint | eslint errors / warnings（企业版 + 个人版） | **0 / 0**（企业版修复 12 warnings；个人版新增 eslint 配置，修复 24 个 `$` 语法错误 + flow.js duplicate export + 5 个 badge 函数移至 `render-common.js` + 清理 413 个未使用导入，commit fcd4853） |
 | 语法检查 | `node --check`（个人版 88 文件） | **88 / 88 通过** |
-| API 契约 | 后端 165 路由 vs 企业版 243 API vs 个人版 120 API | **匹配率 100%**，幽灵 API = 0（详见 `docs/api-contract-audit.md`，commit fcd4853） |
+| API 契约 | 后端 165 路由 vs 企业版 243 API vs 个人版 120 API（**2026-09-03 审计快照**） | **匹配率 100%**，幽灵 API = 0（详见 `docs/api-contract-audit.md`，commit fcd4853）；**2026-12-24 复核**：`docs/api/openapi.yaml` 实测 **175 paths / 219 operations**（2026-12-11 生成快照；新增路由如 `POST /api/v1/admin/service-routing/task-owning` 尚未入 spec） |
 
 ## 5. 网络分区（CIDR）
 
@@ -200,7 +200,7 @@ go build ./... && go vet ./... && go test ./...
 
 - 远端：`github.com/Levango7/OpsMesh`，分支 `main`
 - 根提交链：以 `git rev-list --count HEAD` 实测为准（初始 README → 内核实现 → 六大运维模块 → CI/容器加固 → 文档同步，持续演进中）
-- 提交内容：~1,771 Go 文件（含 883 测试，实测口径见 §2）+ ~339 前端文件（`web/enterprise/src/`）+ 6 个 Dockerfile（`Dockerfile`、`Dockerfile.agent`、`Dockerfile.service`、`Dockerfile.task-svc`、`deploy/docker/Dockerfile.controlplane`、`operator/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 设计文档 + `.github/workflows/ci.yml` + `.gitignore`
+- 提交内容：~1,820 Go 文件（含 916 测试，实测口径见 §2）+ ~340 前端文件（`web/enterprise/src/`）+ 6 个 Dockerfile（`Dockerfile`、`Dockerfile.agent`、`Dockerfile.service`、`Dockerfile.task-svc`、`deploy/docker/Dockerfile.controlplane`、`operator/Dockerfile`）+ docker-compose + Helm Chart + systemd unit + README + DELIVERY + CHANGELOG + 设计文档 + `.github/workflows/ci.yml` + `.gitignore`
 
 ---
 ## 9. 生产安全加固

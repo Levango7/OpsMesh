@@ -453,7 +453,7 @@ PY
 ## 2026-12-23 task 域真栈 Go/No-Go 证据（deploy/scripts/smoke-task-realstack.sh）
 
 - **真栈（P3）**：MySQL 8 容器 + Redis 7 容器；task-svc TASK_SVC_STORE_TYPE=sql + TASK_SVC_LEADER_MODE=mysql；
-  controlplane --store mysql --mysql-dsn ... --redis-addr ...（启动自动迁移 45 个 migration，--allow-insecure-store --demo --trust-gateway-headers 与 compose dev 同款）；
+  controlplane --store mysql --mysql-dsn ... --redis-addr ...（启动自动迁移 46 个 migration（当前实测），--allow-insecure-store --demo --trust-gateway-headers 与 compose dev 同款）；
   ash deploy/scripts/smoke-task-realstack.sh **PASS=14 FAIL=0**。
 - **leader=1**：task-svc 日志「选主=mysql」；MySQL 	ask_svc_leader_lease 行 holder_identity=go-nogo-1 且 lease_until > NOW(3)；
   controlplane 日志「Task leader 客户端初始化成功」；/metrics opsmesh_leader_status 1。
@@ -511,3 +511,4 @@ PY
   前缀 404、本地 `/api/v1/devices` 200；**回退耗时 22.4s**（≤5min 门槛，2026-12-23 PASS=6 FAIL=0）。
 - **Runbook**：新增 `docs/td60-device-cutover-runbook.md`（前置检查 / 开关语义 / 切流与抽验 / 回退 / 观察判据 / 记录模板 / S5 检查单 / 已知边界）。
 - **待 staging/owner**：S5 Go/No-Go 签字（12-28）、12-29 50% 切流窗口、staging 观察窗与影子读对账。
+- **B5 可关闭两项**：D-7（DELETE 设备响应缺 deviceID）已闭合——device-svc 退役返回 status=retired + deviceID（`smoke-device-cutover` §5）；D-8（metrics 无数据语义）已对齐——controlplane `device_metrics.go` 与 device-svc 均 404（smoke 第 3 节）；baseline 两项标 fixed（2026-12-24）。B5 剩余 A-4/A-5/A-6/A-7、T-6/T-7 待 owner（修复或书面接受）。

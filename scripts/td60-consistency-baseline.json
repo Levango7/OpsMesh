@@ -192,13 +192,13 @@
     },
     {
       "id": "D-7",
-      "status": "open",
-      "note": "DELETE device response omits deviceID (field-level)"
+      "status": "fixed",
+      "note": "DELETE device response omits deviceID (field-level); FIXED 2026-12-23: device-svc gateway returns status=retired + deviceID (gateway.go; smoke-device-cutover §5)"
     },
     {
       "id": "D-8",
-      "status": "open",
-      "note": "device metrics no-data semantics 404 vs 200+empty"
+      "status": "fixed",
+      "note": "device metrics no-data semantics 404 vs 200+empty; FIXED: both sides return 404 (controlplane device_metrics.go no-metrics-yet message; device-svc 404; smoke-device-cutover §3)"
     },
     {
       "id": "A-1",

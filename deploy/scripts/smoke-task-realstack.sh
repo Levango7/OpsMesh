@@ -5,7 +5,7 @@
 #   ① 真栈：MySQL 8 容器 + Redis 7 容器；task-svc TASK_SVC_STORE_TYPE=sql + 默认 mysql 选主
 #      （TASK_SVC_LEADER_MODE=mysql，MySQLLeaseOps 自建 task_svc_leader_lease）；
 #      controlplane --store mysql --mysql-dsn ... --redis-addr ... --session-store redis://127.0.0.1:16379
-#      （启动自动迁移 45 个 migration；仅 --redis-addr 只覆盖 SSE 扇出，--session-store 才让会话/黑名单/限流走 Redis）;
+#      （启动自动迁移 46 个 migration（当前实测）；仅 --redis-addr 只覆盖 SSE 扇出，--session-store 才让会话/黑名单/限流走 Redis）;
 #   ② leader=1：task-svc 日志「选主=mysql」+ MySQL task_svc_leader_lease 行（holder=go-nogo-1 且未过期）
 #      + controlplane 日志「Task leader 客户端初始化成功」+ /metrics opsmesh_leader_status 1;
 #   ③ 真栈任务流：controlplane 根路由（总闸开启）建任务 201 → task-svc 侧 200 → 重启 task-svc
