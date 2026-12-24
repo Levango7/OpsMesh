@@ -113,7 +113,10 @@ func TestStoreDispatcher_TaskStates_Happy(t *testing.T) {
 
 func TestSelectStore_Memory(t *testing.T) {
 	cfg := &config.Config{}
-	bus := events.New("", "", "")
+	bus, busErr := events.New("", "", "")
+	if busErr != nil {
+		t.Fatalf("bus construction error: %v", busErr)
+	}
 	st, err := factory.SelectStore(cfg, bus)
 	if err != nil {
 		t.Fatalf("err=%v", err)
@@ -125,7 +128,10 @@ func TestSelectStore_Memory(t *testing.T) {
 
 func TestSelectStore_MemoryWithDemo(t *testing.T) {
 	cfg := &config.Config{Demo: true}
-	bus := events.New("", "", "")
+	bus, busErr := events.New("", "", "")
+	if busErr != nil {
+		t.Fatalf("bus construction error: %v", busErr)
+	}
 	st, err := factory.SelectStore(cfg, bus)
 	if err != nil {
 		t.Fatalf("err=%v", err)

@@ -48,7 +48,10 @@ import (
 // 失败时返回 error（不静默回退 memory）：CLI 子命令应显式失败而非静默回退，
 // 避免 backup 误读空 memory store 产出空备份。
 func NewStoreForCLI(cfg *config.Config) (store.Store, error) {
-	bus := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
+	bus, err := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
+	if err != nil {
+		return nil, err
+	}
 	return factory.SelectStore(cfg, bus)
 }
 

@@ -571,7 +571,10 @@ func configuredLEVEEClient(cfg *config.Config) (*aiops.LEVEEClient, error) {
 
 func NewServer(cfg *config.Config) (*Server, error) {
 	// Kafka brokers/topic 经参数传入事件总线（避免 os.Setenv 并发不安全）。
-	bus := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
+	bus, busErr := events.New(cfg.EventBus, cfg.KafkaBrokers, cfg.KafkaTopic)
+	if busErr != nil {
+		return nil, fmt.Errorf("event bus construction failed: %w", busErr)
+	}
 	st, storeErr := factory.SelectStore(cfg, bus)
 	if storeErr != nil {
 		// 安全加固：静默回退改 fail-fast。
