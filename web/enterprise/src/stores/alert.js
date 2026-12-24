@@ -1,6 +1,6 @@
 // 告警 store
 import { defineStore } from 'pinia'
-import { getAlerts, getAlertResolution, ackAlert, silenceAlert } from '@/api/alert'
+import { getAlerts, getAlertResolution, getRecommendationAssessments, createRecommendationAssessment, ackAlert, silenceAlert } from '@/api/alert'
 import { t } from '@/i18n'
 
 export const useAlertStore = defineStore('alert', {
@@ -15,7 +15,8 @@ export const useAlertStore = defineStore('alert', {
     hasMore: false,
     rootCauses: {}, // alertID -> {category, component, description, confidence, evidence}
     traceIDs: {},   // alertID -> traceID (from SSE AIOps root cause analysis)
-    resolutions: {} // alertID -> {loading, loaded, error, data}
+    resolutions: {}, // alertID -> {loading, loaded, error, data}
+    assessments: {}  // alertID -> {loading, loaded, error, data}（人工建议评估，append-only）
   }),
   getters: {
     critical: (s) => s.list.filter((a) => a.severity === 'critical'),
@@ -77,6 +78,27 @@ export const useAlertStore = defineStore('alert', {
         }
         throw e
       }
+    },
+    async fetchAssessments(id) {
+      const current = this.assessments[id]
+      if (current && current.loading) return current
+      this.assessments[id] = { loading: true, loaded: false, error: '', data: [] }
+      try {
+        const d = await getRecommendationAssessments(id)
+        const ready = { loading: false, loaded: true, error: '', data: Array.isArray(d) ? d : [] }
+        this.assessments[id] = ready
+        return ready
+      } catch (e) {
+        const apiError = e.j?.error
+        const message = typeof apiError === 'string' ? apiError : (apiError?.message || '')
+        this.assessments[id] = { loading: false, loaded: false, error: message || t('error.assessmentFailed'), data: current?.data ?? [] }
+        throw e
+      }
+    },
+    async submitAssessment(id, body) {
+      const r = await createRecommendationAssessment(id, body)
+      await this.fetchAssessments(id)
+      return r
     },
     setRootCause(alertID, rootCause) {
       this.rootCauses[alertID] = rootCause

@@ -109,7 +109,7 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 | OPS-RES-P0-02 | **已实施**：`internal/proto/alert_resolution.go` 的 `expectedLearningEligible()` / `validateSemantic()` 校验"成功类不变量"，声明与不变量不一致返回 422 `validation_failed`，服务端不修补；旧 `success`/`outcome` 兼容字段恒映射为 `learning_eligible=false`。 |
 | OPS-RES-P0-03 | **已实施**（#223）：`web/enterprise/src/views/AlertsView.vue` 的"处理结果"抽屉展示执行/验证/回滚/审计/学习资格，并明确"确认或静默不代表变更成功"。 |
 | OPS-RES-P0-04 | **已实施**（#227）：未收到回执但有 outbox 记录时显示投递状态 chip 与 `attempts`/`lastError`（`resolution_delivery`），不伪造 resolved。 |
-| OPS-ASSESS-P1-01 | **未实施**：全仓无 `RecommendationAssessment` 代码；仅已登记权限点 `recommendation:assess` / `knowledge:curate`（#215，`internal/store/model/perm.go`）。属需产品裁决的能力，不在本次状态刷新范围内。 |
+| OPS-ASSESS-P1-01 | **已裁决（2026-12-25，四问全选 A）并实施**：`RecommendationAssessment` 以 append-only 记录落地（迁移 `047` / pg `008`、`internal/proto/recommendation_assessment.go`、`POST/GET /api/v1/alerts/{id}/recommendation-assessments`），权限点 `recommendation:assess` 仅 admin（#215，`internal/store/model/perm.go`）。不写 `learning_eligible`、不碰知识库。 |
 
 > **2026-12-23 备注（OPS-ASSESS-P1-01，待产品裁决）**：main 核对仍无 `RecommendationAssessment` 代码，只有 §9 已定的权限边界（`recommendation:assess` 与 `knowledge:curate` 分权、必须是人类 principal、Provider 不可代替）。在下列问题由 owner 拍板前，本条不进入实现队列，也不是可认领的独立修复：
 > 1. `RecommendationAssessment` 的字段与状态机（采纳/修改/拒绝、理由、置信度来源、是否与 `Resolution` 绑定或分离）；
@@ -118,6 +118,12 @@ Proposal 契约与生成已由 #199 合并到 main（`97f6b237`）；本刀直�
 > 4. 「评估」与「变更结果」分开展示的边界（§5.1 验收：「评估与变更结果分开」）。
 >
 > 排期影响：§5.1 其余 P0-2 项均已实施；本项不阻塞已落地的 P0/P1 切片，仅作为 P1 人工评估面的缺口保留。
+
+> **2026-12-25 裁决（owner 确认，四问全选 A；裁决建议稿见本工作区 `deliverables/gstack/ops-assess-p1-01-decision-brief-2026-12-25.md`）**：
+> 1. **Q1 → A**：append-only + `supersedes_id`，`disposition` ∈ `adopted/edited/rejected`（沿用 `internal/aiops/p1_eval.go:24-30` 的 `P1Disposition` 词表），`proposal_id` 不另造 id，`reason`/`edit_summary`/`confidence_source` 从提案快照复制。独立表，不与 `Resolution` 绑定——`rejected` 的提案永远不会有 Resolution，若绑定则无法记录。
+> 2. **Q2 → A**：评估**不得**写 `learning_eligible`（`internal/proto/alert_resolution.go:242-266` 的 422 不变量），本期不做候选知识发布（无候选表、`knowledge:curate` 零 handler）。
+> 3. **Q3 → A**：`POST/GET /api/v1/alerts/{id}/recommendation-assessments`，入口在 `AlertsView.vue` 告警详情建议区，保持 `recommendation:assess` 仅 admin（不改 RBAC 分组）。
+> 4. **Q4 → A**：评估区与「处理结果」（Resolution）物理分区、互不派生；三条硬边界：①评估不得把告警置为 resolved ②Resolution 不得显示「已采纳」③「学习资格」字样只出现在 Resolution 区。
 
 ## 6. P1：MySQL 复制延迟证据包
 

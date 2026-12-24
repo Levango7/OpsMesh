@@ -59,6 +59,12 @@
           @click="openResolution(a)"
           data-testid="alert-resolution-btn"
         >{{ $t('alerts.resolution_view') }}</Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          @click="openAssessment(a)"
+          data-testid="alert-assessment-btn"
+        >{{ $t('alerts.assessment_view') }}</Button>
         <template v-if="(a.status || 'firing') === 'firing'">
           <Button
             variant="primary"
@@ -217,6 +223,72 @@
       </template>
     </DetailDrawer>
 
+    <!-- 人工建议评估抽屉：与「处理结果」物理分区，append-only 评估记录，不写 learning_eligible -->
+    <DetailDrawer
+      :open="assessmentDrawer.open"
+      :title="$t('alerts.assessment_title')"
+      @close="closeAssessment"
+    >
+      <template v-if="assessmentDrawer.alert">
+        <div class="res-note">{{ $t('alerts.assessment_note') }}</div>
+        <div v-if="assessmentState.loading" class="muted" data-testid="alert-assessment-loading">{{ $t('common.loading') }}</div>
+        <div v-else-if="assessmentState.error" class="res-error" data-testid="alert-assessment-error">
+          <div>{{ assessmentState.error }}</div>
+          <Button variant="ghost" size="sm" @click="refreshAssessment" data-testid="alert-assessment-retry">{{ $t('alerts.assessment_refresh') }}</Button>
+        </div>
+        <template v-else>
+          <form class="assessment-form" @submit.prevent="submitAssessment" data-testid="alert-assessment-form">
+            <label class="assessment-field">
+              <span>{{ $t('alerts.assessment_disposition') }}</span>
+              <select v-model="assessmentForm.disposition" data-testid="alert-assessment-disposition">
+                <option value="adopted">{{ $t('alerts.assessment_adopted') }}</option>
+                <option value="edited">{{ $t('alerts.assessment_edited') }}</option>
+                <option value="rejected">{{ $t('alerts.assessment_rejected') }}</option>
+              </select>
+            </label>
+            <label class="assessment-field">
+              <span>{{ $t('alerts.assessment_reason') }}</span>
+              <textarea
+                v-model="assessmentForm.reason"
+                rows="3"
+                :required="assessmentForm.disposition !== 'adopted'"
+                :placeholder="assessmentForm.disposition === 'adopted' ? '' : $t('alerts.assessment_reason_required')"
+                data-testid="alert-assessment-reason"
+              ></textarea>
+            </label>
+            <label v-if="assessmentForm.disposition === 'edited'" class="assessment-field">
+              <span>{{ $t('alerts.assessment_edit_summary') }}</span>
+              <textarea v-model="assessmentForm.editSummary" rows="2" data-testid="alert-assessment-edit-summary"></textarea>
+            </label>
+            <div v-if="assessmentForm.error" class="res-error" data-testid="alert-assessment-submit-error">{{ assessmentForm.error }}</div>
+            <Button
+              variant="primary"
+              size="sm"
+              type="submit"
+              :disabled="!canAssess || assessmentForm.busy"
+              :title="!canAssess ? $t('common.write_denied') : ''"
+              data-testid="alert-assessment-submit"
+            >{{ $t('alerts.assessment_submit') }}</Button>
+          </form>
+
+          <div v-if="!assessmentState.data || !assessmentState.data.length" class="muted" data-testid="alert-assessment-none">
+            {{ $t('alerts.assessment_none') }}
+          </div>
+          <div v-else class="assessment-list" data-testid="alert-assessment-list">
+            <div v-for="item in assessmentState.data" :key="item.assessment_id" class="assessment-item">
+              <div>
+                <span class="res-chip">{{ assessmentText(item.disposition) }}</span>
+                <span class="muted">{{ $t('alerts.assessment_assessed_by') }} {{ item.assessed_by || '—' }}</span>
+              </div>
+              <div v-if="item.reason" class="assessment-reason">{{ item.reason }}</div>
+              <div v-if="item.edit_summary" class="muted">{{ $t('alerts.assessment_edit_summary') }}: {{ item.edit_summary }}</div>
+              <div class="muted">{{ $t('alerts.assessment_created_at') }} {{ fmtOptionalTime(item.created_at) }}</div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </DetailDrawer>
+
     <!-- ADR-2026-11-15 §ADR-3：服务端分页 -->
     <Pagination
       v-if="store.total > store.pageSize"
@@ -254,6 +326,8 @@ const router = useRouter()
 // 写操作门：与后端权限同源；复合串由 hasPerm OR 语义判定。
 const auth = useAuthStore()
 const canWrite = computed(() => auth.hasPerm('alert:ack/alert:silence'))
+// 人工建议评估写门：与后端 recommendation:assess 同源（仅 admin）。
+const canAssess = computed(() => auth.hasPerm('recommendation:assess'))
 const ackedCount = computed(() =>
   store.list.filter((a) => (a.status || 'firing') !== 'firing').length
 )
@@ -344,6 +418,65 @@ function closeResolution() {
 }
 function refreshResolution() {
   if (resolutionDrawer.alert) store.fetchResolution(resolutionDrawer.alert.alertID).catch(() => {})
+}
+
+// 人工建议评估抽屉：读写与 Resolution 完全分离。
+const assessmentDrawer = reactive({ open: false, alert: null })
+const assessmentState = computed(() => {
+  const alert = assessmentDrawer.alert
+  if (!alert) return { loading: false, loaded: false, error: '', data: [] }
+  return store.assessments[alert.alertID] || { loading: false, loaded: false, error: '', data: [] }
+})
+const assessmentForm = reactive({ disposition: 'adopted', reason: '', editSummary: '', busy: false, error: '' })
+const ASSESSMENT_KEYS = {
+  adopted: 'alerts.assessment_adopted',
+  edited: 'alerts.assessment_edited',
+  rejected: 'alerts.assessment_rejected'
+}
+function assessmentText(value) {
+  const key = ASSESSMENT_KEYS[value]
+  return key ? t(key) : (value || '—')
+}
+function openAssessment(alert) {
+  assessmentDrawer.alert = alert
+  assessmentDrawer.open = true
+  assessmentForm.disposition = 'adopted'
+  assessmentForm.reason = ''
+  assessmentForm.editSummary = ''
+  assessmentForm.error = ''
+  store.fetchAssessments(alert.alertID).catch(() => {})
+}
+function closeAssessment() {
+  assessmentDrawer.open = false
+}
+function refreshAssessment() {
+  if (assessmentDrawer.alert) store.fetchAssessments(assessmentDrawer.alert.alertID).catch(() => {})
+}
+async function submitAssessment() {
+  if (!assessmentDrawer.alert || assessmentForm.busy) return
+  assessmentForm.error = ''
+  if (assessmentForm.disposition !== 'adopted' && !assessmentForm.reason.trim()) {
+    assessmentForm.error = t('alerts.assessment_reason_required')
+    return
+  }
+  assessmentForm.busy = true
+  const body = {
+    disposition: assessmentForm.disposition,
+    reason: assessmentForm.reason,
+    ...(assessmentForm.disposition === 'edited' ? { edit_summary: assessmentForm.editSummary } : {})
+  }
+  try {
+    await store.submitAssessment(assessmentDrawer.alert.alertID, body)
+    assessmentForm.reason = ''
+    assessmentForm.editSummary = ''
+    assessmentForm.disposition = 'adopted'
+  } catch (e) {
+    const apiError = e.j?.error
+    const message = typeof apiError === 'string' ? apiError : (apiError?.message || '')
+    assessmentForm.error = message || t('error.assessmentSubmitFailed')
+  } finally {
+    assessmentForm.busy = false
+  }
 }
 
 function fmtOptionalTime(value) {
@@ -476,5 +609,14 @@ onMounted(() => { if (!store.list.length) store.fetchAlerts() })
   gap: 6px 12px; font-size: 12.5px; margin-top: 6px;
 }
 .res-error { color: var(--fail); font-size: 12.5px; display: grid; gap: 6px; justify-items: start; }
+.assessment-form { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.assessment-field { display: grid; gap: 4px; font-size: 12.5px; }
+.assessment-field select, .assessment-field textarea {
+  font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg-1); color: var(--text-1);
+}
+.assessment-list { display: grid; gap: 8px; margin-top: 12px; }
+.assessment-item { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; }
+.assessment-reason { white-space: pre-wrap; }
 @media (max-width: 768px) { .stats { grid-template-columns: repeat(2, 1fr); } }
 </style>

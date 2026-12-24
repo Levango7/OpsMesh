@@ -211,6 +211,8 @@
     "alertAckFailed": "Failed to ack alert",
     "alertSilenceFailed": "Failed to silence alert",
     "alertResolutionFailed": "Failed to fetch alert handling result",
+    "assessmentFailed": "Failed to fetch recommendation assessments",
+    "assessmentSubmitFailed": "Failed to submit recommendation assessment",
     "taskListFailed": "Failed to fetch task list",
     "k8sClustersFailed": "Failed to fetch K8s cluster list",
     "k8sResourcesFailed": "Failed to fetch K8s resource list",

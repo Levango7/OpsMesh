@@ -62,7 +62,7 @@ const GATED = [
   ['ConfigHotpushView.vue', 'cmdb:write'],
   ['AIOpsView.vue', 'aiops:write'],
   // 批 2 已挂门（不许降级回 PENDING）：视图内已含 hasPerm + write-denied-hint
-  ['AlertsView.vue', 'alert:ack/alert:silence'],
+  ['AlertsView.vue', 'alert:ack/alert:silence', 'recommendation:assess'],
   ['K8sClustersView.vue', 'k8s:write/delete'],
   ['KnowledgeView.vue', 'knowledge:write'],
   ['MiddlewareDeployView.vue', 'middleware:write/execute'],
