@@ -259,7 +259,7 @@ PY
 | 2026-12-09 ~ 12-11 | 三~五 | task | 观察窗口（3 个工作日） | leader=1；claim/report 成功率；batch 计数；12-11 17:00 签收 | task owner |
 | 2026-12-14 | 一 | task | **100% 切换** | `TASK_SVC_OWNS_NEW_TASKS=true`；新任务全部归 task-svc；agent 适配层在线 | task owner |
 | 2026-12-14 ~ 12-18 | 一~五 | task | 观察窗口（5 个工作日） | 无失联任务增长；12-18 17:00 签收 | task owner |
-| 2026-12-21 ~ 12-22 | 一~二 | task | 旧实现移除 | 按 T-2 归属决定删除范围：删除本地任务 CRUD / 循环 / store 直写；若 batch/canary 判定保留本地，则保留对应 handler 并在 runbook 标注边界；保留 agent 适配层。**T-2 已定（2026-12-18，A-7）=②暂保持本地 + 绑定收口点：本删除清单阶段必须按 ①（改走 task-svc）收口或随删除一并裁撤，不得再延期** | 执行 owner |
+| 2026-12-21 ~ 12-22 | 一~二 | task | 旧实现移除 | 按 T-2 归属决定删除范围：删除本地任务 CRUD / 循环 / store 直写；若 batch/canary 判定保留本地，则保留对应 handler 并在 runbook 标注边界；保留 agent 适配层。**T-2 已定（2026-12-18，A-7）=②暂保持本地 + 绑定收口点：本删除清单阶段必须按 ①（改走 task-svc）收口或随删除一并裁撤，不得再延期** | 执行 owner **⏸ 2026-12-24 决策：顺延——等 staging 切流窗口（100%+5 天窗+签收未发生，删除后无回退路径；与 S5 device 同窗口并行）** |
 | 2026-12-23 ~ 12-28 | 三~一 | task | 移除后验证（3 个工作日：12-23、12-24、12-28） | build/test/lint/smoke；12-28 17:00 签收 | task owner |
 | 2026-11-19 ~ 12-22 | 四~二 | device | 准备（与 auth/task 并行） | D-1/D-2/D-3、D-5/D-6；federation 下沉；device 冒烟；回退演练 | device owner |
 | 2026-12-28 | 一 | device | Go/No-Go | 逐条核对 §3；不过则顺延 | 项目 owner |

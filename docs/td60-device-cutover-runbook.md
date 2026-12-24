@@ -68,6 +68,26 @@ bash deploy/scripts/smoke-device-rollback.sh     # PASS=6  FAIL=0（含回退计
 
 ## 2. 单次切流（双轨 → 50% → 100%，按排期执行）
 
+### 2.0 50% 分流的 Istio 虚拟服务（2026-12-29 device 50/50 用）
+
+排期 12-29 的 50% 切流由入口网关按权重分流（机制见 `docs/td60-cutover-plan.md:958`，device-svc 与
+controlplane **共享同一 MySQL 库**，读写两侧数据一致，无需搬数据）：
+
+```yaml
+# device 路径：50/50（docs/td60-cutover-plan.md §device 路径）
+- match:
+    - uri: { prefix: /api/v1/devices/ }
+    - uri: { prefix: /api/v1/agents }
+  route:
+    - destination: { host: opsmesh-device-svc, port: { number: 8101 } }
+      weight: 50
+    - destination: { host: opsmesh-controlplane, port: { number: 8080 } }
+      weight: 50
+```
+
+> 该虚拟服务由运维在 Istio 下发（非本仓文件）；runbook 只提供样例与验收步骤。
+> 观察窗结束后按 `docs/td60-cutover-plan.md` 的 100% 版本把 weight 调整为 100/0。
+
 ### 2.1 预热（切换前 ≥3 个工作日）
 确认新前缀全部可达（带合法凭证）：`/api/v1/device-svc/devices`、`/agents`、`/cmdb`、`/discovery`、
 `/provision/auto`、`/netsec`；device-svc 直连网关同样可达（网关直连由 agent 自举使用，不经代理：

@@ -52,7 +52,7 @@ D0 为启动日；D1–D7 为 7 天 soak；D8 为评审闸门；D9–D13 为生�
 
 | 阶段 | 日期 | 目标池 / 选择器 | 设备数 | 配置 | 动作 / 进入条件 | 该阶段回滚 |
 |---|---|---|---|---|---|---|
-| **D0** | 启动日 | 预发 + 生产金丝雀 / `segment=staging`、`segment=prod-edge-a` | 12 + 40 | 两池均 `mode=shadow`，`kill-switch=false`，`disabled-ids=∅` | 完成 §3.3 预检；冻结两池清单；开启双池 shadow；记录基线 24h | `--abac-device-kill-switch=true` → `--abac-device-mode=off`；shadow 不阻断，回滚仅停止观测 |
+| **D0** | 启动日 | 预发 + 生产金丝雀 / `segment=staging`、`segment=prod-edge-a` | 12 + 40 | 两池均 `mode=shadow`，`kill-switch=false`，`disabled-ids=∅` | 完成 §3.3 预检；冻结两池清单；开启双池 shadow；记录基线 24h | `--abac-device-kill-switch=true` → `--abac-device-mode=off`；shadow 不阻断，回滚仅停止观测 **（D0 日期待 owner 确认：staging 12 台池就绪后启动；2026-12-24 归档期间不启动）** |
 | **D1** | D0+1 | 预发 + 生产金丝雀（均 shadow） | 12 + 40 | 不变 | 09:00 UTC 日报；首份 200/304、lag、审计计数 | 同 D0；当日数据保留 |
 | **D2** | D0+2 | 预发 + 生产金丝雀（均 shadow） | 12 + 40 | 不变 | 日报 + 32 条 fixture 重放 | 同 D0 |
 | **D3** | D0+3 | 预发 + 生产金丝雀（均 shadow） | 12 + 40 | 不变 | 日报 + 单设备 `disabled-ids` 豁免验证（仅预发） | 移除豁免；必要时 kill switch |
