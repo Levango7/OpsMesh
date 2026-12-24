@@ -1,6 +1,8 @@
 # ABAC M4 灰度放量 Soak 计划（7 天观察 → 选择器逐步 enforce）
 
-> **状态：已批准，未开始执行（owner 2026-11-18）**
+> **状态：已批准，未开始执行（owner 2026-11-18）** · **2026-12-24 收尾归档（本阶段未进入执行）**
+>
+> **归档结论（2026-12-24）**：staging 12 台大池窗口未排期，M4 灰度放量本阶段**不启动**；默认值维持 off、kill switch 保留（--abac-device-kill-switch / --abac-device-disabled-ids；controlplane --abac-enforce 默认空）。S7 kill-switch 仅做本地**单测级回归**（internal/agent/abac_killswitch_drill_test.go → docs/abac-s7-killswitch-scaled-drill-2026-12-23.md，**非 D7 验收证据**）。重启条件：staging 容量与 owner 签字就绪后按本计划原样恢复。
 > **适用范围：设备侧 ABAC（agent `--abac-device-mode`）；默认仍为 `off`**
 > **不适用：服务端定向强制 `--abac-enforce`（独立 opt-in，见章程「定向强制」）；全站 ABAC 强制（暂不启用）**
 > **关联：** [设备侧决策引擎章程](./abac-device-engine-charter.md) §M4、[M1-M3 真实栈验收](../../docs/abac-m1-m3-dogfood-2026-11-18.md) §7、[报表脚本](../../scripts/abac/README.md)
