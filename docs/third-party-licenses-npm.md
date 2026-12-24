@@ -1,7 +1,7 @@
 # 前端（npm）第三方依赖许可证清单（自动生成，勿手改）
 
 > 生成命令：`bash deploy/scripts/gen-third-party-licenses.sh`（CI 用 `--check` 阻止与锁文件漂移）  
-> 生成时间：2026-12-21T23:26:00Z  
+> 生成时间：2026-12-24T16:21:00Z  
 > 依赖来源：`web/enterprise/package-lock.json`（版本与 `license` 字段**均取自锁文件**，不需要 node_modules）  
 > 条目数：365（生产 55 / 构建 310）  
 
@@ -77,7 +77,7 @@
 | `@vue/shared` | `3.5.43` | `MIT` | 生产 |
 | `agent-base` | `6.0.2` | `MIT` | 生产 |
 | `asynckit` | `0.4.0` | `MIT` | 生产 |
-| `axios` | `1.20.0` | `MIT` | 生产 |
+| `axios` | `1.21.0` | `MIT` | 生产 |
 | `call-bind-apply-helpers` | `1.0.2` | `MIT` | 生产 |
 | `combined-stream` | `1.0.8` | `MIT` | 生产 |
 | `csstype` | `3.2.3` | `MIT` | 生产 |
