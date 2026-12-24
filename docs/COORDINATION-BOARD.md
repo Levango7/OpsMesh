@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  deploy/scripts/smoke-task-cutover.sh,docs/CLAIMS.md <- opencode  (ttl=24h by opencode)
+  .github/workflows/ci.yml,docs/CLAIMS.md        <- assurance-audit  (ttl=4h by assurance-audit)
 
 TASKS:
   (无)
