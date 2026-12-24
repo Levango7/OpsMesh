@@ -1585,8 +1585,10 @@ jobs:
     name: Race detector
     runs-on: ubuntu-latest
     needs: build-test
-    # 实测 5 次 run 最大 60.2 分钟（2026-12-16 取数，-count=3），给 1.5x 预算；超时说明回归不是慢。
-    timeout-minutes: 90
+    # 2026-12-24 复测：main -count=3 实测 47.8–59.5 分钟（5 次成功 run），已超过 12-16 的 60.2 分钟取数；
+    # 且 controlplane 单包 2400s 预算在 12-22/12-23 两次撞线（0 竞争告警），最近一次成功仅剩 20.3s 余量。
+    # 故 cp 批 2400s→3600s、job 90→120 分钟；-count=3 与断言数不变（3600=2379.7×1.51）。
+    timeout-minutes: 120
     env:
       # PR = 1，其余（push main / tag / 手动）= 3。release job 的 needs 含本 job ⇒
       # tag 上仍是 -count=3 的完整门禁，发布语义不变。
@@ -1615,7 +1617,12 @@ jobs:
           # 取证：controlplane 套件在该 runner 代际上实测贴壁 30m 墙；2026-11-15 该腿两次
           # `panic: test timed out after 30m0s`（0 断言失败、0 数据竞争；main 合入 #73 后同一腿也红），
           # 换证 runner 通过数在 ~38m；按 "红点折入本族 PR + 登记 CLAIMS/CHANGELOG" 先例放宽预算。
-          go test -race -p 1 -count="${RACE_COUNT}" -timeout 2400s ./internal/controlplane/...
+          # 2026-12-25：2400s→3600s 同样只为预算余量（-count=3 与断言数不变）。取证：main push 的
+          # controlplane 批在 12-22 ba786c89、12-23 4192ed1e 均于 2400s 撞线（0 条 WARNING: DATA RACE，
+          # 超时时分别刚启动 TestListUsers_TenantScoped / TestTraceEndpointsRequireAuth）；其后 3 次成功
+          # run（51403327367 / 51610181671 / 51615748040）分别 1931.0s / 2142.6s / 2379.7s，最长一次距
+          # 2400s 仅 20.3s。2379.7s×1.5≈3570s→3600s；job 预算同步 90→120 分钟（实测 job 最长 59.5 分钟）。
+          go test -race -p 1 -count="${RACE_COUNT}" -timeout 3600s ./internal/controlplane/...
           go test -race -p 1 -count="${RACE_COUNT}" -timeout 900s ./internal/store/...
           # agent 包同 build-test 注：TSan 在该包 goroutine 密集场景下内部分配器
           # 恒 OOM（hardlimit 无法约束），race 检测改为 count=1 降载尝试；若仍
