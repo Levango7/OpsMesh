@@ -168,7 +168,7 @@ v1 与 v2 可同时注册；v2 上线不改变 v1 的默认响应。
 | 6 | `GET /api/v1/audits` | 裸数组 `[...]`；legacy `limit` 默认 100、上限 1000 | `page` 或 `pageSize` | `{data,total,page,pageSize,hasMore}` | `internal/controlplane/pagination_optin_test.go`（`TestPaginationOptInAudits`）；`internal/controlplane/contract_v1_test.go`（`audits_page_envelope` / `audits_page_size_only_envelope`） | 无 |
 | 7 | `GET /api/v1/webhooks` | `{"webhooks":[...]}` | `page` 或 `pageSize` | `{data,total,page,pageSize,hasMore}` | `internal/controlplane/pagination_optin_test.go`（`TestPaginationOptInWebhooks`） | 无 |
 | 8 | `GET /api/v1/scripts` | `{"scripts":[...]}` | `page` 或 `pageSize` | `{data,total,page,pageSize,hasMore}` | `internal/controlplane/pagination_optin_test.go`（`TestPaginationOptInScripts`） | 无 |
-| 9 | `GET /api/v1/agents` | 裸数组；元素含 `agentID/hostname/segment/status/lastSeen/live` | `page` | `{data,total,page,pageSize,hasMore}` | `internal/controlplane/server_devices.go:112-116`（实现）；`internal/controlplane/handler_m4_test.go:267`（happy path）；`internal/controlplane/contract_v1_test.go`（`agents_bare_array_element_keys`） | opt-in 信封形状尚未钉住，待补 |
+| 9 | `GET /api/v1/agents` | 裸数组；元素含 `agentID/hostname/segment/status/lastSeen/live` | `page` | `{data,total,page,pageSize,hasMore}` | `internal/controlplane/server_devices.go:112-116`（实现）；`internal/controlplane/handler_m4_test.go:267`（happy path）；`internal/controlplane/contract_v1_test.go`（`agents_bare_array_element_keys`） | 无（2026-12-24 已补齐：gents_page_envelope / gents_page_size_only_stays_array） |
 
 ### 4.1 契约测试必须断言的项
 

@@ -350,6 +350,26 @@ func TestContractV1OptInShapes(t *testing.T) {
 			},
 		},
 		{
+			// 文档 §4 #9：agents 传 page 触发统一信封（此前缺口：opt-in 信封形状未钉住）。
+			name: "agents_page_envelope",
+			call: func(t *testing.T) *httptest.ResponseRecorder {
+				s := newTestServer()
+				seedContractAgents(s)
+				return contractServe(s.handleAgents, "/api/v1/agents?page=1&pageSize=5", "t1", "")
+			},
+			assert: func(t *testing.T, body []byte) {
+				obj := contractAssertEnvelope(t, "agents", body)
+				var total int
+				if err := json.Unmarshal(obj["total"], &total); err != nil {
+					t.Fatalf("agents envelope total decode: %v", err)
+				}
+				// seedContractAgents 有 2 个 t1 + 1 个 t2：信封 total 必须只计本租户。
+				if total != 2 {
+					t.Errorf("agents envelope total=%d, want 2（租户隔离）", total)
+				}
+			},
+		},
+		{
 			name: "audits_page_envelope",
 			call: func(t *testing.T) *httptest.ResponseRecorder {
 				s := newTestServer()
@@ -396,6 +416,20 @@ func TestContractV1OptInShapes(t *testing.T) {
 			assert: func(t *testing.T, body []byte) {
 				if arr := contractArray(t, body); len(arr) == 0 {
 					t.Fatalf("tasks pageSize-only array is empty; fixture missing: %s", body)
+				}
+			},
+		},
+		{
+			// 触发条件冻结（§4 #9）：agents 只认 page，pageSize 单独存在保持裸数组（本租户 2 条）。
+			name: "agents_page_size_only_stays_array",
+			call: func(t *testing.T) *httptest.ResponseRecorder {
+				s := newTestServer()
+				seedContractAgents(s)
+				return contractServe(s.handleAgents, "/api/v1/agents?pageSize=5", "t1", "")
+			},
+			assert: func(t *testing.T, body []byte) {
+				if arr := contractArray(t, body); len(arr) != 2 {
+					t.Fatalf("agents pageSize-only 应保持裸数组且只含本租户 2 条，got %d: %s", len(arr), body)
 				}
 			},
 		},
