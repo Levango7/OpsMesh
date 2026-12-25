@@ -76,6 +76,9 @@
 | B-2 approval 语义追认 | ✅ 定版快照语义、分两步实施；step② 快照统一改造已实施（2026-12-18） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
 | B-3 P2 处置核验 | ✅ 已核验 | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
 | C-1~C-5 准入归属 | ✅ 归属维持（C-1/C-3/C-4 已交付；C-2 kilo 主导；C-5 机动线） | 2026-12-18 | owner（书面委托 lead 代签，本会话记录） |
+| D-1 T-2 收口点（承接 A-7） | ✅ 已定：①代理模式 batch/canary 改走 task-svc（删除阶段执行，不随删除裁撤） | 2026-12-25 | owner（本会话拍板） |
+| D-2 切流窗口时机 | ✅ 已定：A——按排期推进，staging 就绪 + 三方签字硬前置，未就绪即顺延 | 2026-12-25 | owner（本会话拍板） |
+| D-3 device D-1/D-2/D-3 | ✅ 已闭合（S5 2026-12-24/25），关闭决策项 | 2026-12-25 | owner（本会话确认） |
 
 ---
 
@@ -92,3 +95,15 @@
 | 3 | TD-66 T2（多后端 / 重试 / 灰度 / 多后端模型） | ✅ 维持「默认不启动」并关闭；需新需求证据另立项 | /gw/ 定位为内部轻量路由编排预览，生产对外流量走 APISIX/Envoy（2026-09-05 决策 + 多轮确认）；T2 含破坏性模型变更，无当前需求证据 |
 | 4 | discovery 的 etcd/Consul 是否升为生产默认 | ✅ 维持默认 memory（ADR-4 不变）；etcd/Consul 保持 opt-in（`--discovery-backend` 取 etcd 或 consul + compose profile） | 默认零依赖是部署门面；实验性后端不设默认；需动态发现时显式开启，已有真实 etcd/Consul conformance 与回退开关 |
 | 5 | 生产对外流量网关定位 | ✅ 维持：`/gw/` 为预览 / 内部轻量路由编排；对外生产流量走 APISIX/Envoy | 维持 2026-09-05 决策与 TD-66 G1「定位不漂移」；README / 部署文档口径一致 |
+
+---
+
+## 2026-12-25 owner 追加决策（TD-60 收尾两项 + device 确认）
+
+> 2026-12-25 用户（项目 owner）就 TD-60 剩余待拍项直接拍板（本会话记录）。承接 A-7 的「绑定收口点」。
+
+| # | 事项 | 结论 | 依据 |
+|---|---|---|---|
+| D-1 | T-2 batch/canary 路由归属 — 收口点（承接 A-7 的绑定收口点） | ✅ **① 代理模式下 batch/canary 改走 task-svc**：`registerBatchCanaryRoutes` 纳入 `TASK_SVC_PROXY_ENABLED` 同一判据；在 task 旧实现删除阶段（100% 切流 + 5 天观察窗 + 三方签收之后）执行；**不随删除裁撤**。前置：task-svc HTTP 网关 batch 路径的包级内存索引 `batchIdx`（`services/task-svc/internal/http/gateway_batch.go:62-71`）需改走 `batchStore`（SQL 持久化，gRPC `BatchService` 已如此）或控制面代理改走 gRPC `BatchService`；canary 的 `canaryStore` 已落 `canary_releases`。 | task-svc 侧 batch/canary 实现/表/词表已齐（T-3/T-4/T-8 闭合、A-4 已接受聚合计数差异）；只有 ① 能落地「删除 controlplane 本地 task 实现」并达成单一 owner。 |
+| D-2 | 生产 / staging 切流窗口时机 | ✅ **A：按排期推进，staging 环境就绪 + 三方签字为硬前置**（12-28 device Go/No-Go 签字 → 12-29 50% → 01-04~01-08 观察 → 01-11 删 device 旧实现；task 的 100% + 5 天观察窗 + 签收在 staging 窗口内补走，之后的 task 旧实现删除按 D-1 的 ① 执行）。前置未满足（staging 12 台池未就绪 / 签字未完成 / 未完成 100%+5 天观察窗+签收）→ **顺延，不硬切、不跳步、不先删**。 | 机制与本地证据已齐（task P1 PASS=14 / P8 PASS=20 / 热切 851ms；device S5 smoke 30/0 / 回退 22.4s）；缺的是环境 + 签字；删除旧实现后无回退路径，必须后置。 |
+| D-3 | device 域 P0 字段契约 D-1/D-2/D-3 | ✅ **已闭合，关闭决策项**（S5，2026-12-24/25：`TestTD60D1/D2/D3` + smoke PASS=30 + 回退演练 22.4s + federation 下沉）。device 剩余动作随 D-2 的 A 走（12-28 签字 / 12-29 50% 窗口）。 | `docs/projects/TD-60-cutover-schedule.md:495-513` |
