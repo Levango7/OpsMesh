@@ -164,4 +164,4 @@ go run ./deploy/scripts/license-ci -out-dir $env:TEMP\b2-license
      `GET /api/v1/tasks/batch/<id>` 200 且含 `batchID`/`tasks`。
 - **D-1 边界**：第 4 条只断言提交 201、回执 `batchID`、状态可查询，不断言 `succeeded`/`completed` 等终态；
   `batch 全绿` 仍等 D-1 routing（T-2 收口点 ①，代理模式 batch/canary 改走 task-svc，在 task 删除阶段执行）。
-- **PR**：#<PR>（分支 `feat/b2-realstack-e2e-license`）。
+- **PR**：#350（分支 `feat/b2-realstack-e2e-license`）。
