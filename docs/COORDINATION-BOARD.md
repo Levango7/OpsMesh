@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  docs/projects/owner-decisions-2026-12-17.md,docs/projects/TD-60-cutover-schedule.md,docs/CLAIMS.md <- zcode  (ttl=4h by zcode)
 
 TASKS:
   (无)
