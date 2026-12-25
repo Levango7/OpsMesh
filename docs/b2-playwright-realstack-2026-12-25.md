@@ -1,0 +1,137 @@
+# B2 真实 compose 栈浏览器级 E2E：可行性预检与阻碍（2026-12-25）
+
+> 线：assurance-audit（临时 CLAIM 2026-12-25T02:19Z，ttl 8h，scope
+> `web/enterprise/e2e-real/,docs/b2-playwright-realstack-2026-12-25.md,docs/CLAIMS.md`）。
+> 基线：`main@c8017b7e`（#348 合并后）。本预检**未提交任何测试代码**；结论是 B2 现在不能照原
+> 验收口径落地，先记录阻碍与已实测的可行部分。
+
+## 结论（TL;DR）
+
+B2 的「真实 compose 栈 → 浏览器 → 登录 → 设备列表/详情/系统页 → 任务 → batch 全绿」口径**被两个阻碍卡住**：
+
+1. **企业版 UI 授权门（需要改 CI/compose，属禁区）**：e2e-real 的 compose 栈没有注入测试许可证，
+   `/enterprise/` 只返回「未授权说明页」，无法进入任何 Vue 企业版页面。现有 `frontend` job 有
+   `go run ./deploy/scripts/license-ci` 的运行时签发，但 `e2e-real` job 没有；要把 license 传进
+   compose 的 controlplane，需改 `.github/workflows/ci.yml`（并给 `docker-compose.yaml` 传
+   `OPSMESH_LICENSE_PUBLIC_KEY/KEY`）——是否动由 lead/owner 定。
+2. **`batch 全绿` 当前做不到 = 已登记的 T-2 缺口（owner 2026-12-25 D-1 收口点）**：代理模式
+   （compose 的 `TASK_SVC_PROXY_ENABLED=true`）下 `batch-exec` 仍被控制面**字面量路由**接到本地
+   handler，任务写进控制面 MySQL；agent 只从 task-svc（compose 里是 memory store）领取 → 实测
+   batch 一直 `running / pending`（等 2 分钟 + 重启 agent 仍 pending）。owner 已定 ①「代理模式下
+   batch/canary 改走 task-svc」，但排在 task 旧实现删除阶段；前置 `batchIdx` 改 `batchStore`/gRPC
+   `BatchService` 尚未做。
+
+在**临时**给 compose 注入一次性 license（不改仓库）后，已验证企业版 UI 的登录、设备列表、设备详情、
+系统运维页能跑通；这部分等 CI 授权注入获批后可直接写成 `e2e-real` 浏览器 spec。
+
+## 环境与做法（均为本机实测，未改仓库配置）
+
+- 工作树 `F:\Agent\deepseek harness\workspace\opsmesh-race-timeout` @ `c8017b7e`；
+  `docker compose -p opsmesh-assurance-b2 up -d --build --wait`：mysql/redis/kafka/controlplane/
+  task-svc/agent 全部 healthy（controlplane `--store=mysql --demo`，`TASK_SVC_PROXY_ENABLED=true`，
+  task-svc `TASK_SVC_STORE_TYPE=memory`，agent `--segment=default`）。
+- 无 license 时：`GET /enterprise/` → 200 但正文是「企业版前端需要商业授权 … 当前授权状态：未配置授权公钥
+  （--license-public-key），按社区版运行」。
+- 临时 license：`go run ./deploy/scripts/license-ci -out-dir <tmp>/b2-license`（打印
+  `LICENSE_CI_READY`，生成 `public.key` / `license.key`，1h 有效）；用一个**临时** override 文件
+  （在 `%TEMP%`，未入库）给 controlplane 加 `OPSMESH_LICENSE_PUBLIC_KEY/KEY` 并 `docker compose -f
+  docker-compose.yaml -f <override> up -d --wait`。之后 `/enterprise/` 返回企业版应用壳
+  （标题「OpsMesh 企业版」），浏览器能登录。
+- 浏览器：`web/enterprise/node_modules` 复用此前 worktree 的 @playwright/test 1.66.1（chromium-1260 已在
+  `F:\AppData\ms-playwright`）；playwright 真实后端配置见 `web/enterprise/playwright.real.config.js`
+  （`testDir=./e2e-real`，`E2E_BASE_URL` 默认 `http://127.0.0.1:8080`）。
+
+## 已实测通过的 UI 路径（license 临时注入后）
+
+- **登录**：`/enterprise/login` 预置 `data-testid=login-username/login-password/login-submit`；admin 改密后
+  用 `E2e-Real-2026!` 登录成功跳 `/enterprise/overview`（未改密先走 `/change-password`，与 core.spec 的
+  API 改密逻辑一致）。
+- **设备列表**：`/enterprise/devices` 有 `data-testid=devices` / `devices-title`；真实栈 agent 注册后
+  产生 `dev-<agentID>` 占位设备（实测 1 台，`segment=default`、`state=online`），表格显示主机名 /
+  deviceID / IP / 状态 / OS；`data-testid=device-detail-btn` 1 个。
+- **设备详情**：点 `device-detail-btn` → `/enterprise/devices/<deviceID>`，PageShell
+  `data-testid=device-detail`。注意：`GET /api/v1/devices/<id>/metrics` 的缓存是内存的，**controlplane
+  重启后的最初几秒会 404**（页面显示错误，稍后 agent 上报即 200）；浏览器测试需用
+  `expect.poll`/重试等 metrics 就绪，不能硬断言立即有值。
+- **系统运维页**：`/enterprise/system-ops`，PageShell `data-testid=systemops`；
+  `.select__trigger` 点开 `.select__option`（选项文本 `<hostname> (<ip>)`）选中设备后自动
+  `GET /api/v1/devices/<id>/system` 200；默认用户页签只显示非系统用户 `nobody`（系统用户被
+  「显示系统用户」checkbox `showSystemUsers` 过滤；要断言 `root` 需先勾选）。
+- **batch 页**：`/enterprise/batch`，`input[type=checkbox]` 勾设备、命令输入框 placeholder 为
+  「如 uptime / systemctl status nginx」；点 `batch-submit-btn` → 出现 `confirm-modal` →
+  `confirm-modal-confirm` → `POST /api/v1/tasks/batch-exec` **201** → 文案
+  「批量任务已下发，ID: batch-…」→ `GET /api/v1/tasks/batch/<id>` 显示 `running`，子任务 `pending`。
+
+## 阻碍 1：企业版前端 license gate
+
+- 本地无 license 实测：`/enterprise/` 返回「未授权说明页」；`/enterprise/login` 同页；浏览器
+  `getByTestId('login-username')` 不存在。
+- 代码：`internal/controlplane/license_gate.go`（`FeatureEnterpriseUI = "frontend"`，
+  外壳层/资源层未授权即隔离）；`internal/config/config.go` 环境变量
+  `OPSMESH_LICENSE_KEY` / `OPSMESH_LICENSE_PUBLIC_KEY`。`docker-compose.yaml` 中这两项仍是注释
+  （~L181–186），未出现在 controlplane 的 `environment`。
+- 现有 `ci.yml` 的 `frontend` job 用 `go run ./deploy/scripts/license-ci -out-dir /tmp/lic` 启动真实
+  二进制做黑盒（curl），但 **`e2e-real` job 的 `docker compose up -d --build --wait` 没有生成/注入
+  license**（`docker-compose.yaml` 也没有传）。
+- 影响：把浏览器 spec 放进 `web/enterprise/e2e-real/` 会被现有 `E2E (real backend)` job 自动执行
+  （`--grep-invert "安全契约"`，workers=1），但在未授权页面必红。
+- 解阻需要（需 lead/owner 明确开口，机动线不碰）：`ci.yml` 的 e2e-real job 在 compose up 前跑
+  `license-ci`，并把 `OPSMESH_LICENSE_PUBLIC_KEY/KEY` 用环境变量 + compose override（或 compose 的
+  `${...}` 透传）送进 controlplane；并确认 25 分钟 job 超时余量（历史 e2e-real job 实际 7m10s）。
+
+## 阻碍 2：batch 在代理模式不会被执行（T-2 缺口）
+
+- 代码事实（main c8017b7e）：
+  - `internal/controlplane/server_lifecycle.go:831-858` `registerTaskRoutes`：`taskSvcProxied`
+    时注册 `/api/v1/tasks`、`/api/v1/tasks/`、`{id}` 等代理后 **`return`**，本地 task 路由不再注册；
+  - `server_lifecycle.go:881-892` `registerBatchCanaryRoutes`：**无条件**注册本地
+    `GET/POST /api/v1/tasks/batch-exec`、`GET /api/v1/tasks/batch/{id}`、`/canary*`；
+  - Go 1.22+ ServeMux 中字面量 `POST /api/v1/tasks/batch-exec` 比 `/api/v1/tasks/` 子树更具体 ⇒
+    代理模式下仍打本地 `handleBatchExec`（写控制面 store），agent 却只向 task-svc 领任务。
+- 实测：提交 `echo opsmesh-b2`，201 + 回执「批量任务已下发」；`GET …/tasks/batch/<id>` 的
+  `status=running`、`tasks[0].status=pending`，等 2 分钟并 `docker restart` agent 后仍 pending。
+- 这正是 owner 2026-12-25 **D-1（T-2 收口点 ①）**：代理模式 batch/canary 改走 task-svc，排在 task 旧
+  实现删除阶段（100%+5 天观察窗+三方签收之后）；前置：`task-svc/internal/http/gateway_batch.go`
+  的 `batchIdx` 内存索引改 `batchStore`（SQL）或控制面代理改走 gRPC `BatchService`。见
+  `docs/projects/owner-decisions-2026-12-17.md` D-1 / `docs/projects/TD-60-cutover-schedule.md`
+  2026-12-25 节。
+
+## 建议（供 lead/owner）
+
+1. 先让 lead/owner 定：是否允许改 `ci.yml`（+ compose 透传）给 e2e-real job 注入运行时
+   `license-ci` 许可。许可后，可把已实测的「UI 登录 → 设备列表 → 设备详情 → 系统页」写成
+   `web/enterprise/e2e-real/` 下的浏览器 spec（自动被现有 e2e-real job 收集）。
+2. `batch 全绿` 验收放到 D-1（T-2）落地之后；在那之前浏览器 spec 最多断言「提交 201、回执有
+   batchID、状态可查询」，不能写「succeeded」。
+3. 任何浏览器 spec 必须等 metrics 就绪（见上「设备详情」），避免 controlplane 重启后内存指标缓存
+   空窗造成 flaky。
+4. 本预检的临时 compose/license/override 都在 `%TEMP%`，未改动 main、未新增会红的 spec；
+   本 CLAIM 已 RELEASE（非完成声明）。
+
+## 复现要点（本机，命令不落库）
+
+```powershell
+# 1) 起栈（c8017b7e 工作树；本机 8080 当时未被占用）
+$env:MYSQL_ROOT_PASSWORD='ciroot'; $env:MYSQL_USER='opsmesh'; $env:MYSQL_PASSWORD='opsmesh'
+$env:OPSMESH_JWT_SECRET='ci-e2e-jwt-secret-key-min-32-bytes-0123456789abcdef'
+docker compose -p opsmesh-assurance-b2 up -d --build --wait
+# 2) 临时 license（go 1.26.12 在 PATH）
+go run ./deploy/scripts/license-ci -out-dir $env:TEMP\b2-license
+# 3) 用临时 override 把两个 env 注入 controlplane 后 up -d --wait；/enterprise/ 应为企业版壳
+# 4) 浏览器 admin / E2e-Real-2026! 登录 → /enterprise/devices → device-detail-btn → /enterprise/system-ops
+#    选设备 → 用户页签；/enterprise/batch 勾设备 + 命令 → 下发 → confirm-modal-confirm → 查状态
+```
+
+（脚本与日志片段在 `%TEMP%\dsh-session-07925eb3\b2-probe*.cjs`、`b2-probe-*.png`；临时栈
+`docker compose -p opsmesh-assurance-b2 down -v` 可清。）
+
+## 补记（2026-12-25T03:02Z）：提交本报告后 main 前进到 `f6e51583`
+
+- 本报告实测基线是 `c8017b7e`。提交后 main 前进到 **`f6e51583`**
+  `feat(task-svc): HTTP batch 改走 batchStore 持久化（D-1 前置）`（kilo，CLAIM 02:17:49Z→DONE 02:29:05Z）：
+  删除 `gateway_batch.go` 包级 `batchIdx`，`models.BatchTask` 增 `Payload`、`batches.payload` 列 +
+  MySQL CreateBatch/GetBatch + 真库重启回归。这是 D-1 的**前置**。
+- 该提交**未改** `internal/controlplane/server_lifecycle.go`（未改 `registerBatchCanaryRoutes` 的代理判据），
+  所以「代理模式下 batch 走控制面本地 handler → agent 领不到」的阻碍 2 仍然成立；`batch 全绿` 仍要等
+  D-1 本体落地。
+- 本报告已 rebase 到 f6e51583（保留本 CLAIM/NOTE/RELEASE 三行）。
