@@ -1410,8 +1410,9 @@ jobs:
           set -euo pipefail
           # 运行时一次性企业版授权：compose 以 ${OPSMESH_LICENSE_PUBLIC_KEY:-} /
           # ${OPSMESH_LICENSE_KEY:-} 透传进 controlplane（空=社区版，仓库零私钥）。
-          export OPSMESH_LICENSE_PUBLIC_KEY="$(cat /tmp/e2e-real-lic/public.key)"
-          export OPSMESH_LICENSE_KEY="$(cat /tmp/e2e-real-lic/license.key)"
+          OPSMESH_LICENSE_PUBLIC_KEY="$(cat /tmp/e2e-real-lic/public.key)"
+          OPSMESH_LICENSE_KEY="$(cat /tmp/e2e-real-lic/license.key)"
+          export OPSMESH_LICENSE_PUBLIC_KEY OPSMESH_LICENSE_KEY
           docker compose up -d --build --wait
       - name: 健康检查
         run: |
