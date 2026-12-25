@@ -212,3 +212,13 @@ B2 还剩「batch 全绿」与「产物与 trace 归档」两笔。
   retention 7d）。trace 仍 `retain-on-failure`（失败必有 trace.zip；全绿无 trace 属预期）。
 - 验证：PyYAML ok；actionlint `-shellcheck=` exit 0；`npx playwright test --config
   playwright.real.config.js --list` 17 tests in 5 files。
+
+## 补记 2（2026-12-26，kilo）：D-1 落地与 B2 batch 全绿
+
+- **D-1 本体已实现**：PR #353（分支 `feat/d1-batch-canary-proxy`，commit `4aeacf3d`，https://github.com/Levango7/OpsMesh/pull/353）——按 owner 2026-12-25 D-1=① 落地「代理模式下 batch/canary 改走 task-svc」：
+  - 路由判据：`internal/controlplane/server_lifecycle.go` 抽出 `taskSvcProxied()`（`TASK_SVC_PROXY_ENABLED` 与外部 task-svc 同判据，内嵌形态强制本地）；`registerBatchCanaryRoutes`、Start() 的 `GET/POST /api/v1/tasks/batch` 与 `/api/v1/canary/` 别名按判据切换代理/本地 handler，非代理路径行为逐字不变。
+  - 代理层（新 `internal/controlplane/server_batch_proxy.go`）：batch-exec / batch 状态 / T-7 `/tasks/batch` / canary 创建/状态/advance / traffic-split+metrics（双前缀）转发 task-svc HTTP 网关；控制面代理层按 `resolveBatchTarget` 完成 device→agent 前向翻译，按 `store.Snapshot`（`agentDeviceLookup`/`deviceIDForAgent`：优先 `!Retired && Managed`、多候选取字典序最小 DeviceID、查不到回退 agentID）与请求映射 FIFO 队列完成响应/状态 deviceID 回映；全失败 batch-exec 保持本地 201 全 failed 契约 + 写本地批次记录，状态上游 404 时回落本地渲染；转发只带 `X-Tenant-ID`/`X-User-Id`（不带 Cookie/Authorization，`TASK_SVC_URL` 非法 → 503，上游不可达/非 JSON → 502 明确错误）；权限 `task:write`/`task:read` 与本地一致；成功项补发 `batch_exec` 审计/bus/SSE，POST traffic-split 成功补 `canary_traffic_split` 审计。
+  - 生效边界：仅 `TASK_SVC_PROXY_ENABLED=true` 且存在外部 task-svc 时启用；默认 Helm `services.task_svc.enabled=false` → 生产零变化；staging/生产启用仍按 D-2 窗口由开关控制。
+  - 已知差异：① canary 无效设备在代理模式返回 400（本地为逐项 failed）——有意避免 task-svc 生成永不领取的任务；② canary 审计/事件由 task-svc `service.execCanaryPhase` 自身 `emitAudit`（代理层不重复补发，若 task-svc 未注入 auditSink 则无 canary_exec 审计）；③ T-7 `/api/v1/tasks/batch` 代理因上游仅返回 taskID 列表，未补逐任务 `create_task` 审计/SSE（响应契约与本地一致）。
+  - E2E：`web/enterprise/e2e-real/realstack_ui.spec.js` 第 4 条由「提交冒烟」升级为 batch 闭环——201/回执/可查询后用 `expect.poll`（timeout 90s，interval 2s）轮询 `GET /api/v1/tasks/batch/<id>` 直到终态，断言 `status=completed`、`succeeded>=1`、至少一任务 `done/completed`、`tasks[].deviceID` 回映非空；若 D-1 未开启/路由回退本地则批次停在 running/pending 按预期失败。真实 compose 栈由 PR CI `E2E (real backend)` 验证（本会话未本地起 compose）。
+  - 测试：新增 `internal/controlplane/server_batch_proxy_test.go`（路由无冲突/GET 405、device→agent 翻译与顺序合并、状态回映、全失败本地回落、上游错误透传/不可达/非法 URL、T-7 代理、canary 创建/状态/advance/双前缀 enhance、只读身份 403、审计与回映退化路径）与 task-svc `TestBatchExec_DeviceIDsBecomeAgentIDsContract` 契约钉（钉住「task-svc 网关 deviceIDs 原样当 AgentId」，D-1 翻译在控制面代理层）。本地验证：`go vet ./internal/controlplane/...` 0、`go test ./internal/controlplane/... -count=1` 全绿（主包 134.8s）、`go test ./services/task-svc/internal/http/... -count=1` 全绿、`go build ./...` 0、`playwright --list` 17 tests（realstack_ui 4 条）、eslint 0。
