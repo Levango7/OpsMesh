@@ -8,7 +8,11 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: true,
   workers: 1,
-  reporter: [['list']],
+  // B2 绑定验收「产物与 trace 归档」：HTML 报告落到 playwright-report-real/，由
+  // .github/workflows/ci.yml 的 e2e-real job 用 upload-artifact 归档（always）；
+  // 失败时的 trace.zip / 截图在默认 test-results/ 下同批上传。open:'never' 防止
+  // CI 里尝试自动打开报告。本地 `npx playwright show-report playwright-report-real` 可读。
+  reporter: [['list'], ['html', { outputFolder: 'playwright-report-real', open: 'never' }]],
   timeout: 60_000,
   expect: { timeout: 15_000 },
   use: {

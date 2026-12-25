@@ -164,4 +164,51 @@ go run ./deploy/scripts/license-ci -out-dir $env:TEMP\b2-license
      `GET /api/v1/tasks/batch/<id>` 200 且含 `batchID`/`tasks`。
 - **D-1 边界**：第 4 条只断言提交 201、回执 `batchID`、状态可查询，不断言 `succeeded`/`completed` 等终态；
   `batch 全绿` 仍等 D-1 routing（T-2 收口点 ①，代理模式 batch/canary 改走 task-svc，在 task 删除阶段执行）。
-- **PR**：#350（分支 `feat/b2-realstack-e2e-license`）。
+- **PR**：#350（分支 `feat/b2-realstack-e2e-license`），已合入 main `dec53e65`。
+
+## 补记（2026-12-26，assurance-audit）：D-1 直通 task-svc 的隐藏缺口 + B2 产物归档
+
+**#350 已合入 main `dec53e65`**（23:26 +08），license 注入与 4 条 UI spec 已跑绿（E2E (real backend) SUCCESS）。
+B2 还剩「batch 全绿」与「产物与 trace 归档」两笔。
+
+### 1. D-1 不是「翻路由开关」就够：task-svc 把 deviceID 直接当 AgentId
+
+- 控制面本地 `handleBatchExec`：`server_batch.go:287` 对每个 devID 调 `resolveBatchTarget`
+  （`batch_targets.go:20`：先 `store.Device(targetID)` 拿 `dev.AgentID`，再 `lookupAgent`），
+  建任务用 `AgentID: agent.AgentID`（`server_batch.go:296-304`）。
+- task-svc HTTP 网关 `gateway_batch.go:124-136` 注释「task-svc 不管理 agent/device，直接为每个
+  deviceID 创建任务」→ `AgentId: devID`；旧 `POST /api/v1/tasks/batch` 同（:370 `AgentId: tid`）；
+  canary `service.go:963` `AgentID: devID`。
+- 真栈的 deviceID 是占位符 **`dev-<agentID>`**（`internal/controlplane/grpc/grpc.go:291/604/848`、
+  `internal/store/sqlstore/sql_devices.go:167`），agent claim 用 `AgentID`
+  （`taskService.ClaimTask(req.AgentId)`）。实测：deviceID `dev-66323b176b7e-1798166202485174822`
+  vs agentID `66323b176b7e-1798166202485174822`。
+- ⇒ 若只把 `registerBatchCanaryRoutes` 纳入 `TASK_SVC_PROXY_ENABLED` 并转发 task-svc HTTP 网关，
+  任务会以 `AgentId=dev-<agentID>` 落库，agent 领取（`agentID`）永远匹配不上 → 仍 pending/不绿。
+  **D-1 本体还需要 device→agent 的解析/翻译**（如代理侧按 `resolveBatchTarget` 翻译并回映
+  deviceID；或 task-svc 增 agent 维度字段/回查；或改走支持该映射的 BatchService），并同步 canary。
+- 另外 `TASK_SVC_URL` 目前 compose 未设（`svcproxy.TaskExtras` 默认 `127.0.0.1:8081`，容器内不可达）；
+  Helm configmap 也只设了 `TASK_SVC_PROXY_ENABLED`、没设 `TASK_SVC_URL`
+  （`deploy/helm/opsmesh/templates/configmap.yaml:24-25`）。走 HTTP 网关还需补
+  `TASK_SVC_URL=http://task-svc:8081`（compose）/ `http://<fullname>-task-svc:8081`（Helm）。
+
+**建议的 D-1 最小闭环**（仍按 owner「task 旧实现删除阶段执行」）：
+
+1. 任务域代理判据 `taskSvcProxied` 抽出共用；代理模式不注册本地 batch/canary 字面量路由，改由
+   `/api/v1/tasks/` 分支 / `/api/v1/canary/` 转发 task-svc HTTP 网关（需 TASK_SVC_URL）。
+2. 权威 device→agent 解析在控制面侧做（`resolveBatchTarget` 已有；翻译 deviceIDs→agentIDs，并在
+   响应/状态回映 deviceID；单设备失败逐项 failed）——或者先做 gRPC BatchService 的 device 映射等价物。
+3. 补 route/权限测试 + `gateway_batch` 的 deviceID-as-agentID 契约测试（现测试用 `dev1` 同时当
+   device/agent，掩盖了差异）；真栈验证 batch 提交→agent claim→succeeded。
+4. 按 owner 既定窗口（100% 切流 + 5 天观察窗 + 三方签收后）执行，不提前切。
+
+### 2. B2「产物与 trace 归档」已补（assurance-audit，2026-12-26）
+
+- `web/enterprise/playwright.real.config.js`：reporter 加
+  `['html', { outputFolder: 'playwright-report-real', open: 'never' }]`（保留 list）。
+- `.github/workflows/ci.yml` e2e-real job：「跑真实后端 E2E」之后、「清理」前加
+  `actions/upload-artifact`（`if: always()`，name `e2e-real-playwright-report`，path
+  `web/enterprise/playwright-report-real` + `web/enterprise/test-results`，`if-no-files-found: ignore`，
+  retention 7d）。trace 仍 `retain-on-failure`（失败必有 trace.zip；全绿无 trace 属预期）。
+- 验证：PyYAML ok；actionlint `-shellcheck=` exit 0；`npx playwright test --config
+  playwright.real.config.js --list` 17 tests in 5 files。
