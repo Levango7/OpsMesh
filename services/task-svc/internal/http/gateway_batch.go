@@ -6,7 +6,9 @@
 // 与 controlplane server_batch.go handleBatchExec/handleBatchStatus 的对齐关系：
 //   - 请求/响应 JSON 契约一致（camelCase 字段名）
 //   - batchID 生成方式一致：crypto/rand → batch-<8 字节 hex>
-//   - 批量状态仅内存索引（重启后丢失），任务实例本身持久化在 store 中
+//   - 批次记录经 service 落 batchStore：SQL 模式持久化到 batches 表（Payload 列存
+//     本文件 batchTask 的 JSON），Memory 模式落内存索引——重启不丢，与 gRPC
+//     BatchService 共用同一存储；任务实例本身同样持久化在 store 中
 //
 // 与 controlplane 的差异（task-svc 网关层约束）：
 //   - task-svc 不管理 agent/device，省略 lookupAgent 检查，直接为每个 deviceID 创建任务
@@ -16,7 +18,8 @@
 //   - service 层 CreateTask 已内置 ValidateCommand，handler 层不再重复校验
 //
 // 设计：不修改 gateway.go，路由注册由 RegisterBatchRoutes 独立暴露，
-// 由 main 或 team leader 统一编排调用。批量内存索引用包级单例（sync.RWMutex 保护）。
+// 由 main 或 team leader 统一编排调用。HTTP 网关不持有包级内存索引，批次状态
+// 一律通过 service 读写 batchStore（D-1 前置：去内存化）。
 package http
 
 import (
@@ -24,9 +27,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
@@ -35,7 +38,7 @@ import (
 )
 
 // ============================================================================
-// 批量执行：内存索引
+// 批量执行：批次上下文（持久化在 batchStore.Payload）
 // ============================================================================
 
 // batchTask 单次批量执行记录（对齐 controlplane batchTask）。
@@ -59,20 +62,9 @@ type batchTaskItem struct {
 	Error    string `json:"error,omitempty"`
 }
 
-// batchIndex 批量执行内存索引（包级单例，重启后丢失）。
-// 设计与 controlplane batchStore 一致：任务实例本身持久化在 store 中，
-// 此索引仅用于通过 batchID 查询活跃批次的聚合状态。
-type batchIndex struct {
-	mu      sync.RWMutex
-	batches map[string]*batchTask
-}
-
-// batchIdx 包级单例，包加载时初始化。
-var batchIdx = &batchIndex{batches: make(map[string]*batchTask)}
-
 // genBatchID 生成批次 ID（batch-<8 字节 hex>），对齐 controlplane genBatchID。
 // crypto/rand 失败仅见于系统熵源故障的极端环境：占位 ID 保持非空可用，
-// 冲突由内存索引覆盖语义兜底，此处留痕即可。
+// 冲突由 batchStore 主键约束兜底（CreateBatch 失败返回 nil → 500）。
 func genBatchID(prefix string) string {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -167,9 +159,42 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		CreatedBy: actx.UserID,
 		Tasks:     items,
 	}
-	batchIdx.mu.Lock()
-	batchIdx.batches[batchID] = bt
-	batchIdx.mu.Unlock()
+	payload, err := json.Marshal(bt)
+	if err != nil {
+		writeInternalError(w, r, "handleBatchExec marshal batch", err)
+		return
+	}
+	failedCount := 0
+	for _, it := range items {
+		if it.TaskID == "" {
+			failedCount++
+		}
+	}
+	pendingCount := len(items) - failedCount
+	// 批次级计数/状态仅作 store 侧元数据（HTTP 查询仍按实时任务项聚合）：
+	// 词表与 HTTP batchOverallStatus 对齐——尚未终态 → running，全部设备创建即失败 → failed。
+	batchStatus := models.BatchStatusRunning
+	if pendingCount == 0 {
+		batchStatus = models.BatchStatusFailed
+	}
+	saved := g.svc.SaveBatchRecord(&models.BatchTask{
+		BatchID:      bt.BatchID,
+		TenantID:     bt.TenantID,
+		Name:         bt.TaskType, // 非空（默认 shell），gRPC ListBatchTasks 可读
+		TotalCount:   len(items),
+		SuccessCount: 0,
+		FailedCount:  failedCount,
+		PendingCount: pendingCount,
+		Status:       batchStatus,
+		CreatedAt:    bt.CreatedAt,
+		Payload:      string(payload),
+	})
+	if saved == nil {
+		// SQL 模式写失败（batches 表不可用/主键冲突等）返回 nil：显式 500，
+		// 不再像旧内存索引那样“响应成功但重启即丢”。
+		writeInternalError(w, r, "handleBatchExec persist batch", fmt.Errorf("batchStore.CreateBatch returned nil (batchID=%s)", batchID))
+		return
+	}
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
 		"batchID": batchID,
 		"tasks":   items,
@@ -189,17 +214,33 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 		writeAuthError(w, err)
 		return
 	}
-	batchIdx.mu.RLock()
-	bt, exists := batchIdx.batches[id]
-	batchIdx.mu.RUnlock()
-	if !exists {
+	rec := g.svc.GetBatchRecord(id)
+	if rec == nil {
 		writeError(w, http.StatusNotFound, "batch not found")
 		return
 	}
-	// 租户隔离：批次租户与请求租户不一致时 403（防跨租户查询）。
+	// Payload 为空/坏（例如 gRPC 侧 CreateBatchTask 创建的批次没有 payload）→ 404：
+	// 保持 HTTP 端点此前不认识 gRPC 批次的行为（旧内存索引从未登记它们）。
+	// 先于租户校验，跨租户请求非 HTTP 批次也统一得到 404，不泄露存在性。
+	if rec.Payload == "" {
+		writeError(w, http.StatusNotFound, "batch not found")
+		return
+	}
+	var bt batchTask
+	if err := json.Unmarshal([]byte(rec.Payload), &bt); err != nil || bt.BatchID == "" {
+		errMsg := "payload batchID empty"
+		if err != nil {
+			errMsg = err.Error()
+		}
+		logx.Warn(context.Background(), "[task-svc] handleBatchStatus: batch payload 不可用，按不存在处理",
+			"service", "task-svc", "batchID", id, "error", errMsg)
+		writeError(w, http.StatusNotFound, "batch not found")
+		return
+	}
+	// 租户隔离：持久化记录的批次租户与请求租户不一致时 403（防跨租户查询）。
 	// 双侧空串兜底：actx.TenantID 为空（未注入）或批次 TenantID 为空时放行，
 	// 与 controlplane `actx.TenantID != "" && bt.TenantID != actx.TenantID` 语义一致。
-	if actx.TenantID != "" && bt.TenantID != "" && bt.TenantID != actx.TenantID {
+	if actx.TenantID != "" && rec.TenantID != "" && rec.TenantID != actx.TenantID {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}
@@ -233,8 +274,8 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 		// 批次级统计（docs/td60-task-contract-audit.md §3 待办 2）：
 		// 前端 BatchView.vue:78-90 读 total/succeeded/failed/status，
 		// 而此前两侧都不返回，UI 四个统计位恒 0、status 恒「—」。
-		// 从刷新后的 items 聚合（而非 store 计数）：本索引是纯内存态（R6），
-		// 与 store 的 BatchTask 计数不保证同步，按实际任务项聚合才不会说谎。
+		// 从刷新后的 items 聚合（而非 store 计数）：store 侧计数仅是创建时元数据，
+		// 与实时任务项状态不保证同步，按实际任务项聚合才不会说谎。
 		"total":     len(items),
 		"succeeded": succeeded,
 		"failed":    failed,

@@ -39,10 +39,10 @@ const judgedSitesFloor = 1
 // 键是 "文件名:行号"。没有条目可留空——空表本身也是合法状态。
 // 行号键的脆弱性是已知代价（TD-91 同族记录）：本包任何一次编辑都会让条目过期，
 // 由 TestEveryWideScanSiteIsJudgedOrExempted 的过期检查强制刷新——这正是它存在的原因。
-var scanSiteExemptions = map[string]string{
-	"mysql.go:995":  "batches 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT 或主键）",
-	"mysql.go:1032": "batches 表无可空且无 DEFAULT 的列（全部 NOT NULL 或 NOT NULL DEFAULT 或主键）",
-}
+//
+// batches.payload 为可空列后，GetBatch/ListBatches 两个宽站点均能归属到 batches 并参与判定
+// （GetBatch 的 payload 由 sql.NullString 承接），原先的两条 batches 豁免已删除。
+var scanSiteExemptions = map[string]string{}
 
 // riskyNullableColumns 解析建表来源，得到 table → {可空且无 DEFAULT 的列}。
 var riskyNullableColumns = buildRiskyNullableColumns()

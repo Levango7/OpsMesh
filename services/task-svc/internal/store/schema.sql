@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS schedules (
     INDEX idx_schedules_tenant (tenant_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- batches.payload：HTTP 网关 batch-exec 的整条批次上下文（JSON 文本，空时 NULL）。
+-- 列外字段（taskType/command/timeout/createdBy/tasks 等）整条存这里，HTTP 状态查询
+-- 反序列化后实时刷新任务状态；gRPC BatchService 创建的批次该列为 NULL。
 CREATE TABLE IF NOT EXISTS batches (
     batch_id VARCHAR(64) PRIMARY KEY,
     tenant_id VARCHAR(64) NOT NULL,
@@ -81,6 +84,7 @@ CREATE TABLE IF NOT EXISTS batches (
     pending_count INT NOT NULL DEFAULT 0,
     status VARCHAR(32) NOT NULL DEFAULT 'pending',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    payload MEDIUMTEXT NULL,
     INDEX idx_batches_tenant (tenant_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
