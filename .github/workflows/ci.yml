@@ -1479,6 +1479,19 @@ jobs:
             docker compose logs controlplane 2>&1 | tail -40
             exit 1
           }
+      # B2 绑定验收「产物与 trace 归档」：HTML 报告（playwright-report-real/）+ 失败用例的
+      # trace.zip/截图（test-results/）在 always() 下上传，红时也能取证；全绿时没有失败
+      # trace（trace=retain-on-failure）→ if-no-files-found: ignore 不判错。
+      - name: 归档真实后端 E2E 产物（HTML 报告 + trace）
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: e2e-real-playwright-report
+          path: |
+            web/enterprise/playwright-report-real
+            web/enterprise/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: 清理
         if: always()
         run: docker compose down -v
