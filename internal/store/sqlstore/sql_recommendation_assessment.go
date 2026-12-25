@@ -31,6 +31,8 @@ func (s *SQLStore) RecordAssessment(ctx context.Context, a *proto.Recommendation
 	if err := cp.ValidateForWrite(); err != nil {
 		return nil, false, err
 	}
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	cp.CreatedAt = now
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	payload, err := json.Marshal(cp)
@@ -45,8 +47,6 @@ func (s *SQLStore) RecordAssessment(ctx context.Context, a *proto.Recommendation
 		}
 		evidenceRefs = string(b)
 	}
-	now := time.Now().UTC()
-	cp.CreatedAt = now
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -56,14 +56,16 @@ func (s *SQLStore) RecordAssessment(ctx context.Context, a *proto.Recommendation
 
 	// 幂等重放：同 assessment_id 返回首次记录；内容不同视为冲突。
 	var existingPayload []byte
+	var existingCreatedAt time.Time
 	err = tx.QueryRowContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
-		s.dialect.ConvertPlaceholders(`SELECT payload FROM recommendation_assessments WHERE tenant_id=? AND assessment_id=?`),
-		cp.TenantID, cp.AssessmentID).Scan(&existingPayload)
+		s.dialect.ConvertPlaceholders(`SELECT payload, created_at FROM recommendation_assessments WHERE tenant_id=? AND assessment_id=?`),
+		cp.TenantID, cp.AssessmentID).Scan(&existingPayload, &existingCreatedAt)
 	if err == nil {
 		var existing proto.RecommendationAssessment
 		if err := json.Unmarshal(existingPayload, &existing); err != nil {
 			return nil, false, fmt.Errorf("stored assessment payload is invalid: %w", err)
 		}
+		existing.CreatedAt = existingCreatedAt
 		if existing.IdempotencyKey != cp.IdempotencyKey || existing.Disposition != cp.Disposition ||
 			existing.Reason != cp.Reason || existing.ProposalID != cp.ProposalID {
 			return nil, false, fmt.Errorf("%w: assessment_id", proto.ErrAssessmentConflict)
@@ -146,7 +148,7 @@ func (s *SQLStore) Assessments(ctx context.Context, alertID, tenantID string) ([
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx, // #nosec G701 -- 固定字面量 SQL，业务值均使用占位符
-		s.dialect.ConvertPlaceholders(`SELECT payload FROM recommendation_assessments WHERE tenant_id=? AND alert_id=? ORDER BY created_at ASC, assessment_id ASC`),
+		s.dialect.ConvertPlaceholders(`SELECT payload, created_at FROM recommendation_assessments WHERE tenant_id=? AND alert_id=? ORDER BY created_at ASC, assessment_id ASC`),
 		tenantID, alertID)
 	if err != nil {
 		storefail.RecordCtx(ctx, "[store] Assessments 查询失败 (tenant=%s alert=%s): %v", tenantID, alertID, err)
@@ -156,13 +158,15 @@ func (s *SQLStore) Assessments(ctx context.Context, alertID, tenantID string) ([
 	out := make([]*proto.RecommendationAssessment, 0)
 	for rows.Next() {
 		var payload []byte
-		if err := rows.Scan(&payload); err != nil {
+		var createdAt time.Time
+		if err := rows.Scan(&payload, &createdAt); err != nil {
 			return nil, err
 		}
 		var a proto.RecommendationAssessment
 		if err := json.Unmarshal(payload, &a); err != nil {
 			return nil, fmt.Errorf("stored assessment payload is invalid: %w", err)
 		}
+		a.CreatedAt = createdAt
 		out = append(out, &a)
 	}
 	return out, rows.Err()
