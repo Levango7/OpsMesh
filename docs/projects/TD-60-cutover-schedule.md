@@ -516,5 +516,5 @@ PY
 ## 2026-12-25 owner 决策（T-2 收口点 + 切流窗口时机）
 
 - **D-1 T-2 收口点 = ①（改走 task-svc）**：代理模式下 batch/canary 纳入 `TASK_SVC_PROXY_ENABLED` 同一判据并转发 task-svc；在 task 旧实现删除阶段（100% + 5 天观察窗 + 三方签收之后）执行，不随删除裁撤。前置：task-svc HTTP batch 路径的 `batchIdx` 内存索引改走 `batchStore`（SQL）或代理改走 gRPC `BatchService`。详见 `docs/projects/owner-decisions-2026-12-17.md` D-1。
-- **D-2 切流窗口时机 = A**：按排期推进，staging 环境就绪 + 三方签字为硬前置；未就绪即顺延（不硬切、不跳步、不先删）。device 12-28 Go/No-Go 签字 + 12-29 50% 窗口、task 100%+5 天窗+签收均按此口径。
+- **D-2 切流窗口时机 = A**：按排期推进，staging 环境就绪 + 三方签字为硬前置；未就绪即顺延（不硬切、不跳步、不先删）。device 12-28 Go/No-Go 签字 + 12-29 50% 窗口、task 100%+5 天窗+签收均按此口径。注：此处 staging 指 TD-60 切流复核/观察窗/影子读对账的预发部署；ABAC M4 soak 的「staging 12 台池」（`docs/projects/abac-m4-soak-plan.md` §1.1）属独立计划，不是 TD-60 前置。
 - **D-3 device D-1/D-2/D-3**：已闭合（S5），决策项关闭。
