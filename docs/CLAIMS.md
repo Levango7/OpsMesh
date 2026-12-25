@@ -1,5 +1,6 @@
 # CLAIMS.md — 领地日志（append-only；门禁 scripts/coord-gate.py 只解析本文件）
 # 2026-12-17 之前的条目已原样归档至 docs/archive/CLAIMS-2026-12-04-to-12-16.md（历史，不参与门禁判定）
+[CLAIM] 2026-12-25T14:20:00Z from=zcode ttl=4h scope=docs/projects/owner-decisions-2026-12-17.md,docs/projects/TD-60-cutover-schedule.md,docs/CLAIMS.md note=措辞澄清：D-2 括注「staging 12 台池」改为「staging 切流复核环境」，并注明 ABAC M4 soak 的 staging 12 台池属独立计划、非 TD-60 前置（TD-60 的 staging = 切流复核/观察窗/影子读对账的预发部署）
 [CLAIM] 2026-12-25T01:10:00Z from=zcode ttl=4h scope=docs/projects/owner-decisions-2026-12-17.md,docs/projects/TD-60-cutover-schedule.md,docs/CLAIMS.md note=owner 追加决策落盘（2026-12-25 本会话用户拍板）：D-1 T-2 收口点=① 改走 task-svc（删除阶段执行，前置修 task-svc HTTP batch 内存索引）；D-2 切流窗口=A 按排期推进+staging 就绪/三方签字硬前置；D-3 device D-1/D-2/D-3 已闭合关单
 [DONE] 2026-12-24T14:35:00Z from=zcode scope=.github/workflows/ci.yml,docs/CLAIMS.md commit=a484573a note=发布链注释口径订正完成并推送：ci.yml:1202 cosign 上传步注释对齐 2026-12-19 单一 Release 所有者语义（release.yml 的 github-release 唯一创建，本 job 只追加资产）；纯注释零运行时改动
 [CLAIM] 2026-12-24T00:30:00Z from=zcode ttl=4h scope=.github/workflows/ci.yml,docs/CLAIMS.md note=发布链注释口径订正：cosign 上传步「goreleaser 已创建 Release，此处追加资产」与 2026-12-19 单一所有者语义不符（实为 release.yml 的 github-release 创建 Release、goreleaser/本 job 只补资产）；纯注释零运行时改动（WorkBuddy No-Go 批附带发现）
