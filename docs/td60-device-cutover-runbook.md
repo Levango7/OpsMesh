@@ -206,6 +206,8 @@ DEVICE_SVC_URL=http://device-svc:8081 OPSMESH_SERVICE_PROXY="device" \
 | device 回退演练 | `smoke-device-rollback.sh` → **PASS=6 FAIL=0，ROLLBACK_MS=19668（19.668s ≤ 5min）** |
 | 环境收尾 | 端口 19700/19701/19780/19781/19782 无残留监听；仓库无新增改动 |
 
+- **2026-12-26 复跑（main@e0a5601e）**：`td60-consistency` p0=0；`TestTD60D1/D2/D3` 3/3 PASS；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20281（20.281s）；端口 19700/19701/19780/19781/19782 无残留监听，仓库无改动。
+
 ---
 
 ## 7. 已知边界（不在 S5 判据内，避免误读）

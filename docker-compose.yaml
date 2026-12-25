@@ -127,6 +127,9 @@ services:
       OPSMESH_TASK_SVC_GRPC_ADDR: task-svc:50052
       # TD-60 任务域 HTTP 切流总闸：POST /api/v1/tasks 等请求代理到 task-svc。
       TASK_SVC_PROXY_ENABLED: "true"
+      # task 域 REST 网关地址（/api/v1/task-svc/* 代理与 D-1 batch/canary 改走 task-svc 的前置）：
+      # 容器内 task-svc 默认 HTTP 端口 8081；不设会回退 127.0.0.1:8081（容器内不可达）。
+      TASK_SVC_URL: http://task-svc:8081
       # ── 安全相关 flag 环境变量映射（config.go 中对应 flag）──
       # 开发/演示环境默认值见各项注释；生产部署请改用 Helm chart + values-production.yaml。
       #
