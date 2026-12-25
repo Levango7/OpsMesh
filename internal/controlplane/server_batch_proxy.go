@@ -105,7 +105,7 @@ func (s *Server) forwardTaskSvcJSON(w http.ResponseWriter, r *http.Request, tena
 func writeTaskSvcProxyRaw(w http.ResponseWriter, resp *taskSvcProxyResponse) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(resp.StatusCode)
-	_, _ = w.Write(resp.Body)
+	_, _ = w.Write(resp.Body) //nolint:gosec // G705: task-svc 内部受信网关返回的 JSON，Content-Type application/json 原样透传，不渲染 HTML
 }
 
 // writeTaskSvcProxyBadGateway 上游响应不可解析/无法映射时回 502（明确错误，不静默成功）。
@@ -191,11 +191,6 @@ func (s *Server) agentDeviceLookup(ctx context.Context, tenantID string) func(ag
 		}
 		return agentID
 	}
-}
-
-// deviceIDForAgent 反查 agent 绑定的设备 ID（状态回映用；查不到回退 agentID）。
-func (s *Server) deviceIDForAgent(ctx context.Context, tenantID, agentID string) string {
-	return s.agentDeviceLookup(ctx, tenantID)(agentID)
 }
 
 // originalTargetQueue 把请求内 agentID→原 deviceID/target 映射做成 FIFO 队列：
