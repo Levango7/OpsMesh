@@ -81,11 +81,12 @@ func (s *Server) Start() error {
 	//   - GET 仍进 handler 并由其返回 405（observable 行为与拆分前逐字一致）；
 	//   - POST 走原创建逻辑；
 	//   - 与 "GET /api/v1/tasks/{id}" 同段数字面量+同方法 ⇒ 更具体者胜，不冲突。
-	mux.HandleFunc("GET /api/v1/tasks/batch", s.handleBatchCreateTasks)  // GET：handler 内 405（保持既有行为）
-	mux.HandleFunc("POST /api/v1/tasks/batch", s.handleBatchCreateTasks) // POST 批量下发
-	mux.HandleFunc("/api/v1/devices/", s.handleDeviceRouting)            // 子路径：{id} DELETE 退役、{id}/provision
-	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)                     // GET 活跃告警（M7）
-	mux.HandleFunc("/api/v1/alerts/", s.handleAlertRouting)              // 子路径：{id}/ack、{id}/silence
+	// D-1（owner 2026-12-25 决策①）：代理模式（TASK_SVC_PROXY_ENABLED=true 且外部 task-svc）
+	// 下同一判据改走 task-svc HTTP 网关，见 registerBatchCreateRoutes。
+	s.registerBatchCreateRoutes(mux)
+	mux.HandleFunc("/api/v1/devices/", s.handleDeviceRouting) // 子路径：{id} DELETE 退役、{id}/provision
+	mux.HandleFunc("/api/v1/alerts", s.handleAlerts)          // GET 活跃告警（M7）
+	mux.HandleFunc("/api/v1/alerts/", s.handleAlertRouting)   // 子路径：{id}/ack、{id}/silence
 	// AI-05 候选抑制规则（候选语义，不自动生效）：GET 列举 / POST 生成候选。
 	// 精确路径 + 子路径分开注册：Go 1.22 ServeMux 更具体者胜，不冲突。
 	mux.HandleFunc("/api/v1/alert-inhibit-candidates", s.handleInhibitCandidates)
@@ -504,7 +505,8 @@ func (s *Server) Start() error {
 	// Phase 2 Flux 应用管理（GitOps 原生第二大支柱）：GET/POST /api/v1/flux/apps，子路径 {id} GET/PUT/DELETE、{id}/sync。
 	mux.HandleFunc("/api/v1/flux/apps", s.handleFluxApps)
 	mux.HandleFunc("/api/v1/flux/apps/", s.handleFluxApp)
-	mux.HandleFunc("/api/v1/canary/", s.handleCanaryEnhance) // 子路径：{id}/traffic-split、{id}/metrics
+	// 子路径：{id}/traffic-split、{id}/metrics（D-1：代理模式下同前缀转发 task-svc）
+	s.registerCanaryEnhanceAlias(mux)
 	mux.HandleFunc("/api/v1/config/hotpush", s.handleConfigHotpush)
 	mux.HandleFunc("/api/v1/config/canary", s.handleConfigCanary)
 	mux.HandleFunc("/api/v1/config/versions", s.handleConfigVersions)
@@ -828,19 +830,55 @@ func rawQuerySuffix(rawQuery string) string {
 //   - 总闸开启 ⇒ 走 handleTaskProxy（HTTP → task-svc gRPC）。包括根路由：
 //     "GET /api/v1/tasks"（列表）与 "POST /api/v1/tasks"（下发）一并代理到 task-svc ——
 //     否则创建落在控制面本地 store 而 agent claimTask 只读 task-svc 队列，任务永远领不到。
-func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
-	// 与 cutover.Router.TaskEnabled() 同一判据（纯环境读取 TASK_SVC_PROXY_ENABLED），
-	// 保证两条装配路径行为一致（未经 NewServer 的测试 Server 也能直测 env 开关）。
-	taskSvcProxied := s.cutoverRouter != nil && s.cutoverRouter.TaskEnabled()
+//
+// taskSvcProxied 是任务域 HTTP 是否转发 task-svc 的统一判据（TD-60 任务域总闸）。
+//
+// 与 cutover.Router.TaskEnabled() 同一判据（纯环境读取 TASK_SVC_PROXY_ENABLED），
+// 保证两条装配路径行为一致（未经 NewServer 的测试 Server 也能直测 env 开关）。
+// D-1（owner 2026-12-25 决策①）：batch/canary 路由自 2026-12-26 起与任务根路由共用本判据，
+// 不再单独无条件注册本地 handler。
+//
+// 本机 task-svc 地址就是控制面自身：即便误开代理总闸也强制本地路由，
+// 防止 HTTP 自代理到只提供 agent claim/report 的内嵌服务。
+func (s *Server) taskSvcProxied() bool {
+	proxied := s.cutoverRouter != nil && s.cutoverRouter.TaskEnabled()
 	if s.cutoverRouter == nil {
-		taskSvcProxied = os.Getenv("TASK_SVC_PROXY_ENABLED") == "true"
+		proxied = os.Getenv("TASK_SVC_PROXY_ENABLED") == "true"
 	}
-	// 本机 task-svc 地址就是控制面自身：即便误开代理总闸也强制本地路由，
-	// 防止 HTTP 自代理到只提供 agent claim/report 的内嵌服务。
-	if taskSvcProxied && !s.hasExternalTaskService() {
-		taskSvcProxied = false
+	if proxied && !s.hasExternalTaskService() {
+		return false
 	}
-	if taskSvcProxied {
+	return proxied
+}
+
+// registerBatchCreateRoutes 注册 /api/v1/tasks/batch（GET/POST）字面量路由。
+//
+// 按方法拆分注册的 ServeMux 冲突原因见 Start() 内注释。
+// D-1：代理模式（taskSvcProxied）下与任务根路由同判据转发 task-svc HTTP 网关；
+// 默认/本地模式继续走本地 handleBatchCreateTasks（行为逐字不变）。
+func (s *Server) registerBatchCreateRoutes(mux *http.ServeMux) {
+	if s.taskSvcProxied() {
+		mux.HandleFunc("GET /api/v1/tasks/batch", s.handleBatchCreateTasksProxy)  // GET：handler 内 405（保持既有行为）
+		mux.HandleFunc("POST /api/v1/tasks/batch", s.handleBatchCreateTasksProxy) // POST 批量下发（代理到 task-svc）
+		return
+	}
+	mux.HandleFunc("GET /api/v1/tasks/batch", s.handleBatchCreateTasks)  // GET：handler 内 405（保持既有行为）
+	mux.HandleFunc("POST /api/v1/tasks/batch", s.handleBatchCreateTasks) // POST 批量下发
+}
+
+// registerCanaryEnhanceAlias 注册前端别名族 /api/v1/canary/{id}/... 。
+// D-1：代理模式下 task-svc 同时支持 /api/v1/canary/... 与 /api/v1/tasks/canary/... 双前缀，
+// 代理层直接同路径转发；默认/本地模式走本地 handleCanaryEnhance（行为逐字不变）。
+func (s *Server) registerCanaryEnhanceAlias(mux *http.ServeMux) {
+	if s.taskSvcProxied() {
+		mux.HandleFunc("/api/v1/canary/", s.handleCanaryEnhanceProxy)
+		return
+	}
+	mux.HandleFunc("/api/v1/canary/", s.handleCanaryEnhance) // 子路径：{id}/traffic-split、{id}/metrics
+}
+
+func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
+	if s.taskSvcProxied() {
 		mux.HandleFunc("/api/v1/tasks", s.handleTaskProxy)                         // TD-60 根路由代理：GET 列表 / POST 下发
 		mux.HandleFunc("/api/v1/tasks/", s.handleTaskProxy)                        // 子路径：{id}/cancel、{id}/result、{id}/approve、{id}/reject、{id}/retry、{id}/dead-letter
 		mux.HandleFunc("GET /api/v1/tasks/{id}", s.handleTaskProxy)                // GET 任务详情（{id} 详情 + 详情外的子树兜底）
@@ -879,6 +917,23 @@ func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
 // 改为 GET+POST 双注册后两者都是「同段数字面量+具体方法 ⇒ 更具体者胜」，不冲突；
 // 且 GET 仍进各自 handler 由内部方法检查返回 405（observable 行为不变）。
 func (s *Server) registerBatchCanaryRoutes(mux *http.ServeMux) {
+	if s.taskSvcProxied() {
+		// D-1（owner 2026-12-25 决策①）：代理模式下 batch/canary 与任务根路由同判据转发
+		// task-svc HTTP 网关（复用 /api/v1/tasks/ 与之不冲突的方法/通配模式，逐条对应本地版）。
+		// 设备/目标解析、device→agent 翻译与响应回映由代理 handler 完成（见 server_batch_proxy.go）；
+		// GET batch-exec/canary 仍由 handler 返回 405（保持可观察行为不变）。
+		mux.HandleFunc("GET /api/v1/tasks/batch-exec", s.handleBatchExecProxy)
+		mux.HandleFunc("POST /api/v1/tasks/batch-exec", s.handleBatchExecProxy)
+		mux.HandleFunc("GET /api/v1/tasks/batch/{id}", s.handleBatchRoutingProxy)
+		mux.HandleFunc("GET /api/v1/tasks/canary", s.handleCanaryCreateProxy)
+		mux.HandleFunc("POST /api/v1/tasks/canary", s.handleCanaryCreateProxy)
+		mux.HandleFunc("GET /api/v1/tasks/canary/{id}", s.handleCanaryRoutingProxy)
+		mux.HandleFunc("POST /api/v1/tasks/canary/{id}/advance", s.handleCanaryRoutingProxy)
+		mux.HandleFunc("POST /api/v1/tasks/canary/{id}/traffic-split", s.handleCanaryEnhanceProxy)
+		mux.HandleFunc("GET /api/v1/tasks/canary/{id}/traffic-split", s.handleCanaryEnhanceProxy)
+		mux.HandleFunc("GET /api/v1/tasks/canary/{id}/metrics", s.handleCanaryEnhanceProxy)
+		return
+	}
 	mux.HandleFunc("GET /api/v1/tasks/batch-exec", s.handleBatchExec)                     // GET：handler 内 405（保持既有行为）
 	mux.HandleFunc("POST /api/v1/tasks/batch-exec", s.handleBatchExec)                    // POST 批量执行（M5 增强）
 	mux.HandleFunc("GET /api/v1/tasks/batch/{id}", s.handleBatchRouting)                  // GET 批量状态查询 {id}

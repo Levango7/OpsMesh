@@ -1,4 +1,4 @@
-// B2 真栈浏览器 E2E：企业版 UI 登录 → 设备列表 / 设备详情 / 系统运维页 + batch 提交冒烟。
+// B2 真栈浏览器 E2E：企业版 UI 登录 → 设备列表 / 设备详情 / 系统运维页 + batch 提交→执行完成闭环。
 // 运行前提：CI e2e-real job `docker compose up -d`（controlplane+mysql+redis+task-svc+agent），
 // 且 job 已注入运行时一次性企业版 license（OPSMESH_LICENSE_PUBLIC_KEY/KEY，TTL 1h）——
 // 未授权时 /enterprise/ 只返回未授权说明页，不会有登录表单。
@@ -9,10 +9,13 @@
 // 4 条用例各自 newContext({ storageState }) 复用会话，不再重复登录——避免打满 loginGuard
 // （每 IP 5 突发 + 每 6s 补 1）。
 //
-// D-1 边界：当前代理模式（TASK_SVC_PROXY_ENABLED=true）下 batch-exec 仍由控制面本地 handler
-// 处理（任务写本地 store，agent 只从 task-svc 领取），batch 不会进入终态。故第 4 条只断言
-// 「提交 201 + 回执 batchID + 状态可查询」，不断言 succeeded/completed；batch 全绿等 D-1
-// routing（T-2 收口点 ①，代理模式 batch/canary 改走 task-svc，在 task 删除阶段执行）。
+// D-1（2026-12-26 已落地）：代理模式（TASK_SVC_PROXY_ENABLED=true 且
+// TASK_SVC_URL=http://task-svc:8081）下 batch/canary 由控制面代理转发 task-svc HTTP 网关；
+// 控制面代理层完成 deviceID=dev-<agentID> → agentID 的解析翻译与响应回映，任务经 task-svc
+// 入队、agent 领取执行 → 批次进入终态 completed。第 4 条因此升级为 batch 全绿闭环断言：
+// 轮询 GET /api/v1/tasks/batch/<id> 直到终态，断言 succeeded>=1 且任务状态 done/completed。
+// 如 D-1 未开启或路由回退到控制面本地 handler（任务写本地库、agent 只领 task-svc），批次会
+// 停在 running/pending，本断言将按预期失败——不再降级为「只提交冒烟」。
 import { test, expect } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -251,9 +254,10 @@ test.describe('真实后端浏览器 UI（license 注入栈）', () => {
     await expect(usersCard.getByText('root', { exact: true })).toBeVisible({ timeout: 20_000 })
   })
 
-  test('batch 提交冒烟：201 + 回执 batchID + 状态可查询（不断言终态）', async () => {
-    // D-1 routing 未切换：代理模式下 batch 任务写控制面本地 store，agent 从 task-svc 领取不到，
-    // 批次会停在 running/pending。本用例只钉住提交链路与可查询性，不等待 succeeded/completed。
+  test('batch 提交闭环：201 + 回执 batchID + 任务执行完成（succeeded/completed）', async () => {
+    // D-1 生效后 compose 栈 batch-exec 经控制面代理转发 task-svc（device→agent 由代理层翻译），
+    // agent 从 task-svc 领取并执行 → 批次终态 completed。若 D-1 未开启/路由回退本地，批次会停在
+    // running/pending，下方轮询到 90s 超时失败（明确暴露回归，不再只断言提交成功）。
     await testPage.goto('/enterprise/batch')
     await expect(testPage.locator('[data-testid=batch]')).toBeVisible({ timeout: 20_000 })
 
@@ -285,10 +289,41 @@ test.describe('真实后端浏览器 UI（license 注入栈）', () => {
     const batchID = execBody.batchID
     await expect(testPage.locator('[data-testid=batch-result-msg]')).toContainText(batchID, { timeout: 20_000 })
 
-    // 状态可查询：GET /api/v1/tasks/batch/<id> 200 且回显 batchID 与 tasks 数组（不校验终态）。
+    // 状态可查询：GET /api/v1/tasks/batch/<id> 200 且回显 batchID 与 tasks 数组。
     const statusResult = await browserFetch(testPage, `/api/v1/tasks/batch/${encodeURIComponent(batchID)}`)
     expect(statusResult.status, 'GET /api/v1/tasks/batch/<id> 应 200').toBe(200)
     expect(statusResult.body?.batchID).toBe(batchID)
     expect(Array.isArray(statusResult.body?.tasks), '状态响应 tasks 应为数组').toBe(true)
+
+    // 等待执行终态：轮询同一状态 API（credentials: include 复用浏览器 Cookie）直到批次/任务进入
+    // 终态词表（completed/partial/failed）或全部任务项终态。task-svc 词表：任务 done、批次 completed。
+    let finalStatus = null
+    await expect
+      .poll(async () => {
+        const r = await browserFetch(testPage, `/api/v1/tasks/batch/${encodeURIComponent(batchID)}`)
+        if (r.status !== 200 || !r.body) return `http-${r.status}`
+        finalStatus = r.body
+        const tasks = Array.isArray(r.body.tasks) ? r.body.tasks : []
+        const terminalTaskStates = ['done', 'completed', 'failed', 'cancelled', 'rejected']
+        if (['completed', 'partial', 'failed'].includes(r.body.status)) return 'terminal'
+        if (tasks.length > 0 && tasks.every((t) => t && terminalTaskStates.includes(t.status))) return 'terminal'
+        return `pending:${r.body.status || 'unknown'}:${r.body.succeeded || 0}/${r.body.total || 0}`
+      }, { timeout: 90_000, intervals: [2_000] })
+      .toBe('terminal')
+
+    expect(finalStatus, '批次终态响应应已读取').toBeTruthy()
+    expect(finalStatus.status, 'D-1 生效后 batch 应全绿（批次 status=completed）').toBe('completed')
+    expect(Number(finalStatus.succeeded || 0), '至少 1 个任务成功（succeeded>=1）').toBeGreaterThanOrEqual(1)
+    const batchTasks = Array.isArray(finalStatus.tasks) ? finalStatus.tasks : []
+    expect(batchTasks.length, '批次应包含任务项').toBeGreaterThan(0)
+    expect(
+      batchTasks.some((t) => t && ['done', 'completed'].includes(t.status)),
+      '至少一个任务的状态为 done/completed'
+    ).toBe(true)
+    // 回映校验：响应 tasks[].deviceID 应为设备维度（真栈 dev-<agentID>），而不是泄漏 agentID。
+    expect(
+      batchTasks.every((t) => typeof t?.deviceID === 'string' && t.deviceID.length > 0),
+      '状态响应 tasks[].deviceID 应非空（代理层回映为 deviceID）'
+    ).toBe(true)
   })
 })
