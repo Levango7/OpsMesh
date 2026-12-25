@@ -135,3 +135,33 @@ go run ./deploy/scripts/license-ci -out-dir $env:TEMP\b2-license
   所以「代理模式下 batch 走控制面本地 handler → agent 领不到」的阻碍 2 仍然成立；`batch 全绿` 仍要等
   D-1 本体落地。
 - 本报告已 rebase 到 f6e51583（保留本 CLAIM/NOTE/RELEASE 三行）。
+
+## 补记（2026-12-25，kilo）：owner 授权后的解阻落地
+
+- **owner 授权**：2026-12-25 本会话用户明确授权修改 `.github/workflows/ci.yml` 与 `docker-compose.yaml`，
+  为 `e2e-real` job 注入运行时一次性企业版 license（突破阻碍 1；此前属禁区）。
+- **e2e-real license 注入方案**：
+  - `e2e-real` job 在 setup-node 后新增 `actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16`
+    （`go-version: "1.26.12"`）；`license-ci` 仅用标准库，无需下载 Go 模块。
+  - 新增「签发一次性企业版测试许可证」步骤：`go run ./deploy/scripts/license-ci -out-dir /tmp/e2e-real-lic`
+    （运行时生成 Ed25519 密钥对 + 1h enterprise 授权，仓库零私钥），并断言 `public.key`/`license.key` 非空。
+  - 「启动整栈（docker compose）」步骤加 `set -euo pipefail`，在 `docker compose up -d --build --wait`
+    前 export `OPSMESH_LICENSE_PUBLIC_KEY`/`OPSMESH_LICENSE_KEY`；`docker-compose.yaml` 的
+    `controlplane.environment` 以 `${OPSMESH_LICENSE_PUBLIC_KEY:-}`/`${OPSMESH_LICENSE_KEY:-}` 透传
+    （空=社区版，默认行为不变）。
+  - 健康检查后新增「确认企业版 UI 授权生效（license gate 未被挡）」：`GET /enterprise/` 断言 200、
+    外壳引用 `/enterprise/assets/`、且不含未授权说明页文案（`license_gate.go` 的「未配置授权公钥」
+    「未配置授权凭据」「商业授权」等），把 license 未生效与 UI 契约问题分开定位。
+  - e2e-real `timeout-minutes: 25` 未变：license-ci 仅标准库、秒级；历史 e2e-real 约 7m10s，余量充足。
+- **新增浏览器 spec**：`web/enterprise/e2e-real/realstack_ui.spec.js`（`test.describe` serial，文件级
+  1 次真实 UI 登录后以 `storageState` 复用到 4 条用例，避免打满 loginGuard）：
+  1. **登录 → 设备列表**：`devices`/`devices-title` 可见、`device-detail-btn` ≥1、页面含真实 `deviceID`；
+  2. **设备详情**：先等 `/api/v1/devices/<id>/metrics` 200 再进入 `device-detail`，`.info-grid` 可见且无错误横幅；
+  3. **系统运维页**：`systemops` 下拉选真实设备 → `GET /api/v1/devices/<id>/system` 200；默认用户页签含
+     `nobody` 不含 `root`，勾选「显示系统用户」后 `root` 可见；
+  4. **batch 提交冒烟**：`/enterprise/batch` 勾选设备 + 命令 → `confirm-modal-confirm` →
+     `POST /api/v1/tasks/batch-exec` 201 + 非空 `batchID` + `tasks` 数组；回执 `batch-result-msg` 含 `batchID`；
+     `GET /api/v1/tasks/batch/<id>` 200 且含 `batchID`/`tasks`。
+- **D-1 边界**：第 4 条只断言提交 201、回执 `batchID`、状态可查询，不断言 `succeeded`/`completed` 等终态；
+  `batch 全绿` 仍等 D-1 routing（T-2 收口点 ①，代理模式 batch/canary 改走 task-svc，在 task 删除阶段执行）。
+- **PR**：#<PR>（分支 `feat/b2-realstack-e2e-license`）。
