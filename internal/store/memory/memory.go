@@ -44,6 +44,8 @@ type MemoryStore struct {
 	resolutions           map[string]*proto.ResolutionReceipt
 	resolutionLatest      map[string]string
 	resolutionIdempotency map[string]string
+	assessments           map[string]*proto.RecommendationAssessment
+	assessmentIdempotency map[string]string
 	aiOutbox              map[string]*aiOutboxRecord
 	seq                   int        // 自增序号，用于生成 agentID
 	bus                   events.Bus // 事件总线；可 nil（测试/默认 noop）
@@ -362,6 +364,8 @@ func NewMemoryStore() *MemoryStore {
 		resolutions:           make(map[string]*proto.ResolutionReceipt),
 		resolutionLatest:      make(map[string]string),
 		resolutionIdempotency: make(map[string]string),
+		assessments:           make(map[string]*proto.RecommendationAssessment),
+		assessmentIdempotency: make(map[string]string),
 		aiOutbox:              make(map[string]*aiOutboxRecord),
 		osTemplates:           make(map[string]*OSTemplate),
 		middlewareTemplates:   make(map[string]*MiddlewareTemplate),

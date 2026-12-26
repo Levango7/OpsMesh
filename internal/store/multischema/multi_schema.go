@@ -754,6 +754,27 @@ func (m *MultiSchemaStore) LatestResolution(ctx context.Context, alertID, tenant
 	return s.LatestResolution(ctx, alertID, tenantID)
 }
 
+// RecordAssessment 按 Assessment.TenantID 路由到对应 schema。
+func (m *MultiSchemaStore) RecordAssessment(ctx context.Context, a *proto.RecommendationAssessment) (*proto.RecommendationAssessment, bool, error) {
+	if a == nil {
+		return nil, false, fmt.Errorf("assessment is required")
+	}
+	s, err := m.storeFor(a.TenantID)
+	if err != nil {
+		return nil, false, err
+	}
+	return s.RecordAssessment(ctx, a)
+}
+
+// Assessments 按 tenant 路由到对应 schema。
+func (m *MultiSchemaStore) Assessments(ctx context.Context, alertID, tenantID string) ([]*proto.RecommendationAssessment, error) {
+	s, err := m.storeFor(tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return s.Assessments(ctx, alertID, tenantID)
+}
+
 // ============================================================================
 // QuotaStore 实现（多租户资源配额，2 方法）
 // ============================================================================

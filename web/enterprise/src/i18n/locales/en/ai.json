@@ -121,6 +121,7 @@
     "propose_hint": "AI only produces a validated ChangeProposal with evidence, targets and a risk route. It never creates a task or executes by itself.",
     "propose_success": "ChangeProposal generated; no task was created",
     "proposal_digest": "Proposal digest",
+    "proposal_local_preview": "Non-LEVEE route: proposal preview only - not submitted for approval, not persisted, lost on restart (native approval entry pending)",
     "route": "Governance route",
     "risk_floor": "Risk floor",
     "target_count": "Targets",

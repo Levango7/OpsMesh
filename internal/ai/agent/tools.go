@@ -327,9 +327,11 @@ func hasPermission(agentCtx AgentContext, perm string) bool {
 }
 func (t *ExecuteCommandTool) Execute(ctx context.Context, input map[string]interface{}, agentCtx AgentContext) (interface{}, error) {
 	// 保持未接线（刻意为之，不是欠账）：仓内唯一合规的命令落地路径是
-	// aiops 提案 → 原生任务审批（SubmitRemediationProposal 恒 ApprovalRequired，
-	// 落 pending_approval，且 Alert/Evidence 至少一项必填——裸 LLM 命令没有证据，
-	// 硬接等于绕过证据要求伪造一条 L3 旁路；autoExecute 直连已被 P0-0 撤销）。
+	// aiops 提案（SubmitRemediationProposal 恒 ApprovalRequired=true，本身不调用
+	// CreateTask：高危 LEVEE 路由写 ai_change_outbox 交 LEVEE 审批/执行，非高危
+	// opsmesh_local 路由仅返回提案预览与内存历史，均不直接产出可领取任务；
+	// 且 Alert/Evidence 至少一项必填——裸 LLM 命令没有证据，硬接等于绕过证据要求
+	// 伪造一条 L3 旁路；autoExecute 直连已被 P0-0 撤销）。
 	// 在 Agent 工具面拿到调用方证据链之前，这里必须继续报未接线。
 	return nil, notWired(t.Name())
 }

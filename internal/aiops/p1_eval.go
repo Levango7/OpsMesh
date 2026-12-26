@@ -19,6 +19,8 @@ package aiops
 import (
 	"math"
 	"time"
+
+	"github.com/Levango7/OpsMesh/internal/proto"
 )
 
 // P1 disposition values. A proposal that was never shown is not_offered; an
@@ -261,4 +263,25 @@ func ratioFloat(numerator, denominator float64) float64 {
 		return 0
 	}
 	return numerator / denominator
+}
+
+// AssessmentProjection 把已落库的人工 RecommendationAssessment 投影为
+// P1EvalRecord，供 ComputeP1Metrics 统计「采纳 / 修改 / 拒绝」比率（§9 验收指标）。
+//
+// 语义边界（OPS-ASSESS-P1-01 裁决 Q2）：仅投影人对建议的评价；
+// ChangeSubmitted / Executed / VerificationPassed / AlertResolved / AuditVerified
+// 一律为 false，不推断任何变更结果，也不参与 learning_eligible 推导。
+func AssessmentProjection(assessments []*proto.RecommendationAssessment) []P1EvalRecord {
+	out := make([]P1EvalRecord, 0, len(assessments))
+	for _, a := range assessments {
+		if a == nil {
+			continue
+		}
+		out = append(out, P1EvalRecord{
+			RunID:           a.AssessmentID,
+			Disposition:     a.Disposition,
+			EvidencePresent: append([]string(nil), a.EvidenceRefs...),
+		})
+	}
+	return out
 }

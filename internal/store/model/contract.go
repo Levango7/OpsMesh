@@ -153,6 +153,12 @@ type AlertStore interface {
 	// LatestResolution 返回 tenant+alert 下跨 Change 最近完成（completed_at）
 	// 的处理结果，供告警详情读取；不存在返回 (nil, nil)，存储不可用返回 error。
 	LatestResolution(ctx context.Context, alertID, tenantID string) (*proto.AlertResolution, error)
+	// RecordAssessment 校验并保存一条 append-only 的人工建议评估。
+	// 同 assessment_id / idempotency_key 同内容重放返回首次记录（duplicate=true）；
+	// 不同内容或引用不存在的 supersedes_id 返回冲突错误。
+	RecordAssessment(ctx context.Context, _ *proto.RecommendationAssessment) (*proto.RecommendationAssessment, bool, error)
+	// Assessments 返回 tenant+alert 下全部评估记录（按创建时间升序，append-only）。
+	Assessments(ctx context.Context, alertID, tenantID string) ([]*proto.RecommendationAssessment, error)
 	// CreateAlertRule 创建告警规则：ID 为空时由 store 分配随机 ID；
 	// TenantID 为空时归一为 default。返回持久化后的规则（含分配的 ID）。
 	CreateAlertRule(ctx context.Context, _ *AlertRule) *AlertRule
