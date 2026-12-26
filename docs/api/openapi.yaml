@@ -383,6 +383,43 @@ paths:
           description: 缺少 LEVEE 服务凭证
         '422':
           description: 语义校验失败（learning_eligible 不变量不匹配）
+  /api/v1/alerts/{id}/recommendation-assessments:
+    get:
+      tags: [alerts]
+      summary: 读取人工建议评估列表与评价统计
+      description: "只读评估列表与经 ComputeP1Metrics 派生的采纳/修改/拒绝统计；与 Resolution 物理分区，不写 learning_eligible。"
+      operationId: handleGetRecommendationAssessments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 评估列表与 metrics 摘要
+        '403':
+          description: 租户不匹配或无读权限
+    post:
+      tags: [alerts]
+      summary: 提交人工建议评估（append-only，仅 admin）
+      description: "需 recommendation:assess（仅 admin）；assessed_by 恒取自认证身份，模型/Provider 不可代替；不改 learning_eligible、不触碰知识库。"
+      operationId: handleCreateRecommendationAssessment
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 评估已记录（幂等重放返回首次结果）
+        '403':
+          description: 缺少 recommendation:assess 或租户不匹配
+        '409':
+          description: 幂等键冲突
+        '422':
+          description: 语义校验失败（disposition / reason 等）
   /api/v1/aiops/outbox:
     get:
       tags: [aiops]

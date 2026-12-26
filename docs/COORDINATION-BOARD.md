@@ -124,9 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：scripts/loadtest/scale/,scripts/loadtest/README.md,docs/evaluation/scale-loadtest-2026-12-27.md,docs/evaluation/runs/2026-12-27/,docs/CLAIMS.md（认领人 zcode，ttl 4h）
 ```
 
 ---
