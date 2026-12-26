@@ -43,7 +43,7 @@ MVP 功能完成度高，但面向生产规模化仍存在以下结构性短板�
 | 纵深防御缺失 | agent shell 命令无白名单、file 路径无白名单、bootstrap token 编码未防 shell 注入、webhook/autoProvision URL 无 SSRF 校验 | 高 |
 | 测试覆盖不足 | `sql.go` 约 57KB 仅 1 个测试；12 个 HTTP handler 无测试；8 个后台 loop 无测试；前端零测试 | 高 |
 | 前端工程化弱 | 仪表盘曾以原生 JS 单文件约 986 行交付（已通过 v0.4.0 收敛为极简引导页；业务全部由 Vue3 企业版接管） | 低（已收敛） |
-| 架构内聚不足 | Store 曾暴露单一巨型接口聚合 40+ 方法。**当前已拆为 15 个领域子接口**（`store.go` 中 Device/Task/Alert/Audit/Token/Leader/User/Role/Permission/K8sCluster/Template/RefreshToken/Silence/NotifyChannel/NotifyTemplate + 编译期断言），仅存留门店：`Registry` 仍是一对一转发、`domain` 包缺业务行为、agent 每次 RPC 重新 Dial | 低（Store 部分已解决） |
+| 架构内聚不足 | Store 曾暴露单一巨型接口聚合 40+ 方法。**历史已拆为 15 个领域子接口**（`store.go` 中 Device/Task/Alert/Audit/Token/Leader/User/Role/Permission/K8sCluster/Template/RefreshToken/Silence/NotifyChannel/NotifyTemplate + 编译期断言；2026-12-26 复核：主 `Store` 接口 `internal/store/model/contract.go:851` 已聚合 42 个子接口、266 个方法，消费方按域拆分仍在进行），仅存留门店：`Registry` 仍是一对一转发、`domain` 包缺业务行为、agent 每次 RPC 重新 Dial | 低（Store 部分已解决） |
 | 交付物缺口 | `docker-compose.yaml`、Helm Chart（`deploy/helm/opsmesh/`）、`.goreleaser.yml`、`deploy/systemd/` unit、`deploy/gitops/`（ApplicationSet+AppProject+网段示例）均已交付；Argo CD 网段批量渲染仍为规划 | 低 |
 
 ---
@@ -54,7 +54,7 @@ MVP 功能完成度高，但面向生产规模化仍存在以下结构性短板�
 
 #### 2.1.1 现状与问题
 
-当前 `internal/store` 暴露单一巨型 `Store` 接口，聚合了设备、任务、告警、审计、令牌、leader 租约等 40+ 方法。任何依赖 Store 的模块都被迫依赖整个接口，违反接口隔离原则（ISP），导致：
+历史上 `internal/store` 暴露单一巨型 `Store` 接口，聚合了设备、任务、告警、审计、令牌、leader 租约等 40+ 方法。**2026-12-26 复核**：主 `Store` 接口（`internal/store/model/contract.go:851`）仍嵌入 42 个子接口、266 个方法（含 `AIChangeOutboxStore` 9 方法）；虽已拆分子接口，但消费方仍普遍依赖聚合 `Store`（`s.store` 直调 1287 处），违反接口隔离原则（ISP），导致：
 
 - 模块边界模糊，难以单元测试（mock 需实现全部方法）
 - 单一职责被打破，store 实现文件膨胀（`sql.go` 约 57KB）

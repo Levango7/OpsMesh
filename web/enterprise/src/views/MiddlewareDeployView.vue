@@ -205,8 +205,8 @@
               <label>{{ $t('mwdep.selectAgent') }}</label>
               <select v-model="deployForm.agentID">
                 <option value="">— {{ $t('mwdep.selectAgent') }} —</option>
-                <option v-for="d in store.devices" :key="d.agentID || d.id" :value="d.agentID || d.id">
-                  {{ d.agentID || d.id }} ({{ d.hostname || d.ip || d.deviceID || '' }})
+                <option v-for="d in store.devices" :key="d.agentID" :value="d.agentID">
+                  {{ d.agentID }} ({{ d.hostname || d.ip || d.deviceID || '' }})
                 </option>
               </select>
             </div>
