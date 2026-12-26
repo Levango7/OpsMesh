@@ -8,6 +8,9 @@ export default defineConfig({
   fullyParallel: false,
   forbidOnly: true,
   workers: 1,
+  // 浏览器进程偶发崩溃（如 SIGSEGV）属环境性问题：CI 重试 1 次，避免单次抖动把 main 打红；
+  // 确定性失败仍会两次都红。本地保持 0 次，便于立刻暴露问题。
+  retries: process.env.CI ? 1 : 0,
   // B2 绑定验收「产物与 trace 归档」：HTML 报告落到 playwright-report-real/，由
   // .github/workflows/ci.yml 的 e2e-real job 用 upload-artifact 归档（always）；
   // 失败时的 trace.zip / 截图在默认 test-results/ 下同批上传。open:'never' 防止
@@ -22,5 +25,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }]
+  // 2026-12-26 根因：Chromium headless shell 151（playwright chromium-headless-shell v1234）在
+  // e2e-real 真栈 UI spec（realstack_ui.spec.js）beforeAll 完成 UI 登录并落 storageState 后，
+  // 关闭上下文 / 下一次 newContext 时发生 SIGSEGV（signal 11 SEGV_MAPERR）崩溃，浏览器进程退出，
+  // 后续 browser.newContext 必报 "Target page, context or browser has been closed"。
+  // 用 Playwright 1.62 支持的 channel:'chromium' 改走完整 Chromium（chromium-1234）的新 headless
+  // 模式，不再使用 chromium-headless-shell；CI 两个 e2e job 的 `npx playwright install chromium`
+  // 均已同时下载完整 Chromium（chromium-1234，Chrome for Testing 151），无需额外安装步骤。
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], channel: 'chromium' } }]
 })
