@@ -20,6 +20,12 @@ import path from 'node:path'
 const VIEWS = path.resolve(__dirname, '..')
 const LOCALES = path.resolve(__dirname, '../../i18n/locales')
 
+// 剥离 // 行注释与 /* */ 块注释：注释里写 hasPerm('x') 不得算作真实挂门。
+// 仅用于权限门禁的字符串检查，零依赖、确定性；保留 http:// 等 URL 中的双斜杠。
+function stripComments(src) {
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+}
+
 // —— 已挂门（本批 2026-11-06 落地，范式：auth.hasPerm(perm) → canWrite → 写按钮 :disabled + title + 常驻提示）
 // 2026-11-16 高风险管理页批：用户/角色/设备纳管/CMDB/AIOps 按后端路由权限点逐动作挂门。
 const GATED = [
@@ -111,7 +117,7 @@ describe('写按钮权限门台账（棘轮）', () => {
   it('GATED：已挂门的视图仍带 hasPerm + 常驻提示', () => {
     const bad = []
     for (const [view, ...perms] of GATED) {
-      const src = read(view)
+      const src = stripComments(read(view))
       for (const perm of perms) {
         if (!src.includes(`hasPerm('${perm}')`)) bad.push(`${view} 丢了 hasPerm('${perm}')`)
       }
@@ -139,7 +145,7 @@ describe('写按钮权限门台账（棘轮）', () => {
         bad.push(`${view} 已不存在——台账要同步`)
         continue
       }
-      if (read(view).includes('hasPerm(')) {
+      if (stripComments(read(view)).includes('hasPerm(')) {
         bad.push(`${view} 已挂门——请把它从 PENDING 挪到 GATED`)
       }
     }
@@ -156,5 +162,13 @@ describe('写按钮权限门台账（棘轮）', () => {
   it('欠账清单不得新增（新视图若调写端点必须先入台账）', () => {
     // 台账数量上限：只许减。挂完一个视图后，GATED+1、PENDING-1 ⇒ 总数不变。
     expect(GATED.length + PENDING.length).toBeLessThanOrEqual(56)
+  })
+
+  it('自证：注释里的 hasPerm 与 data-testid 不算挂门', () => {
+    const fake = "// hasPerm('apikey:write')\n/* data-testid=\"write-denied-hint\" */\nconst url = 'http://example.com/x'\n"
+    const cleaned = stripComments(fake)
+    expect(cleaned).not.toContain('hasPerm(')
+    expect(cleaned).not.toContain('data-testid="write-denied-hint"')
+    expect(cleaned).toContain('http://example.com/x')
   })
 })

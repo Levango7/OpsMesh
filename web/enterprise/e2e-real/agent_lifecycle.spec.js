@@ -139,7 +139,7 @@ test.describe('真实后端长链路（agent 执行回执闭环）', () => {
     })
     expect([200, 201]).toContain(create.status())
     const created = await create.json()
-    const taskID = created.taskID || created.task_id || created.id
+    const taskID = created.taskID
     expect(taskID).toBeTruthy()
 
     // 轮询任务状态（列表 API），直到终态或超时。
@@ -180,7 +180,7 @@ test.describe('真实后端长链路（agent 执行回执闭环）', () => {
     })
     expect([200, 201]).toContain(create.status())
     const created = await create.json()
-    const taskID = created.taskID || created.task_id || created.id
+    const taskID = created.taskID
     expect(taskID).toBeTruthy()
 
     const final = await pollTaskStatus(request, headers, taskID)

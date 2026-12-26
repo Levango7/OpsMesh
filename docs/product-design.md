@@ -34,7 +34,7 @@ OpsMesh 是**私有化单中心 B/S 自动化部署与运维平台**，又称"�
 3. **完整任务生命周期**：重试 / 死信 / 取消（pending 拦截 + running 强杀）/ 定时周期 / 批量下发 / 作业审批，覆盖运维真实复杂度。
 4. **企业级安全基线**：gRPC TLS/mTLS、JWT 双 Token、登录防爆破、RBAC 持久化、审计 100% 留痕、metrics CIDR 白名单、联邦 mTLS + HMAC 签名验签、SSRF 校验、shell/file 白名单。
 5. **多形态交付**：单二进制 / docker-compose / Helm Chart / systemd unit / goreleaser 跨平台二进制 / Argo CD GitOps，覆盖裸机、VM、K8s、混合云。
-6. **可扩展架构**：Store 接口按领域拆分为 17 个子接口，事件总线可插拔（noop/log/kafka），日志后端可切换（memory/sql/loki/es），告警通道多形态（Webhook/飞书/钉钉/Slack/企业微信/邮件）。
+6. **可扩展架构**：主 `Store` 接口（`internal/store/model/contract.go:851`）当前聚合 42 个子接口、266 个方法（含 `AIChangeOutboxStore` 9 方法；历史文档曾记 15/17 个子接口，均已过时，按域拆分消费方接口仍在进行），事件总线可插拔（noop/log/kafka），日志后端可切换（memory/sql/loki/es），告警通道多形态（Webhook/飞书/钉钉/Slack/企业微信/邮件）。
 
 ### 1.4 与传统工具的根本差异
 

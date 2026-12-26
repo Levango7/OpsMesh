@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  (无)
+  docs/CLAIMS.md,docs/COORDINATION-BOARD.md,docs/api/openapi.yaml,docs/product-design.md,docs/product-roadmap.md,docs/projects/README.md,DELIVERY.md,README.md,web/enterprise/src/types/api.d.ts,web/enterprise/src/views/MiddlewareDeployView.vue,web/enterprise/src/views/__tests__/write-gate-ledger.test.js,web/enterprise/e2e-real/core.spec.js,web/enterprise/e2e-real/agent_lifecycle.spec.js <- nex  (ttl=8h by nex)
 
 TASKS:
   (无)
