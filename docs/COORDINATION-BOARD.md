@@ -120,7 +120,7 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  docs/CLAIMS.md,docs/COORDINATION-BOARD.md,docs/plans/ai-change-p0-p1-2026-11.md,internal/ai/agent/tools.go,internal/aiops/p1_eval.go,internal/aiops/local_route_contract_test.go,internal/controlplane/server_alert_assessments.go,internal/controlplane/recommendation_assessment_test.go,web/enterprise/src/views/AIOpsView.vue,web/enterprise/src/views/AlertsView.vue,web/enterprise/src/stores/alert.js,web/enterprise/src/i18n/locales/zh/ai.json,web/enterprise/src/i18n/locales/en/ai.json,web/enterprise/src/i18n/locales/zh/ops.json,web/enterprise/src/i18n/locales/en/ops.json <- nex  (ttl=8h by nex)
+  (无)
 
 TASKS:
   (无)
