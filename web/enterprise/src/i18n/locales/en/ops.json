@@ -250,6 +250,8 @@
     "assessment_view": "Assessment",
     "assessment_title": "Recommendation Assessment",
     "assessment_note": "Human assessment of the AI recommendation; kept separate from the change result. Does not affect learning eligibility.",
+    "assessment_summary": "Assessment summary",
+    "assessment_summary_note": "Human evaluation of the advice only; not an execution or verification result",
     "assessment_none": "No assessment recorded yet.",
     "assessment_disposition": "Disposition",
     "assessment_reason": "Reason",

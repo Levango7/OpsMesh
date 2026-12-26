@@ -82,16 +82,22 @@ export const useAlertStore = defineStore('alert', {
     async fetchAssessments(id) {
       const current = this.assessments[id]
       if (current && current.loading) return current
-      this.assessments[id] = { loading: true, loaded: false, error: '', data: [] }
+      this.assessments[id] = { loading: true, loaded: false, error: '', data: [], metrics: null }
       try {
         const d = await getRecommendationAssessments(id)
-        const ready = { loading: false, loaded: true, error: '', data: Array.isArray(d) ? d : [] }
+        const ready = {
+          loading: false,
+          loaded: true,
+          error: '',
+          data: Array.isArray(d?.assessments) ? d.assessments : (Array.isArray(d) ? d : []),
+          metrics: d?.metrics || null
+        }
         this.assessments[id] = ready
         return ready
       } catch (e) {
         const apiError = e.j?.error
         const message = typeof apiError === 'string' ? apiError : (apiError?.message || '')
-        this.assessments[id] = { loading: false, loaded: false, error: message || t('error.assessmentFailed'), data: current?.data ?? [] }
+        this.assessments[id] = { loading: false, loaded: false, error: message || t('error.assessmentFailed'), data: current?.data ?? [], metrics: current?.metrics ?? null }
         throw e
       }
     },

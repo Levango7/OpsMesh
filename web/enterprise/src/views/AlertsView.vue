@@ -237,6 +237,13 @@
           <Button variant="ghost" size="sm" @click="refreshAssessment" data-testid="alert-assessment-retry">{{ $t('alerts.assessment_refresh') }}</Button>
         </div>
         <template v-else>
+          <div v-if="assessmentState.metrics && assessmentState.metrics.runs" class="res-note" data-testid="alert-assessment-summary">
+            <span>{{ $t('alerts.assessment_summary') }}: </span>
+            <b>{{ assessmentState.metrics.adopted }}</b> {{ $t('alerts.assessment_adopted') }} ·
+            <b>{{ assessmentState.metrics.edited }}</b> {{ $t('alerts.assessment_edited') }} ·
+            <b>{{ assessmentState.metrics.rejected }}</b> {{ $t('alerts.assessment_rejected') }}
+            <span class="muted"> · {{ $t('alerts.assessment_summary_note') }}</span>
+          </div>
           <form class="assessment-form" @submit.prevent="submitAssessment" data-testid="alert-assessment-form">
             <label class="assessment-field">
               <span>{{ $t('alerts.assessment_disposition') }}</span>
@@ -424,8 +431,8 @@ function refreshResolution() {
 const assessmentDrawer = reactive({ open: false, alert: null })
 const assessmentState = computed(() => {
   const alert = assessmentDrawer.alert
-  if (!alert) return { loading: false, loaded: false, error: '', data: [] }
-  return store.assessments[alert.alertID] || { loading: false, loaded: false, error: '', data: [] }
+  if (!alert) return { loading: false, loaded: false, error: '', data: [], metrics: null }
+  return store.assessments[alert.alertID] || { loading: false, loaded: false, error: '', data: [], metrics: null }
 })
 const assessmentForm = reactive({ disposition: 'adopted', reason: '', editSummary: '', busy: false, error: '' })
 const ASSESSMENT_KEYS = {

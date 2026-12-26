@@ -8,11 +8,20 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Levango7/OpsMesh/internal/aiops"
 	"github.com/Levango7/OpsMesh/internal/controlplane/paginate"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
 	"github.com/Levango7/OpsMesh/internal/store/storekit"
 )
+
+// RecommendationAssessmentsResponse 是 GET /api/v1/alerts/{id}/recommendation-assessments
+// 的响应：评估列表 + 经 ComputeP1Metrics 派生的只读评价统计。
+// metrics 只统计人对建议的采纳 / 修改 / 拒绝，不推断变更执行或验证结果。
+type RecommendationAssessmentsResponse struct {
+	Assessments []*proto.RecommendationAssessment `json:"assessments"`
+	Metrics     aiops.P1Metrics                   `json:"metrics"`
+}
 
 // assessmentErrorEnvelope 与 resolution 的错误响应同形，便于前端统一处理。
 func writeAssessmentError(w http.ResponseWriter, status int, code, field, message string) {
@@ -93,11 +102,8 @@ func (s *Server) handleCreateRecommendationAssessment(w http.ResponseWriter, r *
 		sum := sha256.Sum256([]byte(tenant + "\x1f" + a.IdempotencyKey))
 		a.AssessmentID = "assessment-" + hex.EncodeToString(sum[:16])
 	}
-	if err := a.ValidateForWrite(); err != nil {
-		writeAssessmentError(w, http.StatusUnprocessableEntity, "validation_failed", "", err.Error())
-		return
-	}
-	// assessed_by 由认证身份决定，禁止请求体伪造模型或他人身份。
+	// assessed_by 必须先由认证身份派生并赋值，再进入 ValidateForWrite：
+	// 客户端无需（也不得）自报一个会被覆盖的占位字段；模型/Provider 不可代替。
 	assessedBy := actx.UserID
 	if assessedBy == "" && user != nil {
 		assessedBy = user.ID
@@ -107,6 +113,10 @@ func (s *Server) handleCreateRecommendationAssessment(w http.ResponseWriter, r *
 		return
 	}
 	a.AssessedBy = assessedBy
+	if err := a.ValidateForWrite(); err != nil {
+		writeAssessmentError(w, http.StatusUnprocessableEntity, "validation_failed", "", err.Error())
+		return
+	}
 
 	stored, duplicate, err := s.store.RecordAssessment(r.Context(), &a)
 	if errors.Is(err, proto.ErrAssessmentConflict) {
@@ -127,7 +137,9 @@ func (s *Server) handleCreateRecommendationAssessment(w http.ResponseWriter, r *
 }
 
 // handleGetRecommendationAssessments 处理 GET /api/v1/alerts/{id}/recommendation-assessments。
-// 只读评估列表，与「处理结果」（Resolution）抽屉物理分区。
+// 只读评估列表与评价统计，与「处理结果」（Resolution）抽屉物理分区；
+// 统计经 aiops.AssessmentProjection → ComputeP1Metrics 派生，不另立公式，
+// 不写 learning_eligible、不触碰知识库、不推断执行/验证结果。
 func (s *Server) handleGetRecommendationAssessments(w http.ResponseWriter, r *http.Request, id string) {
 	actx, ok := s.requireTenantContext(w, r)
 	if !ok {
@@ -145,5 +157,11 @@ func (s *Server) handleGetRecommendationAssessments(w http.ResponseWriter, r *ht
 		writeAssessmentError(w, http.StatusServiceUnavailable, "dependency_unavailable", "", "assessment store unavailable")
 		return
 	}
-	paginate.WriteJSON(w, http.StatusOK, items)
+	if items == nil {
+		items = []*proto.RecommendationAssessment{}
+	}
+	paginate.WriteJSON(w, http.StatusOK, RecommendationAssessmentsResponse{
+		Assessments: items,
+		Metrics:     aiops.ComputeP1Metrics(aiops.AssessmentProjection(items)),
+	})
 }

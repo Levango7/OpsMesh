@@ -250,6 +250,8 @@
     "assessment_view": "建议评估",
     "assessment_title": "人工建议评估",
     "assessment_note": "对 AI 建议的人工评估，与变更结果物理分区，不影响学习资格。",
+    "assessment_summary": "人工评估统计",
+    "assessment_summary_note": "仅人对建议的评价，不代表执行或验证结果",
     "assessment_none": "暂无评估记录。",
     "assessment_disposition": "结论",
     "assessment_reason": "理由",
