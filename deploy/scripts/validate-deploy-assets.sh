@@ -35,6 +35,8 @@
 #  24. 台账计数可复算（tech-debt 的 td-ledger-check 标记行 + 正文计数断言必须等于实测；带日期的历史快照豁免并计数）
 #  12b. Helm 默认 admin 口令覆盖强口令四类字符（TD-77-P6；2026-11-05 kind 冒烟实测：
 #      随机串纯字母数字会被控制面 fail-fast，症状在 install --wait 才暴露）
+#  27. systemd unit 静态校验（deploy/systemd/ 的 service 必需段/键 + 安全加固断言 + env 模板关键键；
+#      P5 交付硬化清单里 systemd 一项此前无任何校验记录）
 #
 # 用法：bash deploy/scripts/validate-deploy-assets.sh
 set -uo pipefail
@@ -2733,6 +2735,150 @@ PY_NGINX
     done <<< "$output"
 }
 check_nginx_api_cache_protection web/enterprise/deploy/docker/nginx.conf
+
+# ---------------------------------------------------------------
+sec "27. systemd unit 静态校验（deploy/systemd/ 的 service 必需段/键 + 安全加固 + env 模板关键键）"
+# ---------------------------------------------------------------
+# 背景：P5 交付硬化清单里 systemd unit 一直是「未勾」——deploy/systemd/ 有 3 个文件，
+# 但 validate-deploy-assets.sh / 各 selftest 均不覆盖。本节做静态校验（不依赖
+# systemd-analyze，Windows/CI 均可跑）：
+#   - 两个 .service：必需段、ExecStart/EnvironmentFile/User/Group、安全加固必需值、
+#     Restart/RestartSec、[Install] WantedBy；
+#   - opsmesh-controlplane.env 模板：关键键存在 + 生产基线值（PRODUCTION/REQUIRE_AUTH）
+#     + ADVERTISE_ADDR 为 https + JWT_SECRET 留空（模板不得内置密钥）；
+#   - agent 的 env 由 docs/deployment-guide.md 的 Systemd 部署小节 heredoc 生成 → 断言文档在位。
+check_systemd_units() {
+    local output
+    if [[ -z "$PY" ]]; then
+        skip "未找到 python3/python，跳过 systemd unit 校验"
+        return
+    fi
+    if ! output="$("$PY" - 2>&1 <<'PY_SYSTEMD'
+import io, os, re, sys
+
+BASE = os.path.join("deploy", "systemd")
+PASS, BAD = [], []
+
+def check(cond, msg):
+    (PASS if cond else BAD).append(msg)
+
+def parse_unit(text):
+    sections, cur = {}, None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            cur = line[1:-1]
+            sections.setdefault(cur, {})
+            continue
+        if cur is None or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        sections[cur].setdefault(k.strip(), []).append(v.strip())
+    return sections
+
+UNITS = {"opsmesh-controlplane.service": "--mode=controlplane",
+         "opsmesh-agent.service": "--mode=agent"}
+HARDENING = {
+    "NoNewPrivileges": "true",
+    "ProtectSystem": "strict",
+    "ProtectHome": "true",
+    "PrivateTmp": "true",
+    "PrivateDevices": "true",
+    "ProtectKernelTunables": "true",
+    "ProtectKernelModules": "true",
+    "ProtectControlGroups": "true",
+    "RestrictNamespaces": "true",
+    "RestrictRealtime": "true",
+    "RestrictSUIDSGID": "true",
+    "LockPersonality": "true",
+    "CapabilityBoundingSet": "",
+    "AmbientCapabilities": "",
+    "SystemCallArchitectures": "native",
+    "ReadWritePaths": "/var/lib/opsmesh",
+}
+
+for fn, modeflag in UNITS.items():
+    path = os.path.join(BASE, fn)
+    if not os.path.isfile(path):
+        check(False, fn + " 存在")
+        continue
+    check(True, fn + " 存在")
+    s = parse_unit(io.open(path, encoding="utf-8", errors="replace").read())
+    check(all(k in s for k in ("Unit", "Service", "Install")), fn + " 含 [Unit]/[Service]/[Install]")
+    unit, svc, inst = s.get("Unit", {}), s.get("Service", {}), s.get("Install", {})
+    check(bool(unit.get("Description", [""])[0]), fn + " [Unit] Description 非空")
+    check("network-online.target" in " ".join(unit.get("After", [])), fn + " After=network-online.target")
+    check("network-online.target" in " ".join(unit.get("Wants", [])), fn + " Wants=network-online.target")
+    check(svc.get("Type") == ["simple"], fn + " Type=simple")
+    execstart = " ".join(svc.get("ExecStart", []))
+    check(execstart.startswith("/usr/local/bin/opsmesh"), fn + " ExecStart 指向 /usr/local/bin/opsmesh")
+    check(modeflag in execstart, fn + " ExecStart 含 " + modeflag)
+    check(svc.get("EnvironmentFile", [""])[0].startswith("/etc/opsmesh/"), fn + " EnvironmentFile 指向 /etc/opsmesh/")
+    check(svc.get("Restart") == ["always"], fn + " Restart=always")
+    rs = svc.get("RestartSec", [""])[0]
+    check(bool(re.match(r"^\d+$", rs)) and int(rs) >= 1, fn + " RestartSec 为正整数")
+    check(svc.get("User") == ["opsmesh"], fn + " User=opsmesh")
+    check(svc.get("Group") == ["opsmesh"], fn + " Group=opsmesh")
+    raf = " ".join(svc.get("RestrictAddressFamilies", []))
+    check("AF_INET" in raf and "AF_INET6" in raf, fn + " RestrictAddressFamilies 含 AF_INET+AF_INET6")
+    check("@system-service" in " ".join(svc.get("SystemCallFilter", [])), fn + " SystemCallFilter=@system-service")
+    check(inst.get("WantedBy") == ["multi-user.target"], fn + " WantedBy=multi-user.target")
+    for k, v in HARDENING.items():
+        got = svc.get(k)
+        check(got is not None and got[-1] == v, fn + " 加固 " + k + "=" + v)
+
+envp = os.path.join(BASE, "opsmesh-controlplane.env")
+if not os.path.isfile(envp):
+    check(False, "opsmesh-controlplane.env 存在")
+else:
+    check(True, "opsmesh-controlplane.env 存在")
+    env = {}
+    for raw in io.open(envp, encoding="utf-8", errors="replace").read().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        env[k.strip()] = v.strip()
+    for k in ("OPSMESH_STORE", "OPSMESH_MYSQL_DSN", "OPSMESH_REDIS_ADDR",
+              "OPSMESH_PRODUCTION", "OPSMESH_REQUIRE_AUTH",
+              "OPSMESH_TLS_CERT", "OPSMESH_TLS_KEY", "OPSMESH_JWT_SECRET",
+              "OPSMESH_ADVERTISE_ADDR", "OPSMESH_METRICS_ALLOW_CIDR"):
+        check(k in env, "env 模板含 " + k)
+    check(env.get("OPSMESH_PRODUCTION") == "true", "env OPSMESH_PRODUCTION=true")
+    check(env.get("OPSMESH_REQUIRE_AUTH") == "true", "env OPSMESH_REQUIRE_AUTH=true")
+    check(env.get("OPSMESH_ADVERTISE_ADDR", "").startswith("https://"), "env OPSMESH_ADVERTISE_ADDR 为 https://")
+    check(env.get("OPSMESH_JWT_SECRET", "x") == "", "env 模板 OPSMESH_JWT_SECRET 留空（不得内置真实密钥）")
+    check(env.get("OPSMESH_STORE") == "mysql", "env 模板 OPSMESH_STORE=mysql")
+
+dg = os.path.join("docs", "deployment-guide.md")
+if os.path.isfile(dg):
+    text = io.open(dg, encoding="utf-8", errors="replace").read()
+    check("opsmesh-agent.env" in text and "OPSMESH_CONTROL_ADDR" in text,
+          "docs/deployment-guide.md 给出生 agent env 的方法（opsmesh-agent.env + OPSMESH_CONTROL_ADDR）")
+else:
+    check(False, "docs/deployment-guide.md 存在")
+
+for m in PASS:
+    print("PASS " + m)
+for m in BAD:
+    print("BAD " + m)
+sys.exit(0)
+PY_SYSTEMD
+)"; then
+        bad "systemd unit 校验脚本失败：${output}"
+        return
+    fi
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+            "PASS "*) ok "systemd ${line#PASS }" ;;
+            "BAD "*) bad "systemd ${line#BAD }" ;;
+        esac
+    done <<< "$output"
+}
+check_systemd_units
 
 echo ""
 echo "==================================================="
