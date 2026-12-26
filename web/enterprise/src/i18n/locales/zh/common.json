@@ -211,6 +211,8 @@
     "alertAckFailed": "告警确认失败",
     "alertSilenceFailed": "告警静默失败",
     "alertResolutionFailed": "告警处理结果拉取失败",
+    "assessmentFailed": "人工建议评估拉取失败",
+    "assessmentSubmitFailed": "提交人工建议评估失败",
     "taskListFailed": "任务列表拉取失败",
     "k8sClustersFailed": "K8s 集群列表拉取失败",
     "k8sResourcesFailed": "K8s 资源列表拉取失败",

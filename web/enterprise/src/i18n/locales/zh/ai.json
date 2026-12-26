@@ -121,6 +121,7 @@
     "propose_hint": "AI 只产出可校验的 ChangeProposal、证据与风险路由，不会创建任务或自动执行。",
     "propose_success": "已生成 ChangeProposal（未创建任务）",
     "proposal_digest": "提案摘要",
+    "proposal_local_preview": "非 LEVEE 路由：仅生成提案预览，未提交审批、未落库、重启即丢（原生审批入口待补）",
     "route": "治理路由",
     "risk_floor": "风险下限",
     "target_count": "目标数",

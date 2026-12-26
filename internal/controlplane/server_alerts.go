@@ -209,8 +209,8 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 
 // alertSubResourceAllow 返回 /api/v1/alerts/{id}[/action] 已识别子资源支持的
 // 动词（Allow 头用）；返回空串表示子路径不是已识别动作（调用方应回 404）。
-// 注意：本域有 ack/silence/resolution 三个动作，裸 {id} 没有详情端点（列表走 /alerts），
-// 故裸 {id} 仍是未知子路径（404）而不是「方法用错」。
+// 注意：本域有 ack/silence/resolution/recommendation-assessments 四个动作，裸 {id}
+// 没有详情端点（列表走 /alerts），故裸 {id} 仍是未知子路径（404）而不是「方法用错」。
 func alertSubResourceAllow(parts []string) string {
 	if len(parts) != 2 {
 		return ""
@@ -218,8 +218,8 @@ func alertSubResourceAllow(parts []string) string {
 	switch parts[1] {
 	case "ack", "silence":
 		return http.MethodPost
-	case "resolution":
-		// POST records a LEVEE resolution; GET reads the stored receipt back.
+	case "resolution", "recommendation-assessments":
+		// POST records a LEVEE resolution / human assessment; GET reads the stored records back.
 		return "GET, POST"
 	}
 	return ""
@@ -229,6 +229,7 @@ func alertSubResourceAllow(parts []string) string {
 //   - POST /api/v1/alerts/{id}/ack：确认告警（M7）
 //   - POST /api/v1/alerts/{id}/silence：静默告警（M7）
 //   - POST /api/v1/alerts/{id}/resolution：记录处理结果（P0-1，独立于 ack/silence）
+//   - POST/GET /api/v1/alerts/{id}/recommendation-assessments：人工建议评估（P1，独立于 Resolution）
 func (s *Server) handleAlertRouting(w http.ResponseWriter, r *http.Request) {
 	idAndRest := strings.TrimPrefix(r.URL.Path, "/api/v1/alerts/")
 	parts := strings.SplitN(idAndRest, "/", 2)
@@ -246,6 +247,10 @@ func (s *Server) handleAlertRouting(w http.ResponseWriter, r *http.Request) {
 		s.handleAlertResolution(w, r, id)
 	case len(parts) == 2 && parts[1] == "resolution" && r.Method == http.MethodGet:
 		s.handleGetAlertResolution(w, r, id)
+	case len(parts) == 2 && parts[1] == "recommendation-assessments" && r.Method == http.MethodPost:
+		s.handleCreateRecommendationAssessment(w, r, id)
+	case len(parts) == 2 && parts[1] == "recommendation-assessments" && r.Method == http.MethodGet:
+		s.handleGetRecommendationAssessments(w, r, id)
 	default:
 		// 已知子资源 + 不支持的方法 → 405 + Allow；真正未知的子路径仍 404。
 		if allow := alertSubResourceAllow(parts); allow != "" {

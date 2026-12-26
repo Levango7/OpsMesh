@@ -200,6 +200,9 @@
           <code v-if="proposalResult.delivery.id">{{ proposalResult.delivery.id }}</code>
           <span v-if="proposalResult.delivery.lastError" class="muted"> · {{ proposalResult.delivery.lastError }}</span>
         </div>
+        <div v-else class="result-row warn" data-testid="aiops-proposal-local-preview">
+          {{ $t('aiops.proposal_local_preview') }}
+        </div>
       </div>
 
       <div v-if="executeResults.length" class="result-box">
