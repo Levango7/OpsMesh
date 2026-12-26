@@ -186,7 +186,7 @@ go build ./... && go vet ./... && go test ./...
 
 ## 7. CI 状态
 
-`.github/workflows/ci.yml` 在 GitHub Actions runner 上真实执行（PR / push 触发），共 16 个 job：`coord-gate`、`deploy-scripts`、`build-test`、`contract-tests`、`services`、`integration`、`security`、`proto`、`release-dryrun`、`image`、`image-agent`、`release`、`frontend`、`e2e-real`、`e2e-sec`、`race`。要点：
+`.github/workflows/ci.yml` 在 GitHub Actions runner 上真实执行（PR / push 触发），共 18 个 job：`coord-gate`、`td60-consistency`、`deploy-scripts`、`build-test`、`contract-tests`、`services`、`integration`、`security`、`proto`、`release-dryrun`、`image`、`image-agent`、`promote-images`、`release`、`frontend`、`e2e-real`、`e2e-sec`、`race`。要点：
 - `coord-gate` / `deploy-scripts`：无 needs 的快检 job（约 1 分钟）——前者跑 `scripts/coord-gate.py`（领地日志门禁，issues=0 才绿），后者跑 `changelog-fold-gate.py` + 自测与 `upgrade-rehearsal.sh` 契约（LF / `bash -n` / 样本数 13红5绿18 / `judge_*` 4 处接线 / 无 `BASE_DSN` 时 `--selftest` exit 2）；判据本体仍在 `security` 的 `validate-deploy-assets.sh` §16/§25，这两 job 只是把纯静态判据左移到 PR 首分钟
 - `integration` job：mysql:8 + redis:7 service container，注入 `OPSMESH_TEST_MYSQL_DSN` / `OPSMESH_TEST_REDIS_ADDR` 跑 `go test -race`（启用竞态检测，SQL 集成测试真正执行）
 - `build-test` job：golangci-lint（启用 revive/govet/staticcheck/errcheck 等）、全量 `go test`、覆盖率门禁（整体 ≥45%，实测基线约 48%）、覆盖率上传 Codecov
@@ -223,7 +223,7 @@ go build ./... && go vet ./... && go test ./...
   go build ./... && go vet ./... && go test -timeout 300s ./...
   ```
   其中 `internal/controlplane/federation_test.go` 已同步更新为新四参数签名 `NewFederationManager(peers, store, secret, tlsConfig)`。
-- ✅ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`golangci-lint` 等 16 个 job 均在 GitHub Actions runner 真实执行（PR / push 触发）。
+- ✅ **CI 集成/安全扫描**：`integration`（`-race` + MySQL/Redis service container）、`security`（gosec/Trivy）、`golangci-lint` 等 18 个 job 均在 GitHub Actions runner 真实执行（PR / push 触发）。
 
 ---
 

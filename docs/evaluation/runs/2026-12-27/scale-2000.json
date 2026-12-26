@@ -1,0 +1,104 @@
+{
+  "started_at": "2026-12-26T16:46:46Z",
+  "base": "http://127.0.0.1:19880",
+  "grpc_port": 19881,
+  "seed_devices": 2000,
+  "seed_devices_ok": 2000,
+  "seed_devices_failed": 0,
+  "register_seconds": 0.9268307,
+  "seed_tasks": 2000,
+  "seed_tasks_ok": 2000,
+  "seed_tasks_failed": 0,
+  "seed_tasks_seconds": 0.4381967,
+  "vus": 10,
+  "duration_seconds": 30,
+  "overall": {
+    "endpoint": "overall",
+    "count": 12395,
+    "rps": 413.1602075954213,
+    "p50_ms": 1.586,
+    "p95_ms": 15.07,
+    "p99_ms": 22.909,
+    "errors": 0,
+    "error_rate": 0,
+    "status_histogram": {
+      "200": 12395
+    }
+  },
+  "endpoints": [
+    {
+      "endpoint": "healthz",
+      "count": 2479,
+      "rps": 82.63204151908425,
+      "p50_ms": 0.509,
+      "p95_ms": 1.135,
+      "p99_ms": 3.028,
+      "errors": 0,
+      "error_rate": 0,
+      "status_histogram": {
+        "200": 2479
+      }
+    },
+    {
+      "endpoint": "readyz",
+      "count": 2479,
+      "rps": 82.63204151908425,
+      "p50_ms": 0.522,
+      "p95_ms": 1.098,
+      "p99_ms": 2.26,
+      "errors": 0,
+      "error_rate": 0,
+      "status_histogram": {
+        "200": 2479
+      }
+    },
+    {
+      "endpoint": "devices",
+      "count": 2479,
+      "rps": 82.63204151908425,
+      "p50_ms": 1.521,
+      "p95_ms": 7.132,
+      "p99_ms": 12.831,
+      "errors": 0,
+      "error_rate": 0,
+      "status_histogram": {
+        "200": 2479
+      }
+    },
+    {
+      "endpoint": "tasks",
+      "count": 2479,
+      "rps": 82.63204151908425,
+      "p50_ms": 10.481,
+      "p95_ms": 22.284,
+      "p99_ms": 30.584,
+      "errors": 0,
+      "error_rate": 0,
+      "status_histogram": {
+        "200": 2479
+      }
+    },
+    {
+      "endpoint": "agents",
+      "count": 2479,
+      "rps": 82.63204151908425,
+      "p50_ms": 4.955,
+      "p95_ms": 11.491,
+      "p99_ms": 16.538,
+      "errors": 0,
+      "error_rate": 0,
+      "status_histogram": {
+        "200": 2479
+      }
+    }
+  ],
+  "controlplane_process": {
+    "pid": 70408,
+    "samples": 29,
+    "avg_cpu_pct": 85.32060898451923,
+    "max_cpu_pct": 122.07553338008637,
+    "avg_rss_mb": 108.85802801724138,
+    "max_rss_mb": 153.62890625
+  },
+  "notes": "单机 controlplane --store=memory --demo --trust-gateway-headers；devices 经 gRPC Register 注册；非生产环境/非 SQL 后端"
+}

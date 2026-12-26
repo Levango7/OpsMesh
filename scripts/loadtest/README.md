@@ -81,3 +81,27 @@ soak 不测峰值，测**趋势**。三条判据都要「前后不漂」：
 > 分位趋势与 `iteration_count`，必要时把 `K6_OUT` 接到时序库按时间切片。
 
 **soak 不进 CI 的理由与 load 相同**（需要真实栈 + 真实数据）；它是发布前手工门禁的一环。
+
+---
+
+## 规模档（devices / tasks）——`scripts/loadtest/scale/`
+
+`loadgen.go`/`k6-baseline.js` 默认只压空库（demo 预置 2–3 台设备）。回答「**设备/任务存量到 1k–5k 时读面还行不行**」
+用 `scripts/loadtest/scale`（Go，同模块内 `internal/agent` 的 gRPC 客户端直连注册通道）：
+
+- 经真实 gRPC `Register` 注册 N 个模拟 agent（`store.Register` 落 `dev-<agentID>` 设备）；
+- 经 HTTP `POST /api/v1/tasks` 建 M 个任务；
+- 10 VU × 5 端点（healthz/readyz/devices/tasks/agents，各 `page=1&pageSize=20`）+ `-think 100ms`
+  跑读面；输出 `p50/p95/p99`、RPS、错误率与（可选 `-pid`）控制面进程 CPU/RSS 采样。
+
+```bash
+go run ./scripts/loadtest/scale -base http://127.0.0.1:19880 -grpc-port 19881 \
+  -devices 5000 -tasks 5000 -vus 10 -think 100ms -duration 30s -pid $CP_PID -out /tmp/scale-5000.json
+```
+
+注意：
+- 控制面应以 `--demo=true --trust-gateway-headers` 起（身份由 `X-Tenant-ID`/`X-User-Id` 注入，同 smoke 脚本）；
+- **默认 `--tenant-rate-limit=1000` 会在 seed/读面触发 429**（这是限流按设计生效）；测后端容量时显式加
+  `--tenant-rate-limit=0 --cb-rate-limit-per-sec=0` 并在报告里注明；
+- 每档之间请重启控制面（memory store 是内存态），不同档不共享 seed。
+- 首次实测结果见 `docs/evaluation/scale-loadtest-2026-12-27.md`（1k/2k/5k 三档，memory/demo 单进程）。

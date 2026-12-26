@@ -348,6 +348,58 @@ paths:
       responses:
         '200':
           description: 子路径处理结果
+  /api/v1/alerts/{id}/resolution:
+    get:
+      tags: [alerts]
+      summary: 读取告警处理结果（Resolution）
+      description: "读取经校验的 LEVEE 变更处理结果回执；与 ack/silence 物理分离。"
+      operationId: handleGetAlertResolution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 处理结果回执
+        '404':
+          description: 告警或处理结果不存在
+    post:
+      tags: [alerts]
+      summary: 记录告警处理结果（LEVEE 服务凭证）
+      description: "需 levee:resolution 服务作用域的 API Key；不接受人类 JWT 伪造审计证据与 learning_eligible。"
+      operationId: handleAlertResolution
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 回执已记录
+        '403':
+          description: 缺少 LEVEE 服务凭证
+        '422':
+          description: 语义校验失败（learning_eligible 不变量不匹配）
+  /api/v1/aiops/outbox:
+    get:
+      tags: [aiops]
+      summary: 查询当前租户 AI 变更提案 outbox 状态
+      operationId: handleOutboxList
+      responses:
+        '200':
+          description: outbox 记录列表
+    post:
+      tags: [aiops]
+      summary: 幂等入队 ai-change/v1 ChangeProposal（不出网、不执行）
+      operationId: handleOutboxEnqueue
+      responses:
+        '200':
+          description: 入队或幂等重放结果
+        '409':
+          description: 幂等键冲突
   /api/v1/events/stream:
     get:
       tags: [events]
