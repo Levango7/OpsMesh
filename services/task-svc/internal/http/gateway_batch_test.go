@@ -349,3 +349,43 @@ func TestBatchExec_PersistFailureReturns500(t *testing.T) {
 		t.Fatalf("500 应返回错误 JSON: %s", rec.Body.String())
 	}
 }
+
+// TestBatchExec_DeviceIDsBecomeAgentIDsContract 钉住 D-1 的关键契约：
+// task-svc HTTP 网关不管理 device/agent，batch-exec 请求的 deviceIDs 元素被**直接当作**
+// 任务的 AgentId 落库（gateway_batch.go handleBatchExec: AgentId=devID）。真栈
+// deviceID=dev-<agentID> ≠ agentID，因此 device→agent 翻译必须由控制面代理层完成
+// （internal/controlplane/server_batch_proxy.go，D-1）；若后人误以为 task-svc 懂 deviceID
+// 并移除代理层翻译，agent 将永远领取不到任务（B2 真栈 batch 全绿会红）。
+func TestBatchExec_DeviceIDsBecomeAgentIDsContract(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := service.NewService(st, st, st, st)
+	g := NewGateway(svc, "")
+	mux := http.NewServeMux()
+	g.RegisterRoutes(mux)
+
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["dev-<agentID>"],"command":"echo hello"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("batch exec: got %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		BatchID string `json:"batchID"`
+		Tasks   []struct {
+			DeviceID string `json:"deviceID"`
+			TaskID   string `json:"taskID"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(resp.Tasks) != 1 || resp.Tasks[0].TaskID == "" {
+		t.Fatalf("期望 1 个 taskID: %+v", resp)
+	}
+	created, err := svc.GetTask(context.Background(), &taskv1.GetTaskRequest{TaskId: resp.Tasks[0].TaskID})
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if got := created.GetAgentId(); got != "dev-<agentID>" {
+		t.Fatalf("task-svc 网关应把 deviceIDs 元素原样当 AgentId（D-1 翻译在 controlplane 代理层）: got %q", got)
+	}
+}
