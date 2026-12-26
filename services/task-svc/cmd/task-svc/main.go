@@ -117,13 +117,16 @@ func main() {
 
 	// Store 初始化：SQL 模式自动迁移 tasks 表；初始化失败必须阻断启动，不能静默回退内存。
 	// MemoryStore / MySQLStore 均实现 TaskStore、ScheduleStore、ResultStore、BatchStore、
-	// CanaryStore 五个接口。
+	// CanaryStore 五个接口——五个必须同源注入（cs 漏接 svc.SetCanaryStore ⇒ canary API
+	// 恒 503 "canary store not available"；D-1 ① 把 /api/v1/tasks/canary 代理到 task-svc
+	// 后由真进程冒烟抓出，main_test.go 有接线守卫）。
 	memStore := store.NewMemoryStore()
 	var (
 		ts store.TaskStore     = memStore
 		ss store.ScheduleStore = memStore
 		rs store.ResultStore   = memStore
 		bs store.BatchStore    = memStore
+		cs store.CanaryStore   = memStore
 	)
 	if cfg.StoreType == "sql" {
 		// 显式要求 sql 却没配 DSN ⇒ 拒绝启动。
@@ -137,12 +140,13 @@ func main() {
 		if ms, err := store.NewMySQLStore(cfg.DSN); err != nil {
 			lgr.Fatalf("MySQL store 初始化失败，停止启动: %v", err)
 		} else {
-			ts, ss, rs, bs = ms, ms, ms, ms
+			ts, ss, rs, bs, cs = ms, ms, ms, ms, ms
 			logx.Info(context.Background(), "MySQL store 已启用", "service", "task-svc", "store", "mysql")
 			defer func() { _ = ms.Close() }()
 		}
 	}
 	svc := service.NewService(ts, ss, rs, bs)
+	svc.SetCanaryStore(cs)
 
 	// A-2 阶段：选主器构造（控制面切流需求）。
 	elector, err := buildElector(cfg)
