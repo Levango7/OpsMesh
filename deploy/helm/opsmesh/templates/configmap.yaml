@@ -23,6 +23,9 @@ data:
   # 关闭时控制面本地 HTTP/store 与内嵌 TaskService 配对，禁止本机自代理。
   OPSMESH_TASK_SVC_GRPC_ADDR: {{ if .Values.services.task_svc.enabled }}{{ include "opsmesh.fullname" . }}-task-svc:{{ .Values.services.task_svc.grpcPort }}{{ else }}localhost:9090{{ end }}
   TASK_SVC_PROXY_ENABLED: {{ .Values.services.task_svc.enabled | quote }}
+  # task 域 REST 网关地址（/api/v1/task-svc/* 代理与 D-1 batch/canary 改走 task-svc 的前置）：
+  # 独立 task-svc 开启时指向其 Service 的 http 端口；关闭时回退本机默认（与 svcproxy.DefaultURL 一致）。
+  TASK_SVC_URL: {{ if .Values.services.task_svc.enabled }}http://{{ include "opsmesh.fullname" . }}-task-svc:{{ .Values.services.task_svc.httpPort }}{{ else }}http://127.0.0.1:8081{{ end }}
   {{- if .Values.controlplane.advertiseAddr }}
   OPSMESH_ADVERTISE_ADDR: {{ .Values.controlplane.advertiseAddr | quote }}
   {{- end }}

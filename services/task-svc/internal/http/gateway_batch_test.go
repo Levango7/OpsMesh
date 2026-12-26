@@ -9,13 +9,16 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/approval"
+	"github.com/Levango7/OpsMesh/services/task-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/service"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/store"
 )
@@ -27,14 +30,9 @@ import (
 //   - SetCanaryStore 注入灰度存储（否则 canary API 返回 503）
 //   - SetApprovalEngine 注入审批引擎（否则 approval API 返回 503）
 //   - jwtSecret="" → 仅租户隔离，不校验 token（actx.UserID 为空串）
-//   - 清空包级 batchIdx 单例，保证测试间隔离
+//   - 每次调用新建独立 MemoryStore，batch/canary 状态天然按测试隔离（不再有包级内存索引）
 func newTestGateway(t *testing.T) *http.ServeMux {
 	t.Helper()
-
-	// 清空包级 batchIdx 单例，保证 batch 测试间隔离。
-	batchIdx.mu.Lock()
-	batchIdx.batches = make(map[string]*batchTask)
-	batchIdx.mu.Unlock()
 
 	st := store.NewMemoryStore()
 	svc := service.NewService(st, st, st, st)
@@ -243,5 +241,151 @@ func TestBatchStatus_StatsFields(t *testing.T) {
 	// status 必须非空（前端 status 位此前恒「—」）。
 	if statusResp.Status == "" {
 		t.Error("批次级 status 不应为空")
+	}
+}
+
+// TestBatchStatus_NoCrossGatewayState 验证批次状态经各 Gateway 自己的 batchStore 隔离，
+// 而不是包级共享内存索引：mux1 创建的批次在 mux2（独立 MemoryStore）查不到。
+func TestBatchStatus_NoCrossGatewayState(t *testing.T) {
+	mux1 := newTestGateway(t)
+	mux2 := newTestGateway(t)
+
+	rec := doReq(t, mux1, http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["dev-1"],"command":"echo hello"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("batch exec create: got %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var createResp struct {
+		BatchID string `json:"batchID"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("batch exec 解析失败: %v", err)
+	}
+
+	rec = doReq(t, mux2, http.MethodGet, "/api/v1/tasks/batch/"+createResp.BatchID, "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("独立 Gateway 应查不到另一实例创建的批次: got %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestBatchStatus_TenantIsolation 验证租户隔离取持久化记录里的 TenantID：
+// 他租户查询 403 tenant mismatch，同租户 200。
+func TestBatchStatus_TenantIsolation(t *testing.T) {
+	mux := newTestGateway(t)
+
+	rec := td60Do(t, mux, "tenant-a", http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["dev-1"],"command":"echo hello"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("batch exec create: got %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var createResp struct {
+		BatchID string `json:"batchID"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &createResp); err != nil {
+		t.Fatalf("batch exec 解析失败: %v", err)
+	}
+
+	rec = td60Do(t, mux, "tenant-b", http.MethodGet, "/api/v1/tasks/batch/"+createResp.BatchID, "")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("跨租户查询: got %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	var errBody map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody["error"] != "tenant mismatch" {
+		t.Fatalf("跨租户错误体不符: %s", rec.Body.String())
+	}
+
+	rec = td60Do(t, mux, "tenant-a", http.MethodGet, "/api/v1/tasks/batch/"+createResp.BatchID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("同租户查询: got %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestBatchStatus_GRPCBatchWithoutPayloadReturns404 验证 gRPC CreateBatchTask 创建的批次
+// （batchStore 记录无 HTTP Payload）经 HTTP GET 仍按 404 处理，保持旧端点行为不变。
+func TestBatchStatus_GRPCBatchWithoutPayloadReturns404(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := service.NewService(st, st, st, st)
+	created, err := svc.CreateBatchTask(context.Background(), &taskv1.CreateBatchTaskRequest{
+		TenantId: "default",
+		Name:     "grpc-batch",
+		Type:     models.TaskTypeShell,
+		Command:  "echo grpc",
+		AgentIds: []string{"agent-1"},
+	})
+	if err != nil {
+		t.Fatalf("CreateBatchTask: %v", err)
+	}
+	g := NewGateway(svc, "")
+	mux := http.NewServeMux()
+	g.RegisterRoutes(mux)
+
+	rec := doReq(t, mux, http.MethodGet, "/api/v1/tasks/batch/"+created.GetBatchId(), "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("gRPC 创建的无 payload 批次: got %d, want 404; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+// failingBatchStore 模拟 SQL 模式 batches 写入失败（CreateBatch 返回 nil）。
+type failingBatchStore struct{ *store.MemoryStore }
+
+func (failingBatchStore) CreateBatch(*models.BatchTask) *models.BatchTask { return nil }
+
+// TestBatchExec_PersistFailureReturns500 验证批次持久化失败时显式返回 500 错误 JSON
+// （不再假装创建成功）。
+func TestBatchExec_PersistFailureReturns500(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := service.NewService(st, st, st, failingBatchStore{MemoryStore: st})
+	g := NewGateway(svc, "")
+	mux := http.NewServeMux()
+	g.RegisterRoutes(mux)
+
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["dev-1"],"command":"echo hello"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("持久化失败: got %d, want 500; body=%s", rec.Code, rec.Body.String())
+	}
+	var errBody map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &errBody); err != nil || errBody["error"] == "" {
+		t.Fatalf("500 应返回错误 JSON: %s", rec.Body.String())
+	}
+}
+
+// TestBatchExec_DeviceIDsBecomeAgentIDsContract 钉住 D-1 的关键契约：
+// task-svc HTTP 网关不管理 device/agent，batch-exec 请求的 deviceIDs 元素被**直接当作**
+// 任务的 AgentId 落库（gateway_batch.go handleBatchExec: AgentId=devID）。真栈
+// deviceID=dev-<agentID> ≠ agentID，因此 device→agent 翻译必须由控制面代理层完成
+// （internal/controlplane/server_batch_proxy.go，D-1）；若后人误以为 task-svc 懂 deviceID
+// 并移除代理层翻译，agent 将永远领取不到任务（B2 真栈 batch 全绿会红）。
+func TestBatchExec_DeviceIDsBecomeAgentIDsContract(t *testing.T) {
+	st := store.NewMemoryStore()
+	svc := service.NewService(st, st, st, st)
+	g := NewGateway(svc, "")
+	mux := http.NewServeMux()
+	g.RegisterRoutes(mux)
+
+	rec := doReq(t, mux, http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["dev-<agentID>"],"command":"echo hello"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("batch exec: got %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		BatchID string `json:"batchID"`
+		Tasks   []struct {
+			DeviceID string `json:"deviceID"`
+			TaskID   string `json:"taskID"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(resp.Tasks) != 1 || resp.Tasks[0].TaskID == "" {
+		t.Fatalf("期望 1 个 taskID: %+v", resp)
+	}
+	created, err := svc.GetTask(context.Background(), &taskv1.GetTaskRequest{TaskId: resp.Tasks[0].TaskID})
+	if err != nil {
+		t.Fatalf("GetTask: %v", err)
+	}
+	if got := created.GetAgentId(); got != "dev-<agentID>" {
+		t.Fatalf("task-svc 网关应把 deviceIDs 元素原样当 AgentId（D-1 翻译在 controlplane 代理层）: got %q", got)
 	}
 }

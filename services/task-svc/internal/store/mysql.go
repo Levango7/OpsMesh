@@ -972,13 +972,15 @@ func (s *MySQLStore) GetTaskLogs(taskID string) []models.LogLine {
 // === BatchStore implementation ===
 
 // CreateBatch creates a batch.
+// payload 为空时写 NULL（MySQL 列可空），读回统一空串，与 Memory 模式空串语义一致。
 func (s *MySQLStore) CreateBatch(b *models.BatchTask) *models.BatchTask {
 	if b.CreatedAt.IsZero() {
 		b.CreatedAt = time.Now()
 	}
+	payload := sql.NullString{String: b.Payload, Valid: b.Payload != ""}
 	_, err := s.db.Exec(
-		"INSERT INTO batches (batch_id, tenant_id, name, total_count, success_count, failed_count, pending_count, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		b.BatchID, b.TenantID, b.Name, b.TotalCount, b.SuccessCount, b.FailedCount, b.PendingCount, b.Status, b.CreatedAt,
+		"INSERT INTO batches (batch_id, tenant_id, name, total_count, success_count, failed_count, pending_count, status, created_at, payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		b.BatchID, b.TenantID, b.Name, b.TotalCount, b.SuccessCount, b.FailedCount, b.PendingCount, b.Status, b.CreatedAt, payload,
 	)
 	if err != nil {
 		return nil
@@ -987,14 +989,19 @@ func (s *MySQLStore) CreateBatch(b *models.BatchTask) *models.BatchTask {
 }
 
 // GetBatch returns a batch by ID.
+// payload 列可空（gRPC 批次/历史行）：sql.NullString 承接，NULL 读回空串。
 func (s *MySQLStore) GetBatch(batchID string) *models.BatchTask {
 	var b models.BatchTask
+	var payload sql.NullString
 	err := s.db.QueryRow(
-		"SELECT batch_id, tenant_id, name, total_count, success_count, failed_count, pending_count, status, created_at FROM batches WHERE batch_id = ?",
+		"SELECT batch_id, tenant_id, name, total_count, success_count, failed_count, pending_count, status, created_at, payload FROM batches WHERE batch_id = ?",
 		batchID,
-	).Scan(&b.BatchID, &b.TenantID, &b.Name, &b.TotalCount, &b.SuccessCount, &b.FailedCount, &b.PendingCount, &b.Status, &b.CreatedAt)
+	).Scan(&b.BatchID, &b.TenantID, &b.Name, &b.TotalCount, &b.SuccessCount, &b.FailedCount, &b.PendingCount, &b.Status, &b.CreatedAt, &payload)
 	if err != nil {
 		return nil
+	}
+	if payload.Valid {
+		b.Payload = payload.String
 	}
 	return &b
 }

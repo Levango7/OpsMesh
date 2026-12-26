@@ -1374,6 +1374,21 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: web/enterprise/package-lock.json
+      # e2e-real 需要运行时生成一次性企业版 license（见下方「签发一次性企业版测试许可证」）：
+      # license-ci 是 Go 程序（仅标准库，无外部依赖），复用 setup-go 工具链与 go.mod 版本。
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16  # was: @v6
+        with:
+          go-version: "1.26.12"
+      - name: 签发一次性企业版测试许可证
+        # 与 frontend job 黑盒验收的 license-ci 同源：运行时生成临时 Ed25519 密钥对 +
+        # 1h 有效 enterprise 授权（仓库零私钥），输出 public.key / license.key 供下方
+        # compose 透传到 controlplane，解锁 /enterprise/ 企业版 UI（license gate）。
+        run: |
+          set -euo pipefail
+          go run ./deploy/scripts/license-ci -out-dir /tmp/e2e-real-lic
+          test -s /tmp/e2e-real-lic/public.key || { echo "::error::license-ci 未产出非空 public.key"; exit 1; }
+          test -s /tmp/e2e-real-lic/license.key || { echo "::error::license-ci 未产出非空 license.key"; exit 1; }
+          echo "license-ci 产出就绪（public.key/license.key 均非空，TTL 1h）"
       - name: 预热镜像（TD-94：compose 的 mysql/redis + 本地构建基镜像，429/5xx 有界重试）
         # 同 image job：把 Docker Hub 拉取暴露到可重试步骤；compose up --build 的
         # mysql:8/redis:7 与 Dockerfile 基镜像一并预热（refs 同样从 FROM 行提取）。
@@ -1391,7 +1406,14 @@ jobs:
           OPSMESH_JWT_SECRET: ci-e2e-jwt-secret-key-min-32-bytes-0123456789abcdef
         # --build 强制重建镜像：不重建会复用上次运行缓存的旧 opsmesh/agent:dev，
         # 导致 balancer 端口修复（9cf3762）不生效、agent 误连 HTTP 8080。
-        run: docker compose up -d --build --wait
+        run: |
+          set -euo pipefail
+          # 运行时一次性企业版授权：compose 以 ${OPSMESH_LICENSE_PUBLIC_KEY:-} /
+          # ${OPSMESH_LICENSE_KEY:-} 透传进 controlplane（空=社区版，仓库零私钥）。
+          OPSMESH_LICENSE_PUBLIC_KEY="$(cat /tmp/e2e-real-lic/public.key)"
+          OPSMESH_LICENSE_KEY="$(cat /tmp/e2e-real-lic/license.key)"
+          export OPSMESH_LICENSE_PUBLIC_KEY OPSMESH_LICENSE_KEY
+          docker compose up -d --build --wait
       - name: 健康检查
         run: |
           for _ in $(seq 1 30); do
@@ -1399,6 +1421,21 @@ jobs:
             sleep 2
           done
           echo "controlplane 未在 60s 内就绪"; docker compose logs; exit 1
+      - name: 确认企业版 UI 授权生效（license gate 未被挡）
+        # 未授权时 /enterprise/ 虽返回 200 但正文是「未授权说明页」（文案见
+        # internal/controlplane/license_gate.go）；授权后才是引用 /enterprise/assets/ 的应用壳。
+        # 在浏览器 spec 之前显式断言，把「license 未传入容器/验签失败」与「UI/后端契约坏了」分开定位。
+        run: |
+          set -euo pipefail
+          code=$(curl -sS -o /tmp/e2e-real-ent.html -w '%{http_code}' http://127.0.0.1:8080/enterprise/)
+          test "$code" = "200" || { echo "::error::GET /enterprise/ 应 200，实际 $code"; cat /tmp/e2e-real-ent.html; exit 1; }
+          grep -q '/enterprise/assets/' /tmp/e2e-real-ent.html || { echo "::error::外壳未引用企业版构建产物（/enterprise/assets/）"; cat /tmp/e2e-real-ent.html; exit 1; }
+          if grep -Eq '未配置授权公钥|未配置授权凭据|商业授权|授权公钥解析失败|授权凭据格式非法|授权凭据签名校验失败|授权已过期|授权档位不覆盖企业版|企业版 · 未授权' /tmp/e2e-real-ent.html; then
+            echo "::error::/enterprise/ 仍是未授权说明页（license 未注入或校验失败）"
+            cat /tmp/e2e-real-ent.html
+            exit 1
+          fi
+          echo "企业版 UI 授权生效：/enterprise/ 返回企业版应用壳"
       - name: 确认 agent 容器注册（诊断用，不阻断）
         run: |
           docker compose ps
@@ -1442,6 +1479,19 @@ jobs:
             docker compose logs controlplane 2>&1 | tail -40
             exit 1
           }
+      # B2 绑定验收「产物与 trace 归档」：HTML 报告（playwright-report-real/）+ 失败用例的
+      # trace.zip/截图（test-results/）在 always() 下上传，红时也能取证；全绿时没有失败
+      # trace（trace=retain-on-failure）→ if-no-files-found: ignore 不判错。
+      - name: 归档真实后端 E2E 产物（HTML 报告 + trace）
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # was: @v4
+        with:
+          name: e2e-real-playwright-report
+          path: |
+            web/enterprise/playwright-report-real
+            web/enterprise/test-results
+          if-no-files-found: ignore
+          retention-days: 7
       - name: 清理
         if: always()
         run: docker compose down -v

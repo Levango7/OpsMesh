@@ -419,8 +419,10 @@ var TaskExtras = []Rule{
 		DomainPrefix:   "/api/v1/task-svc",
 		EnvKey:         "TASK_SVC_URL",
 		// 默认端口与 task-svc pkg/config 一致（8081，与 device-svc 默认相同——
-		// 单机裸进程同跑两服务时需 env 覆盖区分；容器内 compose 已显式设置
-		// TASK_SVC_URL=http://task-svc:8102）。
+		// 单机裸进程同跑两服务时需 env 覆盖区分；prod compose
+		// deploy/docker/docker-compose.prod.yml 设 TASK_SVC_URL=http://task-svc:8102；
+		// root docker-compose.yaml 现设 http://task-svc:8081；Helm configmap 现渲染
+		// http://<fullname>-task-svc:<httpPort>，task-svc 关闭时回退 127.0.0.1:8081）。
 		DefaultURL: "http://127.0.0.1:8081",
 		Perm:       "task:write", // 兜底：创建/触发类写操作
 		PermRules: []PermRule{

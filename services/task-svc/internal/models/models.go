@@ -106,6 +106,12 @@ type BatchTask struct {
 	PendingCount int
 	Status       string
 	CreatedAt    time.Time
+	// Payload 是 HTTP 网关 batch-exec 的整条批次上下文（JSON：taskType/command/
+	// timeout/createdBy/tasks 等列外字段，见 http.gateway_batch 的 batchTask）。
+	// gRPC BatchService 创建的批次不填该字段（空串）。MySQL 落 batches.payload
+	// （空时写 NULL、读回空串），MemoryStore 按结构体拷贝原样保留；不进入
+	// batchToProto 输出，HTTP 契约亦不直接暴露本字段。
+	Payload string
 }
 
 // LogLine represents a single log line.

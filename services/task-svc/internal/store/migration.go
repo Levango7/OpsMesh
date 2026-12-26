@@ -50,6 +50,12 @@ var recordEnsureColumns = map[string][]struct{ name, ddl string }{
 		{"duration_ms", "ALTER TABLE task_results ADD COLUMN duration_ms BIGINT NOT NULL DEFAULT 0"},
 		{"claim_epoch", "ALTER TABLE task_results ADD COLUMN claim_epoch BIGINT NOT NULL DEFAULT 0"},
 	},
+	// batches.payload（2026-12-25）：HTTP 网关 batch 路径改走 batchStore 持久化，
+	// 既有库的 batches 表（控制面同库形态或旧 task-svc 建的表）没有该列 ⇒ 补上；
+	// 可空无默认（历史行/ gRPC 批次无 payload），读侧用 sql.NullString 兜底。
+	"batches": {
+		{"payload", "ALTER TABLE batches ADD COLUMN payload MEDIUMTEXT NULL"},
+	},
 }
 
 func (s *MySQLStore) ensureColumns(table string, cols []struct{ name, ddl string }) error {

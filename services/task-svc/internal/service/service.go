@@ -695,6 +695,26 @@ func (s *Service) ListBatchTasks(ctx context.Context, req *taskv1.ListBatchTasks
 	return &taskv1.ListBatchTasksResponse{Batches: out}, nil
 }
 
+// SaveBatchRecord 通过 batchStore 持久化一条批次记录（HTTP 网关 batch-exec 路径）。
+// SQL 模式下落 batches 表（Payload 存整条 HTTP 批次上下文），Memory 模式落内存索引；
+// 返回 nil 表示持久化失败（store.BatchStore.CreateBatch 的既有契约：写失败返回 nil）。
+// 与 gRPC CreateBatchTask 共用同一 batchStore，不改动其行为。
+func (s *Service) SaveBatchRecord(batch *models.BatchTask) *models.BatchTask {
+	if s.batchStore == nil || batch == nil {
+		return nil
+	}
+	return s.batchStore.CreateBatch(batch)
+}
+
+// GetBatchRecord 按 batchID 读取批次记录（HTTP 网关 batch status 路径）。
+// 记录不存在返回 nil；HTTP 网关用 Payload 反序列化出任务项，再经 GetTask 刷新状态。
+func (s *Service) GetBatchRecord(batchID string) *models.BatchTask {
+	if s.batchStore == nil {
+		return nil
+	}
+	return s.batchStore.GetBatch(batchID)
+}
+
 // Mapping functions
 
 func protoToTask(t *taskv1.Task) *models.Task {

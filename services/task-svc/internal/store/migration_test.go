@@ -163,11 +163,14 @@ func TestMigrateRecordTablesCreatesAllTables(t *testing.T) {
 			t.Fatalf("recordTables[%s] 在 schema.sql 里找不到建表语句：%v", table, err)
 		}
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
-		// 只有 task_results 带补列清单（硬编码，避免判据取自被测清单本身）。
-		if table == "task_results" {
+		// 补列清单硬编码（避免判据取自被测清单本身），列已存在 ⇒ 不发 ALTER。
+		switch table {
+		case "task_results":
 			for _, col := range []string{"duration_ms", "claim_epoch"} {
-				expectTableColumn(mock, table, col, 1) // 列已存在 ⇒ 不发 ALTER
+				expectTableColumn(mock, table, col, 1)
 			}
+		case "batches":
+			expectTableColumn(mock, table, "payload", 1)
 		}
 	}
 	if err := (&MySQLStore{db: db}).migrateRecordTables(); err != nil {
@@ -186,7 +189,8 @@ func TestMigrateRecordTablesCreatesAllTables(t *testing.T) {
 // 列名**硬编码**在用例里——若期望取自 recordEnsureColumns 自身，删掉清单条目时
 // 期望与实现一起变空，用例会照样绿（自证式判据）。这里钉的是"服务 SQL 引用了这两列
 // ⇒ 既有库必须被补上这两列"这一事实（引用见 mysql.go 的 task_results INSERT/SELECT）。
-// 变异检验：把 recordEnsureColumns 的 task_results 条目改名/删除 ⇒ 本用例判红。
+// batches.payload 同口径：HTTP 网关 batch 持久化读写该列，既有 batches 表必须补上。
+// 变异检验：把 recordEnsureColumns 的 task_results/batches 条目改名/删除 ⇒ 本用例判红。
 func TestMigrateRecordTablesReconcilesExistingColumns(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
@@ -194,20 +198,27 @@ func TestMigrateRecordTablesReconcilesExistingColumns(t *testing.T) {
 	}
 	defer db.Close()
 
+	expectBatchesPayloadBackfill := func() {
+		expectTableColumn(mock, "batches", "payload", 0)
+		mock.ExpectExec(regexp.QuoteMeta("ALTER TABLE batches ADD COLUMN payload MEDIUMTEXT NULL")).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+	}
 	for _, table := range recordTables {
 		statement, err := createTableStatement(table)
 		if err != nil {
 			t.Fatal(err)
 		}
 		mock.ExpectExec(regexp.QuoteMeta(statement)).WillReturnResult(sqlmock.NewResult(0, 0))
-		if table != "task_results" {
-			continue
-		}
-		// 旧表两列都缺 ⇒ 每条都要发 ALTER 补上。
-		for _, col := range []string{"duration_ms", "claim_epoch"} {
-			expectTableColumn(mock, table, col, 0)
-			mock.ExpectExec(regexp.QuoteMeta("ALTER TABLE task_results ADD COLUMN " + col)).
-				WillReturnResult(sqlmock.NewResult(0, 0))
+		switch table {
+		case "task_results":
+			// 旧表两列都缺 ⇒ 每条都要发 ALTER 补上。
+			for _, col := range []string{"duration_ms", "claim_epoch"} {
+				expectTableColumn(mock, table, col, 0)
+				mock.ExpectExec(regexp.QuoteMeta("ALTER TABLE task_results ADD COLUMN " + col)).
+					WillReturnResult(sqlmock.NewResult(0, 0))
+			}
+		case "batches":
+			expectBatchesPayloadBackfill()
 		}
 	}
 	if err := (&MySQLStore{db: db}).migrateRecordTables(); err != nil {

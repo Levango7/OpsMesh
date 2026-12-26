@@ -127,6 +127,9 @@ services:
       OPSMESH_TASK_SVC_GRPC_ADDR: task-svc:50052
       # TD-60 任务域 HTTP 切流总闸：POST /api/v1/tasks 等请求代理到 task-svc。
       TASK_SVC_PROXY_ENABLED: "true"
+      # task 域 REST 网关地址（/api/v1/task-svc/* 代理与 D-1 batch/canary 改走 task-svc 的前置）：
+      # 容器内 task-svc 默认 HTTP 端口 8081；不设会回退 127.0.0.1:8081（容器内不可达）。
+      TASK_SVC_URL: http://task-svc:8081
       # ── 安全相关 flag 环境变量映射（config.go 中对应 flag）──
       # 开发/演示环境默认值见各项注释；生产部署请改用 Helm chart + values-production.yaml。
       #
@@ -175,20 +178,21 @@ services:
       #
       # ── 商业授权（Open-Core）──
       # 内核（控制面 + agent + API + 监控）按 Apache-2.0 **完全可用，无需授权**；
-      # 下面两项只决定**企业版前端**（/enterprise/）是否交付。默认注释掉 = 社区版，属正常形态。
+      # 下面两项只决定**企业版前端**（/enterprise/）是否交付。留空 = 社区版，属正常形态。
       #
-      # 启用方式（取消注释并填入厂商签发的凭据）：
+      # compose 已透传这两项（${VAR:-} 未设置时传空串，行为等同未配置）；
+      # 启用请经 .env 或 shell 环境注入厂商签发的凭据（凭据代表付费资格，不该进版本库）：
       #   OPSMESH_LICENSE_PUBLIC_KEY: "<厂商公钥：PEM 文本 / 文件路径 / 裸 base64 / 裸 hex>"
       #   OPSMESH_LICENSE_KEY: "<凭据：base64url(payload).base64url(signature)>"
-      #
-      # 建议走 .env 注入而非写死本文件（凭据代表付费资格，不该进版本库）：
-      #   OPSMESH_LICENSE_PUBLIC_KEY: ${OPSMESH_LICENSE_PUBLIC_KEY:-}
-      #   OPSMESH_LICENSE_KEY: ${OPSMESH_LICENSE_KEY:-}
+      # e2e-real CI 在运行时用 deploy/scripts/license-ci 生成一次性 1h 有效 license 并
+      # 通过这两个变量透传到 controlplane（仓库零私钥），用于验证企业版 UI 完整交付路径。
       #
       # 两项必须**同时**给出——只给其一同样按社区版运行（没有公钥就无从验签）。
       # 签发：go run ./deploy/scripts/license-issue -gen-key -customer "<客户>" -out-dir ./vendor
       # 校验：curl -u <用户> http://localhost:8080/api/v1/license
       # 详见 docs/license-decision-2026-10-03.md §5。
+      OPSMESH_LICENSE_PUBLIC_KEY: ${OPSMESH_LICENSE_PUBLIC_KEY:-}
+      OPSMESH_LICENSE_KEY: ${OPSMESH_LICENSE_KEY:-}
     depends_on:
       mysql:
         condition: service_healthy
