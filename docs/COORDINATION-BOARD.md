@@ -124,9 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：deploy/scripts/validate-deploy-assets.sh,docs/p5-delivery-hardening-checklist.md,docs/CLAIMS.md（认领人 zcode，ttl 4h）
 ```
 
 ---
