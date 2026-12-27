@@ -102,6 +102,8 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		Content   string   `json:"content"`
 		Path      string   `json:"path"`
 		Timeout   int      `json:"timeout"`
+		// ApprovalRequired 生产模式由 controlplane 代理层强制置 true（客户端只能升不能降）。
+		ApprovalRequired bool `json:"approvalRequired"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -125,13 +127,14 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		// task-svc 不管理 agent/device，直接为每个 deviceID 创建任务。
 		// service 层 CreateTask 内置 ValidateCommand 校验（等价 controlplane 循环外 validateCommand）。
 		task := &taskv1.Task{
-			AgentId:  devID,
-			TenantId: tenant,
-			Type:     body.TaskType,
-			Command:  body.Command,
-			Content:  body.Content,
-			Path:     body.Path,
-			Timeout:  int32(body.Timeout),
+			AgentId:          devID,
+			TenantId:         tenant,
+			Type:             body.TaskType,
+			Command:          body.Command,
+			Content:          body.Content,
+			Path:             body.Path,
+			Timeout:          int32(body.Timeout),
+			ApprovalRequired: body.ApprovalRequired,
 		}
 		created, createErr := g.svc.CreateTask(r.Context(), &taskv1.CreateTaskRequest{Task: task})
 		if createErr != nil {

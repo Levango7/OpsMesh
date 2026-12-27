@@ -20,7 +20,44 @@ import (
 	"github.com/Levango7/OpsMesh/internal/platform"
 	"github.com/Levango7/OpsMesh/internal/proto"
 	"github.com/Levango7/OpsMesh/internal/store"
+	"github.com/Levango7/OpsMesh/internal/store/model"
 )
+
+// validAPIKeyScope 校验 API Key 的 scope 是否合法：
+//   - "*" —— 显式全权限（存量空 scopes key 由迁移 048/pg009 改写成的形态）；
+//   - 权限目录（model.PermSpecs）中的精确权限点；
+//   - "<group>:*" —— 组通配，group 必须存在于目录。
+//
+// 目录外 scope（拼写漂移/臆造权限）在创建/更新时拒绝：否则授权成功却永远无法命中
+// HasScope（假权限），或引入未经目录管理的影子权限。
+func validAPIKeyScope(scope string) bool {
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		return false
+	}
+	if scope == "*" {
+		return true
+	}
+	for _, ps := range model.PermSpecs {
+		if ps.Name == scope {
+			return true
+		}
+		if strings.HasSuffix(scope, ":*") && ps.Group == strings.TrimSuffix(scope, ":*") {
+			return true
+		}
+	}
+	return false
+}
+
+// validateAPIKeyScopes 校验 scopes 列表；返回首个非法 scope（空串=全部合法）。
+func validateAPIKeyScopes(scopes []string) string {
+	for _, sc := range scopes {
+		if !validAPIKeyScope(sc) {
+			return sc
+		}
+	}
+	return ""
+}
 
 // handleAPIKeys 统一处理 /api/v1/apikeys。
 func (s *Server) handleAPIKeys(w http.ResponseWriter, r *http.Request) {
@@ -74,11 +111,15 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
-	// 安全：scopes 不允许为空——platform.HasScope 把空 scopes 视为全权限（向后兼容老
-	// key），若创建时放行空 scopes，任何 apikey:write 调用方都能一步造出全权 key，
-	// 架空 scope 最小权限（含 levee:resolution 分权）。与 PUT 清空 scopes 的 400 同口径。
+	// 安全：scopes 不允许为空（且必须落在权限目录内，见 validAPIKeyScope）。
+	// 空 scopes 在 HasScope 下 fail-closed 无任何权限，但空/臆造 scope 的 key 只会
+	// 成为"认证成功却永远 403"的坏凭证，或引入目录外影子权限——创建/更新同口径拒绝。
 	if len(body.Scopes) == 0 {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "scopes must not be empty"})
+		return
+	}
+	if bad := validateAPIKeyScopes(body.Scopes); bad != "" {
+		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope: " + bad})
 		return
 	}
 	// 生成明文 key 与 hash。
@@ -192,9 +233,13 @@ func (s *Server) handleUpdateAPIKey(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
 		return
 	}
-	// 白名单：scopes 不允许清空（防提权）。
+	// 白名单：scopes 不允许清空（防提权），且每项必须在权限目录内（与创建同口径）。
 	if len(body.Scopes) == 0 {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "scopes must not be empty"})
+		return
+	}
+	if bad := validateAPIKeyScopes(body.Scopes); bad != "" {
+		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid scope: " + bad})
 		return
 	}
 	// 按白名单覆盖可编辑字段。

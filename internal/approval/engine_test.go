@@ -877,3 +877,32 @@ func TestVerifyApproved(t *testing.T) {
 		t.Error("tenant drift must be rejected")
 	}
 }
+
+// TestSelfApprovalRejected 审批回避（四眼原则）：请求发起人（Operator）不得审批/拒绝
+// 自己的请求；同一步骤的其它审批人仍可正常审批。
+func TestSelfApprovalRejected(t *testing.T) {
+	e, _ := newTestEngine()
+	if err := e.CreateFlow(newFlow("f1", "t1", TriggerShell, StepAnyOf, "alice", "bob")); err != nil {
+		t.Fatalf("CreateFlow: %v", err)
+	}
+	if err := e.Submit(newRequest("r1", "f1", "t1", TriggerShell, "alice")); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	if err := e.Approve("r1", "alice", "self"); err != ErrSelfApproval {
+		t.Fatalf("Approve by requester: err=%v want ErrSelfApproval", err)
+	}
+	if err := e.Reject("r1", "alice", "self"); err != ErrSelfApproval {
+		t.Fatalf("Reject by requester: err=%v want ErrSelfApproval", err)
+	}
+	req, err := e.GetRequest("r1")
+	if err != nil {
+		t.Fatalf("GetRequest: %v", err)
+	}
+	if req.Status != StatusPending {
+		t.Fatalf("self-approval attempts must not change status, got %q", req.Status)
+	}
+	// 另一审批人 bob 仍可正常通过。
+	if err := e.Approve("r1", "bob", "ok"); err != nil {
+		t.Fatalf("Approve by bob: %v", err)
+	}
+}

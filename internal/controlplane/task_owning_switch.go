@@ -1,9 +1,10 @@
-// task_owning_switch.go — 运行期切换「新任务归属」开关（TD-60 软回退，免重启）。
+// task_owning_switch.go — 运行期切换「新任务归属」标记开关（TASK_SVC_OWNS_NEW_TASKS）。
 //
-// 背景：切流阶段 TASK_SVC_OWNS_NEW_TASKS=true 时控制面本地建任务/批次会 409，将新任务
-// 导向 task-svc。硬回退（关 TASK_SVC_PROXY_ENABLED）是启动期 mux 结构性的，需重启；
-// 而「软回退」只需关闭增量开关——cutover.Router.TaskOwnsNewTasks() 每次请求都读
-// os.Getenv("TASK_SVC_OWNS_NEW_TASKS")（无缓存），因此进程内 os.Setenv 立即生效。
+// 语义（2026-12-27 复核修正，D-1 ① 之后）：
+//   - 影响本地 handler 的归属闸门 RouteTaskCreate（非代理模式）与启动时控制面本地
+//     reclaim/schedule 调度 loop 是否运行（taskOwnsNewTasks）；
+//   - **不撤回代理流量**：代理模式（taskSvcProxied）下根路由/批量/灰度都走代理 handler，
+//     不读本开关。要撤回 task 流量必须硬回退：TASK_SVC_PROXY_ENABLED=false 并重启控制面。
 //
 // 本端点把这一操作做成受控管理动作：POST /api/v1/admin/service-routing/task-owning
 // 鉴权 platform:write（admin-only）、写审计；只影响本进程生命周期，重启后回落启动环境变量。
@@ -65,12 +66,12 @@ func (s *Server) handleTaskOwningSwitch(w http.ResponseWriter, r *http.Request) 
 			Detail:   sanitizeAuditDetail(fmt.Sprintf("TASK_SVC_OWNS_NEW_TASKS %v -> %s", prev, val)),
 		})
 	}
-	logx.Warn(r.Context(), "运行期切换 task 增量归属开关（软回退）",
+	logx.Warn(r.Context(), "运行期切换 task 增量归属标记",
 		"from", prev, "to", val, "actor", userID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]any{
 		"ownsNewTasks": *body.OwnsNewTasks,
 		"env":          taskOwnsNewTasksEnv,
 		"source":       "runtime",
-		"note":         "进程内 os.Setenv，Router 请求时读取立即生效；重启后回落启动环境变量；总闸 TASK_SVC_PROXY_ENABLED 为启动期（硬回退需重启）",
+		"note":         "进程内 os.Setenv 立即生效（重启后回落启动环境变量）。本开关仅改「归属标记」与本地调度 loop 让位（及非代理模式的本地 handler 409 闸门），不撤回代理流量——撤流量须硬回退：TASK_SVC_PROXY_ENABLED=false 并重启",
 	})
 }

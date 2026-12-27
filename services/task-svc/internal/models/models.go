@@ -158,6 +158,8 @@ type CanaryRelease struct {
 	CreatedAt  time.Time         `json:"createdAt"`
 	CreatedBy  string            `json:"createdBy"`
 	Phases     []CanaryPhase     `json:"phases"` // 各阶段执行情况
+	// ApprovalRequired 本灰度下发的任务是否需要审批（生产模式 controlplane 代理层强制 true）。
+	ApprovalRequired bool `json:"approvalRequired,omitempty"`
 }
 
 // CanaryPhase 灰度发布单阶段。

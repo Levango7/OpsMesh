@@ -239,17 +239,33 @@ func TestApiKeyAuth_InsufficientScopeRejected(t *testing.T) {
 	}
 }
 
-// TestApiKeyAuth_EmptyScopesAllowAll 用例 g：Scopes 为空的 key 放行全部权限点——
-// platform.HasScope 的向后兼容语义（避免老 key 失效），叠加 M2 的 PUT 清空漏洞即提权通道，
-// 将由 M2（PUT 白名单）收紧，此处锁定当前行为防意外漂移。
-func TestApiKeyAuth_EmptyScopesAllowAll(t *testing.T) {
+// TestApiKeyAuth_EmptyScopesDenied 用例 g：空 scopes 的 key 不再放行任何权限点（fail-closed）。
+// 2026-12-27 起 platform.HasScope 对空 scopes 返回 false（此前「空 = 全权」是向后兼容
+// 后门）；存量空 scopes key 由迁移 048 / pg 009 改写为显式 ["*"]，新 key 创建禁空。
+func TestApiKeyAuth_EmptyScopesDenied(t *testing.T) {
 	s := newAPIKeyAuthTestServer()
-	plain := createTestAPIKey(t, s, "tenant-a", "legacy-key", nil, true, time.Time{})
+	plain := createTestAPIKey(t, s, "tenant-a", "legacy-empty-key", nil, true, time.Now().Add(time.Hour))
+
+	for _, required := range []string{"device:read", "device:delete", "task:approve", "apikey:write"} {
+		_, ok, rec := callRequireProdWithAPIKey(s, "Bearer "+plain, "", "tenant-a", required)
+		if ok {
+			t.Fatalf("empty scopes key must be denied for %q", required)
+		}
+		if rec.Code != http.StatusForbidden {
+			t.Fatalf("empty scopes key %q: code=%d, want 403; body=%s", required, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestApiKeyAuth_StarWildcardAllowsAll 显式 ["*"]（迁移后的存量全权 key 形态）放行全部权限点。
+func TestApiKeyAuth_StarWildcardAllowsAll(t *testing.T) {
+	s := newAPIKeyAuthTestServer()
+	plain := createTestAPIKey(t, s, "tenant-a", "star-key", []string{"*"}, true, time.Time{})
 
 	for _, required := range []string{"device:read", "device:delete", "task:approve", "apikey:write"} {
 		user, ok, rec := callRequireProdWithAPIKey(s, "Bearer "+plain, "", "tenant-a", required)
 		if !ok || user != nil || rec.Code != http.StatusOK {
-			t.Fatalf("empty scopes key should allow %q: ok=%v user=%v code=%d body=%s",
+			t.Fatalf("star scopes key should allow %q: ok=%v user=%v code=%d body=%s",
 				required, ok, user, rec.Code, rec.Body.String())
 		}
 	}

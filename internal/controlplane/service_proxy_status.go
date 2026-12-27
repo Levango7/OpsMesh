@@ -106,7 +106,7 @@ func (s *Server) handleServiceRouting(w http.ResponseWriter, r *http.Request) {
 		"taskCutover": map[string]any{
 			"proxyEnabled": os.Getenv("TASK_SVC_PROXY_ENABLED") == "true",
 			"ownsNewTasks": os.Getenv("TASK_SVC_OWNS_NEW_TASKS") == "true",
-			"note":         "ownsNewTasks 可经 POST /api/v1/admin/service-routing/task-owning 运行期切换（软回退，免重启）；proxyEnabled 为启动期总闸，变更需重启",
+			"note":         "ownsNewTasks 可经 POST /api/v1/admin/service-routing/task-owning 运行期切换（仅改归属标记/本地调度 loop 让位，不撤回代理流量；撤流量须 TASK_SVC_PROXY_ENABLED=false 并重启）；proxyEnabled 为启动期总闸，变更需重启",
 		},
 	})
 }

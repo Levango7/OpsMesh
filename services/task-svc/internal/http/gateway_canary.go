@@ -64,6 +64,8 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		Percentage int               `json:"percentage"`
 		Groups     []string          `json:"groups"`
 		Labels     map[string]string `json:"labels"`
+		// ApprovalRequired 生产模式由 controlplane 代理层强制置 true（客户端只能升不能降）。
+		ApprovalRequired bool `json:"approvalRequired"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -71,17 +73,18 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// 强制使用认证租户，防 body 覆盖越权（对齐 handleCreateTask 的防御语义）。
 	canary, err := g.svc.CreateCanary(r.Context(), &service.CanaryCreateRequest{
-		DeviceIDs:  body.DeviceIDs,
-		TaskType:   body.TaskType,
-		Command:    body.Command,
-		Content:    body.Content,
-		Path:       body.Path,
-		Strategy:   body.Strategy,
-		Percentage: body.Percentage,
-		Groups:     body.Groups,
-		Labels:     body.Labels,
-		TenantID:   actx.TenantID,
-		UserID:     actx.UserID,
+		DeviceIDs:        body.DeviceIDs,
+		TaskType:         body.TaskType,
+		Command:          body.Command,
+		Content:          body.Content,
+		Path:             body.Path,
+		Strategy:         body.Strategy,
+		Percentage:       body.Percentage,
+		Groups:           body.Groups,
+		Labels:           body.Labels,
+		TenantID:         actx.TenantID,
+		UserID:           actx.UserID,
+		ApprovalRequired: body.ApprovalRequired,
 	})
 	if err != nil {
 		writeCanaryError(w, err)

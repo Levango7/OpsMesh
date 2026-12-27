@@ -190,7 +190,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 				Path:             body.Path,
 				Schedule:         body.Schedule, // F4 模板任务（cron）随创建下传
 				MaxRetries:       maxRetries,
-				ApprovalRequired: body.ApprovalRequired, // 修复 10：高风险任务需审批
+				ApprovalRequired: s.taskApprovalRequired(body.ApprovalRequired), // 修复 10 + 生产模式强制审批，客户端只能升不能降
 				Priority:         priority,
 				IdempotencyKey:   body.IdempotencyKey,
 				StatusMachine:    body.StatusMachine,
@@ -206,7 +206,7 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 			Path:             body.Path,
 			Schedule:         body.Schedule, // F4 模板任务（cron）随创建下传
 			MaxRetries:       maxRetries,
-			ApprovalRequired: body.ApprovalRequired, // 修复 10：高风险任务需审批
+			ApprovalRequired: s.taskApprovalRequired(body.ApprovalRequired), // 修复 10 + 生产模式强制审批，客户端只能升不能降
 			Priority:         priority,
 			StatusMachine:    body.StatusMachine,
 		})
@@ -546,9 +546,9 @@ func (s *Server) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request) 
 			Command:          body.Command,
 			Content:          body.Content,
 			Path:             body.Path,
-			Schedule:         body.Schedule,         // F4 批量模板也支持 cron
-			MaxRetries:       s.cfg.TaskMaxRetries,  // F2 批量下发同样带重试上限
-			ApprovalRequired: body.ApprovalRequired, // 修复 10：批量下发也支持审批
+			Schedule:         body.Schedule,                                 // F4 批量模板也支持 cron
+			MaxRetries:       s.cfg.TaskMaxRetries,                          // F2 批量下发同样带重试上限
+			ApprovalRequired: s.taskApprovalRequired(body.ApprovalRequired), // 修复 10 + 生产模式强制审批
 		})
 		if err != nil {
 			// 缺口 3：批量下发按目标逐项报 created/fails——这台没落库就进 fails，

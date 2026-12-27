@@ -482,9 +482,9 @@ func TestHandleGetAPIKey_TenantIsolation(t *testing.T) {
 }
 
 // TestHandleCreateAPIKey_EmptyScopesRejected 防回归：创建 API Key 时 scopes 为空必须 400。
-// platform.HasScope 把空 scopes 视为全权限（向后兼容老 key），若创建放行空 scopes，
-// 任何 apikey:write 调用方都能一步造出全权 key（含 levee:resolution 分权），
-// 与 PUT 清空 scopes 的 400 同口径收口。断言未创建任何 key。
+// 空/臆造 scope 的 key 只会成为"认证成功却永远 403"的坏凭证（HasScope 自 2026-12-27 起
+// 对空 scopes fail-closed；存量空 scopes key 由迁移 048/pg009 改写为显式 ["*"]）。
+// 与 PUT 清空 scopes 的 400 同口径收口；同批还拒绝目录外 scope。断言未创建任何 key。
 func TestHandleCreateAPIKey_EmptyScopesRejected(t *testing.T) {
 	s := newAPIKeyTestServer()
 	auth := loginAsAdmin(t, s)
@@ -501,5 +501,51 @@ func TestHandleCreateAPIKey_EmptyScopesRejected(t *testing.T) {
 	}
 	if keys := s.store.ListAPIKeys(context.Background(), "default"); len(keys) != 0 {
 		t.Fatalf("rejected create still persisted %d key(s)", len(keys))
+	}
+}
+
+// TestHandleAPIKeyScopeValidation 目录校验：创建/更新都拒绝目录外 scope（拼写漂移/臆造权限），
+// 接受权限目录内的精确权限点、组通配（device:*）、显式全权 "*" 与服务 scope（levee:resolution）。
+func TestHandleAPIKeyScopeValidation(t *testing.T) {
+	s := newAPIKeyTestServer()
+	auth := loginAsAdmin(t, s)
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys", strings.NewReader(body))
+		req.Header.Set("Authorization", auth)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", "default")
+		w := httptest.NewRecorder()
+		s.handleAPIKeys(w, req)
+		return w
+	}
+	for _, body := range []string{
+		`{"name":"k1","scopes":["device:raed"]}`,
+		`{"name":"k2","scopes":["nonexistent:write"]}`,
+		`{"name":"k3","scopes":["badgroup:*"]}`,
+	} {
+		if w := post(body); w.Code != http.StatusBadRequest {
+			t.Fatalf("invalid scope create body=%s status=%d, want 400; body=%s", body, w.Code, w.Body.String())
+		}
+	}
+	for _, body := range []string{
+		`{"name":"ok-exact","scopes":["device:read"]}`,
+		`{"name":"ok-group","scopes":["device:*"]}`,
+		`{"name":"ok-star","scopes":["*"]}`,
+		`{"name":"ok-levee","scopes":["levee:resolution"]}`,
+	} {
+		if w := post(body); w.Code != http.StatusCreated {
+			t.Fatalf("valid scope create body=%s status=%d, want 201; body=%s", body, w.Code, w.Body.String())
+		}
+	}
+	// 更新同样校验。
+	created := s.store.CreateAPIKey(context.Background(), "default", &store.APIKey{Name: "orig", Key: "h", Enabled: true, Scopes: []string{"device:read"}})
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/apikeys/"+created.ID, strings.NewReader(`{"name":"renamed","scopes":["device:raed"]}`))
+	req.Header.Set("Authorization", auth)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Tenant-ID", "default")
+	w := httptest.NewRecorder()
+	s.handleAPIKeyRouting(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("invalid scope update status=%d, want 400; body=%s", w.Code, w.Body.String())
 	}
 }

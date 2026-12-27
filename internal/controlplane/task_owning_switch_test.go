@@ -38,6 +38,35 @@ func TestHandleTaskOwningSwitch_HotToggleImmediate(t *testing.T) {
 	}
 }
 
+// TestTaskOwningSwitch_DoesNotWithdrawProxyTraffic 钉住 D-1 ① 后的真实语义（2026-12-27 评估复核）：
+// 代理模式（TASK_SVC_PROXY_ENABLED=true + 外部 task-svc）下，增量开关热切只改归属标记，
+// 不改变 taskSvcProxied 判据——即「软回退不撤流量」；撤流量必须硬回退（总闸 false + 重启）。
+// 该测试保护 service-routing 的 note 文案与行为不再回退成「软回退=撤流量」的旧承诺。
+func TestTaskOwningSwitch_DoesNotWithdrawProxyTraffic(t *testing.T) {
+	t.Setenv("TASK_SVC_PROXY_ENABLED", "true")
+	t.Setenv("TASK_SVC_OWNS_NEW_TASKS", "true")
+	t.Setenv("OPSMESH_SERVICE_PROXY", "")
+	s := newHATestServer()
+	s.cfg.TaskSvcGRPCAddr = "task-svc:50052" // 外部 task-svc（非本机嵌入）
+	if !s.taskSvcProxied() {
+		t.Fatal("前置：总闸开 + 外部 task-svc 时 taskSvcProxied 应为 true")
+	}
+	auth := loginAsAdmin(t, s)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/service-routing/task-owning", strings.NewReader(`{"ownsNewTasks":false}`))
+	req.Header.Set("Authorization", auth)
+	rec := httptest.NewRecorder()
+	s.handleTaskOwningSwitch(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("toggle 应 200，got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if !s.taskSvcProxied() {
+		t.Fatal("软回退后 taskSvcProxied 必须仍为 true（代理模式不撤流量；撤流量须 TASK_SVC_PROXY_ENABLED=false+重启）")
+	}
+	if !strings.Contains(rec.Body.String(), "不撤回代理流量") {
+		t.Fatalf("toggle 响应 note 应明确不撤回代理流量: %s", rec.Body.String())
+	}
+}
+
 func TestHandleTaskOwningSwitch_AuthAndValidation(t *testing.T) {
 	s := newHATestServer()
 	// 无凭证 → 401
