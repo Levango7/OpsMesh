@@ -5,12 +5,14 @@
 # task 域的「整域开关（D）」与「增量开关（TASK_SVC_OWNS_NEW_TASKS）」的联合语义：
 #
 #   ① 基线（全默认）：两侧都能建任务——这正是切流要消掉的双写形态；
-#   ② 增量开关打开：控制面**四个**建任务入口一律 409 并指引去 task-svc 侧，
+#   ② 增量开关打开：单建经根路由代理落到 task-svc（201）；批量下发/批量执行/灰度创建
+#      同样经代理落到 task-svc（D-1 ①，2026-12-26 起纳入同一判据），不再有归属闸门 409；
 #      而**读**（GET /api/v1/tasks）不受影响；
 #   ③ 代理面：/api/v1/task-svc/tasks 经聚合层落到 task-svc（201），
 #      且 /api/v1/admin/service-routing 如实报告 task 域的转发状态；
-#   ④ 联锁：OPSMESH_SERVICE_PROXY 含 task（域停用、单体在服务任务）时，
-#      即便两个开关都打开也**不得** 409——否则单体"读得到任务、建不了任务"，
+#   ④ 域停用（OPSMESH_SERVICE_PROXY=task）：停用列表只停 /api/v1/task-svc/* 别名
+#      （404），不停主代理（任务根路由/批量/灰度仍经 taskSvcProxied 代理落到 task-svc）；
+#      两个开关都打开时建任务入口仍 201、**不得** 409——否则单体"读得到任务、建不了任务"，
 #      前端没有任何一条路可走（自伤式停摆）；
 #   ⑤ 回退：增量开关关回 false 后本地建任务立即恢复（**无需重启**——判据读 env 在请求时）。
 #   ⑥ P8/R2 agent gRPC E2E：真 agent 二进制（--mode=agent --task-svc-grpc-addr 指 task-svc gRPC）
@@ -141,16 +143,17 @@ if [ "$c" = "201" ]; then ok "代理前缀 /api/v1/task-svc/tasks 落到 task-sv
 J=$(curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/admin/service-routing")
 if grep -q '"domain":"task"' <<<"$J"; then ok "service-routing 报告 task 域状态"; else no "service-routing 缺失 task 域"; fi
 
-echo "== 3. 增量开关打开：单建经根路由代理归 task-svc，批量三入口 409 + 指引 =="
+echo "== 3. 增量开关打开：单建与批量/灰度入口都经代理落到 task-svc（D-1 ①），读走代理 =="
 # 判据读 env 在**请求时**，但已在运行的控制面进程不会继承脚本后来导出的变量——
 # 故这里用重启把两个开关真正注入进程（生产上改 .env 后重启同理）。
-# 设计语义（registerTaskRoutes）：总闸 TASK_SVC_PROXY_ENABLED=true 时根路由
-# /api/v1/tasks 注册为 handleTaskProxy——GET 列表 / POST 下发一并代理到
-# task-svc gRPC。故"单建"不 409，而是 201 落到 task-svc，这正是"新任务归
-# task-svc 持有"的增量开关语义。批量下发/批量执行/灰度创建三个入口保留
-# 本地 handler，命中归属闸门 409 + 指引（首版实现只拦前两个的缺口已由
-# task_ownership_gate_test 钉死四个入口；此处单建走代理、批量走 409，
-# 二者共同守住"新任务不落在控制面本地 store"的不变式）。
+# 设计语义（registerTaskRoutes + registerBatchCanaryRoutes）：总闸
+# TASK_SVC_PROXY_ENABLED=true 时根路由 /api/v1/tasks 与批量/灰度路由
+# （batch、batch-exec、canary——D-1 ① 2026-12-26 起纳入同一判据）一并注册为
+# 代理 handler，经 task-svc HTTP 网关落到 task-svc；控制面代理层负责
+# device→agent 解析与响应 deviceID 回映（task-svc 网关把 deviceIDs 元素直接当
+# AgentId，agent 领取用 agentID）。故单建与批量/灰度都 201 落到 task-svc、
+# 不再命中归属闸门 409；读路径（GET /api/v1/tasks）同样经根路由代理读 task-svc。
+# 四入口共同守住"新任务不落在控制面本地 store"的不变式。
 purge_cp; sleep 1
 OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
   TASK_SVC_PROXY_ENABLED=true TASK_SVC_OWNS_NEW_TASKS=true OPSMESH_SERVICE_PROXY="" \
@@ -165,20 +168,28 @@ B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POS
   -d '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
 TID=$(grep -o '"taskID":"[^"]*"' <<<"$B" | head -1 | cut -d'"' -f4)
 if [ -n "$TID" ] && [ "$(ts_get "$TID")" = "200" ]; then ok "task-svc 侧可取回 $TID（归属对侧确认）"; else no "归属验证失败：taskID=$TID ts_get=$(ts_get "$TID")"; fi
-for ep in "/api/v1/tasks/batch|{\"targets\":[\"agent-demo-1\"],\"type\":\"shell\",\"command\":\"uname -a\"}" \
-          "/api/v1/tasks/batch-exec|{\"agentIDs\":[\"agent-demo-1\"],\"type\":\"shell\",\"command\":\"uname -a\"}" \
-          "/api/v1/tasks/canary|{\"deviceIDs\":[\"dev-demo-01\"],\"type\":\"shell\",\"command\":\"uname -a\"}"; do
-  p="${ep%%|*}"; b="${ep#*|}"
-  c=$(local_create "$p" "$b")
-  if [ "$c" = "409" ]; then ok "入口 $p 409（归属闸门）"; else no "入口 $p 应 409，实得 $c"; fi
-done
+# 批量下发 /api/v1/tasks/batch：targets 是 agentID 列表（代理层解析后转 task-svc）。
 B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks/batch" \
   -d '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
-if grep -q 'task-svc' <<<"$B"; then ok "批量入口 409 文案指引去 task-svc 侧"; else no "批量 409 文案未指引：$B"; fi
+c=$(local_create /api/v1/tasks/batch '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
+if [ "$c" = "201" ] && grep -q '"created":\[".' <<<"$B"; then ok "批量下发经代理落到 task-svc（201，created 非空）"; else no "批量下发应 201 且 created 非空，实得 $c：$B"; fi
+# 批量执行 /api/v1/tasks/batch-exec：deviceIDs 由代理层解析为 agentID 再送 task-svc，响应回映原 deviceID。
+B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks/batch-exec" \
+  -d '{"deviceIDs":["dev-demo-01"],"taskType":"shell","command":"uname -a"}')
+c=$(local_create /api/v1/tasks/batch-exec '{"deviceIDs":["dev-demo-01"],"taskType":"shell","command":"uname -a"}')
+if [ "$c" = "201" ] && grep -q '"batchID":' <<<"$B" && grep -q '"deviceID":"dev-demo-01"' <<<"$B"; then ok "批量执行经代理落到 task-svc（201，batchID + deviceID 回映）"; else no "批量执行应 201 且回映 deviceID，实得 $c：$B"; fi
+# 灰度创建 /api/v1/tasks/canary：需 strategy ∈ percentage/group/label（代理与本地校验同口径）。
+B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks/canary" \
+  -d '{"deviceIDs":["dev-demo-01"],"taskType":"shell","command":"uname -a","strategy":"percentage","percentage":50}')
+c=$(local_create /api/v1/tasks/canary '{"deviceIDs":["dev-demo-01"],"taskType":"shell","command":"uname -a","strategy":"percentage","percentage":50}')
+if [ "$c" = "201" ] && grep -q '"canaryID":' <<<"$B" && grep -q '"deviceIDs":\["dev-demo-01"\]' <<<"$B"; then ok "灰度创建经代理落到 task-svc（201，canaryID + deviceIDs 回映）"; else no "灰度创建应 201 且回映 deviceIDs，实得 $c：$B"; fi
+# 代理校验与本地同口径：canary 缺 strategy → 400。
+c=$(local_create /api/v1/tasks/canary '{"deviceIDs":["dev-demo-01"],"command":"uname -a"}')
+if [ "$c" = "400" ]; then ok "灰度创建缺 strategy 被拒 400（代理校验与本地同口径）"; else no "灰度创建缺 strategy 应 400，实得 $c"; fi
 c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1/tasks")
 if [ "$c" = "200" ]; then ok "读路径不受归属闸门拦截（GET /api/v1/tasks 200，经根路由代理读 task-svc）"; else no "读路径应 200，实得 $c"; fi
 
-echo "== 4. 联锁：域停用（OPSMESH_SERVICE_PROXY=task）时不得 409 =="
+echo "== 4. 域停用（OPSMESH_SERVICE_PROXY=task）：别名 404、主代理仍在、建任务入口不得 409 =="
 purge_cp; sleep 1
 # 域停用 + 两个开关都打开，重启生效（OPSMESH_SERVICE_PROXY 只在启动期读）。
 OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TASK_SVC_GRPC_ADDR=127.0.0.1:19691 \
@@ -187,17 +198,24 @@ OPSMESH_JWT_SECRET="$SECRET" OPSMESH_HTTP_TLS=off TASK_SVC_URL="$TS" OPSMESH_TAS
     --store memory --demo=true --trust-gateway-headers >> "$OUT/cp.log" 2>&1 &
 CP_PID=$!
 wait_cp_up 25 || true
+# 停用列表只作用于 svcproxy 别名（/api/v1/task-svc/*）：别名 404；主代理判据
+# taskSvcProxied 只看 TASK_SVC_PROXY_ENABLED + 外部 task-svc，故根路由/批量/灰度
+# 仍走代理落到 task-svc（D-1 ① 后批量/灰度代理 handler 不套 RouteTaskCreate 409 门，
+# 归属闸门 409 只在本地 handler 上）。这里证明：域名停用后建任务入口仍 201、不 409。
+c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1/task-svc/tasks")
+if [ "$c" = "404" ]; then ok "域停用后 /api/v1/task-svc/* 别名 404（停用列表生效）"; else no "域停用后别名应 404，实得 $c"; fi
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
-if [ "$c" != "409" ]; then ok "域停用时单建未被 409（联锁生效，实得 $c）"; else no "域停用却 409——自伤式停摆"; fi
-# 联锁的强证据在批量入口：域停用时它本应命中归属闸门 409，但联锁要求
-# "域停用优先于增量开关"，故批量下发必须落回本地 201（单体仍在服务任务）。
+if [ "$c" = "201" ]; then ok "域停用时单建 201（主代理仍落 task-svc，不被 409）"; else no "域停用时单建应 201（不得 409），实得 $c"; fi
+B=$(curl -s -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' -X POST "$CP/api/v1/tasks/batch" \
+  -d '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
 c=$(local_create /api/v1/tasks/batch '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
-if [ "$c" = "201" ]; then ok "域停用时批量下发落回本地 201（联锁：域停用优先于增量开关）"; else no "域停用时批量下发应 201（不得 409），实得 $c"; fi
+TID4=$(grep -o '"created":\["[^"]*"' <<<"$B" | head -1 | cut -d'"' -f4)
+if [ "$c" = "201" ] && [ -n "$TID4" ] && [ "$(ts_get "$TID4")" = "200" ]; then ok "域停用时批量下发 201 且落 task-svc（主代理不受停用列表影响，不被 409）"; else no "域停用时批量下发应 201 且落 task-svc，实得 $c TID=$TID4"; fi
 
-echo "== 5. 回退：域恢复 + 增量开关关回 false（重启）后本地可建 =="
+echo "== 5. 回退：总闸关回 false + 增量开关关回 false（重启）后本地可建 =="
 purge_cp; sleep 1; start_cp ""; wait_cp_up 25 || true
 c=$(local_create /api/v1/tasks '{"agentID":"agent-demo-1","type":"shell","command":"uname -a"}')
-if [ "$c" = "201" ]; then ok "回退后本地建任务 201（域恢复 + 开关关）"; else no "回退后本地建任务应 201，实得 $c"; fi
+if [ "$c" = "201" ]; then ok "回退后本地建任务 201（总闸 + 增量开关均关）"; else no "回退后本地建任务应 201，实得 $c"; fi
 
 echo "== 6. agent gRPC E2E（P8/R2：真 agent 经 task-svc gRPC 领取/上报；控制面 --task-svc-agent-rpc 适配层同时开启）=="
 # 6a. 打开 agent gRPC 适配层开关重启控制面（默认 false=行为与切流前一致）。
