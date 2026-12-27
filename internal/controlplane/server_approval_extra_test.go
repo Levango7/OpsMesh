@@ -423,6 +423,7 @@ func TestApprovalApproveRequest_NotFound(t *testing.T) {
 	s := newApprovalTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/approval/requests/nope/approve", nil)
 	req.Header.Set("X-Tenant-ID", "default")
+	req.Header.Set("X-User-ID", "alice") // 人类身份（否则先被 human-only 判据 403）
 	rec := httptest.NewRecorder()
 	s.handleApprovalRequestRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {
@@ -447,6 +448,7 @@ func TestApprovalRejectRequest_NotFound(t *testing.T) {
 	s := newApprovalTestServer()
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/approval/requests/nope/reject", nil)
 	req.Header.Set("X-Tenant-ID", "default")
+	req.Header.Set("X-User-ID", "alice") // 人类身份（否则先被 human-only 判据 403）
 	rec := httptest.NewRecorder()
 	s.handleApprovalRequestRouting(rec, req)
 	if rec.Code != http.StatusBadRequest {

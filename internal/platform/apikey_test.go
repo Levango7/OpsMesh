@@ -150,12 +150,26 @@ func TestHasScope_ExactMatch(t *testing.T) {
 	}
 }
 
-// TestHasScope_EmptyScopes 验证空 scopes 表示全权限。
+// TestHasScope_EmptyScopes 验证空 scopes 默认拒绝（fail-closed）。
+// 旧语义「空 = 全权限」是向后兼容后门，已由迁移 048/pg 009 把存量 key 改写为
+// 显式 ["*"] 收紧；空 scopes 的新 key 创建已被 HTTP 层拒绝。
 func TestHasScope_EmptyScopes(t *testing.T) {
 	m := newTestAPIKeyManager()
-	k := &store.APIKey{Scopes: nil}
-	if !m.HasScope(k, "anything:read") {
-		t.Fatal("HasScope with empty scopes should return true (all permissions)")
+	for _, k := range []*store.APIKey{{Scopes: nil}, {Scopes: []string{}}} {
+		if m.HasScope(k, "anything:read") {
+			t.Fatal("HasScope with empty scopes must deny (fail-closed)")
+		}
+	}
+}
+
+// TestHasScope_StarWildcard 验证显式 "*" 通配表示全权限（存量 key 的迁移形态）。
+func TestHasScope_StarWildcard(t *testing.T) {
+	m := newTestAPIKeyManager()
+	k := &store.APIKey{Scopes: []string{"*"}}
+	for _, required := range []string{"device:read", "task:approve", "levee:resolution", "apikey:write"} {
+		if !m.HasScope(k, required) {
+			t.Fatalf("HasScope with explicit * scope should allow %q", required)
+		}
 	}
 }
 

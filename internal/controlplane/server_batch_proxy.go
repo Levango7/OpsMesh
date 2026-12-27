@@ -295,12 +295,13 @@ func (s *Server) handleBatchExecProxy(w http.ResponseWriter, r *http.Request) {
 	upReq := map[string]interface{}{
 		// task-svc 网关语义：deviceIDs 元素直接作为 task 的 AgentId；
 		// 控制面代理层已完成 device→agent 翻译，这里传的是 agentID 列表。
-		"deviceIDs": agentIDs,
-		"taskType":  body.TaskType,
-		"command":   body.Command,
-		"content":   body.Content,
-		"path":      body.Path,
-		"timeout":   body.Timeout,
+		"deviceIDs":        agentIDs,
+		"taskType":         body.TaskType,
+		"command":          body.Command,
+		"content":          body.Content,
+		"path":             body.Path,
+		"timeout":          body.Timeout,
+		"approvalRequired": s.taskApprovalRequired(false), // 生产模式强制审批
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {
@@ -683,7 +684,7 @@ func (s *Server) handleBatchCreateTasksProxy(w http.ResponseWriter, r *http.Requ
 		"content":          body.Content,
 		"path":             body.Path,
 		"schedule":         body.Schedule,
-		"approvalRequired": body.ApprovalRequired,
+		"approvalRequired": s.taskApprovalRequired(body.ApprovalRequired),
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {
@@ -817,15 +818,16 @@ func (s *Server) handleCanaryCreateProxy(w http.ResponseWriter, r *http.Request)
 	}
 	upReq := map[string]interface{}{
 		// task-svc 网关语义：deviceIDs 元素直接作为 AgentId（已在代理层完成翻译）。
-		"deviceIDs":  agentIDs,
-		"taskType":   body.TaskType,
-		"command":    body.Command,
-		"content":    body.Content,
-		"path":       body.Path,
-		"strategy":   body.Strategy,
-		"percentage": body.Percentage,
-		"groups":     body.Groups,
-		"labels":     body.Labels,
+		"deviceIDs":        agentIDs,
+		"taskType":         body.TaskType,
+		"command":          body.Command,
+		"content":          body.Content,
+		"path":             body.Path,
+		"strategy":         body.Strategy,
+		"percentage":       body.Percentage,
+		"groups":           body.Groups,
+		"labels":           body.Labels,
+		"approvalRequired": s.taskApprovalRequired(false), // 生产模式强制审批
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {

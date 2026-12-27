@@ -111,17 +111,18 @@ func (m *APIKeyManager) ValidateKey(key string) (*APIKey, error) {
 
 // HasScope 检查 API Key 是否拥有指定 scope。
 // scope 格式为 "resource:action"（如 "device:read"）。
-// 空 scopes 表示拥有全部权限（向后兼容）。
+//
+// 语义（2026-12-27 起）：
+//   - "*" 显式通配表示全权限（存量空 scopes key 由迁移 048 / pg 009 改写为 ["*"]）；
+//   - 空 scopes 不再视为全权限——fail-closed 返回 false（此前「空 = 全权」让任何
+//     能造出空 scopes 的路径都成为全权后门；新建/更新已禁止空 scopes）；
+//   - "resource:*" 通配该 resource 下全部动作。
 func (m *APIKeyManager) HasScope(apiKey *APIKey, scope string) bool {
 	if apiKey == nil {
 		return false
 	}
-	if len(apiKey.Scopes) == 0 {
-		// 空 scopes = 全权限（向后兼容，避免老 API Key 失效）。
-		return true
-	}
 	for _, s := range apiKey.Scopes {
-		if s == scope {
+		if s == "*" || s == scope {
 			return true
 		}
 		// 通配符匹配：device:* 匹配 device:read/device:write 等。

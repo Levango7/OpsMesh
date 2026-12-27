@@ -221,6 +221,10 @@ var PermSpecs = []PermSpec{
 	// 集内，operator/viewer 均不持有，仅 admin（最小权限）。
 	{"recommendation", "recommendation:assess", "提交 AI 建议的人工评估"},
 	{"knowledge", "knowledge:curate", "发布/回退候选知识"},
+	// levee:resolution：LEVEE 回执服务凭证（API Key）专用 scope，由
+	// requireLeveeResolutionService（server_alert_resolution.go）校验；此前未登记
+	// 目录，属"目录外权限点"。仅 admin=全量目录会派生持有，operator/viewer 不持有。
+	{"levee", "levee:resolution", "提交 LEVEE 变更回执（服务凭证专用）"},
 }
 
 // RolePermissions 返回预置角色名→权限集合映射，与 seedRBAC 的角色定义保持一致。

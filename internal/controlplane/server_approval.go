@@ -57,6 +57,24 @@ func approvalRequestTenant(e *approval.Engine, id string) string {
 	return ""
 }
 
+// approvalCallerIsHuman 判定审批决策（approve/reject）调用方是否为人类身份：
+//   - API Key（Authorization: Bearer om_* / X-API-Key）是服务身份，不得参与审批决策；
+//   - 联邦入站（X-Federation-Forwarded）是 peer 控制面的服务身份，不得参与审批决策；
+//   - 无 userID（既无人类凭证也未由可信网关注入 X-User-Id）同样拒绝。
+//
+// 注意：API Key 调用方可同时携带伪造的 X-User-Id 头（demo/trust-gateway 下
+// requireTenantContext 只取头不验来源），因此必须先排除 API Key 再取 userID，
+// 否则可冒充审批人。审批撤回（cancel）属请求方动作，不受本判据限制。
+func approvalCallerIsHuman(r *http.Request, userID string) bool {
+	if _, ok := extractAPIKey(r); ok {
+		return false
+	}
+	if r.Header.Get("X-Federation-Forwarded") == "1" {
+		return false
+	}
+	return strings.TrimSpace(userID) != ""
+}
+
 // handleApprovalFlows 处理 /api/v1/approval/flows（GET 列表 / POST 创建）。
 func (s *Server) handleApprovalFlows(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -415,6 +433,10 @@ func (s *Server) approvalApproveRequest(w http.ResponseWriter, r *http.Request, 
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
+	if !approvalCallerIsHuman(r, actx.UserID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "approval decision requires a human user identity (API keys and service identities cannot approve)"})
+		return
+	}
 	var body struct {
 		Comment string `json:"comment"`
 	}
@@ -453,6 +475,10 @@ func (s *Server) approvalRejectRequest(w http.ResponseWriter, r *http.Request, i
 	}
 	if approvalTenantMismatch(actx.TenantID, approvalRequestTenant(s.approvalEngine, id)) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
+	}
+	if !approvalCallerIsHuman(r, actx.UserID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "approval decision requires a human user identity (API keys and service identities cannot approve)"})
 		return
 	}
 	var body struct {

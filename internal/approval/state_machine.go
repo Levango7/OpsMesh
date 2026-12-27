@@ -13,6 +13,8 @@ var (
 	ErrStepAlreadyDecided = errors.New("approval: user already decided at this step")
 	// ErrNotApprover 该用户不是当前步骤的审批人。
 	ErrNotApprover = errors.New("approval: user is not an approver of current step")
+	// ErrSelfApproval 审批回避：请求发起人不得审批/拒绝自己的请求（四眼原则）。
+	ErrSelfApproval = errors.New("approval: requester cannot decide on own request")
 	// ErrNotPending 请求不在待审批状态，无法继续审批。
 	ErrNotPending = errors.New("approval: request is not pending")
 	// ErrOutOfOrder sequential 模式下未轮到该用户审批。
@@ -153,6 +155,11 @@ func validateDecision(req *ApprovalRequest, flow *ApprovalFlow, userID string, n
 	}
 	if !isApprover(step, userID) {
 		return nil, nil, ErrNotApprover
+	}
+	// 审批回避（四眼原则）：请求发起人（Operator）不得审批/拒绝自己的请求。
+	// Operator 为空的历史请求不适用（无发起人身份可回避）。
+	if req.Operator != "" && req.Operator == userID {
+		return nil, nil, ErrSelfApproval
 	}
 	// 优先检查是否已决策（最明确的错误），再检查 sequential 顺序。
 	if rs.HasDecided(userID) {

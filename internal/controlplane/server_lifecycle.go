@@ -1320,7 +1320,7 @@ func (s *Server) handleTaskProxyRoot(w http.ResponseWriter, r *http.Request, ctx
 				Path:             req.Path,
 				Schedule:         req.Schedule,
 				MaxRetries:       req.MaxRetries,
-				ApprovalRequired: req.ApprovalRequired,
+				ApprovalRequired: s.taskApprovalRequired(req.ApprovalRequired), // 生产模式强制审批，客户端只能升不能降
 				Priority:         req.Priority,
 				IdempotencyKey:   req.IdempotencyKey,
 				StatusMachine:    req.StatusMachine,

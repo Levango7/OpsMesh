@@ -294,13 +294,14 @@ func (s *Server) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		task, err := s.store.CreateTask(r.Context(), &proto.Task{
-			AgentID:    agent.AgentID,
-			TenantID:   tenant,
-			Type:       body.TaskType,
-			Command:    body.Command,
-			Content:    body.Content,
-			Path:       body.Path,
-			MaxRetries: s.cfg.TaskMaxRetries,
+			AgentID:          agent.AgentID,
+			TenantID:         tenant,
+			Type:             body.TaskType,
+			Command:          body.Command,
+			Content:          body.Content,
+			Path:             body.Path,
+			MaxRetries:       s.cfg.TaskMaxRetries,
+			ApprovalRequired: s.taskApprovalRequired(false), // 生产模式强制审批（批量执行无客户端审批字段）
 		})
 		if err != nil {
 			// 缺口 3：批量执行按设备逐项报状态——这台没落库就在这台记 failed，
@@ -610,13 +611,14 @@ func (s *Server) execCanaryPhase(canary *canaryRelease, phase *canaryPhase, task
 			continue
 		}
 		task, err := s.store.CreateTask(r.Context(), &proto.Task{
-			AgentID:    agent.AgentID,
-			TenantID:   tenant,
-			Type:       taskType,
-			Command:    command,
-			Content:    content,
-			Path:       path,
-			MaxRetries: s.cfg.TaskMaxRetries,
+			AgentID:          agent.AgentID,
+			TenantID:         tenant,
+			Type:             taskType,
+			Command:          command,
+			Content:          content,
+			Path:             path,
+			MaxRetries:       s.cfg.TaskMaxRetries,
+			ApprovalRequired: s.taskApprovalRequired(false), // 生产模式强制审批（灰度创建无客户端审批字段）
 		})
 		if err != nil {
 			// 缺口 3：同批量执行——这台没落库就记 failed，不冒充成功。
