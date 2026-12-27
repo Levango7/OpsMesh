@@ -34,10 +34,10 @@ curl -s -H 'X-Tenant-ID: default' http://<控制面>/api/v1/admin/service-traffi
 | 开关 | 环境变量 / Flag | 默认 | 含义 |
 |---|---|---|---|
 | **整域开关** | 控制面 `--mode=controlplane` 固定 | — | 控制面始终运行；此开关不是二选一，而是「哪侧处理新任务」的决策 |
-| **增量开关** | `TASK_SVC_OWNS_NEW_TASKS` | `false` | `true` 且总闸开启时：新任务归 task-svc 持有。单建入口经根路由代理透明落到 task-svc（201）；批量下发/批量执行/灰度创建三个本地入口返回 409 并指引去 task-svc；读路径（GET 列表）经根路由代理读 task-svc，不被归属闸门拦截 |
-| **代理域锁** | `OPSMESH_SERVICE_PROXY` | 空（全部转发） | 含 `task` 时表示 task 域停用（单体在服务任务），即便两个开关都打开也不得 409——否则单体"读得到任务、建不了任务"，前端没有任何一条路可走（自伤式停摆） |
+| **增量开关** | `TASK_SVC_OWNS_NEW_TASKS` | `false` | `true` 时新任务归 task-svc 持有。实际流量判据是**总闸**：`TASK_SVC_PROXY_ENABLED=true` 且接外部 task-svc 时，单建（根路由）、批量下发、批量执行、灰度创建与读路径（GET 列表）全部经代理落到 task-svc（D-1 ①，2026-12-26 起 batch/canary 纳入同一判据；代理层做 device→agent 解析与响应 deviceID 回映），不再有 409 闸门；增量开关本身控制本地 handler 归属闸门（`RouteTaskCreate`）是否生效，以及启动时控制面本地 reclaim/schedule 调度 loop 是否让位 |
+| **代理域锁** | `OPSMESH_SERVICE_PROXY` | 空（全部转发） | 停用列表：含 `task` 仅停用 `/api/v1/task-svc/*` 别名（404），**不停用主代理**（`taskSvcProxied()` 只看 `TASK_SVC_PROXY_ENABLED` + 外部 task-svc）。本地 handler 上的归属闸门（`RouteTaskCreate`）与停用列表联锁：域停用时即便两个开关都打开也不得 409 |
 
-**联锁规则**：`OPSMESH_SERVICE_PROXY=task` 且 `TASK_SVC_OWNS_NEW_TASKS=true` 时，控制面**不得** 409。域停用优先于增量开关。
+**联锁规则**：归属闸门 409（`RouteTaskCreate`）只在本地 handler 上生效；`OPSMESH_SERVICE_PROXY=task` 且 `TASK_SVC_OWNS_NEW_TASKS=true` 时控制面**不得** 409（域停用优先于增量开关）。代理模式（`taskSvcProxied()`）下建任务走代理 handler、不套 409 门。
 
 **判据读 env 在请求时**：改 `.env` 后重启控制面即可翻转，无需重新编译。
 
@@ -66,21 +66,20 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
   opsmesh --mode=controlplane --http-port 8080 --grpc-port 9090 --metrics-port 9091 \
     --store memory --demo=false
 
-# 步骤 B：验证 /api/v1/tasks 主代理已生效（TASK_SVC_PROXY_ENABLED=true 时根路由与子路径走 task-svc gRPC）
-# 备注：归属闸门 409 只命中保留本地的三个批量入口（batch/batch-exec/canary）；
-# 单建入口的根路由已被代理，POST 透明落到 task-svc（201），不经过 409。
+# 步骤 B：验证 /api/v1/tasks 主代理已生效（TASK_SVC_PROXY_ENABLED=true 且接外部 task-svc 时，
+# 根路由/子路径与批量/灰度路由（D-1 ①）都经代理落到 task-svc；POST 透明 201，不经过 409）
 ```
 
-**判据**：重启后，`TASK_SVC_PROXY_ENABLED=true` 时 `/api/v1/tasks` 根路由与 `/api/v1/tasks/` 子路径注册为 `handleTaskProxy`（`internal/controlplane/server_lifecycle.go` `registerTaskRoutes`），GET 列表/POST 下发/详情/cancel/result 均经 gRPC 代理到 task-svc；批量下发/批量执行/灰度创建三个入口保留本地 handler，总闸开启且增量开关打开时命中归属闸门 409 + 指引（`internal/controlplane/server_tasks.go`、`server_batch.go` 的 `RouteTaskCreate` 判据）。
+**判据**：重启后，`TASK_SVC_PROXY_ENABLED=true` 且接外部 task-svc 时，`/api/v1/tasks` 根路由与 `/api/v1/tasks/` 子路径注册为 `handleTaskProxy`（`internal/controlplane/server_lifecycle.go` `registerTaskRoutes`），GET 列表/POST 下发/详情/cancel/result 均经 gRPC 代理到 task-svc；批量下发/批量执行/灰度创建同判据（`taskSvcProxied()`，`registerBatchCreateRoutes`/`registerBatchCanaryRoutes`，D-1 ① 2026-12-26）注册为代理 handler，经 task-svc HTTP 网关落到 task-svc（控制面代理层做 device→agent 解析与响应 deviceID 回映），不再命中归属闸门 409。
 
 ### 2.4 生效与抽验（切换后 30s 内）
 
 | 抽验 | 期望 |
 |---|---|
 | 控制面 POST `/api/v1/tasks`（单建） | **201**（经根路由代理落到 task-svc，新任务归对侧持有） |
-| 控制面 POST `/api/v1/tasks/batch` | **409** + 文案指向 task-svc |
-| 控制面 POST `/api/v1/tasks/batch-exec` | **409** |
-| 控制面 POST `/api/v1/tasks/canary` | **409** |
+| 控制面 POST `/api/v1/tasks/batch` | **201** `{count,created,errors}`（经代理落到 task-svc） |
+| 控制面 POST `/api/v1/tasks/batch-exec` | **201** `{batchID,tasks}`（`deviceIDs` 解析为 agentID；响应回映原 deviceID） |
+| 控制面 POST `/api/v1/tasks/canary` | **201** `{canaryID,phases}`（需 `strategy` ∈ percentage/group/label；deviceIDs 回映） |
 | 控制面 GET `/api/v1/tasks`（读） | **200**（经根路由代理读 task-svc 列表） |
 | 控制面 POST `/api/v1/task-svc/tasks`（代理别名） | **201**，落到 task-svc |
 | task-svc 直接 POST `/api/v1/tasks` | **201** |
@@ -94,19 +93,28 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
 
 ## 3. 回退
 
-**增量开关回退（首选；零停机）**：
+**整域回退（面级；把任务流量收回本地）**：
 
 ```bash
-# 把 TASK_SVC_OWNS_NEW_TASKS 改回 false 并重启控制面
+# 置 TASK_SVC_PROXY_ENABLED=false 并重启控制面——/api/v1/tasks 主代理与批量/灰度代理
+# 回到本地 handler（internal/controlplane/server_lifecycle.go registerTaskRoutes）
 OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
-  TASK_SVC_PROXY_ENABLED=true TASK_SVC_OWNS_NEW_TASKS=false OPSMESH_SERVICE_PROXY="" \
+  TASK_SVC_PROXY_ENABLED=false TASK_SVC_OWNS_NEW_TASKS=false OPSMESH_SERVICE_PROXY="" \
   opsmesh --mode=controlplane --http-port 8080 --grpc-port 9090 --metrics-port 9091 \
     --store memory --demo=false
 ```
 
-**判据**：重启后本地建任务立即恢复 201（判据读 env 在请求时，无需重新编译）。
+**判据**：重启后本地建任务恢复 201（`smoke-task-cutover.sh` §5 实测）。
 
-**整域回退（面级）**：置 `TASK_SVC_PROXY_ENABLED=false` 并重启控制面——`/api/v1/tasks` 主代理回到本地 handler（`internal/controlplane/server_lifecycle.go:705-717`）。`OPSMESH_SERVICE_PROXY` 只控制 svcproxy 别名规则（停用列表），含 `task` 仅停用 `/api/v1/task-svc/*`、**不能**停用主代理（`internal/controlplane/svcproxy/proxy.go:517-525`）。
+**增量开关（软回退）**：把 `TASK_SVC_OWNS_NEW_TASKS` 置 `false`（可经
+`POST /api/v1/admin/service-routing/task-owning` 运行期切换，无需重启）——解除本地 handler
+上的归属闸门 409；重启后控制面本地 reclaim/schedule 调度 loop 也恢复启动。**注意**：
+代理模式下根路由/批量/灰度是否转发由总闸 `TASK_SVC_PROXY_ENABLED` 决定
+（`taskSvcProxied()` 不读增量开关），单关增量开关不会把代理流量收回本地。
+
+**代理域锁的边界**：`OPSMESH_SERVICE_PROXY` 只控制 svcproxy 别名规则（停用列表），含
+`task` 仅停用 `/api/v1/task-svc/*`（404）、**不能**停用主代理
+（`internal/controlplane/svcproxy/proxy.go:517-525`；`smoke-task-cutover.sh` §4 实测）。
 
 **回退前必须知道的语义边界**：
 - 回退**不回滚已完成的任务迁移**：在 task-svc 侧已建的任务仍在 task-svc，只是不再被新路由过去；重切时继续用 task-svc 侧即可（幂等）。
@@ -133,7 +141,7 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
 切换单 YYYY-MM-DD
   开关状态：TASK_SVC_OWNS_NEW_TASKS=()  OPSMESH_SERVICE_PROXY=()
   前驱状态：预热完成日期 / 通知发送日期 / 在飞批次清空确认
-  执行：重启次数 / 409 预检结果 / 代理 201 确认
+  执行：重启次数 / 抽验 201 确认（单建 + 批量/灰度代理）
   抽验：六条抽验结果（时间戳）
   观察窗：起止 / 每小时指标摘要
   结论：继续 / 回退（原因）
@@ -145,4 +153,7 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
 2026-12-20 按真进程冒烟（`deploy/scripts/smoke-task-cutover.sh`，PASS=16/FAIL=0）订正 §1/§2.3/§2.4：
 总闸开启时根路由 `/api/v1/tasks` 注册为 `handleTaskProxy`，单建经代理透明落到 task-svc（201），
 归属闸门 409 只命中保留本地的三个批量入口（batch/batch-exec/canary）。
+2026-12-27 按 D-1 ①（PR #353，2026-12-26 落地）再次订正：代理模式下 batch/batch-exec/canary 与根路由
+同判据（`taskSvcProxied()`）转发 task-svc HTTP 网关（201，代理层 device→agent 解析 + 响应 deviceID 回映），
+不再有 409；本地 handler 的归属闸门只在非代理模式可达；整域回退以总闸 `TASK_SVC_PROXY_ENABLED=false` 为准。
 与 auth 域差异：task 域**无名册、无搬号 job、无重登**；整域开关 + 增量开关即完整切流。*

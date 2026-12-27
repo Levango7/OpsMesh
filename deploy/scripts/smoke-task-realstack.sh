@@ -11,8 +11,9 @@
 #   ③ 真栈任务流：controlplane 根路由（总闸开启）建任务 201 → task-svc 侧 200 → 重启 task-svc
 #      后仍可取回（MySQL 持久化）→ 重启 controlplane 后仍可读（真栈持久化）;
 #   ④ 回退计时（P4）：
-#        - 软回退（运行期热切 POST /api/v1/admin/service-routing/task-owning {"ownsNewTasks":false}，免重启）：
-#          批次入口立即恢复本地 201，记录耗时（应 ms 级）；
+#        - 增量开关热切（运行期 POST /api/v1/admin/service-routing/task-owning {"ownsNewTasks":false}，免重启）：
+#          断言 toggle 200 + service-routing ownsNewTasks=false，记录耗时（应 ms 级）；注：D-1 ①
+#          （2026-12-26）后代理模式下根路由/批量/灰度都走 task-svc，单关增量开关不撤流量；
 #        - 硬回退（TASK_SVC_PROXY_ENABLED=false 切回本地，需重启）：根路由建任务恢复本地 201，记录耗时。
 #
 # 用法：bash deploy/scripts/smoke-task-realstack.sh   （约 2-4 分钟；需 docker、go、curl）
@@ -203,14 +204,18 @@ c=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Tenant-ID: default' "$CP/api/v1
 if [ "$c" = "200" ]; then ok "controlplane 重启后经根路由仍可读任务（200）"; else no "controlplane 重启后读任务应 200，实得 $c"; fi
 
 echo "== 4. 回退计时（P4）=="
-# 4a 软回退（运行期热切，不重启）：POST task-owning ownsNewTasks=false → Router 读 env 立即生效。
+# 4a 软回退热切（运行期切换，不重启）：POST task-owning ownsNewTasks=false → Router 读 env 立即生效。
+# 实测口径（D-1 ① 2026-12-26 后）：代理模式下根路由/批量/灰度均经 taskSvcProxied 代理落到
+# task-svc，增量开关热切只改 env 与 service-routing 状态（本地 handler 归属闸门随之解除），
+# 不再撤回代理流量——批量入口 toggle 前后都是代理 201，不能拿它当「恢复本地」的证据。
+# 故此处断言 toggle 200 + service-routing 的 ownsNewTasks 翻为 false；要撤流量走 4b 硬回退。
 T0=$(date +%s%3N 2>/dev/null || date +%s000)
 TOG=$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-Tenant-ID: default' \
   -X POST "$CP/api/v1/admin/service-routing/task-owning" -d '{"ownsNewTasks":false}')
-SC=$(local_post /api/v1/tasks/batch '{"targets":["agent-demo-1"],"type":"shell","command":"uname -a"}')
+OWN=$(curl -s -H 'X-Tenant-ID: default' "$CP/api/v1/admin/service-routing" | grep -o '"ownsNewTasks":[a-z]*' | head -1)
 T1=$(date +%s%3N 2>/dev/null || date +%s000)
 SOFT_MS=$((T1 - T0))
-if [ "$TOG" = "200" ] && [ "$SC" = "201" ]; then ok "软回退（运行期热切，免重启）toggle=200 + 批次入口恢复本地 201（耗时 ${SOFT_MS}ms）"; else no "软回退热切失败（toggle=$TOG，batch=$SC）"; fi
+if [ "$TOG" = "200" ] && [ "$OWN" = '"ownsNewTasks":false' ]; then ok "软回退热切（免重启）toggle=200 + service-routing ownsNewTasks=false（耗时 ${SOFT_MS}ms；注：D-1 ① 后代理模式不撤流量，撤流量见 4b 硬回退）"; else no "软回退热切失败（toggle=$TOG，ownsNewTasks=$OWN）"; fi
 # 4b 硬回退：关闭总闸 TASK_SVC_PROXY_ENABLED=false → 根路由单建恢复本地 201。
 purge_cp; sleep 1
 T0=$(date +%s%3N 2>/dev/null || date +%s000)
