@@ -11,6 +11,11 @@
 #   ⑥ 一个闭包覆盖面撞两条存活 CLAIM → 均不销（候选唯一才销）
 #   ⑦ 重复认领：尾斜杠差异算同 scope → CONFLICT
 #   ⑧ 正常过期无闭环                → issue（回归：匹配收紧没有放宽过期判据）
+#   ⑨ 新 CLAIM 缺 ttl / ttl 越界    → issue（STRICT_FROM=2026-12-27 起）
+#   ⑩ 新 DONE 缺 commit             → 不销号 + issue
+#   ⑪ 新 DONE commit 非法格式       → 不销号 + issue
+#   ⑫ 新 DONE from 与 CLAIM 不一致  → 不销号 + issue
+#   ⑬ 历史 DONE（STRICT_FROM 之前）缺 commit / from 不一致仍可销号（grandfather）
 
 import os
 import re
@@ -79,8 +84,22 @@ def claim(who, ttl, scope):
     return "[CLAIM] %s from=%s ttl=%sh scope=%s note=selftest" % (FUT, who, ttl, scope)
 
 
-def closed(kind, scope):
-    return "[%s] %s from=x scope=%s note=selftest" % (kind, FUT, scope)
+def closed(kind, scope, who="kilo", commit="deadbeef"):
+    # 严格校验（2026-12-27+）要求 DONE 带合法 commit 且 from 与 CLAIM 一致。
+    # selftest 临时目录不是 git 仓库 → 祖先校验自动跳过，只验格式与认领人一致。
+    return "[%s] %s from=%s scope=%s commit=%s note=selftest" % (kind, FUT, who, scope, commit)
+
+
+def claim_no_ttl(who, scope):
+    return "[CLAIM] %s from=%s scope=%s note=selftest" % (FUT, who, scope)
+
+
+def done_raw(scope, who="kilo", commit="deadbeef", ts=FUT):
+    parts = ["[DONE]", ts, "from=%s" % who, "scope=%s" % scope]
+    if commit is not None:
+        parts.append("commit=%s" % commit)
+    parts.append("note=selftest")
+    return " ".join(parts)
 
 
 PAST = "2020-01-01T00:00:00Z"  # 远期过去：ttl 必然过期，专用于过期判据回归
@@ -113,6 +132,20 @@ CASES = [
      [claim("kilo", 8, "services/x/"), claim("qoder", 8, "services/x")], 1, None, True, None),
     ("⑧ 过期无闭环报 issue（未放宽）",
      [claim_past("kilo", 8, "services/never/closed.go")], 1, "CLAIM 过期未闭环", False, None),
+    ("⑨ 新 CLAIM 缺 ttl 报 issue",
+     [claim_no_ttl("kilo", "services/x/a.go")], 1, "CLAIM ttl 缺失或越界", False, None),
+    ("⑩ 新 DONE 缺 commit 不销号",
+     [claim("kilo", 8, "services/y/a.go"), done_raw("services/y/a.go", commit=None)], 1,
+     "DONE commit 缺失或非法", False, ["services/y/a.go"]),
+    ("⑪ 新 DONE commit 非法格式不销号",
+     [claim("kilo", 8, "services/y/b.go"), done_raw("services/y/b.go", commit="tree-verified")], 1,
+     "DONE commit 缺失或非法", False, ["services/y/b.go"]),
+    ("⑫ 新 DONE from 与 CLAIM 不一致不销号",
+     [claim("kilo", 8, "services/y/c.go"), done_raw("services/y/c.go", who="qoder")], 1,
+     "认领人与 CLAIM 不一致", False, ["services/y/c.go"]),
+    ("⑬ 历史 DONE（grandfather）缺 commit/from 不一致仍可销号",
+     ["[CLAIM] %s from=kilo ttl=8h scope=legacy/x.go note=selftest" % PAST,
+      "[DONE] 2020-01-02T00:00:00Z from=x scope=legacy/x.go note=selftest"], 0, None, False, None),
 ]
 
 

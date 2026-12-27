@@ -41,11 +41,23 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
+        with:
+          # 全量历史：coord-gate 对 STRICT_FROM（2026-12-27）之后的 DONE 做
+          # `git merge-base --is-ancestor <commit> HEAD` 校验（commit 必须真合入），
+          # 浅克隆（默认 depth=1）会让合法 commit 被误判为祖先不可达。
+          fetch-depth: 0
       - name: Run coord-gate
         run: |
           PY=python3
           command -v "$PY" >/dev/null 2>&1 || PY=python
           "$PY" scripts/coord-gate.py
+      - name: coord-gate 自测（判据回归 13 例）
+        # 自测脚本此前存在但 0 个 workflow 调用（2026-12-26 评估：门禁坏了没人知道）。
+        # 接入 CI 后判据退化/改动在 PR 首分钟可见；含 STRICT_FROM 后的 ttl/commit/from 校验用例。
+        run: |
+          PY=python3
+          command -v "$PY" >/dev/null 2>&1 || PY=python
+          "$PY" scripts/coord-gate-selftest.py
 
   # TD-60 双轨一致性静态门禁（无 needs，与 coord-gate 同款理由：纯静态 grep 扫描、秒级，
   # PR 首分钟即可拦住「新路由/新契约只在单轨出现」的分叉）。基线
@@ -954,8 +966,12 @@ jobs:
 
   # 镜像标签是舰队级发布结果，不是单镜像 job 的副产品。needs 未满足时本 job
   # 不启动：一个镜像失败/取消，不会把另一枚已推的镜像改成 latest 或版本标签。
+  # 2026-12-27（评估报告行动项）：needs 扩到**全套测试 job**——此前只等 image/image-agent
+  # （其 needs 仅 security → build-test），:latest 与 :<版本> 可能在 services/integration/
+  # frontend/race/E2E 尚未完成时就被改标，测试红了标签也回不来。现在任一测试红 ⇒ 本 job
+  # 不启动，浮动 tag 停在上一版（不可变 :<sha> 不受影响）。
   promote-images:
-    needs: [image, image-agent]
+    needs: [image, image-agent, build-test, contract-tests, coord-gate, td60-consistency, deploy-scripts, services, integration, security, proto, frontend, race, e2e-real, e2e-sec]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 20

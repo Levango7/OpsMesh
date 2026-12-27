@@ -10,9 +10,14 @@
 # - CLAIM 过期无闭环 ⇒ issue；DISPATCH 过 ddl 无 STATUS/DONE ⇒ issue。
 # - BLOCKED 未销号 ⇒ issue（lead 用 [NOTE] 或新 [DISPATCH] 裁定后由执行线 [STATUS] 销）。
 # - 旧档案 docs/INBOX-ZCODE.md / docs/INBOX-LEVANGO.md 照常解析（历史行重放闭环）。
+# - 严格校验（STRICT_FROM=2026-12-27T00:00:00Z 之后的事件；更早条目 grandfather 按旧口径）：
+#     * CLAIM 必须带合法 ttl（1h..24h）；时间戳必须可解析；
+#     * DONE 必须带 commit=（7-40 位小写 hex）、commit 须为 HEAD 祖先（git 仓库内）、
+#       且 from 与 CLAIM 的 from 一致；任一不满足则不销号并报 issue。
+#   （2026-12-27 评估报告行动项：账本 commit/ttl/from 此前可被纯文本任意填写绕过。）
 # - 必须在仓库根目录运行；读写目标固定为 docs/ 下的字面相对路径，realpath 不越界。
 
-import re, sys, glob, datetime, os
+import re, sys, glob, datetime, os, subprocess
 
 CWD = os.path.realpath(".")
 
@@ -116,6 +121,34 @@ def ttl_hours(blob):
     return int(m.group(1)) if m else 0
 
 
+# 严格校验生效时点：早于此刻的历史条目按旧口径放行（grandfather），此刻及以后的事件须满足
+# 强化判据（2026-12-27 评估报告：账本 commit/ttl/from 可被任意文本绕过）。
+STRICT_FROM = datetime.datetime(2026, 12, 27, 0, 0, 0, tzinfo=datetime.timezone.utc).timestamp()
+HEX_COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+
+_git_repo_state = None
+
+
+def commit_is_ancestor(sha):
+    """commit 是否为 HEAD 的祖先。返回 True/False；非 git 仓库（selftest 临时目录）返回 None=跳过。"""
+    global _git_repo_state
+    if _git_repo_state is None:
+        try:
+            r = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"],
+                               capture_output=True, text=True, timeout=10)
+            _git_repo_state = (r.returncode == 0 and r.stdout.strip() == "true")
+        except Exception:
+            _git_repo_state = False
+    if not _git_repo_state:
+        return None
+    try:
+        r = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                           capture_output=True, timeout=15)
+        return r.returncode == 0
+    except Exception:
+        return False
+
+
 NOW = datetime.datetime.now(datetime.timezone.utc).timestamp()
 
 claims = {}        # scope -> {who, ts, ttl_h, state, src, ddl_ts, ddl, by}
@@ -124,6 +157,7 @@ tasks = {}         # task id -> {to, by, ddl, ddl_ts, state, note, ts}
 blocked = {}       # task id -> reason
 status_notes = {}  # task id -> (ts, note)
 lead = "?"
+strict_issues = []  # 严格校验问题（close/claim 处理阶段收集，渲染前并入 issues）
 
 # 先收集全部事件，按时间戳全局重放——跨文件的动作必须按时序合并，
 # 否则旧档案 INBOX-*（解析序靠后）里的过期 CLAIM 关不上 CLAIMS.md 里的 RELEASE。
@@ -146,6 +180,8 @@ for _, kind, ts, blob in events:
         scope = m_scope.group(1) if m_scope else ""
         task = f.get("task", "")
         t = parse_ts(ts)
+        if t <= 0 and kind in ("CLAIM", "DONE"):
+            strict_issues.append("时间戳非法（须 YYYY-MM-DDTHH:MM:SSZ）：%s" % ts)
 
         if kind == "ROLE":
             if "lead" in f:
@@ -155,6 +191,11 @@ for _, kind, ts, blob in events:
             continue
 
         if kind in ("CLAIM", "DISPATCH") and scope:
+            if kind == "CLAIM" and t >= STRICT_FROM:
+                tv = f.get("ttl", "")
+                tm = re.fullmatch(r"(\d+)h", tv)
+                if not tm or not (1 <= int(tm.group(1)) <= 24):
+                    strict_issues.append("CLAIM ttl 缺失或越界（须 1h..24h）：scope=%s ttl=%r" % (scope, tv))
             ddl = f.get("ddl", "")
             record = {
                 "who": who if kind == "CLAIM" else f.get("to", "?"),
@@ -190,7 +231,26 @@ for _, kind, ts, blob in events:
                 if len(cands) == 1:
                     target = cands[0]
             if target is not None:
-                claims[target]["state"] = "taken" if kind == "TAKEOVER" else "closed"
+                close_ok = True
+                if kind == "DONE" and t >= STRICT_FROM:
+                    sha = f.get("commit", "")
+                    claim_who = claims[target]["who"]
+                    if not HEX_COMMIT.match(sha):
+                        strict_issues.append(
+                            "DONE commit 缺失或非法（须 7-40 位小写 hex）：scope=%s commit=%r" % (scope, sha))
+                        close_ok = False
+                    elif who != claim_who:
+                        strict_issues.append(
+                            "DONE 认领人与 CLAIM 不一致（%s != %s）：scope=%s（代销须 lead TAKEOVER）" % (who, claim_who, scope))
+                        close_ok = False
+                    else:
+                        anc = commit_is_ancestor(sha)
+                        if anc is False:
+                            strict_issues.append(
+                                "DONE commit 不是 HEAD 祖先（未合入或伪造）：%s scope=%s" % (sha, scope))
+                            close_ok = False
+                if close_ok:
+                    claims[target]["state"] = "taken" if kind == "TAKEOVER" else "closed"
 
         if kind == "DISPATCH" and task:
             tasks[task] = {
@@ -216,6 +276,7 @@ for _, kind, ts, blob in events:
 # --- 渲染状态块 ---
 
 active, issues = [], []
+issues.extend(strict_issues)
 for scope, c in sorted(claims.items()):
     if c["state"] == "taken":
         issues.append("已被接管：%s（原认领 %s）" % (scope, c["who"]))

@@ -78,9 +78,76 @@ jobs:
           echo "取到 $(wc -l < /tmp/release-notes.md) 行发布说明（首行：$(head -1 /tmp/release-notes.md)）"
           { echo "body<<__NOTES_EOF__"; cat /tmp/release-notes.md; echo "__NOTES_EOF__"; } >> "$GITHUB_OUTPUT"
 
+  # CI 质量门禁等候（2026-12-27 评估报告行动项）。release.yml 与 ci.yml 的 tag run 并行，
+  # GitHub Actions 的 needs 不能跨 workflow。此前 12 服务镜像 / :<version> / :latest 的
+  # 推送（build-and-push → promote）先于 ci tag run 的测试结果；而 verify-preflight 的
+  # wait-tag-ci 等的是**整条** ci run（含 ci.yml 的 release job，它反过来等本 workflow 的
+  # github-release）⇒ 结构上存在循环，靠 30 分钟超时退化放行——测试慢/红时可能在未全绿前
+  # 就发镜像与公开 Release。本 job 只按 check-run 名单等 ci 的**测试 job**（不含 ci.yml 的
+  # release，避免循环）：失败即判红；全绿后 build-and-push 才启动 ⇒ 镜像推送、提权与公开
+  # Release 均在测试全绿之后。名单须与 ci.yml 的 job 显示名一致（改名请同步，否则会等到超时）。
+  ci_green:
+    name: CI 质量门禁等候（ci.yml tag run 测试 job 全绿）
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: 等本 tag 提交的 ci.yml 测试 job 全绿（≤75 分钟，fail-closed）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          required=(
+            "Coordination Gate"
+            "TD-60 consistency gate"
+            "Deploy scripts quick gate"
+            "build-test"
+            "Contract Tests"
+            "services"
+            "integration"
+            "security"
+            "proto"
+            "Frontend (Vue3 Enterprise)"
+            "Race detector"
+            "E2E (real backend)"
+            "E2E (security)"
+            "release-dryrun"
+          )
+          deadline=$((SECONDS + 75 * 60))
+          while :; do
+            json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100")"
+            missing=(); failed=()
+            for name in "${required[@]}"; do
+              line="$(printf '%s' "$json" | jq -r --arg n "$name" '
+                [.[].check_runs[] | select(.name == $n)] | sort_by(.id) | last
+                | if . == null then "MISSING:-" else (.status + ":" + (.conclusion // "-")) end')"
+              status="${line%%:*}"; concl="${line#*:}"
+              if [ "$status" = "MISSING" ]; then missing+=("$name"); continue; fi
+              if [ "$status" != "completed" ]; then missing+=("${name}(${status})"); continue; fi
+              if [ "$concl" != "success" ]; then failed+=("${name}=${concl}"); fi
+            done
+            if [ "${#failed[@]}" -gt 0 ]; then
+              echo "::error::ci.yml 测试 job 未全绿（${failed[*]}）——fail-closed，不发布未验证版本；修好后重跑本 workflow"
+              exit 1
+            fi
+            if [ "${#missing[@]}" -eq 0 ]; then
+              echo "✅ ci.yml tag run 的 ${#required[@]} 项测试 job 全绿"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::error::等 75 分钟后 ci.yml 测试 job 仍未全绿（未完成：${missing[*]}）——fail-closed，不发布"
+              exit 1
+            fi
+            echo "等待 ci.yml 测试 job：${#missing[@]} 项未完成（${missing[*]}）；30s 后重试（已等 ${SECONDS}s）"
+            sleep 30
+          done
+
   build-and-push:
     # 发布说明预检未过 ⇒ 构建腿不启动（镜像零推送、无半发布态）。
-    needs: [release_notes_check]
+    # ci_green 未过（ci tag run 测试未全绿/失败）⇒ 同样不启动（2026-12-27）。
+    needs: [release_notes_check, ci_green]
     runs-on: ubuntu-latest
     # 12 服务矩阵构建 + 推送 + cosign 签名，给足预算防单腿跑飞。
     timeout-minutes: 90
