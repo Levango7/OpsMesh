@@ -35,10 +35,12 @@ func TestMultiSchemaAIChangeOutboxRoutesByTenant(t *testing.T) {
 	if got, err := m.AIChangeOutbox(context.Background(), "tenant-b", model.AIChangeKindProposal, "p1"); !errors.Is(err, model.ErrAIChangeNotFound) || got != nil {
 		t.Fatalf("tenant-b read=%+v err=%v", got, err)
 	}
-	if _, err := m.AcquireAIChangeLease(context.Background(), "tenant-a", model.AIChangeKindProposal, "p1", "worker-a", time.Now().Add(time.Second)); err != nil {
-		t.Fatalf("tenant-a lease: %v", err)
+	first, err := m.ClaimNextAIChange(context.Background(), "worker-a", time.Now(), time.Now().Add(time.Second))
+	if err != nil || first == nil || first.TenantID != "tenant-a" {
+		t.Fatalf("tenant-a claim=%+v err=%v", first, err)
 	}
-	if _, err := m.AcquireAIChangeLease(context.Background(), "tenant-b", model.AIChangeKindProposal, "p1", "worker-b", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeNotFound) {
-		t.Fatalf("tenant-b unexpectedly leased tenant-a record: %v", err)
+	second, err := m.ClaimNextAIChange(context.Background(), "worker-b", time.Now(), time.Now().Add(time.Second))
+	if err != nil || second != nil {
+		t.Fatalf("tenant-b unexpectedly claimed tenant-a record: second=%+v err=%v", second, err)
 	}
 }

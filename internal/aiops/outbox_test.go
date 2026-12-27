@@ -284,13 +284,12 @@ func TestOutboxEndpointEnqueueQuota(t *testing.T) {
 	if err != nil || len(listed) != 1 {
 		t.Fatalf("list=%d err=%v", len(listed), err)
 	}
-	leased, err := st.AcquireAIChangeLease(ctx, "tenant-acme", model.AIChangeKindProposal,
-		listed[0].IdempotencyKey, "quota-worker", time.Now().Add(time.Second))
-	if err != nil {
-		t.Fatalf("acquire lease: %v", err)
+	leased, err := st.ClaimNextAIChange(ctx, "quota-worker", time.Now(), time.Now().Add(time.Second))
+	if err != nil || leased == nil {
+		t.Fatalf("claim lease: leased=%+v err=%v", leased, err)
 	}
 	if _, err := st.CompleteAIChangeAttempt(ctx, "tenant-acme", model.AIChangeKindProposal,
-		listed[0].IdempotencyKey, "quota-worker", leased.LeaseEpoch, model.AIChangeOutcome{
+		leased.IdempotencyKey, "quota-worker", leased.LeaseEpoch, model.AIChangeOutcome{
 			Status: model.AIChangeStatusDelivered,
 		}); err != nil {
 		t.Fatalf("complete delivered: %v", err)

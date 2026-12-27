@@ -92,12 +92,12 @@ func TestAIChangeOutboxMemoryLifecycle(t *testing.T) {
 		t.Fatalf("cross-tenant read record=%+v err=%v", got, err)
 	}
 
-	leased, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-a", time.Now().Add(time.Second))
-	if err != nil || leased.Status != model.AIChangeStatusSending || leased.LeaseEpoch != 1 {
-		t.Fatalf("lease=%+v err=%v", leased, err)
+	leased, err := st.ClaimNextAIChange(ctx, "worker-a", time.Now(), time.Now().Add(time.Second))
+	if err != nil || leased == nil || leased.Status != model.AIChangeStatusSending || leased.LeaseEpoch != 1 {
+		t.Fatalf("claim=%+v err=%v", leased, err)
 	}
-	if _, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-b", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
-		t.Fatalf("active lease was shared: %v", err)
+	if second, err := st.ClaimNextAIChange(ctx, "worker-b", time.Now(), time.Now().Add(time.Second)); err != nil || second != nil {
+		t.Fatalf("active lease was shared: second=%+v err=%v", second, err)
 	}
 	if _, err := st.CompleteAIChangeAttempt(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-b", 1, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
 		t.Fatalf("stale worker completed attempt: %v", err)
@@ -113,20 +113,20 @@ func TestAIChangeOutboxMemoryLifecycle(t *testing.T) {
 	if err != nil || stored.Payload[0] == 'X' {
 		t.Fatalf("returned payload aliases stored bytes: %+v", stored)
 	}
-	if _, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-b", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
-		t.Fatalf("retry was acquired before next_attempt_at: %v", err)
+	if early, err := st.ClaimNextAIChange(ctx, "worker-b", time.Now(), time.Now().Add(time.Second)); err != nil || early != nil {
+		t.Fatalf("retry was claimed before next_attempt_at: early=%+v err=%v", early, err)
 	}
 	time.Sleep(1400 * time.Millisecond)
-	leased, err = st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-b", time.Now().Add(time.Second))
-	if err != nil || leased.LeaseEpoch != 2 {
-		t.Fatalf("retry lease=%+v err=%v", leased, err)
+	leased, err = st.ClaimNextAIChange(ctx, "worker-b", time.Now(), time.Now().Add(time.Second))
+	if err != nil || leased == nil || leased.LeaseEpoch != 2 {
+		t.Fatalf("retry claim=%+v err=%v", leased, err)
 	}
 	delivered, err := st.CompleteAIChangeAttempt(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-b", 2, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered})
 	if err != nil || delivered.Status != model.AIChangeStatusDelivered {
 		t.Fatalf("delivered=%+v err=%v", delivered, err)
 	}
-	if _, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "worker-c", time.Now().Add(time.Second)); !errors.Is(err, model.ErrAIChangeLeaseConflict) {
-		t.Fatalf("terminal record was reacquired: %v", err)
+	if again, err := st.ClaimNextAIChange(ctx, "worker-c", time.Now(), time.Now().Add(time.Second)); err != nil || again != nil {
+		t.Fatalf("terminal record was reacquired: again=%+v err=%v", again, err)
 	}
 }
 
@@ -136,12 +136,12 @@ func TestAIChangeOutboxMemoryStaleLeaseRecovery(t *testing.T) {
 	if _, _, err := st.EnqueueAIChange(ctx, outboxFixture("tenant-a")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "old-worker", time.Now().Add(1200*time.Millisecond)); err != nil {
+	if _, err := st.ClaimNextAIChange(ctx, "old-worker", time.Now(), time.Now().Add(1200*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(1400 * time.Millisecond)
-	recovered, err := st.AcquireAIChangeLease(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "new-worker", time.Now().Add(time.Second))
-	if err != nil || recovered.LeaseEpoch != 2 {
+	recovered, err := st.ClaimNextAIChange(ctx, "new-worker", time.Now(), time.Now().Add(time.Second))
+	if err != nil || recovered == nil || recovered.LeaseEpoch != 2 {
 		t.Fatalf("expired lease was not recovered: %+v err=%v", recovered, err)
 	}
 	if _, err := st.CompleteAIChangeAttempt(ctx, "tenant-a", model.AIChangeKindProposal, "proposal-1", "old-worker", 1, model.AIChangeOutcome{Status: model.AIChangeStatusDelivered}); !errors.Is(err, model.ErrAIChangeLeaseConflict) {

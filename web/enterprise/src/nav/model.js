@@ -1,7 +1,7 @@
 // nav/model.js — 侧栏导航模型（单一来源 = 路由表 src/router/index.js 的 meta）。
 //
 // 统一规则（2026-10-27 布局/分组专项）：
-//   ① 侧栏入口 = 路由表中「非 public、非 hideInNav、有已登记 group」的每个入口键
+//   ① 侧栏入口 = 路由表中「非 public、非 hideInNav、非 prototype、有已登记 group」的每个入口键
 //      （entry key = meta.navKey 或路由 name；同 navKey 的多页合并为一个入口，
 //      落到文件中第一条路由的 path，如 k8s 家族四页 → 一个「K8s 管理」）；
 //   ② 分组顺序与显示标签由本文件固定（GROUP_ORDER / GROUP_LABELS）；
@@ -9,6 +9,8 @@
 //      全部取自路由表——新增页面只改路由表即自动进侧栏；
 //   ④ 详情页/子 tab 页必须显式 meta.hideInNav（守卫测试见 model.test.js）——
 //      hideInNav 是白名单，不许当「藏页面」的后门。
+//   ⑤ 原型/半成品页（API 调通即把 JSON 塞 <pre> 的形态）用 meta.prototype=true 退出正式导航
+//      （仍可经直接 URL 访问）；同样受白名单守卫（PROTOTYPE_ALLOW，见 model.test.js）。
 //
 // 由 App.vue 消费（buildNavGroups(routes) → 渲染分组侧栏），测试直接测本模块。
 
@@ -47,7 +49,7 @@ export function buildNavGroups(routeDefs) {
   const seen = new Set()
   for (const r of routeDefs) {
     const m = r.meta || {}
-    if (!r.name || m.public || m.hideInNav) continue
+    if (!r.name || m.public || m.hideInNav || m.prototype) continue
     if (!m.group || !GROUP_LABELS[m.group]) continue
     const key = m.navKey || r.name
     if (seen.has(key)) continue

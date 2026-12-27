@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/authctx"
@@ -279,14 +280,13 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 		h.respondError(w, http.StatusBadRequest, "plan is required")
 		return
 	}
-	// 必须覆盖请求体自报租户；空租户归一到 default，并记录请求主体。
+	// 必须覆盖请求体自报租户；空租户归一到 default。
 	req.TenantID = r.Header.Get("X-Tenant-ID")
 	if req.TenantID == "" {
 		req.TenantID = store.DefaultTenantID
 	}
-	if userID := r.Header.Get("X-User-Id"); userID != "" {
-		req.RequestedBy = &proto.ProposalPrincipal{PrincipalID: userID, PrincipalType: "human"}
-	}
+	// 请求体自报的 requestedBy 一律丢弃：主体只能从可信凭据/网关头推导。
+	req.RequestedBy = proposalPrincipalFromRequest(r)
 
 	result, err := h.eng.SubmitRemediationProposal(r.Context(), &req)
 	if err != nil {
@@ -305,6 +305,42 @@ func (h *Handler) handlePropose(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.respondJSON(w, http.StatusOK, result)
+}
+
+// proposalPrincipalFromRequest 从可信请求凭据推导提案主体（requested_by）。
+//
+// 安全边界：请求体自报的 requestedBy 不采信（客户端可写 principal_type=human 伪装
+// 人类发起的变更）。主体只由鉴权层已校验过的凭据决定，与 controlplane 的认证路径一致：
+//   - API Key（X-API-Key 或 Authorization: Bearer om_*）／联邦转发
+//     （X-Federation-Forwarded: 1，已由 controlplane 验签）→ service；
+//   - 网关/用户中心注入的 X-User-Id → human；
+//   - 无任何主体头 → nil，由引擎落到默认服务主体（opsmesh-ai-proposal-service）。
+func proposalPrincipalFromRequest(r *http.Request) *proto.ProposalPrincipal {
+	userID := strings.TrimSpace(r.Header.Get("X-User-Id"))
+	if isServiceCredentialRequest(r) {
+		if userID == "" {
+			userID = "opsmesh-ai-proposal-service"
+		}
+		return &proto.ProposalPrincipal{PrincipalID: userID, PrincipalType: "service"}
+	}
+	if userID != "" {
+		return &proto.ProposalPrincipal{PrincipalID: userID, PrincipalType: "human"}
+	}
+	return nil
+}
+
+// isServiceCredentialRequest 判断请求是否携带服务凭据（API Key / 联邦转发）。
+func isServiceCredentialRequest(r *http.Request) bool {
+	if strings.TrimSpace(r.Header.Get("X-API-Key")) != "" {
+		return true
+	}
+	const scheme = "Bearer "
+	if auth := r.Header.Get("Authorization"); len(auth) > len(scheme) && strings.EqualFold(auth[:len(scheme)], scheme) {
+		if strings.HasPrefix(strings.TrimSpace(auth[len(scheme):]), "om_") {
+			return true
+		}
+	}
+	return r.Header.Get("X-Federation-Forwarded") == "1"
 }
 
 // handleStatus 返回 AIOps 引擎状态。
