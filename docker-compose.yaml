@@ -27,7 +27,7 @@
 # ============================================================================
 # 服务拓扑：
 #   controlplane (HTTP 8080 / gRPC 9090 / metrics 9091) → mysql:3306 + redis:6379 + task-svc:50052 + kafka:9092
-#   task-svc (gRPC 50052 / HTTP 8081，memory 单副本，TD-60 任务域)
+#   task-svc (gRPC 50052 / HTTP 8081，MySQL opsmesh_task + mysql 选主，TD-60 任务域)
 #   agent → controlplane:9090（注册/心跳/gRPC）+ task-svc:50052（claim/report，TD-60）
 services:
   # Kafka 事件总线：broker 仅在 compose 内网暴露，控制面发布审计/告警事件。
@@ -75,9 +75,13 @@ services:
 
   # TD-60 任务域服务（TaskService/ResultService/LeaderElectorService，gRPC :50052）。
   # TD-60（7c5a835）直推后 dev 栈缺它 ⇒ agent claimTask 拨不到 task-svc ⇒ 领不到真实任务；
-  # controlplane 的 task 域 HTTP 代理也无上游。单副本开发/演示形态用 memory store +
-  # LeaderMode=stub（零外部依赖，重启丢数据）；持久化部署改 TASK_SVC_STORE_TYPE=sql +
-  # TASK_SVC_DSN + TASK_SVC_LEADER_MODE=mysql。
+  # controlplane 的 task 域 HTTP 代理也无上游。
+  # 2026-12-27 对齐：默认即持久化（独立库 opsmesh_task + TASK_SVC_LEADER_MODE=mysql，
+  # 与 deploy/docker/docker-compose.prod.yml 同形）。此前默认 memory + stub leader 而
+  # controlplane 是 --store=mysql + TASK_SVC_PROXY_ENABLED=true —— 一套部署两种存储语义
+  # （任务重启即丢、无真实选主），被评估报告列为「出厂配置分裂」P0；现默认自洽。
+  # opsmesh_task 库由 deploy/docker/scripts/init-databases.sql 在 MySQL 首次初始化时建
+  # （已有 mysql-data 卷不会重跑 initdb —— 老卷需手工 CREATE DATABASE opsmesh_task）。
   # 不发布端口到宿主：仅供 compose 内网 controlplane/agent 访问。
   task-svc:
     build:
@@ -85,9 +89,13 @@ services:
       dockerfile: Dockerfile.task-svc
     image: opsmesh/task-svc:dev
     environment:
-      TASK_SVC_STORE_TYPE: memory
-      TASK_SVC_LEADER_MODE: stub
+      TASK_SVC_STORE_TYPE: sql
+      TASK_SVC_DSN: "${MYSQL_USER:-opsmesh}:${MYSQL_PASSWORD:-opsmesh}@tcp(mysql:3306)/opsmesh_task?parseTime=true"
+      TASK_SVC_LEADER_MODE: mysql
       LOG_LEVEL: info
+    depends_on:
+      mysql:
+        condition: service_healthy
     restart: unless-stopped
 
   controlplane:
@@ -237,6 +245,9 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-opsmesh}
     volumes:
       - mysql-data:/var/lib/mysql
+      # initdb 脚本：首次初始化（空数据卷）时建 opsmesh_task 等微服务独立库并授权；
+      # task-svc 默认 sql 模式（TASK_SVC_DSN 指向 opsmesh_task）依赖它。已有数据卷不重跑。
+      - ./deploy/docker/scripts/init-databases.sql:/docker-entrypoint-initdb.d/init-databases.sql:ro
     healthcheck:
       # 用环境变量密码（CMD-SHELL 才能展开 ${MYSQL_ROOT_PASSWORD}）。
       # 曾硬编码 -prootpass：与外部注入的 MYSQL_ROOT_PASSWORD 不一致时
