@@ -74,6 +74,13 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "name is required"})
 		return
 	}
+	// 安全：scopes 不允许为空——platform.HasScope 把空 scopes 视为全权限（向后兼容老
+	// key），若创建时放行空 scopes，任何 apikey:write 调用方都能一步造出全权 key，
+	// 架空 scope 最小权限（含 levee:resolution 分权）。与 PUT 清空 scopes 的 400 同口径。
+	if len(body.Scopes) == 0 {
+		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "scopes must not be empty"})
+		return
+	}
 	// 生成明文 key 与 hash。
 	plainKey, hash, err := platform.GenerateAPIKey()
 	if err != nil {

@@ -480,3 +480,26 @@ func TestHandleGetAPIKey_TenantIsolation(t *testing.T) {
 		t.Fatalf("status=%d, want 403; body=%s", w.Code, w.Body.String())
 	}
 }
+
+// TestHandleCreateAPIKey_EmptyScopesRejected 防回归：创建 API Key 时 scopes 为空必须 400。
+// platform.HasScope 把空 scopes 视为全权限（向后兼容老 key），若创建放行空 scopes，
+// 任何 apikey:write 调用方都能一步造出全权 key（含 levee:resolution 分权），
+// 与 PUT 清空 scopes 的 400 同口径收口。断言未创建任何 key。
+func TestHandleCreateAPIKey_EmptyScopesRejected(t *testing.T) {
+	s := newAPIKeyTestServer()
+	auth := loginAsAdmin(t, s)
+	for _, body := range []string{`{"name":"k1","scopes":[]}`, `{"name":"k1"}`} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/apikeys", strings.NewReader(body))
+		req.Header.Set("Authorization", auth)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Tenant-ID", "default")
+		w := httptest.NewRecorder()
+		s.handleAPIKeys(w, req)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("body=%s status=%d, want 400; body=%s", body, w.Code, w.Body.String())
+		}
+	}
+	if keys := s.store.ListAPIKeys(context.Background(), "default"); len(keys) != 0 {
+		t.Fatalf("rejected create still persisted %d key(s)", len(keys))
+	}
+}

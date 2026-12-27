@@ -35,6 +35,28 @@ import (
 // 审批流 CRUD
 // ============================================================================
 
+// approvalTenantMismatch 统一租户隔离判据：调用方租户与目标对象归属租户均非空且不等
+// 即视为跨租户操作（调用方应返回 403 tenant mismatch）。
+//
+// 本文件审批 handler 的租户校验此前不一致：flow GET / request GET / history 有校验，
+// 而 flow PUT/DELETE、request submit/approve/reject/cancel 漏校验（同租户单租户下不可见，
+// 跨租户可按 ID 直接改/删/批他租户的审批对象）。统一收口到本函数。
+func approvalTenantMismatch(actxTenant, targetTenant string) bool {
+	return actxTenant != "" && targetTenant != "" && targetTenant != actxTenant
+}
+
+// approvalRequestTenant 返回审批请求的归属租户；请求不存在时返回 ""（交由引擎按原
+// 错误路径报错，不改变 not-found 的状态码）。
+func approvalRequestTenant(e *approval.Engine, id string) string {
+	if e == nil {
+		return ""
+	}
+	if req, err := e.GetRequest(id); err == nil && req != nil {
+		return req.TenantID
+	}
+	return ""
+}
+
 // handleApprovalFlows 处理 /api/v1/approval/flows（GET 列表 / POST 创建）。
 func (s *Server) handleApprovalFlows(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
@@ -79,6 +101,10 @@ func (s *Server) approvalCreateFlow(w http.ResponseWriter, r *http.Request) {
 	}
 	if f.TenantID == "" {
 		f.TenantID = actx.TenantID
+	}
+	if approvalTenantMismatch(actx.TenantID, f.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
 	}
 	if f.ID == "" {
 		f.ID = genBatchID("flow")
@@ -138,7 +164,7 @@ func (s *Server) approvalGetFlow(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && f.TenantID != actx.TenantID {
+	if approvalTenantMismatch(actx.TenantID, f.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -162,6 +188,15 @@ func (s *Server) approvalUpdateFlow(w http.ResponseWriter, r *http.Request, id s
 	if f.TenantID == "" {
 		f.TenantID = actx.TenantID
 	}
+	// 租户隔离：按 ID 改他租户的流（含 body 里伪报别租户 TenantID）一律 403。
+	if existing, err := s.approvalEngine.GetFlow(id); err == nil && approvalTenantMismatch(actx.TenantID, existing.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
+	}
+	if approvalTenantMismatch(actx.TenantID, f.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
+	}
 	if err := s.approvalEngine.UpdateFlow(&f); err != nil {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -184,6 +219,11 @@ func (s *Server) approvalDeleteFlow(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	if _, ok := s.requireProd(w, r, "approval:write"); !ok {
+		return
+	}
+	// 租户隔离：按 ID 删他租户的流一律 403（流不存在仍走下方 DeleteFlow → 404）。
+	if existing, err := s.approvalEngine.GetFlow(id); err == nil && approvalTenantMismatch(actx.TenantID, existing.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
 	if err := s.approvalEngine.DeleteFlow(id); err != nil {
@@ -254,6 +294,10 @@ func (s *Server) approvalSubmitRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TenantID == "" {
 		req.TenantID = actx.TenantID
+	}
+	if approvalTenantMismatch(actx.TenantID, req.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
 	}
 	if req.Operator == "" {
 		req.Operator = actx.UserID
@@ -352,7 +396,7 @@ func (s *Server) approvalGetRequest(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && req.TenantID != actx.TenantID {
+	if approvalTenantMismatch(actx.TenantID, req.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -365,6 +409,10 @@ func (s *Server) approvalApproveRequest(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	if _, ok := s.requireProd(w, r, "approval:approve"); !ok {
+		return
+	}
+	if approvalTenantMismatch(actx.TenantID, approvalRequestTenant(s.approvalEngine, id)) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
 	var body struct {
@@ -403,6 +451,10 @@ func (s *Server) approvalRejectRequest(w http.ResponseWriter, r *http.Request, i
 	if _, ok := s.requireProd(w, r, "approval:approve"); !ok {
 		return
 	}
+	if approvalTenantMismatch(actx.TenantID, approvalRequestTenant(s.approvalEngine, id)) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
+	}
 	var body struct {
 		Comment string `json:"comment"`
 	}
@@ -439,6 +491,10 @@ func (s *Server) approvalCancelRequest(w http.ResponseWriter, r *http.Request, i
 	if _, ok := s.requireProd(w, r, "approval:write"); !ok {
 		return
 	}
+	if approvalTenantMismatch(actx.TenantID, approvalRequestTenant(s.approvalEngine, id)) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
+	}
 	if err := s.approvalEngine.Cancel(id, actx.UserID); err != nil {
 		paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -467,11 +523,9 @@ func (s *Server) approvalGetHistory(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	// 租户隔离：通过请求归属校验（GetHistory 已校验请求存在）。
-	if actx.TenantID != "" {
-		if req, e2 := s.approvalEngine.GetRequest(id); e2 == nil && req.TenantID != actx.TenantID {
-			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
-			return
-		}
+	if approvalTenantMismatch(actx.TenantID, approvalRequestTenant(s.approvalEngine, id)) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
 	}
 	// 前端 store.fetchHistory 读取 r.history 数组；不要返回 {RequestID,Timeline} 包装对象。
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{"history": h.Timeline})
