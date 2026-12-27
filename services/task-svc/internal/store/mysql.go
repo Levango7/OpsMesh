@@ -408,7 +408,7 @@ func (s *MySQLStore) reportResult(result *models.TaskResult, expectedVersion *in
 
 	_, err = tx.Exec(
 		"UPDATE tasks SET status = ?, retry_count = ?, dead_letter = ?, claimed_by = ?, claimed_at = ?, version = version + 1 WHERE task_id = ?",
-		t.Status, t.RetryCount, t.DeadLetter, t.ClaimedBy, t.ClaimedAt, t.TaskID,
+		t.Status, t.RetryCount, t.DeadLetter, t.ClaimedBy, nullTime(t.ClaimedAt), t.TaskID,
 	)
 	if err != nil {
 		return fmt.Errorf("update task status: %w", err)
