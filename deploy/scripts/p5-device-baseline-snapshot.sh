@@ -168,7 +168,6 @@ metric_first_series() {
   done
 }
 
-TS_DEV=""
 devices_http_status=""
 devices_count=""
 devices_latency_ms=""
