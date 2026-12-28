@@ -193,6 +193,16 @@ jobs:
           PY=python3
           command -v "$PY" >/dev/null 2>&1 || PY=python
           "$PY" scripts/authz-route-audit.py --fail-on 0
+      - name: OpenAPI 路由覆盖门禁（scripts/openapi-sync.py --check，缺口必须为 0）
+        # 2026-12-27 评估行动项：docs/api/openapi.yaml 曾停在 12-11 快照（178 paths）而
+        # controlplane 实注册 650+ 路径，缺口 ~490 条。openapi-sync.py 把已注册未入 spec
+        # 的路由按统一模板补成最小诚实条目，并作为门禁：新增路由未同步进 spec 即判红。
+        # 与 authz 审计同一模式（CI 直接跑脚本本体，不在 Go 侧复制第二套路由扫描判据）。
+        run: |
+          set -euo pipefail
+          PY=python3
+          command -v "$PY" >/dev/null 2>&1 || PY=python
+          "$PY" scripts/openapi-sync.py --check
       - name: golangci-lint (聚合静态分析，钉版 v2.13.2)
         # 与 services job 的逐模块 lint 同版同信道（v2.13.2，go install）。
         # 取数改用 go install：github release 在 CI runner 稳定 504，golangci-lint-action 默认
