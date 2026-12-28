@@ -209,6 +209,7 @@ DEVICE_SVC_URL=http://device-svc:8081 OPSMESH_SERVICE_PROXY="device" \
 - **2026-12-26 复跑（main@e0a5601e）**：`td60-consistency` p0=0；`TestTD60D1/D2/D3` 3/3 PASS；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20281（20.281s）；端口 19700/19701/19780/19781/19782 无残留监听，仓库无改动。
 - **2026-12-27 复跑（main@6bbeeb29，12-28 签字前复核）**：`td60-consistency` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（RC=0，suppressed 19 known，1 stale baseline warning）；`TestTD60D1/D2/D3` 3/3 PASS（4 子用例）；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20340（20.340s）；端口 19700/19701/19780/19781/19782 无残留监听。
 - **2026-12-28 复跑（main@34323de0，S5 当日复核）**：`td60-consistency` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（suppressed 19 known）；`TestTD60D1/D2/D3` 3/3 PASS（4 子用例）；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20299（20.299s）；端口 19700/19701/19780/19781/19782 无残留监听，仓库无改动。
+- **2026-12-29 真栈复跑（main@90109b79，MySQL 8 + Redis 7）**：`smoke-device-realstack.sh` **PASS=39 FAIL=0，耗时 135s**（脚本入库 `deploy/scripts/smoke-device-realstack.sh`）：MySQL 8 容器（13307）+ Redis 7 容器（16380，占位）+ device-svc `DEVICE_SVC_STORE_TYPE=sql`（日志「MySQL store 已启用」）→ 机制面/租户闸门/D-1/D-2/D-3/退役全断言 + MySQL devices 表落地行 + **重启 device-svc 后列表/详情仍可读到 dev-smoke-persist**（真持久化）；端口 13307/16380/19720/19721 无残留监听，容器与进程已清理。
 
 ---
 
