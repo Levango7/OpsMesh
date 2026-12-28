@@ -530,3 +530,9 @@ PY
 - **task 切流机制冒烟（D-1 ① 后）**：`smoke-task-cutover.sh` 按 D-1 ①（PR #353）语义重写 §3（batch `targets`→201、batch-exec `deviceIDs`→201 且回显 `batchID`+deviceID 回映、canary `deviceIDs`+`strategy:percentage`→201 且回显 `canaryID`+deviceIDs 回映、缺 strategy→400）与 §4（域停用时 `/api/v1/task-svc/*` 别名 404、主代理仍在、建任务入口不 409 且落 task-svc）→ **PASS=21 FAIL=0**（证据见 `docs/td60-task-cutover-smoke.md` §3.1）。
 - **复跑抓出的真缺陷（已修）**：task-svc `main.go` 从未调用 `svc.SetCanaryStore(...)`（注释声明五个 store 同源但只接了四个）⇒ 真进程 `POST /api/v1/tasks/canary` 恒 503 `canary store not available`；D-1 ① 把 canary 代理到 task-svc 后由真进程冒烟暴露（此前 canary 留在控制面本地 handler，且 gateway 单测自己调了 `SetCanaryStore`，缺口被掩盖）。修：`cs store.CanaryStore` 同源赋值（memory=`memStore` / SQL=`ms`）+ `svc.SetCanaryStore(cs)`；新增 AST 接线守卫 `services/task-svc/cmd/task-svc/main_test.go`（变异：移除调用 → 判红；恢复 → 过）。
 - **仍待外部**：12-28 S5 device Go/No-Go 三方签字、12-29 50% 切流窗口、staging 复核环境就绪与观察窗/影子读对账（D-2 A 硬前置，未就绪即顺延）。
+
+## 2026-12-28 S5 日本地复核（main@34323de0）
+
+- **前置门禁**：`td60-consistency.py --baseline scripts/td60-consistency-baseline.json` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（suppressed 19 known）；`go test ./services/device-svc/internal/http -run 'TestTD60D[123]'` → 3/3 PASS（4 子用例）。
+- **device（S5 判据）**：`smoke-device-cutover.sh` **PASS=30 FAIL=0**；`smoke-device-rollback.sh` **PASS=6 FAIL=0，ROLLBACK_MS=20299（20.299s ≤ 5min）**。
+- **仍待外部**：S5 三方签字（12-28）、staging 切流复核环境就绪、12-29 50% 切流窗口（D-2 A 硬前置，未就绪即顺延）。

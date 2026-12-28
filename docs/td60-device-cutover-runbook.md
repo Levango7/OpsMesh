@@ -208,6 +208,7 @@ DEVICE_SVC_URL=http://device-svc:8081 OPSMESH_SERVICE_PROXY="device" \
 
 - **2026-12-26 复跑（main@e0a5601e）**：`td60-consistency` p0=0；`TestTD60D1/D2/D3` 3/3 PASS；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20281（20.281s）；端口 19700/19701/19780/19781/19782 无残留监听，仓库无改动。
 - **2026-12-27 复跑（main@6bbeeb29，12-28 签字前复核）**：`td60-consistency` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（RC=0，suppressed 19 known，1 stale baseline warning）；`TestTD60D1/D2/D3` 3/3 PASS（4 子用例）；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20340（20.340s）；端口 19700/19701/19780/19781/19782 无残留监听。
+- **2026-12-28 复跑（main@34323de0，S5 当日复核）**：`td60-consistency` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（suppressed 19 known）；`TestTD60D1/D2/D3` 3/3 PASS（4 子用例）；`smoke-device-cutover.sh` PASS=30 FAIL=0；`smoke-device-rollback.sh` PASS=6 FAIL=0，ROLLBACK_MS=20299（20.299s）；端口 19700/19701/19780/19781/19782 无残留监听，仓库无改动。
 
 ---
 
