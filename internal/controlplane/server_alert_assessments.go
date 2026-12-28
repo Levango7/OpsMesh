@@ -89,7 +89,7 @@ func (s *Server) handleCreateRecommendationAssessment(w http.ResponseWriter, r *
 		writeAssessmentError(w, http.StatusBadRequest, "invalid_request", "alert_id", "alert_id does not match path")
 		return
 	}
-	if a.TenantID != "" && a.TenantID != tenant {
+	if a.TenantID != "" && !sameTenant(a.TenantID, tenant) {
 		writeAssessmentError(w, http.StatusForbidden, "tenant_mismatch", "tenant_id", "tenant_id does not match authenticated identity")
 		return
 	}

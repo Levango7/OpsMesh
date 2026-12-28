@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"strings"
 	"time"
+
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // SQLLogStore is a MySQL-backed log store.
@@ -80,10 +82,9 @@ func (s *SQLLogStore) Query(ctx context.Context, q Query) ([]Entry, error) {
 
 	var where []string
 	var args []interface{}
-	if q.TenantID != "" {
-		where = append(where, "tenant_id = ?")
-		args = append(args, q.TenantID)
-	}
+	// 租户过滤不可省略：空租户归一 default（fail-closed，避免空查询跨租户返回）。
+	where = append(where, "tenant_id = ?")
+	args = append(args, tenant.NormalizeTenantID(q.TenantID))
 	if q.DeviceID != "" {
 		where = append(where, "device_id = ?")
 		args = append(args, q.DeviceID)

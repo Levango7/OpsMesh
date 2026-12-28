@@ -379,7 +379,7 @@ func (s *Server) handleBatchStatus(w http.ResponseWriter, r *http.Request, id st
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "batch not found"})
 		return
 	}
-	if actx.TenantID != "" && bt.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, bt.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -690,7 +690,7 @@ func (s *Server) handleCanaryStatus(w http.ResponseWriter, r *http.Request, id s
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "canary not found"})
 		return
 	}
-	if actx.TenantID != "" && c.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, c.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -785,7 +785,7 @@ func (s *Server) handleCanaryAdvance(w http.ResponseWriter, r *http.Request, id 
 		s.batches.canaries[id] = loaded
 		c = loaded
 	}
-	if actx.TenantID != "" && c.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, c.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/Levango7/OpsMesh/internal/authctx"
 	"github.com/Levango7/OpsMesh/internal/cmdb"
 	"github.com/Levango7/OpsMesh/internal/config"
+	"github.com/Levango7/OpsMesh/internal/controlplane/tenantguard"
 	"github.com/Levango7/OpsMesh/internal/domain"
 	"github.com/Levango7/OpsMesh/internal/events"
 	"github.com/Levango7/OpsMesh/internal/grpcx"
@@ -449,7 +450,7 @@ func (g *GrpcServerImpl) CheckAgentTenant(ctx context.Context, agentID string) e
 		return nil // agent 不存在，交由后续业务逻辑处理（未注册/已退役）
 	}
 	// agent 已绑定租户且与 ctx 租户不一致 → 跨租户越权访问。
-	if a.TenantID != "" && a.TenantID != actx.TenantID {
+	if !tenantguard.TenantSame(actx.TenantID, a.TenantID) {
 		return status.Error(codes.PermissionDenied, fmt.Sprintf("agent %q belongs to tenant %q, not %q (cross-tenant access denied)", agentID, a.TenantID, actx.TenantID))
 	}
 	return nil
@@ -759,7 +760,7 @@ func (g *GrpcServerImpl) CancelTask(ctx context.Context, req *grpcx.CancelTaskRe
 		tenant = actx.TenantID // 强制租户隔离
 	}
 	// 租户交叉校验：metadata 与请求体均声明租户且不一致 → 拒绝。
-	if actx.TenantID != "" && req.TenantID != "" && actx.TenantID != req.TenantID {
+	if req.TenantID != "" && !tenantguard.TenantSame(actx.TenantID, req.TenantID) {
 		return nil, status.Error(codes.PermissionDenied, "tenant mismatch between metadata and request body")
 	}
 	if req.TaskID == "" {

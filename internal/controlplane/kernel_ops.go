@@ -99,7 +99,7 @@ func (s *Server) handleKernel(w http.ResponseWriter, r *http.Request, deviceID s
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
 	}
-	if actx.TenantID != "" && dev.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, dev.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

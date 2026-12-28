@@ -175,7 +175,7 @@ func (s *Server) handleETLJobs(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		dev := s.store.Device(r.Context(), deviceID)
-		if dev != nil && dev.TenantID != "" && actx.TenantID != "" && dev.TenantID != actx.TenantID {
+		if dev != nil && !sameTenant(actx.TenantID, dev.TenantID) {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
 		}

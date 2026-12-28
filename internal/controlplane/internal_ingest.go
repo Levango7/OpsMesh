@@ -140,7 +140,7 @@ func (s *Server) handleInternalEventIngest(w http.ResponseWriter, r *http.Reques
 		paginate.JSONError(w, http.StatusBadRequest, "tenantID is required for tenant-scoped events")
 		return
 	}
-	if claims.TenantID != "" && claims.TenantID != tenant {
+	if claims.TenantID != "" && !sameTenant(claims.TenantID, tenant) {
 		// 租户级服务令牌只能代表自己写事件：A 的令牌替 B 发 task_status
 		// 等于替 B 伪造状态推送。
 		paginate.JSONError(w, http.StatusForbidden, "tenant mismatch: token tenant is "+opsSQLString(claims.TenantID))
@@ -200,7 +200,7 @@ func (s *Server) handleInternalAuditIngest(w http.ResponseWriter, r *http.Reques
 		paginate.JSONError(w, http.StatusBadRequest, "tenantID is required")
 		return
 	}
-	if claims.TenantID != "" && claims.TenantID != ev.TenantID {
+	if claims.TenantID != "" && !sameTenant(claims.TenantID, ev.TenantID) {
 		paginate.JSONError(w, http.StatusForbidden, "tenant mismatch: token tenant is "+opsSQLString(claims.TenantID))
 		return
 	}

@@ -29,6 +29,15 @@ func TenantOrDefault(tenantID string) string {
 	return tenantID
 }
 
+// TenantSame 判断两个租户标识是否属于同一隔离域：空租户归一为 default（与 TenantOrDefault
+// 同口径），不做「调用方租户为空就放行」的 fail-open 判定。与 pkg/tenant.SameTenant 同语义。
+//
+// 用于替换 `actx.TenantID != "" && target.TenantID != actx.TenantID` 一类写法：
+// 调用方租户为空时只能命中 default 租户资源；目标租户为空（存量无租户数据）视同 default。
+func TenantSame(a, b string) bool {
+	return TenantOrDefault(a) == TenantOrDefault(b)
+}
+
 // tenantIDPattern 租户 ID 允许的字符集。
 // 租户 ID 会流入多租户 schema 名（MultiSchemaStore 的 SchemaNamer）与各类按租户
 // 过滤的 SQL 参数，故在唯一的写入入口（创建/更新用户）做保守校验：字母/数字/下划线/

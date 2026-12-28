@@ -153,7 +153,7 @@ func (s *Server) handleEventsStream(w http.ResponseWriter, r *http.Request) {
 			// 不跨租户下发（防跨租户信息泄露）。
 			// 注：订阅者租户必非空（G1 已在入口拒绝空租户订阅），空租户事件（全局，如 hello）
 			// 仍会推给所有订阅者。
-			if ev.TenantID != "" && ev.TenantID != tenant {
+			if ev.TenantID != "" && !sameTenant(ev.TenantID, tenant) {
 				continue
 			}
 			data, err := json.Marshal(ev)

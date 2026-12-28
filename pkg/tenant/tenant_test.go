@@ -776,3 +776,24 @@ func containsSub(s, substr string) bool {
 	}
 	return false
 }
+
+// TestSameTenant：空租户归一 default，空值不得成为跨租户放行的口子。
+func TestSameTenant(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"t1", "t1", true},
+		{"t1", "t2", false},
+		{"", "default", true},
+		{"default", "", true},
+		{"", "", true},
+		{"", "t1", false},
+		{"t1", "", false},
+	}
+	for _, tc := range cases {
+		if got := SameTenant(tc.a, tc.b); got != tc.want {
+			t.Fatalf("SameTenant(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

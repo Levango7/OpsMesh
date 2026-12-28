@@ -618,7 +618,7 @@ func (s *Server) handleNetworkDiagnoseResult(w http.ResponseWriter, r *http.Requ
 			paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "task not found"})
 			return
 		}
-		if actx.TenantID != "" && t.TenantID != actx.TenantID {
+		if !sameTenant(actx.TenantID, t.TenantID) {
 			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 			return
 		}
@@ -629,13 +629,10 @@ func (s *Server) handleNetworkDiagnoseResult(w http.ResponseWriter, r *http.Requ
 		})
 		return
 	}
-	// 租户归属校验。
-	if actx.TenantID != "" {
-		t := s.store.TaskByID(r.Context(), taskID)
-		if t == nil || t.TenantID != actx.TenantID {
-			paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
-			return
-		}
+	// 租户归属校验（sameTenant 归一空租户为 default：空租户不再跳过校验）。
+	if t := s.store.TaskByID(r.Context(), taskID); t == nil || !sameTenant(actx.TenantID, t.TenantID) {
+		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
+		return
 	}
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"taskId":     taskID,

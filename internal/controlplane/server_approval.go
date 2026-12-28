@@ -576,15 +576,14 @@ func (s *Server) handleApprovalPending(w http.ResponseWriter, r *http.Request) {
 	}
 	pending := s.approvalEngine.ListPendingApprovals(actx.UserID)
 	// 按租户过滤（ListPendingApprovals 已按用户过滤，但跨租户场景下再过滤一次）。
-	if actx.TenantID != "" {
-		filtered := make([]*approval.ApprovalRequest, 0, len(pending))
-		for _, p := range pending {
-			if p.TenantID == actx.TenantID {
-				filtered = append(filtered, p)
-			}
+	// sameTenant 归一空租户为 default：空租户上下文不再跳过过滤（fail-closed）。
+	filtered := make([]*approval.ApprovalRequest, 0, len(pending))
+	for _, p := range pending {
+		if sameTenant(actx.TenantID, p.TenantID) {
+			filtered = append(filtered, p)
 		}
-		pending = filtered
 	}
+	pending = filtered
 	paginate.WriteJSON(w, http.StatusOK, map[string]interface{}{
 		"pending": pending,
 		"total":   len(pending),

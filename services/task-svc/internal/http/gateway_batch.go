@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/models"
 )
@@ -241,9 +242,8 @@ func (g *Gateway) handleBatchStatus(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 	// 租户隔离：持久化记录的批次租户与请求租户不一致时 403（防跨租户查询）。
-	// 双侧空串兜底：actx.TenantID 为空（未注入）或批次 TenantID 为空时放行，
-	// 与 controlplane `actx.TenantID != "" && bt.TenantID != actx.TenantID` 语义一致。
-	if actx.TenantID != "" && rec.TenantID != "" && rec.TenantID != actx.TenantID {
+	// SameTenant 归一空租户为 default：空租户上下文不再跳过校验（与 controlplane 同口径）。
+	if !tenant.SameTenant(actx.TenantID, rec.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}

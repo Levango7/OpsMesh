@@ -89,7 +89,7 @@ func (s *Server) evaluateABAC(tenantID, subject, resource, actionAttr, contextJS
 
 	matchedAllow := ""
 	for _, p := range policies {
-		if p.TenantID != "" && p.TenantID != tenantID {
+		if p.TenantID != "" && !sameTenant(p.TenantID, tenantID) {
 			continue
 		}
 		if !abacPatternMatch(p.Subject, subject) || !abacPatternMatch(p.Resource, resource) || !abacPatternMatch(p.Action, actionAttr) {

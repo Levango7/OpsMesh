@@ -24,6 +24,7 @@ import (
 
 	"github.com/Levango7/OpsMesh/internal/logx"
 	"github.com/Levango7/OpsMesh/pkg/provision"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/device-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/device-svc/internal/store"
 )
@@ -271,7 +272,7 @@ func (g *Gateway) handleDeviceProvision(w http.ResponseWriter, r *http.Request, 
 	// 租户隔离：从 query 或 body 取 tenantID 校验设备归属。
 	// 与现有 handler 一致采用 query 参数（前端 service_proxy 透传）。
 	tenantID := r.URL.Query().Get("tenantID")
-	if dev.TenantID != "" && (tenantID == "" || dev.TenantID != tenantID) {
+	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}
@@ -319,7 +320,7 @@ func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	tenantID := r.URL.Query().Get("tenantID")
-	if dev.TenantID != "" && (tenantID == "" || dev.TenantID != tenantID) {
+	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}
@@ -382,7 +383,7 @@ func (g *Gateway) handleDeviceSystemInfo(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	tenantID := r.URL.Query().Get("tenantID")
-	if dev.TenantID != "" && (tenantID == "" || dev.TenantID != tenantID) {
+	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}

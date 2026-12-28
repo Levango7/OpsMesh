@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // ESStore is an Elasticsearch-backed log store.
@@ -101,9 +103,8 @@ func (s *ESStore) Query(ctx context.Context, q Query) ([]Entry, error) {
 // buildDSL constructs ES query JSON.
 func (s *ESStore) buildDSL(q Query, limit int) []byte {
 	var must []map[string]interface{}
-	if q.TenantID != "" {
-		must = append(must, map[string]interface{}{"term": map[string]string{"tenant_id": q.TenantID}})
-	}
+	// 租户过滤不可省略：空租户归一 default（fail-closed，避免空查询跨租户返回）。
+	must = append(must, map[string]interface{}{"term": map[string]string{"tenant_id": tenant.NormalizeTenantID(q.TenantID)}})
 	if q.DeviceID != "" {
 		must = append(must, map[string]interface{}{"term": map[string]string{"device_id": q.DeviceID}})
 	}

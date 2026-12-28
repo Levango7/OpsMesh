@@ -296,7 +296,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, id string) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
-	if actx.TenantID != "" && u.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, u.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "user not found"})
 		return
 	}
