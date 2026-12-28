@@ -159,7 +159,7 @@ func (s *Server) scheduleGet(w http.ResponseWriter, r *http.Request, id string) 
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && e.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, e.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

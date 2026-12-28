@@ -45,7 +45,7 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
 	}
-	if actx.TenantID != "" && dev.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, dev.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

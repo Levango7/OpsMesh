@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // LogStore is the backend abstraction for log storage.
@@ -158,7 +159,7 @@ func (m *MemoryLogStore) Close() error { return nil }
 
 // matchEntry checks if an entry matches the query criteria.
 func matchEntry(e Entry, q Query) bool {
-	if q.TenantID != "" && e.TenantID != q.TenantID {
+	if !tenant.SameTenant(q.TenantID, e.TenantID) {
 		return false
 	}
 	if q.DeviceID != "" && e.DeviceID != q.DeviceID {

@@ -502,7 +502,7 @@ func (s *Server) cmdbChangeGet(w http.ResponseWriter, r *http.Request, id string
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && req.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, req.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -524,7 +524,7 @@ func (s *Server) cmdbChangeApprove(w http.ResponseWriter, r *http.Request, id st
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && req.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, req.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}
@@ -565,7 +565,7 @@ func (s *Server) cmdbChangeReject(w http.ResponseWriter, r *http.Request, id str
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
 		return
 	}
-	if actx.TenantID != "" && req.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, req.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

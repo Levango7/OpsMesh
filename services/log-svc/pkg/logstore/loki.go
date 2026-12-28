@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // LokiStore is a Grafana Loki-backed log store.
@@ -131,9 +133,8 @@ func (s *LokiStore) Query(ctx context.Context, q Query) ([]Entry, error) {
 // buildLogQL translates Query to LogQL.
 func (s *LokiStore) buildLogQL(q Query) string {
 	labels := []string{fmt.Sprintf(`app=%q`, s.labelApp)}
-	if q.TenantID != "" {
-		labels = append(labels, fmt.Sprintf(`tenant_id=%q`, q.TenantID))
-	}
+	// 租户过滤不可省略：空租户归一 default（fail-closed，避免空查询跨租户返回）。
+	labels = append(labels, fmt.Sprintf(`tenant_id=%q`, tenant.NormalizeTenantID(q.TenantID)))
 	if q.DeviceID != "" {
 		labels = append(labels, fmt.Sprintf(`device_id=%q`, q.DeviceID))
 	}

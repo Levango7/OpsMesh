@@ -270,6 +270,22 @@ func normalizeTenantID(tenantID string) string {
 	return tenantID
 }
 
+// SameTenant 判断两个租户标识是否属于同一隔离域：空租户归一为 default（与
+// normalizeTenantID 同口径），不做「上端为空就放行」的 fail-open 判定。
+//
+// 用于替换 `tenantID != "" && target.TenantID != tenantID` 一类写法：
+// 调用方租户为空时只能命中 default 租户资源，不会跨租户放行；
+// 目标租户为空（存量无租户数据）视同 default，非 default 调用方仍被拒绝。
+func SameTenant(a, b string) bool {
+	return normalizeTenantID(a) == normalizeTenantID(b)
+}
+
+// NormalizeTenantID 将空租户归一为默认租户 "default"（供需要把租户值写入查询条件的
+// 存储后端使用，与 SameTenant 同口径）。
+func NormalizeTenantID(tenantID string) string {
+	return normalizeTenantID(tenantID)
+}
+
 // --- Context helpers ---
 
 // WithTenantID injects a tenant ID into the context.

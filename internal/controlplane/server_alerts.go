@@ -497,7 +497,7 @@ func (s *Server) getAlertRule(w http.ResponseWriter, r *http.Request, id string)
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
 	}
-	if actx.TenantID != "" && existing.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, existing.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
 	}
@@ -567,7 +567,7 @@ func (s *Server) updateAlertRule(w http.ResponseWriter, r *http.Request, id stri
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
 	}
-	if actx.TenantID != "" && existing.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, existing.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "alert rule not found"})
 		return
 	}

@@ -26,22 +26,22 @@ func (s *Server) resolveBatchTarget(targetID, tenant string) (*proto.AgentInfo, 
 		if dev.Retired {
 			return nil, "device retired"
 		}
-		if tenant != "" && dev.TenantID != "" && dev.TenantID != tenant {
+		if !sameTenant(tenant, dev.TenantID) {
 			return nil, "device tenant mismatch"
 		}
 		if !dev.Managed || strings.TrimSpace(dev.AgentID) == "" {
 			return nil, "device is not managed by an agent"
 		}
 		agent := s.lookupAgent(dev.AgentID)
-		if agent == nil || (tenant != "" && agent.TenantID != tenant) {
+		if agent == nil || !sameTenant(tenant, agent.TenantID) {
 			return nil, "agent not found or tenant mismatch"
 		}
-		if dev.TenantID != "" && agent.TenantID != "" && dev.TenantID != agent.TenantID {
+		if !sameTenant(dev.TenantID, agent.TenantID) {
 			return nil, "device tenant mismatch"
 		}
 		return agent, ""
 	}
-	if agent := s.lookupAgent(targetID); agent != nil && (tenant == "" || agent.TenantID == tenant) {
+	if agent := s.lookupAgent(targetID); agent != nil && sameTenant(tenant, agent.TenantID) {
 		return agent, ""
 	}
 	return nil, "agent not found or tenant mismatch"

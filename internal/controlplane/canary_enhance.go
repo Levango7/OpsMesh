@@ -102,7 +102,7 @@ func (s *Server) handleCanaryTrafficSplit(w http.ResponseWriter, r *http.Request
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "canary release not found"})
 		return
 	}
-	if canary.TenantID != "" && canary.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, canary.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "canary release not found"})
 		return
 	}
@@ -173,7 +173,7 @@ func (s *Server) handleCanaryMetrics(w http.ResponseWriter, r *http.Request, id 
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "canary release not found"})
 		return
 	}
-	if canary.TenantID != "" && canary.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, canary.TenantID) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "canary release not found"})
 		return
 	}

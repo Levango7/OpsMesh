@@ -143,3 +143,27 @@ func TestBatchCreateTasks_ResolvesDeviceToBoundAgent(t *testing.T) {
 		t.Fatalf("batch-create task AgentID mismatch: %+v, want %q", tasks, a.AgentID)
 	}
 }
+
+// TestResolveBatchTarget_EmptyTenantIsFailClosed：空调用方租户不再跳过归属校验——
+// 空租户归一 default，只能命中 default 租户设备；他租户设备即使调用方租户为空也拒绝。
+func TestResolveBatchTarget_EmptyTenantIsFailClosed(t *testing.T) {
+	s := newBatchTestServer()
+	a := batchTargetTestAgent(t, s, "agent-empty-tenant", "tenant-owned")
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
+		DeviceID: "dev-owned", TenantID: "tenant-owned", AgentID: a.AgentID, Managed: true, State: "online",
+	})
+	if _, reason := s.resolveBatchTarget("dev-owned", ""); reason == "" {
+		t.Fatal("空租户调用方命中了 tenant-owned 设备（空租户 bypass 回归）")
+	}
+	if _, reason := s.resolveBatchTarget("dev-owned", "tenant-owned"); reason != "" {
+		t.Fatalf("同租户应解析成功，reason=%q", reason)
+	}
+	// default 租户设备 + 空租户调用方：空租户归一 default，同域应放行。
+	b := batchTargetTestAgent(t, s, "agent-default-tenant", "default")
+	s.store.UpsertDevice(context.Background(), &proto.DeviceInfo{
+		DeviceID: "dev-default", TenantID: "default", AgentID: b.AgentID, Managed: true, State: "online",
+	})
+	if _, reason := s.resolveBatchTarget("dev-default", ""); reason != "" {
+		t.Fatalf("空租户→default 设备应放行，reason=%q", reason)
+	}
+}

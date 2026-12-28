@@ -83,3 +83,24 @@ func TestTenantAgentIn(t *testing.T) {
 		t.Fatalf("TenantAgentIn(开放模式): %v", err)
 	}
 }
+
+// TestTenantSame：空租户归一 default（fail-closed 比较，不再是「空就放行」）。
+func TestTenantSame(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"team-a", "team-a", true},
+		{"team-a", "team-b", false},
+		{"", "default", true},
+		{"default", "", true},
+		{"", "", true},
+		{"", "team-a", false},
+		{"team-a", "", false},
+	}
+	for _, tc := range cases {
+		if got := TenantSame(tc.a, tc.b); got != tc.want {
+			t.Fatalf("TenantSame(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}

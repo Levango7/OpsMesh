@@ -34,6 +34,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/approval"
 )
 
@@ -149,7 +150,7 @@ func (g *Gateway) approvalGetFlow(w http.ResponseWriter, r *http.Request, id str
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if actx.TenantID != "" && f.TenantID != actx.TenantID {
+	if !tenant.SameTenant(actx.TenantID, f.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}
@@ -348,7 +349,7 @@ func (g *Gateway) approvalGetRequest(w http.ResponseWriter, r *http.Request, id 
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if actx.TenantID != "" && req.TenantID != actx.TenantID {
+	if !tenant.SameTenant(actx.TenantID, req.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
 	}
@@ -438,11 +439,10 @@ func (g *Gateway) approvalGetHistory(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	// 租户隔离：通过请求归属校验（GetHistory 已校验请求存在）。
-	if actx.TenantID != "" {
-		if req, e2 := g.approvalEngine.GetRequest(id); e2 == nil && req.TenantID != actx.TenantID {
-			writeError(w, http.StatusForbidden, "tenant mismatch")
-			return
-		}
+	// SameTenant 归一空租户为 default：空租户上下文不再跳过校验。
+	if req, e2 := g.approvalEngine.GetRequest(id); e2 == nil && !tenant.SameTenant(actx.TenantID, req.TenantID) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return
 	}
 	writeJSON(w, http.StatusOK, h)
 }
@@ -468,15 +468,14 @@ func (g *Gateway) handleApprovalPending(w http.ResponseWriter, r *http.Request) 
 	}
 	pending := g.approvalEngine.ListPendingApprovals(actx.UserID)
 	// 按租户过滤（ListPendingApprovals 已按用户过滤，但跨租户场景下再过滤一次）。
-	if actx.TenantID != "" {
-		filtered := make([]*approval.ApprovalRequest, 0, len(pending))
-		for _, p := range pending {
-			if p.TenantID == actx.TenantID {
-				filtered = append(filtered, p)
-			}
+	// SameTenant 归一空租户为 default：空租户上下文不再跳过过滤。
+	filtered := make([]*approval.ApprovalRequest, 0, len(pending))
+	for _, p := range pending {
+		if tenant.SameTenant(actx.TenantID, p.TenantID) {
+			filtered = append(filtered, p)
 		}
-		pending = filtered
 	}
+	pending = filtered
 	writeJSON(w, http.StatusOK, map[string]any{
 		"pending": pending,
 		"total":   len(pending),

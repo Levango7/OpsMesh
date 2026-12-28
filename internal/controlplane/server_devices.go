@@ -178,7 +178,7 @@ func (s *Server) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		paginate.WriteJSON(w, http.StatusNotFound, map[string]string{"error": "device not found"})
 		return
 	}
-	if actx.TenantID != "" && dev.TenantID != actx.TenantID {
+	if !sameTenant(actx.TenantID, dev.TenantID) {
 		paginate.WriteJSON(w, http.StatusForbidden, map[string]string{"error": "tenant mismatch"})
 		return
 	}

@@ -39,6 +39,11 @@ import (
 // tenantOrDefault 将空租户归一为平台默认租户 "default"（tenantguard.TenantOrDefault 包装）。
 func tenantOrDefault(tenantID string) string { return tenantguard.TenantOrDefault(tenantID) }
 
+// sameTenant 判断调用方与目标租户是否同一隔离域（tenantguard.TenantSame 包装）：
+// 空租户归一 default，调用方租户为空时不再跳过归属校验（取代旧的
+// `actx.TenantID != "" && target.TenantID != actx.TenantID` fail-open 写法）。
+func sameTenant(a, b string) bool { return tenantguard.TenantSame(a, b) }
+
 // validateTenantID 校验租户 ID 字面量是否合法（tenantguard.ValidateTenantID 包装）。
 func validateTenantID(tenantID string) error { return tenantguard.ValidateTenantID(tenantID) }
 
