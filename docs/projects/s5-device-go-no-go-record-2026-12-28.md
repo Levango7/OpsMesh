@@ -21,8 +21,8 @@
 | 项 | 现状 | 状态 |
 |---|---|---|
 | P3 真栈（MySQL 8 + Redis 7）device 等价冒烟 | `deploy/scripts/smoke-device-realstack.sh` → **PASS=39 FAIL=0，耗时 135s**（2026-12-29 本地复跑，main@90109b79：MySQL 8 + Redis 7 容器、device-svc `DEVICE_SVC_STORE_TYPE=sql` 日志「MySQL store 已启用」、MySQL devices 表落地行、重启 device-svc 后列表/详情仍可读、机制面/契约断言全过） | ✅ |
-| P5 七日基线（5xx / p99 / 核心成功率 / 429 / leader / stale task / batch 计数） | 仓库未找到 device 域 7 日基线快照/导出；责任：观察员（qoder） | ❌ 未见归档（或由 owner 决定豁免并记明理由） |
-| staging 复核环境 + 观察窗 / 影子读对账 | 无就绪记录（Issue #153 仍 OPEN） | ❌ 未就绪 |
+| P5 七日基线（5xx / p99 / 核心成功率 / 429 / leader / stale task / batch 计数） | 仓库未找到 device 域 7 日基线快照/导出；责任：观察员（qoder）。采集/演练材料已备：`deploy/scripts/p5-device-baseline-snapshot.sh` + `docs/projects/p5-device-baseline-and-shadow-read-plan.md`；数据仍需 staging/看板或 owner 豁免 | ❌ 未见归档（或由 owner 决定豁免并记明理由） |
+| staging 复核环境 + 观察窗 / 影子读对账 | 无就绪记录（Issue #153 仍 OPEN）。采集/演练材料已备：`deploy/scripts/p5-device-baseline-snapshot.sh` + `docs/projects/p5-device-baseline-and-shadow-read-plan.md`；数据仍需 staging/看板或 owner 豁免 | ❌ 未就绪 |
 | 三方签收（域 owner + 观察员 + 回退执行人，`TD-60-cutover-schedule.md:361`） | 12-29 窗口前置，尚未发生 | ⏳ 待 12-29 窗口 |
 | S5 签字 | 本文件即签字页 | ⏳ 待签署 |
 
