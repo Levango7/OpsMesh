@@ -26,8 +26,20 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK/bin"
 
 # 假 gh：按队列演出 latest_tag_run 的四种输出形状（NONE / in_progress / success / failure / err:）
+# 与 --pre-release 模式的 jobs_summary 调用（队列项 jobs:<total done failed_csv>）。
 cat > "$WORK/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
+case "$*" in
+    *"/jobs"*)
+        line="$(head -n1 "$GH_QUEUE")"
+        tail -n +2 "$GH_QUEUE" > "$GH_QUEUE.tmp" && mv "$GH_QUEUE.tmp" "$GH_QUEUE"
+        case "$line" in
+            jobs:*) printf '%s\n' "${line#jobs:}" ;;
+            *) echo "fake-gh: jobs 调用需要 jobs: 队列项（得到 $line）" >&2; exit 127 ;;
+        esac
+        exit 0
+        ;;
+esac
 line="$(head -n1 "$GH_QUEUE")"
 tail -n +2 "$GH_QUEUE" > "$GH_QUEUE.tmp" && mv "$GH_QUEUE.tmp" "$GH_QUEUE"
 case "$line" in
@@ -45,14 +57,20 @@ PASS=0
 FAIL=0
 # run_case <名> <期望 rc> <期望行（grep -F）> <队列行...>
 # WAIT_CI_TICKS=5 / SLEEP=0：轮询逻辑不变、不真睡（五个 tick 足够覆盖全部用例形状）
+# CASE_ARGS（可选，如 --pre-release）追加到被测脚本参数尾部。
 run_case() {
     local name="$1" want_rc="$2" want_line="$3"; shift 3
     local queue="$WORK/ghq" item out rc
     : > "$queue"
     for item in "$@"; do printf '%s\n' "$item" >> "$queue"; done
     set +e
-    out="$(GH_QUEUE="$queue" WAIT_CI_TICKS=5 WAIT_CI_SLEEP=0 \
-        PATH="$WORK/bin:/usr/bin:/bin" bash "$CLI" 0.14.0 f4968bb01f8793df4b2ca550dde6e2a7b1e104ad 2>&1)"
+    if [ -n "${CASE_ARGS:-}" ]; then
+        out="$(GH_QUEUE="$queue" WAIT_CI_TICKS=5 WAIT_CI_SLEEP=0 \
+            PATH="$WORK/bin:/usr/bin:/bin" bash "$CLI" 0.14.0 f4968bb01f8793df4b2ca550dde6e2a7b1e104ad "$CASE_ARGS" 2>&1)"
+    else
+        out="$(GH_QUEUE="$queue" WAIT_CI_TICKS=5 WAIT_CI_SLEEP=0 \
+            PATH="$WORK/bin:/usr/bin:/bin" bash "$CLI" 0.14.0 f4968bb01f8793df4b2ca550dde6e2a7b1e104ad 2>&1)"
+    fi
     rc=$?
     set -e
     if [ "$rc" = "$want_rc" ] && grep -qF -- "$want_line" <<<"$out"; then
@@ -78,6 +96,17 @@ run_case "gh 查询连续失败" 2 "查询失败" \
 
 echo "== D. 预算耗尽仍未收敛 ⇒ 未知（rc=2），不许判红 =="
 run_case "超预算未收敛" 2 "按「未知」处理" in_progress in_progress in_progress in_progress in_progress
+
+echo "== E. pre-release：整条 run 未 completed 但非 release job 全绿 ⇒ 视为已收敛（rc=0，破循环等待）=="
+CASE_ARGS="--pre-release" run_case "pre-release 非 release job 全绿" 0 "按已收敛处理" in_progress "jobs:15 15 "
+
+echo "== F. pre-release：非 release job 失败 ⇒ 立刻判红（rc=1）并点名 =="
+CASE_ARGS="--pre-release" run_case "pre-release job 失败" 1 "非 release job 已有失败：build-test" in_progress "jobs:15 15 build-test"
+
+echo "== G. pre-release：仍有 job 未完成 ⇒ 继续等，超预算按未知（rc=2）不误判 =="
+CASE_ARGS="--pre-release" run_case "pre-release 未收敛" 2 "pre-release：非 release job 已完成 14/15" \
+    in_progress "jobs:15 14 " in_progress "jobs:15 14 " in_progress "jobs:15 14 " \
+    in_progress "jobs:15 14 " in_progress "jobs:15 14 "
 
 echo
 if [ "$FAIL" -gt 0 ]; then

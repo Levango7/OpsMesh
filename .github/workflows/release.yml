@@ -86,6 +86,9 @@ jobs:
   # 就发镜像与公开 Release。本 job 只按 check-run 名单等 ci 的**测试 job**（不含 ci.yml 的
   # release，避免循环）：失败即判红；全绿后 build-and-push 才启动 ⇒ 镜像推送、提权与公开
   # Release 均在测试全绿之后。名单须与 ci.yml 的 job 显示名一致（改名请同步，否则会等到超时）。
+  # 2026-12-28 补：verify-preflight 的 wait-tag-ci 已加 --pre-release 模式——只等除 ci.yml
+  # `release` job 外的全部 job（那些 job 等本 workflow github-release，preflight 阶段永远等不到
+  # 整条 run completed）；该结构循环已消除，本 job 保留为发布前镜像/提权的测试全绿闸。
   ci_green:
     name: CI 质量门禁等候（ci.yml tag run 测试 job 全绿）
     runs-on: ubuntu-latest

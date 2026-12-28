@@ -53,7 +53,22 @@ fi
 # 兜底）；1=那条 run 终态**失败**（产物不会来 ⇒ 立刻判红并把 run 链接指给值班人，
 # **别重跑本 job 白等**——这正是 TD-95 要治的"红因文案把人引向错误处置"）；2=未知
 # （run 还没出现 / 超预算 / 查询失败）⇒ 退化到产物轮询，不因"慢"判红。
-if bash deploy/scripts/wait-tag-ci.sh "${VER}" "${RELEASE_SHA}"; then
+# pre-release（verify-preflight）传 --pre-release：ci.yml tag run 的 `release` job 等
+# release.yml 的 github-release 建 Release，而 github-release 又等 verify-preflight ⇒
+# 不能要求整条 run completed（结构性循环）；pre-release 下改为等「除 release 外全部 job
+# completed 且无失败」。发布后 verify-artifacts 仍等整条 run success（assets 由 release 产出）。
+if [ "$PRE_RELEASE" = "1" ]; then
+  if bash deploy/scripts/wait-tag-ci.sh "${VER}" "${RELEASE_SHA}" --pre-release; then
+    echo "::notice::tag v${VER} 的 ci run（除 release job）已成功收敛"
+  else
+    wait_rc=$?
+    if [ "$wait_rc" -eq 1 ]; then
+      echo "::error::tag v${VER} 的 ci run 终态失败 ⇒ opsmesh-binary/opsmesh-agent 镜像与 Release assets 不会产出；先修那条 run，再重跑本 job"
+      exit 1
+    fi
+    echo "::notice::tag 的 ci run 尚未收敛（wait-tag-ci rc=${wait_rc}）——退化到产物轮询（CORE_WAIT）"
+  fi
+elif bash deploy/scripts/wait-tag-ci.sh "${VER}" "${RELEASE_SHA}"; then
   echo "::notice::tag v${VER} 的 ci run 已成功收敛"
 else
   wait_rc=$?

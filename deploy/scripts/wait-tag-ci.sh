@@ -7,27 +7,47 @@
 # 都出在这个估计上：v0.13.0 首跑（估计不足 ⇒ 报成"没发布"）、v0.14.0（③ 无凭证把等待整段掐掉）。
 # 「等待值来自估计」本身就是缺陷——本脚本把等待换成**可判定的收敛条件**：那条 ci run 到终态。
 #
-# 用法：bash deploy/scripts/wait-tag-ci.sh <版本，不带 v> <发布提交 sha>
+# 用法：bash deploy/scripts/wait-tag-ci.sh <版本，不带 v> <发布提交 sha> [--pre-release]
 #   WAIT_CI_TICKS  轮询次数上限（默认 20）
 #   WAIT_CI_SLEEP  每次间隔秒（默认 90）——默认预算 30 分钟；到点不判红，退化到产物轮询
+#   --pre-release：发布前（verify-preflight）模式。ci.yml tag run 的 `release` job 要等
+#     release.yml github-release 创建 Release 对象（单一所有者），而 github-release 又等
+#     verify-preflight 通过 ⇒ preflight 阶段「整条 ci run completed」永远等不到（结构性
+#     循环，此前只能烧满 30 分钟预算后按未知退化）。本模式改判：除 `release` job 外的
+#     所有 job 都 completed 且无失败 ⇒ 返回 0（测试/binary/agent 镜像已产出）；release
+#     job 由发布后的 verify-artifacts 继续等（不带本参数时仍要求整条 run success）。
 #
 # 退出码（调用方据此分诊，见 release.yml 回核 step）：
-#   0 = tag 的 ci run 已 completed/success（binary/agent 镜像与 assets 已产出）
-#   1 = tag 的 ci run 终态**失败**（failure/cancelled/timed_out/startup_failure）
-#       ⇒ 产物不会来，立刻判红并把 run 链接指给值班人；**不要**拿去重跑回核（会白等）
+#   0 = tag 的 ci run 已 completed/success（或 --pre-release 下除 release job 外全 completed 无失败）
+#   1 = tag 的 ci run 终态**失败**（failure/cancelled/timed_out/startup_failure；--pre-release 下
+#       任一非 release job 失败同样立刻判红）
 #   2 = 判不出来（run 还没创建 / 仍在跑且超过轮询预算 / gh 查询失败）⇒ 「未知」，不是缺陷
 set -uo pipefail
 
 VER="${1:-}"
 SHA="${2:-}"
+PRE_RELEASE=0
+[ "${3:-}" = "--pre-release" ] && PRE_RELEASE=1
 REPO="${OPSMESH_GITHUB_REPO:-Levango7/OpsMesh}"
 TICKS="${WAIT_CI_TICKS:-20}"
 SLEEP_S="${WAIT_CI_SLEEP:-90}"
 
 if [ -z "$VER" ] || [ -z "$SHA" ]; then
-    echo "用法: $0 <版本（不带 v）> <发布提交 sha>" >&2
+    echo "用法: $0 <版本（不带 v）> <发布提交 sha> [--pre-release]" >&2
     exit 2
 fi
+
+# 列出 run 中除 `release` 外的 job 状态摘要：输出 "total done failed_csv"。
+# `release` job（goreleaser）等 release.yml 的 github-release 建 Release 对象，属发布后链路，
+# pre-release 阶段不能把它算进「收敛」判据（否则与 verify-preflight 构成循环等待）。
+jobs_summary() {
+    # jq 表达式故意用单引号：$j 是 jq 变量，不能让 shell 先展开（SC2016 误报）。
+    # shellcheck disable=SC2016
+    gh api --allow-escape-sequences \
+        "repos/${REPO}/actions/runs/${1}/jobs?per_page=100" \
+        --jq '[.jobs[] | select(.name != "release")] as $j
+              | "\($j | length) \([$j[] | select(.status == "completed")] | length) \([$j[] | select(.status == "completed" and .conclusion != "success" and .conclusion != "skipped" and .conclusion != "neutral") | .name] | join(","))"' 2>&1
+}
 
 # 取"tag 触发的 ci run"（最新的那条）的 id/status/conclusion/url。
 # 语义要点：用 head_sha 过滤到发布提交，再按 head_branch == v<版本> 收敛到 **tag 那条**
@@ -73,6 +93,23 @@ while [ "$tick" -lt "$TICKS" ]; do
                 exit 1
                 ;;
         esac
+    fi
+    if [ "$PRE_RELEASE" = "1" ]; then
+        jsum="$(jobs_summary "$run_id")"; jrc=$?
+        if [ "$jrc" -ne 0 ]; then
+            echo "  [wait-tag-ci] 第 ${tick}/${TICKS} 次：查询 run job 状态失败（rc=${jrc}）：${jsum%%$'\n'*}"
+        else
+            read -r jtotal jdone jfailed <<<"$jsum"
+            if [ -n "${jfailed:-}" ]; then
+                echo "  [wait-tag-ci] tag 的 ci run 非 release job 已有失败：${jfailed}——产物不会产出：${url}" >&2
+                exit 1
+            fi
+            if [ -n "${jtotal:-}" ] && [ "${jtotal:-0}" -gt 0 ] && [ "${jdone:-0}" = "${jtotal:-0}" ]; then
+                echo "  [wait-tag-ci] pre-release：除 release job 外 ${jtotal}/${jtotal} 个 job 已 completed 且无失败（release job 等 release.yml github-release，属发布后链路）——按已收敛处理"
+                exit 0
+            fi
+            echo "  [wait-tag-ci] pre-release：非 release job 已完成 ${jdone:-0}/${jtotal:-0}，继续等"
+        fi
     fi
     sleep "$SLEEP_S"
 done
