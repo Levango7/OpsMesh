@@ -120,13 +120,10 @@ CLAIM ttl 过期且无 DONE/RELEASE/LANDED，或 DISPATCH 过了 ddl 无进展�
 ```
 LEAD: ?
 ACTIVE CLAIMS:
-  docs/audit-d1-batch-proxy-2026-12-28.md,docs/td60-s5-go-no-go-review-2026-12-28.md,docs/CLAIMS.md <- assurance-audit  (ttl=6h by assurance-audit)
+  (无)
 
 TASKS:
   (无)
-
-ISSUES:
-  DONE commit 不是 HEAD 祖先（未合入或伪造）：f159b9dd scope=docs/audit-d1-batch-proxy-2026-12-28.md,docs/td60-s5-go-no-go-review-2026-12-28.md,docs/CLAIMS.md
 ```
 
 ---
