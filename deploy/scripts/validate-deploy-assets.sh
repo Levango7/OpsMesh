@@ -1663,6 +1663,15 @@ if "build-and-push" in jobs:
     if not any("能力降级清单" in _job_run(n) and "破坏性" in _job_run(n) for n in _bp_pre):
         errs.append("build-and-push 之前没有校验发布说明（能力降级清单/破坏性）的前置 job ⇒ 校验失败时镜像已推、Release 未建")
 
+# CI 质量门禁等候（2026-12-27 评估报告行动项）：release.yml 与 ci.yml 的 tag run 并行，
+# needs 不能跨 workflow。build-and-push 的直接前置 job 里必须有一个按 check-runs 等
+# ci.yml 测试 job 全绿的 gate（不能等 ci.yml 的 release job——它反过来等本 workflow 的
+# github-release，会形成循环）。缺它 ⇒ 测试未绿就可能推 12 服务镜像、提权 :latest 并发 Release。
+if "build-and-push" in jobs:
+    _bp_pre_ci = needs("build-and-push") or []
+    if not any("check-runs" in _job_run(n) and "ci.yml" in _job_run(n) for n in _bp_pre_ci):
+        errs.append("build-and-push 之前没有等 ci.yml 测试 job 全绿的前置 job ⇒ 测试未绿就可能推镜像/发 Release")
+
 # 回核 job 的第 ③ 项（Release assets）靠 `gh release view`，而 gh 在 Actions 里**必须显式注入
 # GH_TOKEN**（GITHUB_TOKEN 不会自动进环境变量，本仓 shadow-observe.yml:218 即此形）。
 # 2026-10-13 v0.14.0 实测：缺这行 ⇒ ③ 恒报「Release 不存在」（gh 无凭证 exit=4），重跑也复现
@@ -1740,6 +1749,14 @@ if len(sys.argv) >= 4:
         pi_needs = [pi_needs] if isinstance(pi_needs, str) else list(pi_needs or [])
         if "image" not in pi_needs or "image-agent" not in pi_needs:
             errs.append(f"ci.yml promote-images 的 needs 不含 image 与 image-agent（当前={pi_needs}）⇒ 单镜像成功也能改标")
+        # 2026-12-27：浮动标签（:latest / :<版本>）只能在**全套测试 job** 之后改标。
+        # 此前只等 image/image-agent（其 needs 仅 security → build-test），services/integration/
+        # frontend/race/E2E 未完成时标签就可能被推进，测试红了也回不来。
+        _pi_test_needs = {"build-test", "services", "integration", "security", "frontend",
+                          "race", "e2e-real", "e2e-sec"}
+        _missing_pi = sorted(_pi_test_needs - set(pi_needs))
+        if _missing_pi:
+            errs.append(f"ci.yml promote-images 的 needs 缺测试 job {_missing_pi} ⇒ 测试未全绿就可能改标 :latest/:<版本>")
         pi_if = str(promote_images.get("if") or "")
         if "github.event_name == 'push'" not in pi_if:
             errs.append("ci.yml promote-images 未限定 github.event_name == 'push' ⇒ PR/分支上可能改 latest")
