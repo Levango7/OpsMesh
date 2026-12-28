@@ -1,5 +1,6 @@
 ﻿# CLAIMS.md — 领地日志（append-only；门禁 scripts/coord-gate.py 只解析本文件）
 # 2026-12-17 之前的条目已原样归档至 docs/archive/CLAIMS-2026-12-04-to-12-16.md（历史，不参与门禁判定）
+[DONE] 2026-12-28T20:16:18Z from=zcode scope=.github/workflows/release.yml,deploy/scripts/verify-artifacts-ci.sh,docs/CLAIMS.md commit=90109b7903df6be33dddb7f9d4f4aed787306a89 note=#372 已合入 main（PR #372，90109b79）：UNVERIFIED 不再 warning 放行——verify-artifacts-ci.sh 对 UNVERIFIED>0 及 rc!=0/FAIL=0 异常结论判红要求重跑；release.yml 三态语义注释更新；arg selftest 8/8；13 pass/6 skipping；含 #371 DONE 回执与 CLAIM 续期（RELEASE 旧 claim + 同 scope 新 claim）
 [RELEASE] 2026-12-28T19:00:44Z from=zcode scope=.github/workflows/release.yml,deploy/scripts/verify-artifacts-ci.sh,docs/CLAIMS.md note=claim 续期（原 CLAIM 15:44:33Z 临近到期、CI 重跑中）：RELEASE 后立即同 scope 重新 CLAIM，避免过期窗口
 [CLAIM] 2026-12-28T19:00:45Z from=zcode ttl=4h scope=.github/workflows/release.yml,deploy/scripts/verify-artifacts-ci.sh,docs/CLAIMS.md note=续期认领（原 15:44:33Z CLAIM 已 RELEASE）：UNVERIFIED fail-closed 批合入/回执收尾
 [CLAIM] 2026-12-28T15:44:33Z from=zcode ttl=4h scope=.github/workflows/release.yml,deploy/scripts/verify-artifacts-ci.sh,docs/CLAIMS.md note=评估遗留（UNVERIFIED→exit 1）：verify-artifacts-ci.sh 把 UNVERIFIED>0（GHCR 传输失败重试耗尽、没核对上）从 warning 放行 exit 0 改为 ::error + exit 1（不确定不是通过，判红促使重跑本 job）；同步把「rc!=0 但 FAIL=0/UNVERIFIED=0」的异常结论也判红；release.yml 注释三态语义更新
