@@ -108,40 +108,6 @@ func (m *MemoryStore) LatestAIChangeByAlert(_ context.Context, tenantID, alertID
 	return model.CloneAIChangeOutboxRecord(best), nil
 }
 
-func (m *MemoryStore) AcquireAIChangeLease(_ context.Context, tenantID, kind, key, owner string, expiresAt time.Time) (*aiOutboxRecord, error) {
-	if owner == "" {
-		return nil, fmt.Errorf("lease owner is required")
-	}
-	now := time.Now().UTC()
-	if !expiresAt.After(now) {
-		return nil, fmt.Errorf("lease expiry must be in the future")
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	record := m.aiOutbox[aiOutboxKey(tenantID, kind, key)]
-	if record == nil {
-		return nil, model.ErrAIChangeNotFound
-	}
-	switch record.Status {
-	case model.AIChangeStatusPending, model.AIChangeStatusRetry, model.AIChangeStatusUnknown:
-		if now.Before(record.NextAttemptAt) {
-			return nil, model.ErrAIChangeLeaseConflict
-		}
-	case model.AIChangeStatusSending:
-	default:
-		return nil, model.ErrAIChangeLeaseConflict
-	}
-	if record.LeaseOwner != "" && now.Before(record.LeaseExpiresAt) {
-		return nil, model.ErrAIChangeLeaseConflict
-	}
-	record.LeaseEpoch++
-	record.LeaseOwner = owner
-	record.LeaseExpiresAt = expiresAt.UTC()
-	record.Status = model.AIChangeStatusSending
-	record.UpdatedAt = now
-	return model.CloneAIChangeOutboxRecord(record), nil
-}
-
 func (m *MemoryStore) ClaimNextAIChange(_ context.Context, owner string, now, leaseUntil time.Time) (*aiOutboxRecord, error) {
 	if owner == "" {
 		return nil, fmt.Errorf("lease owner is required")

@@ -29,16 +29,21 @@ function resolve(dict, key) {
 
 // hideInNav 白名单：详情页（参数路由）/ 子 tab 页。新增一条 = 明确决定该页不进侧栏。
 const HIDDEN_ALLOW = new Set(['device-detail', 'batch-exec', 'batch-detail', 'canary-detail'])
+// prototype 白名单（2026-12-27 评估报告）：API 调通即把 JSON.stringify 塞 <pre> 的原型/半成品页，
+// 退出正式侧栏导航（仍可经直接 URL 访问）。新增/毕业（去掉 prototype）都须改这里。
+const PROTOTYPE_ALLOW = new Set([
+  'db-ops', 'oracle-ops', 'bigdata-ops', 'governance', 'etl', 'lakehouse', 'tuning', 'diststorage-ops'
+])
 
 describe('侧栏导航模型（路由表单一来源）', () => {
   const groups = buildNavGroups(routes)
 
-  it('① 覆盖铁律：非 public、非 hideInNav、有分组的每个入口都进侧栏', () => {
+  it('① 覆盖铁律：非 public、非 hideInNav、非 prototype、有分组的每个入口都进侧栏', () => {
     const inNav = new Set(groups.flatMap((g) => g.items.map((i) => i.name)))
     const missing = []
     for (const r of routes) {
       const m = r.meta || {}
-      if (!r.name || m.public || m.hideInNav || !m.group) continue
+      if (!r.name || m.public || m.hideInNav || m.prototype || !m.group) continue
       const key = m.navKey || r.name
       if (!inNav.has(key)) missing.push(key)
     }
@@ -48,6 +53,14 @@ describe('侧栏导航模型（路由表单一来源）', () => {
   it('② hideInNav 只能是白名单内的页面（防把页面藏起来当后门）', () => {
     const hidden = routes.filter((r) => r.meta?.hideInNav).map((r) => r.name)
     expect(hidden.sort()).toEqual([...HIDDEN_ALLOW].sort())
+  })
+
+  it('②b prototype 只能是白名单内的页面（原型退出导航须登记）', () => {
+    const proto = routes.filter((r) => r.meta?.prototype).map((r) => r.name)
+    expect(proto.sort()).toEqual([...PROTOTYPE_ALLOW].sort())
+    // 显式反证：prototype 页确实不在侧栏里（若 buildNavGroups 忘了跳过会在这里红）
+    const navNames = new Set(groups.flatMap((g) => g.items.map((i) => i.name)))
+    expect([...PROTOTYPE_ALLOW].filter((n) => navNames.has(n))).toEqual([])
   })
 
   it('③ 分组：顺序与 GROUP_ORDER 一致，且没有未登记的分组值', () => {

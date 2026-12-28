@@ -43,14 +43,6 @@ func (m *MultiSchemaStore) LatestAIChangeByAlert(ctx context.Context, tenantID, 
 	return s.LatestAIChangeByAlert(ctx, tenantID, alertID)
 }
 
-func (m *MultiSchemaStore) AcquireAIChangeLease(ctx context.Context, tenantID, kind, key, owner string, expiresAt time.Time) (*model.AIChangeOutboxRecord, error) {
-	s, err := m.storeFor(tenantID)
-	if err != nil {
-		return nil, err
-	}
-	return s.AcquireAIChangeLease(ctx, tenantID, kind, key, owner, expiresAt)
-}
-
 func (m *MultiSchemaStore) ClaimNextAIChange(ctx context.Context, owner string, now, leaseUntil time.Time) (*model.AIChangeOutboxRecord, error) {
 	for _, st := range m.allStores() {
 		record, err := st.ClaimNextAIChange(ctx, owner, now, leaseUntil)

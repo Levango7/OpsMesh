@@ -68,8 +68,6 @@ type AIChangeOutboxStore interface {
 	// (nil, nil) when none exists. Alert detail uses it to show "result pending
 	// delivery" before a LEVEE resolution arrives. Tenant mismatch returns nil.
 	LatestAIChangeByAlert(ctx context.Context, tenantID, alertID string) (*AIChangeOutboxRecord, error)
-	// AcquireAIChangeLease atomically increments epoch only for an idle/expired record.
-	AcquireAIChangeLease(ctx context.Context, tenantID, kind, idempotencyKey, owner string, expiresAt time.Time) (*AIChangeOutboxRecord, error)
 	// ClaimNextAIChange leases the oldest due pending/retry/unknown record, or a
 	// sending record whose lease expired. It is the delivery worker's queue
 	// primitive: the worker does not know every tenant/key up front.
