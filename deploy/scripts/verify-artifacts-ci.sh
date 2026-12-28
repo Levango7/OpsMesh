@@ -8,13 +8,13 @@
 #
 # 用法：bash deploy/scripts/verify-artifacts-ci.sh <版本> [--pre-release]
 #   --pre-release：发布前回核（Release 对象尚未创建）⇒ 判据脚本跳过 ③ 并记 SKIP。
-# 退出码：0 通过（含"UNVERIFIED 但放宽"的既有语义，见下）；1 判红。
+# 退出码：0 全部核过（FAIL=0 且 UNVERIFIED=0）；1 判红（含 UNVERIFIED>0——不确定不是通过，重跑本 job 复核）。
 #
 # 参数约定：VER 取 $1；未给则退到 GITHUB_REF_NAME（tag 触发时的行为，保持向后兼容）。
 set -uo pipefail
 # 关掉 errexit 是必须的，不是风格问题：runner 用 `bash -e {0}` 执行本步，
 # 而 `out="$(verify…)"` 这种命令替换一非零就当场终止整步——于是下面那套
-# 「FAIL 判红 / UNVERIFIED 只 warning 放行 / 无结论判红」的三分支**一行都执行不到**，
+# 「FAIL 判红 / UNVERIFIED 判红并提示重跑 / 无结论判红」的三分支**一行都执行不到**，
 # 日志里连脚本输出都没有（2026-10-07 v0.13.0 的 attempt 1/2 就是这个形状：
 # 只有 run 块回显 + `Process completed with exit code 1`）。
 # 一条负责区分"未知"与"缺陷"的门禁，首先得真的跑到那句区分。
@@ -121,12 +121,16 @@ while :; do
   sleep 120
   waited=$((waited + 120))
 done
-if [ "$rc" -ne 0 ] || [ "$unver" -gt 0 ]; then
+if [ "$unver" -gt 0 ]; then
+  # 2026-12-28 评估行动项：UNVERIFIED 不再 warning 放行——不确定不是通过，判红让值班人重跑。
   # 注意：这里刻意用 ${GHCR_ATTEMPTS:-5} 而不是 ${GHCR_ATTEMPTS}——本 job 开了 set -u，
-  # 未定义的变量会在这里直接把"警告并放行"变成 exit 1（本地跑分支时实测踩过）。
-  # 一条负责区分"未知"与"缺陷"的门禁，不能因为自己的引用方式而伪装成缺陷。
-  echo "::warning::有 ${unver} 项没能核对上（GHCR 传输失败，已重试 ${GHCR_ATTEMPTS:-5} 次）——既不是缺陷也不是通过，请重跑本 job"
-  exit 0
+  # 未定义的变量会在这里直接把分支判定打成 exit 1（本地跑分支时实测踩过）。
+  echo "::error::有 ${unver} 项没能核对上（GHCR 传输失败，已重试 ${GHCR_ATTEMPTS:-5} 次）——UNVERIFIED 不是通过，本 job 判红；请重跑本 job 复核"
+  exit 1
+fi
+if [ "$rc" -ne 0 ]; then
+  echo "::error::verify-release-artifacts.sh 退出码 ${rc} 但汇总 FAIL=0/UNVERIFIED=0（结论异常）——判红"
+  exit 1
 fi
 echo "✅ 发布物回核通过（等待竞态 ${waited}s）：${summary}"
 
