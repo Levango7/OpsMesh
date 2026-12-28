@@ -645,8 +645,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # 三种结论分开处置（脚本自己已经分好，这里只是把它们接到 CI 语义上）：
         #   FAIL>0        ⇒ job 判红：核对到了缺失，属发布事故，必须人去看；
-        #   UNVERIFIED>0  ⇒ 只出 warning 并放行：GHCR 是公网服务，传输失败可恢复，
-        #                  重跑本 job 即可；把可恢复的抖动做成红色发布门禁，代价是
-        #                  以后没人再看这条 job 的红。
+        #   UNVERIFIED>0  ⇒ job 判红（2026-12-28 评估行动项，此前 warning 放行）：
+        #                  GHCR 传输失败可恢复，但「没核对上」不等于通过；判红促重跑本 job。
         # 判据与三态收尾逻辑见 deploy/scripts/verify-artifacts-ci.sh（与发布前 job 共用一份实现）
         run: bash deploy/scripts/verify-artifacts-ci.sh
