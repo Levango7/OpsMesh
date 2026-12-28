@@ -533,6 +533,7 @@ PY
 
 ## 2026-12-28 S5 日本地复核（main@34323de0）
 
+- **S5 Go/No-Go 签字记录**：`docs/projects/s5-device-go-no-go-record-2026-12-28.md`（项目 owner 勾选 GO / No-Go；独立证据复核见 `docs/td60-s5-go-no-go-review-2026-12-28.md`；缺 P3 真栈 / P5 七日基线 / staging 复核与三方签收，按 D-2 A 未就绪即顺延）。
 - **前置门禁**：`td60-consistency.py --baseline scripts/td60-consistency-baseline.json` → `domains=3 surfaces=102 p0=0 p1=0 p2=0`（suppressed 19 known）；`go test ./services/device-svc/internal/http -run 'TestTD60D[123]'` → 3/3 PASS（4 子用例）。
 - **device（S5 判据）**：`smoke-device-cutover.sh` **PASS=30 FAIL=0**；`smoke-device-rollback.sh` **PASS=6 FAIL=0，ROLLBACK_MS=20299（20.299s ≤ 5min）**。
 - **仍待外部**：S5 三方签字（12-28）、staging 切流复核环境就绪、12-29 50% 切流窗口（D-2 A 硬前置，未就绪即顺延）。
