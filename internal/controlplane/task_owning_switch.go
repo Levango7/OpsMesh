@@ -69,9 +69,10 @@ func (s *Server) handleTaskOwningSwitch(w http.ResponseWriter, r *http.Request) 
 	logx.Warn(r.Context(), "运行期切换 task 增量归属标记",
 		"from", prev, "to", val, "actor", userID)
 	paginate.WriteJSON(w, http.StatusOK, map[string]any{
-		"ownsNewTasks": *body.OwnsNewTasks,
-		"env":          taskOwnsNewTasksEnv,
-		"source":       "runtime",
-		"note":         "进程内 os.Setenv 立即生效（重启后回落启动环境变量）。本开关仅改「归属标记」与本地调度 loop 让位（及非代理模式的本地 handler 409 闸门），不撤回代理流量——撤流量须硬回退：TASK_SVC_PROXY_ENABLED=false 并重启",
+		"ownsNewTasks":  *body.OwnsNewTasks,
+		"env":           taskOwnsNewTasksEnv,
+		"source":        "runtime",
+		"trafficImpact": "none",
+		"note":          "进程内 os.Setenv 立即生效（重启后回落启动环境变量）。本开关仅改「归属标记」与本地调度 loop 让位（及非代理模式的本地 handler 409 闸门），不撤回代理流量——撤流量须硬回退：TASK_SVC_PROXY_ENABLED=false 并重启",
 	})
 }

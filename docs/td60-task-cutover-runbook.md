@@ -106,11 +106,14 @@ OPSMESH_JWT_SECRET=*** OPSMESH_HTTP_TLS=off TASK_SVC_URL=http://task-svc:8102 \
 
 **判据**：重启后本地建任务恢复 201（`smoke-task-cutover.sh` §5 实测）。
 
-**增量开关（软回退）**：把 `TASK_SVC_OWNS_NEW_TASKS` 置 `false`（可经
-`POST /api/v1/admin/service-routing/task-owning` 运行期切换，无需重启）——解除本地 handler
-上的归属闸门 409；重启后控制面本地 reclaim/schedule 调度 loop 也恢复启动。**注意**：
-代理模式下根路由/批量/灰度是否转发由总闸 `TASK_SVC_PROXY_ENABLED` 决定
-（`taskSvcProxied()` 不读增量开关），单关增量开关不会把代理流量收回本地。
+**增量开关（归属开关，不撤流量）**：把 `TASK_SVC_OWNS_NEW_TASKS` 置 `false`（可经
+`POST /api/v1/admin/service-routing/task-owning` 运行期切换，无需重启）——仅解除非代理模式下
+本地 handler 的归属闸门 409、并让重启后控制面本地 reclaim/schedule 调度 loop 恢复启动；
+**D-1 ①（2026-12-26）后它不再叫/不再是「软回退」**：代理模式下根路由/批量/灰度是否转发由
+总闸 `TASK_SVC_PROXY_ENABLED` 决定（`taskSvcProxied()` 不读增量开关），单关增量开关不会把
+代理流量收回本地。**要撤 task 域流量一律走上文「整域回退（硬回退）」**：
+`TASK_SVC_PROXY_ENABLED=false` + 重启（`smoke-task-realstack.sh` §4b 实测 15.2~28.4s）；
+2026-12-28 owner 裁定按此口径收口。
 
 **代理域锁的边界**：`OPSMESH_SERVICE_PROXY` 只控制 svcproxy 别名规则（停用列表），含
 `task` 仅停用 `/api/v1/task-svc/*`（404）、**不能**停用主代理
