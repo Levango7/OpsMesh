@@ -263,7 +263,7 @@ PY
 | 2026-12-23 ~ 12-28 | 三~一 | task | 移除后验证（3 个工作日：12-23、12-24、12-28） | build/test/lint/smoke；12-28 17:00 签收 | task owner |
 | 2026-11-19 ~ 12-22 | 四~二 | device | 准备（与 auth/task 并行） | D-1/D-2/D-3、D-5/D-6；federation 下沉；device 冒烟；回退演练 | device owner |
 | 2026-12-28 | 一 | device | Go/No-Go | 逐条核对 §3；不过则顺延 | 项目 owner |
-| 2026-12-29 | 二 | device | **50/50 切换** | 确认 device 代理生效（若被列入 `OPSMESH_SERVICE_PROXY` 停用列表则移除并重启）；50% segment/租户验证；影子读对账 | device owner |
+| 2026-12-29 | 二 | device | **50/50 切换（⏸ 2026-12-29 owner 裁定顺延）** | ⏸ 顺延（P5 真实 7 日基线未归档 / staging 复核环境未就绪 / 三方签字未完成，按 D-2 A 不硬切；条件就绪后重排）。原动作：确认 device 代理生效（若被列入 `OPSMESH_SERVICE_PROXY` 停用列表则移除并重启）；50% segment/租户验证；影子读对账 | device owner |
 | 2026-12-29 ~ 12-31 | 二~四 | device | 观察窗口（3 个工作日） | provision/metrics/系统页；12-31 17:00 签收 | device owner |
 | 2027-01-04 | 一 | device | **100% 切换** | 全部设备走 device-svc；netsec/federation 用例全绿 | device owner |
 | 2027-01-04 ~ 01-08 | 一~五 | device | 观察窗口（5 个工作日） | 01-08 17:00 签收 | device owner |

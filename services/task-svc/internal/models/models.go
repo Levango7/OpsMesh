@@ -160,6 +160,8 @@ type CanaryRelease struct {
 	Phases     []CanaryPhase     `json:"phases"` // 各阶段执行情况
 	// ApprovalRequired 本灰度下发的任务是否需要审批（生产模式 controlplane 代理层强制 true）。
 	ApprovalRequired bool `json:"approvalRequired,omitempty"`
+	// MaxRetries 本灰度下发任务的最大重试次数（0 = 默认 3）。
+	MaxRetries int `json:"maxRetries,omitempty"`
 }
 
 // CanaryPhase 灰度发布单阶段。

@@ -66,6 +66,8 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		Labels     map[string]string `json:"labels"`
 		// ApprovalRequired 生产模式由 controlplane 代理层强制置 true（客户端只能升不能降）。
 		ApprovalRequired bool `json:"approvalRequired"`
+		// MaxRetries 可选任务最大重试次数（对齐本地路径 MaxRetries: s.cfg.TaskMaxRetries）。
+		MaxRetries int `json:"maxRetries"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -85,6 +87,7 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		TenantID:         actx.TenantID,
 		UserID:           actx.UserID,
 		ApprovalRequired: body.ApprovalRequired,
+		MaxRetries:       body.MaxRetries,
 	})
 	if err != nil {
 		writeCanaryError(w, err)

@@ -122,6 +122,17 @@ func (g *Gateway) extractAuth(r *http.Request) (authContext, error) {
 		}
 	}
 
+	// 4. X-User-Id 头：控制面代理层透传的已认证操作者（代理不转发 Authorization/Cookie，
+	// 因此代理模式下 token 恒空；不读该头会让 batch/canary 的 createdBy 与 canary_exec
+	// 审计 userID 恒空——D-1 代理独立审计 M1）。仅当没有 token 身份时采信，与
+	// X-Tenant-ID 的信任边界一致（内网服务间，由控制面代理注入头）；token 身份优先，
+	// 头不得覆盖已认证身份。
+	if actx.UserID == "" {
+		if uid := strings.TrimSpace(r.Header.Get("X-User-Id")); uid != "" {
+			actx.UserID = uid
+		}
+	}
+
 	return actx, nil
 }
 
