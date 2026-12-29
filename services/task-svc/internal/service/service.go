@@ -882,6 +882,8 @@ type CanaryCreateRequest struct {
 	UserID     string
 	// ApprovalRequired 本灰度下发的任务是否需要审批（生产模式由代理层强制 true）。
 	ApprovalRequired bool
+	// MaxRetries 本灰度下发任务的最大重试次数（0 = 用默认 3）。
+	MaxRetries int
 }
 
 // genCanaryID 生成灰度 ID（canary-<8 字节 hex>）。
@@ -970,6 +972,7 @@ func (s *Service) execCanaryPhase(ctx context.Context, canary *models.CanaryRele
 			Path:             path,
 			Status:           models.TaskStatusPending,
 			ApprovalRequired: canary.ApprovalRequired,
+			MaxRetries:       canary.MaxRetries,
 		}
 		if task.Type == "" {
 			task.Type = models.TaskTypeShell
@@ -1042,6 +1045,7 @@ func (s *Service) CreateCanary(ctx context.Context, req *CanaryCreateRequest) (*
 		CreatedBy:        req.UserID,
 		Phases:           phases,
 		ApprovalRequired: req.ApprovalRequired,
+		MaxRetries:       req.MaxRetries,
 	}
 
 	// 立即执行第一阶段，其余阶段标记 pending（需手动推进）。

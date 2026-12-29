@@ -105,6 +105,9 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		Timeout   int      `json:"timeout"`
 		// ApprovalRequired 生产模式由 controlplane 代理层强制置 true（客户端只能升不能降）。
 		ApprovalRequired bool `json:"approvalRequired"`
+		// MaxRetries 可选任务最大重试次数（对齐本地路径 MaxRetries: s.cfg.TaskMaxRetries；
+		// 缺省/0 由 service.CreateTask 补成 3）。
+		MaxRetries int `json:"maxRetries"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -136,6 +139,7 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 			Path:             body.Path,
 			Timeout:          int32(body.Timeout),
 			ApprovalRequired: body.ApprovalRequired,
+			MaxRetries:       clampMaxRetries(body.MaxRetries),
 		}
 		created, createErr := g.svc.CreateTask(r.Context(), &taskv1.CreateTaskRequest{Task: task})
 		if createErr != nil {
@@ -314,6 +318,14 @@ func batchOverallStatus(total, succeeded, failed int) string {
 	}
 }
 
+// clampMaxRetries 把可选 maxRetries 规范为 taskv1.Task.MaxRetries（负值按 0 = 默认值处理）。
+func clampMaxRetries(v int) int32 {
+	if v < 0 {
+		return 0
+	}
+	return int32(v)
+}
+
 // handleBatchCreateTasks 处理 POST /api/v1/tasks/batch：向多台 agent 批量下发同一任务模板
 // （TD-60 T-7：补齐与 controlplane server_tasks.go handleBatchCreateTasks 的双轨差异）。
 // 请求体：{ "targets":["a1","a2"], "type","command","content","path","schedule","approvalRequired" }
@@ -345,6 +357,8 @@ func (g *Gateway) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request)
 		Path             string   `json:"path"`
 		Schedule         string   `json:"schedule"`
 		ApprovalRequired bool     `json:"approvalRequired"`
+		// MaxRetries 可选任务最大重试次数（对齐本地路径 MaxRetries: s.cfg.TaskMaxRetries）。
+		MaxRetries int `json:"maxRetries"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -378,6 +392,7 @@ func (g *Gateway) handleBatchCreateTasks(w http.ResponseWriter, r *http.Request)
 			Path:             body.Path,
 			Schedule:         body.Schedule,
 			ApprovalRequired: body.ApprovalRequired,
+			MaxRetries:       clampMaxRetries(body.MaxRetries),
 		}
 		resp, createErr := g.svc.CreateTask(r.Context(), &taskv1.CreateTaskRequest{Task: task})
 		if createErr != nil {

@@ -101,6 +101,15 @@ func (s *Server) forwardTaskSvcJSON(w http.ResponseWriter, r *http.Request, tena
 	return &taskSvcProxyResponse{StatusCode: resp.StatusCode, Body: respBody}, false
 }
 
+// taskMaxRetries 返回代理转发时透传给 task-svc 的任务重试上限（与本地通道路径
+// MaxRetries: s.cfg.TaskMaxRetries 同口径）。cfg 缺失或 <=0 返回 0，由 task-svc 默认 3 兜底。
+func (s *Server) taskMaxRetries() int {
+	if s.cfg != nil && s.cfg.TaskMaxRetries > 0 {
+		return s.cfg.TaskMaxRetries
+	}
+	return 0
+}
+
 // writeTaskSvcProxyRaw 原样透传上游状态码与 JSON body。
 func writeTaskSvcProxyRaw(w http.ResponseWriter, resp *taskSvcProxyResponse) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -302,6 +311,7 @@ func (s *Server) handleBatchExecProxy(w http.ResponseWriter, r *http.Request) {
 		"path":             body.Path,
 		"timeout":          body.Timeout,
 		"approvalRequired": s.taskApprovalRequired(false), // 生产模式强制审批
+		"maxRetries":       s.taskMaxRetries(),
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {
@@ -547,6 +557,15 @@ func (s *Server) handleBatchStatusProxy(w http.ResponseWriter, r *http.Request, 
 	if _, ok := s.requireProd(w, r, "task:read"); !ok {
 		return
 	}
+	// 全失败批次的本地回落记录先查本地：此前只在「上游 404」分支回落，task-svc 不可达时
+	// 传输错误直接 502，本地明明有记录却查不到（D-1 代理审计 L3）。代理模式只在全失败时
+	// 写本地记录、上游存在的批次本地无记录，因此先查本地不会遮蔽上游数据。
+	if s.batches != nil {
+		if bt := s.batchSnapshot(actx.TenantID, id); bt != nil {
+			s.handleBatchStatus(w, r, id)
+			return
+		}
+	}
 	upstreamPath := "/api/v1/tasks/batch/" + url.PathEscape(id) + rawQuerySuffix(r.URL.RawQuery)
 	resp, handled := s.forwardTaskSvcJSON(w, r, actx.TenantID, actx.UserID, http.MethodGet, upstreamPath, nil)
 	if handled {
@@ -685,6 +704,7 @@ func (s *Server) handleBatchCreateTasksProxy(w http.ResponseWriter, r *http.Requ
 		"path":             body.Path,
 		"schedule":         body.Schedule,
 		"approvalRequired": s.taskApprovalRequired(body.ApprovalRequired),
+		"maxRetries":       s.taskMaxRetries(),
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {
@@ -828,6 +848,7 @@ func (s *Server) handleCanaryCreateProxy(w http.ResponseWriter, r *http.Request)
 		"groups":           body.Groups,
 		"labels":           body.Labels,
 		"approvalRequired": s.taskApprovalRequired(false), // 生产模式强制审批
+		"maxRetries":       s.taskMaxRetries(),
 	}
 	payload, err := json.Marshal(upReq)
 	if err != nil {

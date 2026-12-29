@@ -706,7 +706,7 @@ func TestBatchExecProxy_AllInvalidFallsBackToLocalStatus(t *testing.T) {
 		t.Fatalf("全无效设备不应调用上游，实际调用 %d 次", fake.callCount())
 	}
 
-	// 状态查询：上游 404 → 回落本地 200（同一 batchID 可查）。
+	// 状态查询：本地已有全失败批次回落记录 → 本地直答 200（不发上游；task-svc 故障时也可查）。
 	rec = rfDo(t, mux, http.MethodGet, "/api/v1/tasks/batch/"+resp.BatchID, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("local fallback status = %d, want 200; body=%s", rec.Code, rec.Body.String())
@@ -727,8 +727,8 @@ func TestBatchExecProxy_AllInvalidFallsBackToLocalStatus(t *testing.T) {
 	if len(status.Tasks) != 2 || status.Tasks[0].Status != "failed" {
 		t.Fatalf("本地回落 tasks 异常: %+v", status.Tasks)
 	}
-	if fake.callCount() != 1 {
-		t.Fatalf("回落前应先查询上游一次（404 后回落），实际调用 %d 次", fake.callCount())
+	if fake.callCount() != 0 {
+		t.Fatalf("本地已有全失败批次记录应本地直答（不发上游请求），实际调用 %d 次", fake.callCount())
 	}
 
 	// 上游 404 且本地无记录：透传上游 404 body。
