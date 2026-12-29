@@ -68,6 +68,9 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		ApprovalRequired bool `json:"approvalRequired"`
 		// MaxRetries 可选任务最大重试次数（对齐本地路径 MaxRetries: s.cfg.TaskMaxRetries）。
 		MaxRetries int `json:"maxRetries"`
+		// DisplayDeviceIDs 可选，与 DeviceIDs 等长的原始 deviceID 列表（D-1 代理审计 L2）：
+		// 控制面代理把 deviceID 翻成 agentID 送进来后，靠它把原始 deviceID 随阶段持久化/回显。
+		DisplayDeviceIDs []string `json:"displayDeviceIDs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -88,6 +91,7 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 		UserID:           actx.UserID,
 		ApprovalRequired: body.ApprovalRequired,
 		MaxRetries:       body.MaxRetries,
+		DisplayDeviceIDs: body.DisplayDeviceIDs,
 	})
 	if err != nil {
 		writeCanaryError(w, err)
@@ -96,11 +100,15 @@ func (g *Gateway) handleCanaryCreate(w http.ResponseWriter, r *http.Request) {
 	// 返回阶段摘要（不含每任务详情，前端按需查询）。
 	phaseSummary := make([]map[string]interface{}, len(canary.Phases))
 	for i, p := range canary.Phases {
-		phaseSummary[i] = map[string]interface{}{
+		summary := map[string]interface{}{
 			"phase":     p.Phase,
 			"deviceIDs": p.DeviceIDs,
 			"status":    p.Status,
 		}
+		if len(p.DisplayDeviceIDs) > 0 {
+			summary["displayDeviceIDs"] = p.DisplayDeviceIDs
+		}
+		phaseSummary[i] = summary
 	}
 	writeJSON(w, http.StatusCreated, map[string]interface{}{
 		"canaryID": canary.CanaryID,
@@ -272,7 +280,7 @@ func (g *Gateway) handleCanaryStatus(w http.ResponseWriter, r *http.Request, id 
 	// 构建阶段详情响应（含每设备任务状态，对齐 controlplane handleCanaryStatus）。
 	phases := make([]map[string]interface{}, len(canary.Phases))
 	for i, p := range canary.Phases {
-		phases[i] = map[string]interface{}{
+		detail := map[string]interface{}{
 			"phase":      p.Phase,
 			"deviceIDs":  p.DeviceIDs,
 			"status":     p.Status,
@@ -280,6 +288,10 @@ func (g *Gateway) handleCanaryStatus(w http.ResponseWriter, r *http.Request, id 
 			"startedAt":  p.StartedAt,
 			"finishedAt": p.FinishedAt,
 		}
+		if len(p.DisplayDeviceIDs) > 0 {
+			detail["displayDeviceIDs"] = p.DisplayDeviceIDs
+		}
+		phases[i] = detail
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"canaryID":  canary.CanaryID,

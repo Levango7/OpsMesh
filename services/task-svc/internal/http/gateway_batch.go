@@ -61,6 +61,10 @@ type batchTaskItem struct {
 	TaskID   string `json:"taskID"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+	// DisplayDeviceID 调用方原始 deviceID（D-1 代理审计 L2）：控制面代理把 deviceID 翻成
+	// agentID 送给 task-svc 后，任务仍按 agentID 落库，但持久化原始 deviceID 供查询回显——
+	// 同 agent 多设备时不再靠设备反查猜（反查会确定性取字典序最小的设备）。空 = 未提供。
+	DisplayDeviceID string `json:"displayDeviceID,omitempty"`
 }
 
 // genBatchID 生成批次 ID（batch-<8 字节 hex>），对齐 controlplane genBatchID。
@@ -108,6 +112,10 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		// MaxRetries 可选任务最大重试次数（对齐本地路径 MaxRetries: s.cfg.TaskMaxRetries；
 		// 缺省/0 由 service.CreateTask 补成 3）。
 		MaxRetries int `json:"maxRetries"`
+		// DisplayDeviceIDs 可选，与 DeviceIDs 等长的原始 deviceID 列表（D-1 代理审计 L2）：
+		// 控制面代理把 deviceID 翻成 agentID 送进来后，靠它把原始 deviceID 落到批次记录里
+		// 供状态查询回显；设备创建任务仍用 DeviceIDs（=agentID）。
+		DisplayDeviceIDs []string `json:"displayDeviceIDs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -115,6 +123,10 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(body.DeviceIDs) == 0 {
 		writeError(w, http.StatusBadRequest, "deviceIDs is required (non-empty)")
+		return
+	}
+	if len(body.DisplayDeviceIDs) > 0 && len(body.DisplayDeviceIDs) != len(body.DeviceIDs) {
+		writeError(w, http.StatusBadRequest, "displayDeviceIDs must have the same length as deviceIDs")
 		return
 	}
 	if body.Command == "" {
@@ -127,7 +139,11 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 	tenant := actx.TenantID
 	batchID := genBatchID("batch")
 	items := make([]batchTaskItem, 0, len(body.DeviceIDs))
-	for _, devID := range body.DeviceIDs {
+	for i, devID := range body.DeviceIDs {
+		display := ""
+		if i < len(body.DisplayDeviceIDs) {
+			display = body.DisplayDeviceIDs[i]
+		}
 		// task-svc 不管理 agent/device，直接为每个 deviceID 创建任务。
 		// service 层 CreateTask 内置 ValidateCommand 校验（等价 controlplane 循环外 validateCommand）。
 		task := &taskv1.Task{
@@ -145,16 +161,18 @@ func (g *Gateway) handleBatchExec(w http.ResponseWriter, r *http.Request) {
 		if createErr != nil {
 			// 单设备创建失败不中断整批，记录失败原因继续后续设备。
 			items = append(items, batchTaskItem{
-				DeviceID: devID,
-				Status:   "failed",
-				Error:    createErr.Error(),
+				DeviceID:        devID,
+				Status:          "failed",
+				Error:           createErr.Error(),
+				DisplayDeviceID: display,
 			})
 			continue
 		}
 		items = append(items, batchTaskItem{
-			DeviceID: devID,
-			TaskID:   created.TaskId,
-			Status:   created.Status,
+			DeviceID:        devID,
+			TaskID:          created.TaskId,
+			Status:          created.Status,
+			DisplayDeviceID: display,
 		})
 	}
 	bt := &batchTask{

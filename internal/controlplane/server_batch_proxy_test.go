@@ -47,10 +47,11 @@ type fakeBatchProxyRecord struct {
 }
 
 type fakeProxyCanaryPhase struct {
-	Phase     int
-	DeviceIDs []string
-	Status    string
-	Tasks     []upstreamBatchItem
+	Phase            int
+	DeviceIDs        []string
+	DisplayDeviceIDs []string
+	Status           string
+	Tasks            []upstreamBatchItem
 }
 
 type fakeProxyCanary struct {
@@ -135,9 +136,10 @@ func (f *fakeBatchProxyTaskSvc) handler() http.Handler {
 
 func (f *fakeBatchProxyTaskSvc) handleBatchExec(w http.ResponseWriter, raw []byte) {
 	var req struct {
-		DeviceIDs []string `json:"deviceIDs"`
-		TaskType  string   `json:"taskType"`
-		Command   string   `json:"command"`
+		DeviceIDs        []string `json:"deviceIDs"`
+		DisplayDeviceIDs []string `json:"displayDeviceIDs"`
+		TaskType         string   `json:"taskType"`
+		Command          string   `json:"command"`
 	}
 	_ = json.Unmarshal(raw, &req)
 	f.mu.Lock()
@@ -145,11 +147,18 @@ func (f *fakeBatchProxyTaskSvc) handleBatchExec(w http.ResponseWriter, raw []byt
 	seq := f.seq
 	batchID := fmt.Sprintf("batch-up-%d", seq)
 	items := make([]upstreamBatchItem, 0, len(req.DeviceIDs))
-	for _, agentID := range req.DeviceIDs {
+	for i, agentID := range req.DeviceIDs {
+		display := ""
+		// 模拟 task-svc 真语义：displayDeviceIDs 与 deviceIDs 等长平行，回显到
+		// displayDeviceID 字段（D-1 代理审计 L2）。
+		if i < len(req.DisplayDeviceIDs) {
+			display = req.DisplayDeviceIDs[i]
+		}
 		items = append(items, upstreamBatchItem{
-			DeviceID: agentID,
-			TaskID:   "tk-" + agentID,
-			Status:   "pending",
+			DeviceID:        agentID,
+			TaskID:          "tk-" + agentID,
+			Status:          "pending",
+			DisplayDeviceID: display,
 		})
 	}
 	f.batches[batchID] = &fakeBatchProxyRecord{BatchID: batchID, Tasks: items}
@@ -233,9 +242,10 @@ func (f *fakeBatchProxyTaskSvc) handleBatchCreate(w http.ResponseWriter, raw []b
 
 func (f *fakeBatchProxyTaskSvc) handleCanaryCreate(w http.ResponseWriter, raw []byte) {
 	var req struct {
-		DeviceIDs  []string `json:"deviceIDs"`
-		Strategy   string   `json:"strategy"`
-		Percentage int      `json:"percentage"`
+		DeviceIDs        []string `json:"deviceIDs"`
+		DisplayDeviceIDs []string `json:"displayDeviceIDs"`
+		Strategy         string   `json:"strategy"`
+		Percentage       int      `json:"percentage"`
 	}
 	_ = json.Unmarshal(raw, &req)
 	n := len(req.DeviceIDs)
@@ -252,20 +262,33 @@ func (f *fakeBatchProxyTaskSvc) handleCanaryCreate(w http.ResponseWriter, raw []
 			n = 1
 		}
 	}
+	displaySlice := func(start, end int) []string {
+		if len(req.DisplayDeviceIDs) != len(req.DeviceIDs) {
+			return nil
+		}
+		return append([]string(nil), req.DisplayDeviceIDs[start:end]...)
+	}
 	phases := make([]fakeProxyCanaryPhase, 0, 2)
+	p1Displays := displaySlice(0, n)
 	p1 := fakeProxyCanaryPhase{
-		Phase: 1, DeviceIDs: append([]string(nil), req.DeviceIDs[:n]...), Status: "running",
+		Phase: 1, DeviceIDs: append([]string(nil), req.DeviceIDs[:n]...),
+		DisplayDeviceIDs: p1Displays, Status: "running",
 		Tasks: make([]upstreamBatchItem, 0, n),
 	}
-	for _, agentID := range p1.DeviceIDs {
+	for i, agentID := range p1.DeviceIDs {
+		display := ""
+		if i < len(p1Displays) {
+			display = p1Displays[i]
+		}
 		p1.Tasks = append(p1.Tasks, upstreamBatchItem{
-			DeviceID: agentID, TaskID: "tk-canary-" + agentID, Status: "pending",
+			DeviceID: agentID, TaskID: "tk-canary-" + agentID, Status: "pending", DisplayDeviceID: display,
 		})
 	}
 	phases = append(phases, p1)
 	if n < len(req.DeviceIDs) {
 		phases = append(phases, fakeProxyCanaryPhase{
-			Phase: 2, DeviceIDs: append([]string(nil), req.DeviceIDs[n:]...), Status: "pending",
+			Phase: 2, DeviceIDs: append([]string(nil), req.DeviceIDs[n:]...),
+			DisplayDeviceIDs: displaySlice(n, len(req.DeviceIDs)), Status: "pending",
 			Tasks: []upstreamBatchItem{},
 		})
 	}
@@ -277,9 +300,13 @@ func (f *fakeBatchProxyTaskSvc) handleCanaryCreate(w http.ResponseWriter, raw []
 
 	summary := make([]map[string]interface{}, len(phases))
 	for i, p := range phases {
-		summary[i] = map[string]interface{}{
+		m := map[string]interface{}{
 			"phase": p.Phase, "deviceIDs": p.DeviceIDs, "status": p.Status,
 		}
+		if len(p.DisplayDeviceIDs) > 0 {
+			m["displayDeviceIDs"] = p.DisplayDeviceIDs
+		}
+		summary[i] = m
 	}
 	writeFakeProxyJSON(w, http.StatusCreated, map[string]interface{}{
 		"canaryID": canaryID,
@@ -297,7 +324,7 @@ func (f *fakeBatchProxyTaskSvc) writeCanaryStatus(w http.ResponseWriter, id stri
 	}
 	phases := make([]map[string]interface{}, len(rec.Phases))
 	for i, p := range rec.Phases {
-		phases[i] = map[string]interface{}{
+		m := map[string]interface{}{
 			"phase":      p.Phase,
 			"deviceIDs":  append([]string(nil), p.DeviceIDs...),
 			"status":     p.Status,
@@ -305,6 +332,10 @@ func (f *fakeBatchProxyTaskSvc) writeCanaryStatus(w http.ResponseWriter, id stri
 			"startedAt":  "2026-12-26T00:00:00Z",
 			"finishedAt": "0001-01-01T00:00:00Z",
 		}
+		if len(p.DisplayDeviceIDs) > 0 {
+			m["displayDeviceIDs"] = append([]string(nil), p.DisplayDeviceIDs...)
+		}
+		phases[i] = m
 	}
 	f.mu.Unlock()
 	writeFakeProxyJSON(w, http.StatusOK, map[string]interface{}{

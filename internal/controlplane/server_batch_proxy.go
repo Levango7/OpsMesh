@@ -136,6 +136,9 @@ type upstreamBatchItem struct {
 	TaskID   string `json:"taskID"`
 	Status   string `json:"status"`
 	Error    string `json:"error"`
+	// DisplayDeviceID 上游回显的原始 deviceID（代理透传 displayDeviceIDs 时由 task-svc 落库；
+	// 仅作状态回显/测试假网关共享字段，mergeBatchExecItems 的映射仍以请求原始顺序为准）。
+	DisplayDeviceID string `json:"displayDeviceID,omitempty"`
 }
 
 // batchCreateFailure 批量下发失败项（对齐本地 handleBatchCreateTasks 的 errors 元素）。
@@ -292,9 +295,13 @@ func (s *Server) handleBatchExecProxy(w http.ResponseWriter, r *http.Request) {
 	tenant := actx.TenantID
 	resolved := s.resolveBatchTargetsForProxy(tenant, body.DeviceIDs)
 	agentIDs := make([]string, 0, len(resolved))
+	displayIDs := make([]string, 0, len(resolved))
 	for _, item := range resolved {
 		if item.AgentID != "" {
 			agentIDs = append(agentIDs, item.AgentID)
+			// 原始 deviceID 与 agentID 平行透传（D-1 代理审计 L2）：同 agent 多设备时
+			// task-svc 侧按此回显请求的 deviceID，不再靠设备反查取字典序最小的设备。
+			displayIDs = append(displayIDs, item.Original)
 		}
 	}
 	if len(agentIDs) == 0 {
@@ -305,6 +312,7 @@ func (s *Server) handleBatchExecProxy(w http.ResponseWriter, r *http.Request) {
 		// task-svc 网关语义：deviceIDs 元素直接作为 task 的 AgentId；
 		// 控制面代理层已完成 device→agent 翻译，这里传的是 agentID 列表。
 		"deviceIDs":        agentIDs,
+		"displayDeviceIDs": displayIDs,
 		"taskType":         body.TaskType,
 		"command":          body.Command,
 		"content":          body.Content,
@@ -343,6 +351,10 @@ func (s *Server) handleBatchExecProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.emitBatchExecProxySideEffects(r, actx, tenant, up.BatchID, body.Command, resolved, items)
+	// 与本地 handleBatchExec 同口径刷新待执行队列深度指标（审计 Nit）。
+	if s.metrics != nil {
+		s.metrics.SetQueueDepth(s.store.PendingDepth(r.Context()))
+	}
 	paginate.WriteJSON(w, http.StatusCreated, map[string]interface{}{
 		"batchID": up.BatchID,
 		"tasks":   items,
@@ -598,6 +610,15 @@ func (s *Server) handleBatchStatusProxy(w http.ResponseWriter, r *http.Request, 
 			if !ok {
 				continue
 			}
+			// 优先采用 task-svc 回显的原始 deviceID（displayDeviceIDs 透传，L2）：
+			// 该字段不属对外契约，回映后删除；旧记录无此字段仍走设备反查。
+			if disp, ok := item["displayDeviceID"].(string); ok {
+				delete(item, "displayDeviceID")
+				if disp != "" {
+					item["deviceID"] = disp
+					continue
+				}
+			}
 			agentID, ok := item["deviceID"].(string)
 			if !ok || agentID == "" {
 				continue
@@ -758,9 +779,10 @@ func (s *Server) handleBatchCreateTasksProxy(w http.ResponseWriter, r *http.Requ
 
 // upstreamCanaryPhase 上游 canary 响应阶段摘要（对齐 task-svc gateway_canary）。
 type upstreamCanaryPhase struct {
-	Phase     int      `json:"phase"`
-	DeviceIDs []string `json:"deviceIDs"`
-	Status    string   `json:"status"`
+	Phase            int      `json:"phase"`
+	DeviceIDs        []string `json:"deviceIDs"`
+	DisplayDeviceIDs []string `json:"displayDeviceIDs,omitempty"`
+	Status           string   `json:"status"`
 }
 
 // handleCanaryCreateProxy 代理 POST /api/v1/tasks/canary 到 task-svc。
@@ -827,6 +849,7 @@ func (s *Server) handleCanaryCreateProxy(w http.ResponseWriter, r *http.Request)
 	tenant := actx.TenantID
 	resolved := s.resolveBatchTargetsForProxy(tenant, body.DeviceIDs)
 	agentIDs := make([]string, 0, len(resolved))
+	displayIDs := make([]string, 0, len(resolved))
 	for _, item := range resolved {
 		if item.AgentID == "" {
 			paginate.WriteJSON(w, http.StatusBadRequest, map[string]string{
@@ -835,10 +858,13 @@ func (s *Server) handleCanaryCreateProxy(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		agentIDs = append(agentIDs, item.AgentID)
+		// 原始 deviceID 与 agentID 平行透传（L2）：阶段与任务状态都按它回显。
+		displayIDs = append(displayIDs, item.Original)
 	}
 	upReq := map[string]interface{}{
 		// task-svc 网关语义：deviceIDs 元素直接作为 AgentId（已在代理层完成翻译）。
 		"deviceIDs":        agentIDs,
+		"displayDeviceIDs": displayIDs,
 		"taskType":         body.TaskType,
 		"command":          body.Command,
 		"content":          body.Content,
@@ -877,7 +903,11 @@ func (s *Server) handleCanaryCreateProxy(w http.ResponseWriter, r *http.Request)
 	for i, p := range up.Phases {
 		devs := make([]string, len(p.DeviceIDs))
 		for j, agentID := range p.DeviceIDs {
-			if orig, ok := remap.take(agentID); ok {
+			orig, ok := remap.take(agentID)
+			if j < len(p.DisplayDeviceIDs) && p.DisplayDeviceIDs[j] != "" {
+				// 上游回显的原始 deviceID 优先（L2）；仍消费 remap 队列保持后续阶段对齐。
+				devs[j] = p.DisplayDeviceIDs[j]
+			} else if ok {
 				devs[j] = orig
 			} else {
 				devs[j] = lookupDevice(agentID)
@@ -954,8 +984,21 @@ func (s *Server) handleCanaryStatusProxy(w http.ResponseWriter, r *http.Request,
 			if !ok {
 				continue
 			}
+			// 优先采用 task-svc 回显的原始 deviceID（displayDeviceIDs 透传，L2）；
+			// 该字段不属对外契约，回映后一律删除。旧记录无此字段仍走设备反查。
+			var rawDisplay []interface{}
+			if ds, ok := phase["displayDeviceIDs"].([]interface{}); ok {
+				rawDisplay = ds
+			}
+			delete(phase, "displayDeviceIDs")
 			if rawDevs, ok := phase["deviceIDs"].([]interface{}); ok {
 				for i, d := range rawDevs {
+					if len(rawDisplay) == len(rawDevs) {
+						if disp, ok := rawDisplay[i].(string); ok && disp != "" {
+							rawDevs[i] = disp
+							continue
+						}
+					}
 					if agentID, ok := d.(string); ok && agentID != "" {
 						rawDevs[i] = lookupDevice(agentID)
 					}
@@ -966,6 +1009,13 @@ func (s *Server) handleCanaryStatusProxy(w http.ResponseWriter, r *http.Request,
 					item, ok := te.(map[string]interface{})
 					if !ok {
 						continue
+					}
+					if disp, ok := item["displayDeviceID"].(string); ok {
+						delete(item, "displayDeviceID")
+						if disp != "" {
+							item["deviceID"] = disp
+							continue
+						}
 					}
 					if agentID, ok := item["deviceID"].(string); ok && agentID != "" {
 						item["deviceID"] = lookupDevice(agentID)
