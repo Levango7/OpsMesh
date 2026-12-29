@@ -7,7 +7,7 @@
 
 ## [0.18.1] — 2026-12-29（安全加固 + 租户严格隔离 + 发布链门禁 + OpenAPI 全量覆盖 + TD-60 代理收口）
 
-> 本版归集 `v0.18.0..7e647a0b` 共 **362 个提交**（2026-12-10 原冻结点 `0cf5f1fb` 前 160 个 + 2026-12-11~12-29 追加 202 个；
+> 本版归集 `v0.18.0..856f0688` 共 **366 个提交**（2026-12-10 原冻结点 `0cf5f1fb` 前 160 个 + 2026-12-11~12-29 追加 206 个；
 > 按 patch 线发布——owner 决定，实际规模为 minor 级，详见 `docs/release-notes.md`）。
 > 下列 `###` 子节为本版归版的工作块：`### 2026-12-29` 为 12-23~12-29 的汇总块，其后 10 个为原 `[Unreleased]` 块（12-13~12-22）
 > 逐字折叠（标题由二级降为 `### `）。
@@ -27,7 +27,7 @@
   `verify-artifacts-ci.sh` 的 `UNVERIFIED > 0` 一律判红（不再 warning 放行）。
 - **OpenAPI**：`scripts/openapi-sync.py` 生成器 + 496 条缺失路由补全（653 注册全覆盖，674 paths / 753 ops）+ CI 覆盖门禁。
 - **TD-60 / D-1**：batch/canary 代理改走 task-svc（device→agent 翻译 + batchStore 持久化 + CanaryStore 接线）；
-  D-1 独立审计与 M1/L1/L3 修复；device/task 真栈冒烟、B1–B5 收口；ABAC M4 收尾归档（默认 off）。
+  D-1 独立审计与 M1/L1/L2/L3/Nit 修复（#378 #380）；device/task 真栈冒烟、B1–B5 收口；ABAC M4 收尾归档（默认 off）。
 
 ### 2026-12-29（安全加固 D1–D8 + 空租户 fail-closed + OpenAPI 496 + 发布链门禁 + TD-60 代理收口）
 
@@ -50,13 +50,14 @@
   支持 `HandleFunc`/`Handle` 与 `for _, t := range []string{...}` 动态路由、方法推断与 doc 注释回退），
   补全 496 条缺失路由（476 新增 + 20 由旧路由补全），`docs/api/openapi.yaml` 653 注册全覆盖（674 paths / 753 ops，旧 178 条逐字未动）；
   CI `build-test` 增加 `--check` 覆盖门禁（缺口必须为 0）。
-- **TD-60 / D-1 代理收口**（#347 #348 #351–#358 #366 #368 #373 #375 #378）：
+- **TD-60 / D-1 代理收口**（#347 #348 #351–#358 #366 #368 #373 #375 #377 #378 #380）：
   - D-1：控制面 batch/canary 代理改走 task-svc（device→agent 翻译、batchStore 持久化、CanaryStore 接线）；#378 修复独立审计
     M1/L1/L3——`X-User-Id` 透传落到 `createdBy`/canary 审计 userID（仅无 token 身份时采信）、`maxRetries` 三入口透传、
-    全失败批次本地回落记录在 task-svc 不可达时仍可查；
+    全失败批次本地回落记录在 task-svc 不可达时仍可查；#380 收尾 L2/Nit——`displayDeviceIDs` 透传 + 状态回映优先原始
+    deviceID（同 agent 多设备不再显示错设备）、batch-exec 代理成功路径刷新队列深度指标、canary service 租户校验改 SameTenant；
   - device 真栈冒烟脚本（MySQL 8 + Redis 7，#375）、task 真栈 Go/No-Go 冒烟（PASS=14）、
     B1 agents v1 契约、B2 真栈 Playwright（license 注入 + UI/batch spec）、B3 MySQL 门控（1244 pass/0 fail/18 skip）、
-    B4 文档漂移刷新、B5 台账收口；
+    B4 文档漂移刷新、B5 台账收口；P5 device 基线采集脚本 + 影子读对账方案（#377，仅工具/模板，真实数据未采、不宣称闭环）；
   - 12-23~12-29 期间还有：k8slifecycle SSH 凭证 P0 修复、HA 路由挂载、device federation 下沉（共享 `pkg/federation`）、
     k8slifecycle 节点清单源 + 软回退热切、ABAC M4 收尾归档（默认 off、kill switch 保留）、
     S5 device Go/No-Go 记录（#368/#373）、S7 kill-switch 本地缩比预演、60min real-stack soak lab、规模化压测 1k/2k/5k（#355）、
