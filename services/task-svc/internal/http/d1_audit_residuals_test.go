@@ -4,7 +4,9 @@ package http
 // 确认项回归测试：
 //   - M1：控制面代理透传的 X-User-Id 写入 createdBy / canary_exec 审计（仅无 token 身份时采信；
 //     token 身份优先，头不得覆盖已认证身份）；
-//   - L1：batch-exec / batch 创建 / canary 的 maxRetries 透传到创建的任务。
+//   - L1：batch-exec / batch 创建 / canary 的 maxRetries 透传到创建的任务；
+//   - L2：displayDeviceIDs 与 deviceIDs 等长平行透传时，任务仍按 agentID 创建，批次/灰度
+//     响应与状态查询（含推进后的阶段）回显原始 deviceID。
 
 import (
 	"encoding/json"
@@ -155,5 +157,103 @@ func TestD1Audit_L1_MaxRetriesPropagatesToTasks(t *testing.T) {
 	}
 	if tasks[0].MaxRetries != 9 {
 		t.Fatalf("canary task MaxRetries=%d, want 9", tasks[0].MaxRetries)
+	}
+}
+
+// TestD1Audit_L2_DisplayDeviceIDsBatchAndCanary：displayDeviceIDs 与 deviceIDs 等长平行透传时，
+// task-svc 落任务仍用 deviceIDs（agentID），批次/灰度响应与状态查询（含推进后新阶段）回显
+// 原始 deviceID；两者长度不匹配必须 400（D-1 代理审计 L2）。
+func TestD1Audit_L2_DisplayDeviceIDsBatchAndCanary(t *testing.T) {
+	mux, st := newTD60Gateway(t)
+
+	// --- batch-exec：响应 + 状态查询都带 displayDeviceID，任务 AgentId 仍是 agentID ---
+	rec := td60Do(t, mux, "t-audit", http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["agent-3","agent-3"],"displayDeviceIDs":["dev-b-agent-3","dev-a-agent-3"],"command":"echo hi"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("batch-exec = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	var batchResp struct {
+		BatchID string `json:"batchID"`
+		Tasks   []struct {
+			DeviceID        string `json:"deviceID"`
+			DisplayDeviceID string `json:"displayDeviceID"`
+		} `json:"tasks"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &batchResp); err != nil {
+		t.Fatalf("batch-exec 响应解析失败: %v %s", err, rec.Body.String())
+	}
+	if len(batchResp.Tasks) != 2 ||
+		batchResp.Tasks[0].DeviceID != "agent-3" || batchResp.Tasks[0].DisplayDeviceID != "dev-b-agent-3" ||
+		batchResp.Tasks[1].DeviceID != "agent-3" || batchResp.Tasks[1].DisplayDeviceID != "dev-a-agent-3" {
+		t.Fatalf("batch-exec tasks 回显异常: %+v", batchResp.Tasks)
+	}
+	rec = td60Do(t, mux, "t-audit", http.MethodGet, "/api/v1/tasks/batch/"+batchResp.BatchID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"displayDeviceID":"dev-b-agent-3"`) ||
+		!strings.Contains(body, `"displayDeviceID":"dev-a-agent-3"`) {
+		t.Fatalf("batch 状态未回显 displayDeviceID: %s", body)
+	}
+	// 长度不匹配（fail-closed）→ 400。
+	rec = td60Do(t, mux, "t-audit", http.MethodPost, "/api/v1/tasks/batch-exec",
+		`{"deviceIDs":["agent-3"],"displayDeviceIDs":["dev-a","dev-b"],"command":"echo hi"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("displayDeviceIDs 长度不匹配应 400: got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// --- canary：两阶段 + advance 后新阶段任务也回显各自 displayDeviceID ---
+	rec = td60Do(t, mux, "t-audit", http.MethodPost, "/api/v1/tasks/canary",
+		`{"deviceIDs":["agent-3","agent-3"],"displayDeviceIDs":["dev-b-agent-3","dev-a-agent-3"],"command":"echo hi","strategy":"percentage","percentage":50}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("canary = %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+	var canaryResp struct {
+		CanaryID string `json:"canaryID"`
+		Phases   []struct {
+			Phase            int      `json:"phase"`
+			DeviceIDs        []string `json:"deviceIDs"`
+			DisplayDeviceIDs []string `json:"displayDeviceIDs"`
+		} `json:"phases"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &canaryResp); err != nil {
+		t.Fatalf("canary 响应解析失败: %v %s", err, rec.Body.String())
+	}
+	if len(canaryResp.Phases) != 2 ||
+		strings.Join(canaryResp.Phases[0].DisplayDeviceIDs, ",") != "dev-b-agent-3" ||
+		strings.Join(canaryResp.Phases[1].DisplayDeviceIDs, ",") != "dev-a-agent-3" ||
+		strings.Join(canaryResp.Phases[0].DeviceIDs, ",") != "agent-3" ||
+		strings.Join(canaryResp.Phases[1].DeviceIDs, ",") != "agent-3" {
+		t.Fatalf("canary 创建响应阶段回显异常: %+v", canaryResp.Phases)
+	}
+	rec = td60Do(t, mux, "t-audit", http.MethodGet, "/api/v1/tasks/canary/"+canaryResp.CanaryID, "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"displayDeviceID":"dev-b-agent-3"`) {
+		t.Fatalf("canary 第一阶段任务未回显 displayDeviceID: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = td60Do(t, mux, "t-audit", http.MethodPost, "/api/v1/tasks/canary/"+canaryResp.CanaryID+"/advance", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("canary advance = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	rec = td60Do(t, mux, "t-audit", http.MethodGet, "/api/v1/tasks/canary/"+canaryResp.CanaryID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("canary status after advance = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	body = rec.Body.String()
+	if !strings.Contains(body, `"displayDeviceID":"dev-a-agent-3"`) ||
+		!strings.Contains(body, `"displayDeviceIDs":["dev-a-agent-3"]`) {
+		t.Fatalf("advance 后第二阶段未回显 displayDeviceID/displayDeviceIDs: %s", body)
+	}
+	// 长度不匹配 → 400。
+	rec = td60Do(t, mux, "t-audit", http.MethodPost, "/api/v1/tasks/canary",
+		`{"deviceIDs":["agent-3"],"displayDeviceIDs":["dev-a","dev-b"],"command":"echo hi","strategy":"percentage","percentage":50}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("canary displayDeviceIDs 长度不匹配应 400: got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 落库任务仍按 agentID：batch 2 条 + canary 2 条 = 4 条。
+	tasks, err := st.ListTasks("t-audit", "", "agent-3", 10)
+	if err != nil || len(tasks) != 4 {
+		t.Fatalf("agent-3 任务数 = %d (err=%v), want 4（任务必须按 agentID 创建）", len(tasks), err)
 	}
 }

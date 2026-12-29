@@ -137,6 +137,9 @@ type BatchTaskItem struct {
 	TaskID   string `json:"taskID"`
 	Status   string `json:"status"`
 	Error    string `json:"error,omitempty"`
+	// DisplayDeviceID 调用方原始 deviceID（D-1 代理审计 L2）：任务按 AgentId 创建，
+	// 原始 deviceID 只用于状态回显；空 = 未提供（与 DeviceID 相同语义）。
+	DisplayDeviceID string `json:"displayDeviceID,omitempty"`
 }
 
 // CanaryRelease 灰度发布记录。
@@ -172,4 +175,8 @@ type CanaryPhase struct {
 	Tasks      []BatchTaskItem `json:"tasks"`     // 本阶段每设备任务
 	StartedAt  time.Time       `json:"startedAt"`
 	FinishedAt time.Time       `json:"finishedAt"`
+	// DisplayDeviceIDs 可选，与 DeviceIDs 等长的原始 deviceID 列表（D-1 代理审计 L2）：
+	// 控制面代理把 deviceID 翻成 agentID 送进来后，原始 deviceID 随阶段一起持久化，
+	// 创建/状态/推进（含跨进程重启后）都能回显原 deviceID；空 = 未提供。
+	DisplayDeviceIDs []string `json:"displayDeviceIDs,omitempty"`
 }

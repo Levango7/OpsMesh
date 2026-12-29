@@ -17,6 +17,7 @@ import (
 	"github.com/Levango7/OpsMesh/pkg/circuit"
 	"github.com/Levango7/OpsMesh/pkg/metrics"
 	"github.com/Levango7/OpsMesh/pkg/taskbind"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	taskv1 "github.com/Levango7/OpsMesh/services/task-svc/api/proto/v1"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/events"
 	"github.com/Levango7/OpsMesh/services/task-svc/internal/models"
@@ -884,6 +885,9 @@ type CanaryCreateRequest struct {
 	ApprovalRequired bool
 	// MaxRetries 本灰度下发任务的最大重试次数（0 = 用默认 3）。
 	MaxRetries int
+	// DisplayDeviceIDs 可选，与 DeviceIDs 等长的原始 deviceID 列表（D-1 代理审计 L2）：
+	// 任务仍按 DeviceIDs（控制面代理翻好的 agentID）创建，原始 deviceID 随阶段持久化供回显。
+	DisplayDeviceIDs []string
 }
 
 // genCanaryID 生成灰度 ID（canary-<8 字节 hex>）。
@@ -898,7 +902,21 @@ func genCanaryID() string {
 }
 
 // planCanaryPhases 按策略划分灰度阶段（对齐 controlplane planCanaryPhases）。
-func planCanaryPhases(devices []string, strategy string, percentage int, groups []string, labels map[string]string) []models.CanaryPhase {
+// display 可选，与 devices 等长：各阶段按相同边界切出 DisplayDeviceIDs（D-1 代理审计 L2）。
+func planCanaryPhases(devices, display []string, strategy string, percentage int, groups []string, labels map[string]string) []models.CanaryPhase {
+	// displaySlice 截取与 devices 同索引范围的 display 子片；长度不匹配或无任何非空值时返回 nil。
+	displaySlice := func(start, end int) []string {
+		if len(display) != len(devices) || start < 0 || end > len(display) || start > end {
+			return nil
+		}
+		out := append([]string(nil), display[start:end]...)
+		for _, d := range out {
+			if d != "" {
+				return out
+			}
+		}
+		return nil
+	}
 	switch strategy {
 	case "percentage":
 		// 按比例分两阶段：第一阶段 percentage%，第二阶段剩余。
@@ -913,11 +931,11 @@ func planCanaryPhases(devices []string, strategy string, percentage int, groups 
 			n = 1
 		}
 		phases := []models.CanaryPhase{
-			{Phase: 1, DeviceIDs: append([]string(nil), devices[:n]...), Status: "pending"},
+			{Phase: 1, DeviceIDs: append([]string(nil), devices[:n]...), DisplayDeviceIDs: displaySlice(0, n), Status: "pending"},
 		}
 		if n < len(devices) {
 			phases = append(phases, models.CanaryPhase{
-				Phase: 2, DeviceIDs: append([]string(nil), devices[n:]...), Status: "pending",
+				Phase: 2, DeviceIDs: append([]string(nil), devices[n:]...), DisplayDeviceIDs: displaySlice(n, len(devices)), Status: "pending",
 			})
 		}
 		return phases
@@ -941,17 +959,18 @@ func planCanaryPhases(devices []string, strategy string, percentage int, groups 
 				end = len(devices)
 			}
 			phases[i] = models.CanaryPhase{
-				Phase:     i + 1,
-				DeviceIDs: append([]string(nil), devices[start:end]...),
-				Status:    "pending",
+				Phase:            i + 1,
+				DeviceIDs:        append([]string(nil), devices[start:end]...),
+				DisplayDeviceIDs: displaySlice(start, end),
+				Status:           "pending",
 			}
 		}
 		return phases
 	case "label":
 		// 按标签单阶段（标签筛选由调用方在 deviceIDs 中已完成）。
-		return []models.CanaryPhase{{Phase: 1, DeviceIDs: append([]string(nil), devices...), Status: "pending"}}
+		return []models.CanaryPhase{{Phase: 1, DeviceIDs: append([]string(nil), devices...), DisplayDeviceIDs: displaySlice(0, len(devices)), Status: "pending"}}
 	}
-	return []models.CanaryPhase{{Phase: 1, DeviceIDs: append([]string(nil), devices...), Status: "pending"}}
+	return []models.CanaryPhase{{Phase: 1, DeviceIDs: append([]string(nil), devices...), DisplayDeviceIDs: displaySlice(0, len(devices)), Status: "pending"}}
 }
 
 // execCanaryPhase 执行灰度的某一阶段：为每个设备下发任务。
@@ -961,7 +980,11 @@ func (s *Service) execCanaryPhase(ctx context.Context, canary *models.CanaryRele
 	phase.StartedAt = time.Now()
 	phase.Status = "running"
 	phase.Tasks = make([]models.BatchTaskItem, 0, len(phase.DeviceIDs))
-	for _, devID := range phase.DeviceIDs {
+	for j, devID := range phase.DeviceIDs {
+		display := ""
+		if j < len(phase.DisplayDeviceIDs) {
+			display = phase.DisplayDeviceIDs[j]
+		}
 		task := &models.Task{
 			TaskID:           uuid.New().String(),
 			AgentID:          devID,
@@ -983,12 +1006,12 @@ func (s *Service) execCanaryPhase(ctx context.Context, canary *models.CanaryRele
 		created, err := s.taskStore.CreateTask(task)
 		if err != nil {
 			phase.Tasks = append(phase.Tasks, models.BatchTaskItem{
-				DeviceID: devID, Status: "failed", Error: err.Error(),
+				DeviceID: devID, Status: "failed", Error: err.Error(), DisplayDeviceID: display,
 			})
 			continue
 		}
 		phase.Tasks = append(phase.Tasks, models.BatchTaskItem{
-			DeviceID: devID, TaskID: created.TaskID, Status: created.Status,
+			DeviceID: devID, TaskID: created.TaskID, Status: created.Status, DisplayDeviceID: display,
 		})
 		// 审计 + 事件总线 + SSE（对齐 controlplane 三连发模式）
 		s.emitAudit(ctx, tenantID, userID, "canary_exec", created.TaskID,
@@ -1008,6 +1031,9 @@ func (s *Service) CreateCanary(ctx context.Context, req *CanaryCreateRequest) (*
 	}
 	if len(req.DeviceIDs) == 0 {
 		return nil, fmt.Errorf("%w: deviceIDs is required", ErrTaskInvalid)
+	}
+	if len(req.DisplayDeviceIDs) > 0 && len(req.DisplayDeviceIDs) != len(req.DeviceIDs) {
+		return nil, fmt.Errorf("%w: displayDeviceIDs must have the same length as deviceIDs", ErrTaskInvalid)
 	}
 	if req.Command == "" {
 		return nil, fmt.Errorf("%w: command is required", ErrTaskInvalid)
@@ -1029,7 +1055,7 @@ func (s *Service) CreateCanary(ctx context.Context, req *CanaryCreateRequest) (*
 	}
 
 	canaryID := genCanaryID()
-	phases := planCanaryPhases(req.DeviceIDs, req.Strategy, req.Percentage, req.Groups, req.Labels)
+	phases := planCanaryPhases(req.DeviceIDs, req.DisplayDeviceIDs, req.Strategy, req.Percentage, req.Groups, req.Labels)
 
 	now := time.Now()
 	canary := &models.CanaryRelease{
@@ -1066,7 +1092,8 @@ func (s *Service) GetCanaryStatus(ctx context.Context, canaryID, tenantID string
 	if canary == nil {
 		return nil, ErrCanaryNotFound
 	}
-	if tenantID != "" && canary.TenantID != tenantID {
+	// SameTenant 归一空租户为 default（防回流门禁口径）：空租户调用不再跳过租户校验。
+	if !tenant.SameTenant(tenantID, canary.TenantID) {
 		return nil, ErrCanaryNotFound
 	}
 	// 实时刷新每阶段每个任务的状态（对齐 controlplane handleCanaryStatus 刷新逻辑）。
@@ -1094,7 +1121,7 @@ func (s *Service) AdvanceCanary(ctx context.Context, canaryID, tenantID, userID 
 	if canary == nil {
 		return nil, ErrCanaryNotFound
 	}
-	if tenantID != "" && canary.TenantID != tenantID {
+	if !tenant.SameTenant(tenantID, canary.TenantID) {
 		return nil, ErrCanaryNotFound
 	}
 	// 找到下一个 pending 阶段并执行。
@@ -1119,7 +1146,7 @@ func (s *Service) SetCanaryTrafficSplit(ctx context.Context, canaryID, tenantID 
 	if canary == nil {
 		return nil, ErrCanaryNotFound
 	}
-	if tenantID != "" && canary.TenantID != tenantID {
+	if !tenant.SameTenant(tenantID, canary.TenantID) {
 		return nil, ErrCanaryNotFound
 	}
 	canary.Percentage = percentage
