@@ -43,30 +43,26 @@ jobs:
     name: 发布说明预检（破坏性 / 能力降级清单）
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      body: ${{ steps.notes.outputs.body }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
       - name: 组装并校验发布说明（本版小节 + 必填小节）
-        id: notes
         # 正文取自 docs/release-notes.md 的本版小节（不是 github-tag-action 的 commit 清单）：
         # 客户要的是**本版做了什么 + 哪些能力是降级的**（升级前必读的破坏性变更、
         # 以及"能力表里这条现在验不了"）。小节缺失直接判红，而不是悄悄退化回 commit 清单。
+        # 2026-12-29：不再经 job output 传给 github-release —— actions/runner 对这段长文本
+        # 触发「Skip output 'body' since it may contain secret.」（本仓 0 个 repo secret 仍触发），
+        # body 变空后 Release 只剩自动生成的 What's Changed，缺「能力降级清单」→ 回核 ③ 判红
+        # （v0.18.1 首发实测，事后已用 gh release edit 修复正文）。改为 github-release 用同一
+        # 脚本 deploy/scripts/release-notes-section.sh 重新提取，经 body_path 文件传入。
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          test -f docs/release-notes.md || { echo "::error::仓库内缺 docs/release-notes.md"; exit 1; }
-          awk -v t="## ${TAG}" '
-            index($0, t " ") == 1 || $0 == t { found = 1 }
-            found && /^## / && index($0, t " ") != 1 && $0 != t { exit }
-            found { print }
-          ' docs/release-notes.md > /tmp/release-notes.md
-          if [ ! -s /tmp/release-notes.md ]; then
-            echo "::error::docs/release-notes.md 里没有 ${TAG} 的小节：请先补发布说明再打标签"
+          bash deploy/scripts/release-notes-section.sh "$TAG" /tmp/release-notes.md || {
+            echo "::error::无法提取 ${TAG} 的发布说明小节：请先补 docs/release-notes.md 再打标签"
             exit 1
-          fi
+          }
           if ! grep -q "能力降级清单" /tmp/release-notes.md; then
             echo "::error::${TAG} 的发布说明缺「能力降级清单」小节：降级能力必须随版本发布对外说明"
             exit 1
@@ -76,19 +72,22 @@ jobs:
             exit 1
           fi
           echo "取到 $(wc -l < /tmp/release-notes.md) 行发布说明（首行：$(head -1 /tmp/release-notes.md)）"
-          { echo "body<<__NOTES_EOF__"; cat /tmp/release-notes.md; echo "__NOTES_EOF__"; } >> "$GITHUB_OUTPUT"
 
   # CI 质量门禁等候（2026-12-27 评估报告行动项）。release.yml 与 ci.yml 的 tag run 并行，
   # GitHub Actions 的 needs 不能跨 workflow。此前 12 服务镜像 / :<version> / :latest 的
   # 推送（build-and-push → promote）先于 ci tag run 的测试结果；而 verify-preflight 的
   # wait-tag-ci 等的是**整条** ci run（含 ci.yml 的 release job，它反过来等本 workflow 的
   # github-release）⇒ 结构上存在循环，靠 30 分钟超时退化放行——测试慢/红时可能在未全绿前
-  # 就发镜像与公开 Release。本 job 只按 check-run 名单等 ci 的**测试 job**（不含 ci.yml 的
+  # 就发镜像与公开 Release。本 job 只按 ci tag run 的测试 job 名单等（不含 ci.yml 的
   # release，避免循环）：失败即判红；全绿后 build-and-push 才启动 ⇒ 镜像推送、提权与公开
   # Release 均在测试全绿之后。名单须与 ci.yml 的 job 显示名一致（改名请同步，否则会等到超时）。
   # 2026-12-28 补：verify-preflight 的 wait-tag-ci 已加 --pre-release 模式——只等除 ci.yml
   # `release` job 外的全部 job（那些 job 等本 workflow github-release，preflight 阶段永远等不到
   # 整条 run completed）；该结构循环已消除，本 job 保留为发布前镜像/提权的测试全绿闸。
+  # 2026-12-29 修：按 SHA 取「最新 check-run」改为按「本 tag 的 ci.yml run」取 job——同一提交
+  # 先合 main 再打 tag 时，tag ci run 与 main push ci run 共用 concurrency 组 ci-<sha>，后者被
+  # 取消并在同一 SHA 留下 conclusion=cancelled 的同名 check-run；在 tag run 的 needs 下游 job
+  # 尚未创建前，按 SHA 取最新会选到这份 cancelled ⇒ 立即判红（v0.18.1 首发实测）。
   ci_green:
     name: CI 质量门禁等候（ci.yml tag run 测试 job 全绿）
     runs-on: ubuntu-latest
@@ -97,7 +96,7 @@ jobs:
       contents: read
       actions: read
     steps:
-      - name: 等本 tag 提交的 ci.yml 测试 job 全绿（≤75 分钟，fail-closed）
+      - name: 等本 tag 的 ci.yml 测试 job 全绿（≤75 分钟，fail-closed）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -120,11 +119,26 @@ jobs:
           )
           deadline=$((SECONDS + 75 * 60))
           while :; do
-            json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/check-runs?per_page=100")"
+            # 只认本 tag（head_branch == GITHUB_REF_NAME）的 ci run，避免同 SHA 被取消的
+            # main push run 遗留 cancelled check-run 被误判成测试失败（见上方 2026-12-29 说明）。
+            runs="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${GITHUB_SHA}&event=push&per_page=100")"
+            run_id="$(printf '%s' "$runs" | jq -r --arg b "$GITHUB_REF_NAME" '
+              [.[].workflow_runs[] | select(.name == "ci" and .head_branch == $b)]
+              | sort_by(.id) | last | .id // empty')"
+            if [ -z "$run_id" ]; then
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "::error::等 75 分钟仍找不到本 tag（${GITHUB_REF_NAME}）的 ci.yml run——fail-closed，不发布"
+                exit 1
+              fi
+              echo "等待本 tag（${GITHUB_REF_NAME}）的 ci.yml run 出现；30s 后重试（已等 ${SECONDS}s）"
+              sleep 30
+              continue
+            fi
+            jobs="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100")"
             missing=(); failed=()
             for name in "${required[@]}"; do
-              line="$(printf '%s' "$json" | jq -r --arg n "$name" '
-                [.[].check_runs[] | select(.name == $n)] | sort_by(.id) | last
+              line="$(printf '%s' "$jobs" | jq -r --arg n "$name" '
+                [.[].jobs[] | select(.name == $n)] | sort_by(.id) | last
                 | if . == null then "MISSING:-" else (.status + ":" + (.conclusion // "-")) end')"
               status="${line%%:*}"; concl="${line#*:}"
               if [ "$status" = "MISSING" ]; then missing+=("$name"); continue; fi
@@ -132,18 +146,18 @@ jobs:
               if [ "$concl" != "success" ]; then failed+=("${name}=${concl}"); fi
             done
             if [ "${#failed[@]}" -gt 0 ]; then
-              echo "::error::ci.yml 测试 job 未全绿（${failed[*]}）——fail-closed，不发布未验证版本；修好后重跑本 workflow"
+              echo "::error::ci.yml tag run 测试 job 未全绿（run ${run_id}：${failed[*]}）——fail-closed，不发布未验证版本；修好后重跑本 workflow"
               exit 1
             fi
             if [ "${#missing[@]}" -eq 0 ]; then
-              echo "✅ ci.yml tag run 的 ${#required[@]} 项测试 job 全绿"
+              echo "✅ 本 tag 的 ci.yml run（${run_id}）${#required[@]} 项测试 job 全绿"
               exit 0
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::等 75 分钟后 ci.yml 测试 job 仍未全绿（未完成：${missing[*]}）——fail-closed，不发布"
+              echo "::error::等 75 分钟后 ci.yml 测试 job 仍未全绿（run ${run_id}，未完成：${missing[*]}）——fail-closed，不发布"
               exit 1
             fi
-            echo "等待 ci.yml 测试 job：${#missing[@]} 项未完成（${missing[*]}）；30s 后重试（已等 ${SECONDS}s）"
+            echo "等待 ci.yml 测试 job（run ${run_id}）：${#missing[@]} 项未完成（${missing[*]}）；30s 后重试（已等 ${SECONDS}s）"
             sleep 30
           done
 
@@ -587,18 +601,25 @@ jobs:
     # 依赖从 build-and-push 换成 promote：对外 Release 必须在"版本 tag 真的提上去"之后才有意义。
     # promote 已经把 build-and-push 整批串在前面，这里不再重复列它——
     # 重复列反而会诱使人以为"build 绿了就会发 Release"，而中间还隔着提权这道闸。
-    # release_notes_check 是构建前闸门；这里显式 needs 只为消费它产出的 notes body。
+    # release_notes_check 是构建前闸门；这里显式 needs 保证它在 Release 创建前已跑过。
     needs: [release_notes_check, promote, changelog, verify-preflight]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # was: @v5
         with:
           fetch-depth: 0
 
+      - name: 提取本版发布说明到文件（与 release_notes_check 同一脚本）
+        # 644 字节以上的多行正文走 job output 会被 runner 以「Skip output ... may contain
+        # secret」丢弃（v0.18.1 实测）；改由 body_path 文件传给 softprops action。
+        run: |
+          set -euo pipefail
+          bash deploy/scripts/release-notes-section.sh "${GITHUB_REF_NAME}" /tmp/release-notes.md
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # was: @v2
         with:
-          # 正文复用 release_notes_check 已校验过的小节（单一提取逻辑，避免两处 awk 漂移）。
-          body: ${{ needs.release_notes_check.outputs.body }}
+          # 正文复用 release_notes_check 已校验过的小节（单一提取脚本，避免两处 awk 漂移）。
+          body_path: /tmp/release-notes.md
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
 
