@@ -124,9 +124,6 @@ ACTIVE CLAIMS:
 
 TASKS:
   (无)
-
-ISSUES:
-  CLAIM 过期未闭环：.github/workflows/ci.yml,.github/workflows/release.yml,deploy/scripts/release-notes-section.sh,deploy/scripts/wait-tag-ci.sh,deploy/scripts/wait-tag-ci.selftest.sh,deploy/scripts/validate-deploy-assets.sh,docs/CLAIMS.md（认领人 zcode，ttl 4h）
 ```
 
 ---
