@@ -4,14 +4,15 @@
 
 ---
 
-## v0.18.1 — 2026-12-10 租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证 + AI 告警能力补齐
+## v0.18.1 — 2026-12-29 租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证 + AI 告警能力补齐 + 安全加固（D1–D8 / 空租户 fail-closed）+ 发布链门禁 + OpenAPI 全量覆盖
 
 > **版本号说明**：本版按**补丁线**发布（owner 决定）。但需如实指出：`v0.18.0..main` 含
-> **160 个提交、35 个 `feat`**，按 SemVer 严格口径应为 **minor（v0.19.0）**。此处记 v0.18.1
-> 是发布策略选择，不代表变更规模是补丁级。
+> **365 个提交**（2026-12-10 原冻结点 `0cf5f1fb` 前 160 个 + 2026-12-11~12-29 追加 205 个，含大量 `feat`），
+> 按 SemVer 严格口径应为 **minor（v0.19.0）**。此处记 v0.18.1 是发布策略选择，不代表变更规模是补丁级。
 
-本版是 v0.18.0（tag `v0.18.0`→`f4e08f2`，2026-11-07）之后 main 上的 **160 个提交**归版
-（口径：`git rev-list --count v0.18.0..0cf5f1fb`，冻结点 `0cf5f1fb`）。四条主线：
+本版是 v0.18.0（tag `v0.18.0`→`f4e08f2`，2026-11-07）之后 main 上的 **365 个提交**归版
+（口径：`git rev-list --count v0.18.0..<本版冻结点>`；2026-12-10 原冻结点 `0cf5f1fb` 前 160 个 + 2026-12-11~12-29 追加 205 个）。
+前四条主线是 2026-12-10 原冻结点前的归版内容，**2026-12-11~12-29 追加归版**见下节：
 
 1. **租户身份可验证性（PR #226，`2fe0a811`）**——`pkg/tenant` 此前「`X-Tenant-ID` 有值就返回」，
    不验任何凭证；本版改为：头与 JWT `tenant_id` **同时存在且不一致时一律 403**，冲突不降级
@@ -27,6 +28,48 @@
 4. **AI / 告警能力补齐（本版 35 个 feat 的主要部分）**——LEVEE 投递支持 mTLS 客户端证书（#224）、
    相似告警去重（#233）、LOF 异常检测（#230）、PagerDuty 通道（#229）、容量预测（#228）、
    每租户 outbox 配额（#225）、副本切换 Proposal（#219）、告警处理结果展示（#223/#227）。
+
+### 2026-12-11 ~ 12-29 追加归版（原冻结点 `0cf5f1fb` 之后合入）
+
+- **空租户 fail-closed 归一（#369）**：`pkg/tenant.SameTenant` / `tenantguard.TenantSame` 把空
+  `X-Tenant-ID` 归一为 `default`，收口控制面 + task-svc / device-svc / log-svc 共 132 处
+  `TenantID != "" && ...` 的 bypass 写法；新增 `internal/gates` 防回流门禁（扫
+  `internal/controlplane/**` 与 `services/**`，出现旧形态即红）。task-svc canary service 的
+  三处租户校验同步改 `SameTenant`（#380）。
+- **安全加固 D1–D8（#343 #359 #361 #362 #363 #364 #369）**：
+  - 审批租户隔离统一（flow PUT/DELETE、request submit、approve/reject/cancel 全部走同一校验）；
+  - 空 scope API key 创建拒绝（`platform.HasScope` 空 scopes 改 fail-closed，显式 `"*"` = 全权；
+    迁移 048 / pg 009 把存量空 scope key 改写为 `["*"]`）；API key scope 必须来自权限目录；
+  - human-only 审批（API key / 联邦入站 / 空 userID 均 403）与自审批拒绝（four-eyes）；
+  - 生产模式任务创建全路径（single / batch / batch-exec / canary，本地 + task-svc 代理）强制
+    `ApprovalRequired=true`，客户端只能升不能降；
+  - compose 默认 task-svc 改 `sql` + MySQL 选主（D5 出厂配置分裂修复）；
+  - coord-gate 严格校验 + selftest 接入 CI（D7）；tag 的 CI 全绿才发版 / `:latest`；
+  - 死工件收口（D8）：删 `AcquireAIChangeLease`、`principal_type` 凭据推导、`<pre>` 原型页退出导航；
+  - 控制面 5xx 不再泄漏原始 setenv 错误（#343）；`event-bus=kafka` 构造失败启动期 fail-fast（#339）。
+- **发布链门禁（#371 #372）**：`wait-tag-ci.sh --pre-release` 消除 `verify-preflight` 与 `ci.yml`
+  release job 的循环等待（标签 run 未完成时按已收敛 job 判定并提前暴露失败 job 名）；
+  `verify-artifacts-ci.sh` 的 `UNVERIFIED > 0` 不再 warning 放行——一律判红并要求重跑；
+  `rc != 0` 但 FAIL=0/UNVERIFIED=0 的异常汇总同样判红。
+- **OpenAPI 全量覆盖（#370）**：新增 `scripts/openapi-sync.py`（纯 stdlib 扫描
+  `internal/controlplane` 路由注册，支持 `HandleFunc`/`Handle` 与 `for _, t := range []string{...}`
+  动态路由、方法推断与 doc 注释回退）；补全 496 条缺失路由（`docs/api/openapi.yaml` 674 paths /
+  753 ops，653 注册全覆盖，旧 178 条逐字未动）；CI `build-test` 增加 `--check` 覆盖门禁。
+- **TD-60 / D-1 代理收口（#347–#358 #366 #368 #373 #375 #378 #380）**：
+  - 控制面 batch/canary 代理改走 task-svc（device→agent 翻译、batchStore 持久化、CanaryStore 接线）；
+  - D-1 独立审计与修复：M1 `X-User-Id` 透传落到 `createdBy`/canary 审计 userID（仅无 token 身份时
+    采信，token 身份优先）；L1 `maxRetries` 三入口透传；L2 `displayDeviceIDs` 透传 + 状态回映优先
+    原始 deviceID（同 agent 多设备不再显示错设备）；L3 全失败批次本地回落记录在 task-svc 不可达时
+    仍可查；Nit batch-exec 代理成功路径刷新队列深度指标；
+  - device 真栈冒烟（MySQL 8 + Redis 7，#375）、task 真栈 Go/No-Go 冒烟 PASS=14、B1–B5 收口
+    （B2 真栈 Playwright、B3 MySQL 门控 1244 pass/0 fail/18 skip、B4 文档漂移、B5 台账）；
+  - 12-25 / 12-28 / 12-29 owner 决策落盘：T-2 收口点 ① + 切流窗口 A + device 关单；D-1 后软回退
+    语义；**12-29 device 50% 切流窗口顺延**（P5 真实 7 日基线未归档 / staging 复核环境未就绪 /
+    三方签字未完成，按 D-2(A) 不硬切，D-4）；
+  - ABAC M4 收尾归档（默认 off、kill switch 保留）；S7 kill-switch 本地缩比预演；60min real-stack
+    soak lab；规模化压测 1k/2k/5k（#355）；人工建议评估入口（#346）。
+- **依赖与 CI**：#345 axios 1.21.0（CVE-2026-139876 HIGH）；brotli 1.2.8（GO-2026-6888）；
+  #347 Race detector 超时预算上调；e2e-real Playwright 改用完整 Chromium 新 headless。
 
 ### 安全修复
 
@@ -56,6 +99,26 @@
   gitops segment / 5 份 K8s deployment / compose / deploy 脚本），由
   `deploy/scripts/validate-deploy-assets.sh` 对账。
 
+2026-12-11~12-29 追加的破坏性 / 行为变更：
+
+- **空 `X-Tenant-ID` 不再等价于「跨租户 / 跳过过滤」**：控制面与 task-svc / device-svc / log-svc
+  的租户比较统一走 `SameTenant`（空租户归一为 `default`）。省略租户头的请求被当作 `default`
+  租户，不再能读到任意租户数据。
+- **空 scope 的 API key 创建被拒绝**：`platform.HasScope` 对空 scopes 改 fail-closed（此前视为
+  全权限）；存量空 scope key 由迁移 048 / pg 009 改写为显式 `["*"]`；新建 / 更新 key 的 scopes
+  必须来自权限目录或 `"*"` / `group:*`。
+- **审批决策收紧**：API key、联邦入站、空 userID 不得 approve/reject（仅人类身份）；自审批被拒
+  （four-eyes）；审批 flow / request / history 全部走统一租户隔离。
+- **生产模式任务创建全路径强制 `ApprovalRequired=true`**：single / batch / batch-exec / canary
+  （本地 + task-svc 代理）客户端只能升不能降。
+- **`UNVERIFIED > 0` 的发布回核不再放行**：`verify-artifacts-ci.sh` 有任一项核不上即判红并要求
+  重跑（此前仅 warning）。
+- **compose 默认 task-svc 存储改 `sql` + MySQL 选主（D5）**：默认出厂配置不再走内存 / 单机分裂。
+- **`AcquireAIChangeLease` 已删除**；`<pre>` 原型页不再出现在导航。
+- **task-svc batch-exec / canary 响应新增可选字段**：代理透传 `displayDeviceIDs` 时，响应项可带
+  `displayDeviceID` / `displayDeviceIDs`（控制面代理会剥离后再对外返回）；直接调用 task-svc 未传
+  该字段时行为不变。
+
 ### 能力降级清单（如实标注；按能力表验收时跳过或先确认前置）
 
 - **8 个新接入服务的租户校验强度取决于 Secret 是否下发**：`jwtEnvName` 已在 chart 中配好，
@@ -73,6 +136,15 @@
   依赖网关 token 携带用户角色的调用方需改用其他鉴权路径。
 - **设备数上限可降级为只观测**：`--license-enforce-devices=false`（默认 `true`）时超限不拦截，
   `/api/v1/license` 仍回显已用/剩余。这是给存量客户平滑切换用的应急开关，降级期间**配额不被强制**。
+- **TD-60 尚未完全收敛（状态如实标注，2026-12-29）**：task 域 100% + 5 天窗未收口（legacy task
+  实现未删）；device 50% 切流窗口按 owner 12-29 裁定顺延（P5 真实 7 日基线未归档 / staging 复核
+  环境未就绪 / 三方签字未完成，D-4）；S5 device Go/No-Go 签字未完成（Issue #153 仍 OPEN）；
+  ABAC M4 收尾归档（默认 off，S7 D0/D7 未启动）。
+- **OpenAPI 496 条自动生成路径只保证「路由注册存在 + 方法 / 摘要」**：`scripts/openapi-sync.py`
+  从路由注册推导，请求 / 响应 schema 未逐条补齐（旧 178 条为手写）；「覆盖率 100%」不等于
+  「契约完整」。
+- **canary / batch 状态回映对旧记录仍走设备反查**：12-29 之前的存量批次 / 灰度记录没有
+  `displayDeviceIDs` 持久化，同 agent 多设备时仍按字典序最小设备回显（新建记录已修复，L2）。
 
 ## v0.18.0 — 2026-11-07 派发口鉴权收口（408 条写路由全绿）+ 注入面清扫（616→576）+ AI 预算真执法与租户隔离 + CI 镜像源换源（TD-89）+ CVE-2026-78661
 
