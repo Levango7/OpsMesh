@@ -1664,12 +1664,17 @@ if "build-and-push" in jobs:
         errs.append("build-and-push 之前没有校验发布说明（能力降级清单/破坏性）的前置 job ⇒ 校验失败时镜像已推、Release 未建")
 
 # CI 质量门禁等候（2026-12-27 评估报告行动项）：release.yml 与 ci.yml 的 tag run 并行，
-# needs 不能跨 workflow。build-and-push 的直接前置 job 里必须有一个按 check-runs 等
-# ci.yml 测试 job 全绿的 gate（不能等 ci.yml 的 release job——它反过来等本 workflow 的
-# github-release，会形成循环）。缺它 ⇒ 测试未绿就可能推 12 服务镜像、提权 :latest 并发 Release。
+# needs 不能跨 workflow。build-and-push 的直接前置 job 里必须有一个等 ci.yml 测试 job 全绿
+# 的 gate（不能等 ci.yml 的 release job——它反过来等本 workflow 的 github-release，会形成
+# 循环）。两种实现都接受：调 commits/<sha>/check-runs，或先按 head_sha+head_branch 定位本
+# tag 的 ci run 再查其 jobs（2026-12-29 起改用后者，避开同 SHA 被取消的 main run 遗留的
+# cancelled check-run）。缺它 ⇒ 测试未绿就可能推 12 服务镜像、提权 :latest 并发 Release。
 if "build-and-push" in jobs:
     _bp_pre_ci = needs("build-and-push") or []
-    if not any("check-runs" in _job_run(n) and "ci.yml" in _job_run(n) for n in _bp_pre_ci):
+    if not any("ci.yml" in _job_run(n) and (
+        "check-runs" in _job_run(n)
+        or ("actions/runs" in _job_run(n) and "head_branch" in _job_run(n))
+    ) for n in _bp_pre_ci):
         errs.append("build-and-push 之前没有等 ci.yml 测试 job 全绿的前置 job ⇒ 测试未绿就可能推镜像/发 Release")
 
 # 回核 job 的第 ③ 项（Release assets）靠 `gh release view`，而 gh 在 Actions 里**必须显式注入

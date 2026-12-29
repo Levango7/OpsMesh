@@ -82,18 +82,10 @@ while [ "$tick" -lt "$TICKS" ]; do
     concl="$(printf '%s' "$line" | cut -f3)"
     url="$(printf '%s' "$line" | cut -f4)"
     echo "  [wait-tag-ci] 第 ${tick}/${TICKS} 次：run ${run_id} status=${status} conclusion=${concl:-（未定）} ${url}"
-    if [ "$status" = "completed" ]; then
-        case "$concl" in
-            success)
-                echo "  [wait-tag-ci] tag 的 ci run 已成功收敛（产物应已产出）"
-                exit 0
-                ;;
-            *)
-                echo "  [wait-tag-ci] tag 的 ci run 终态为 ${concl}——产物不会产出：${url}" >&2
-                exit 1
-                ;;
-        esac
-    fi
+    # pre-release 必须先于「终态即判」：整条 run 可能只因 release job（等 Release 对象）
+    # 失败/超时而 completed/failure；此时除 release 外若全部 completed 且无失败，按已收敛处理
+    # （2026-12-29 v0.18.1 首发实测：release job 因 ci_green 抢跑失败后，本脚本在 completed 分支
+    #  直接 exit 1，把可发布的 tag 判成失败）。
     if [ "$PRE_RELEASE" = "1" ]; then
         jsum="$(jobs_summary "$run_id")"; jrc=$?
         if [ "$jrc" -ne 0 ]; then
@@ -110,6 +102,18 @@ while [ "$tick" -lt "$TICKS" ]; do
             fi
             echo "  [wait-tag-ci] pre-release：非 release job 已完成 ${jdone:-0}/${jtotal:-0}，继续等"
         fi
+    fi
+    if [ "$status" = "completed" ]; then
+        case "$concl" in
+            success)
+                echo "  [wait-tag-ci] tag 的 ci run 已成功收敛（产物应已产出）"
+                exit 0
+                ;;
+            *)
+                echo "  [wait-tag-ci] tag 的 ci run 终态为 ${concl}——产物不会产出：${url}" >&2
+                exit 1
+                ;;
+        esac
     fi
     sleep "$SLEEP_S"
 done

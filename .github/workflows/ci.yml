@@ -1173,7 +1173,15 @@ jobs:
           test -n "$BIN" || { echo "::error::找不到 goreleaser linux/amd64 二进制"; find dist -maxdepth 3 -type f; exit 1; }
           "$BIN" --version | tee /tmp/goreleaser-version.txt
           grep -F "opsmesh ${GITHUB_REF_NAME#v} " /tmp/goreleaser-version.txt || { echo "::error::版本号未注入"; exit 1; }
-          grep -F "commit=${GITHUB_SHA::7} " /tmp/goreleaser-version.txt || { echo "::error::commit 未注入"; exit 1; }
+          # commit 短哈希长度由 goreleaser {{.ShortCommit}} 决定（v2.18.0 实测 8 位，非 7 位；
+          # 2026-12-29 v0.18.1 首发实测：旧断言写死 ${GITHUB_SHA::7} + 空格 ⇒ 8 位输出永不匹配，
+          # release job 在 goreleaser 成功、assets 已上传后被 smoke 误判红）。只要求它是发布
+          # 提交的前缀且不短于 7 位。
+          GOT_COMMIT="$(sed -n 's/.*(commit=\([0-9a-f][0-9a-f]*\) .*/\1/p' /tmp/goreleaser-version.txt | head -1)"
+          if [ "${#GOT_COMMIT}" -lt 7 ] || [ "${GITHUB_SHA#"$GOT_COMMIT"}" = "$GITHUB_SHA" ]; then
+            echo "::error::commit 未注入或不是发布提交前缀（got=${GOT_COMMIT:-<空>} sha=${GITHUB_SHA}）"
+            exit 1
+          fi
           go run ./deploy/scripts/license-ci -out-dir /tmp/release-lic
           "$BIN" --mode=controlplane --store=memory --demo --http-port=18109 --grpc-port=19109 --metrics-port=19108 \
             --license-public-key="$(cat /tmp/release-lic/public.key)" --license-key="$(cat /tmp/release-lic/license.key)" > /tmp/goreleaser-smoke.log 2>&1 &

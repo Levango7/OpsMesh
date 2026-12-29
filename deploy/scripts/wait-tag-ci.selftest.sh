@@ -108,6 +108,12 @@ CASE_ARGS="--pre-release" run_case "pre-release 未收敛" 2 "pre-release：非 
     in_progress "jobs:15 14 " in_progress "jobs:15 14 " in_progress "jobs:15 14 " \
     in_progress "jobs:15 14 " in_progress "jobs:15 14 "
 
+echo "== H. pre-release：整条 run completed/failure 但仅 release job 失败（其余全绿）⇒ 按已收敛处理（rc=0）=="
+CASE_ARGS="--pre-release" run_case "pre-release completed/failure 仅 release 失败" 0 "按已收敛处理" failure "jobs:15 15 "
+
+echo "== I. pre-release：整条 run completed/failure 且非 release job 有失败 ⇒ 判红点名（rc=1）=="
+CASE_ARGS="--pre-release" run_case "pre-release completed/failure 非 release 失败" 1 "非 release job 已有失败：build-test" failure "jobs:15 15 build-test"
+
 echo
 if [ "$FAIL" -gt 0 ]; then
     echo "FAIL: ${FAIL} 个用例不符预期（PASS=${PASS}）"
