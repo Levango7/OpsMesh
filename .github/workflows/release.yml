@@ -88,15 +88,19 @@ jobs:
   # 先合 main 再打 tag 时，tag ci run 与 main push ci run 共用 concurrency 组 ci-<sha>，后者被
   # 取消并在同一 SHA 留下 conclusion=cancelled 的同名 check-run；在 tag run 的 needs 下游 job
   # 尚未创建前，按 SHA 取最新会选到这份 cancelled ⇒ 立即判红（v0.18.1 首发实测）。
+  # 2026-12-30 修：等待预算 75→120 分钟（job timeout 90→150）——v0.18.2 首发实测 tag ci 的
+  # build-test 30m + Race detector -count=3 49m 串行到 21:44Z，而本 job 的 75min deadline 在
+  # 21:40Z 先到点（差 3 分钟判红）→ build-and-push 未启动、tag release job 等 Release 超时；
+  # rerun attempt 2 才全绿。预算按「tag ci 全量最长路径」给足 120min。
   ci_green:
     name: CI 质量门禁等候（ci.yml tag run 测试 job 全绿）
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read
       actions: read
     steps:
-      - name: 等本 tag 的 ci.yml 测试 job 全绿（≤75 分钟，fail-closed）
+      - name: 等本 tag 的 ci.yml 测试 job 全绿（≤120 分钟，fail-closed）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -117,7 +121,7 @@ jobs:
             "E2E (security)"
             "release-dryrun"
           )
-          deadline=$((SECONDS + 75 * 60))
+          deadline=$((SECONDS + 120 * 60))
           while :; do
             # 只认本 tag（head_branch == GITHUB_REF_NAME）的 ci run，避免同 SHA 被取消的
             # main push run 遗留 cancelled check-run 被误判成测试失败（见上方 2026-12-29 说明）。
@@ -127,7 +131,7 @@ jobs:
               | sort_by(.id) | last | .id // empty')"
             if [ -z "$run_id" ]; then
               if [ "$SECONDS" -ge "$deadline" ]; then
-                echo "::error::等 75 分钟仍找不到本 tag（${GITHUB_REF_NAME}）的 ci.yml run——fail-closed，不发布"
+                echo "::error::等 120 分钟仍找不到本 tag（${GITHUB_REF_NAME}）的 ci.yml run——fail-closed，不发布"
                 exit 1
               fi
               echo "等待本 tag（${GITHUB_REF_NAME}）的 ci.yml run 出现；30s 后重试（已等 ${SECONDS}s）"
@@ -154,7 +158,7 @@ jobs:
               exit 0
             fi
             if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "::error::等 75 分钟后 ci.yml 测试 job 仍未全绿（run ${run_id}，未完成：${missing[*]}）——fail-closed，不发布"
+              echo "::error::等 120 分钟后 ci.yml 测试 job 仍未全绿（run ${run_id}，未完成：${missing[*]}）——fail-closed，不发布"
               exit 1
             fi
             echo "等待 ci.yml 测试 job（run ${run_id}）：${#missing[@]} 项未完成（${missing[*]}）；30s 后重试（已等 ${SECONDS}s）"
