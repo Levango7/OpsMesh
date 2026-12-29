@@ -2,7 +2,27 @@
 
 本文件记录 OpsMesh 所有重要变更。格式参考 [Keep a Changelog](https://keepachangelog.com/)，版本号遵循 [Semantic Versioning](https://semver.org/)。
 
-> 当前最新已发布版本：`v0.18.0`（**tag 与产物于 2026-11-07 生成，发布提交 `f4e08f2`，Release 2026-11-07 08:58:06Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」）；切 tag 前置：该发布的 main 推送 CI run `42350616936` 全绿后才切 tag——让 tag 构建成为 `:f4e08f2` 的最后写者，`:f4e08f2` 与 `:0.18.0` 因此同 digest；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.18.0` 与 `:f4e08f2e76c5a93e325f1c35edf443080c713ceb` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析、Release 正文含「能力降级清单」**）。上一版 `v0.17.1`（**tag 与产物于 2026-11-03 生成，发布提交 `7315622`，Release 04:34:05Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」），tag 的 ci run 13/13 绿；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.17.1` 与 `:7315622` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析**。上一版 v0.17.0（**tag 与产物于 2026-11-02 生成，发布提交 `ddec516`，Release 02:17:09Z 上线、assets=5**；其 release run `41376901208` 红在「发布前回核」门禁自身把 `--pre-release` 当版本号的缺陷（`6a5364a` 修），产物 14/14 存在；**但 `opsmesh-binary`/`opsmesh-agent` 的 `:ddec516` 被同日 main 推送构建二次覆盖 ⇒ ⑤「同 digest」不成立，按 owner 裁定该 tag 不改写**，根治规则见下方 [0.17.1] 节）。上一版 v0.16.0（**tag 与产物于 2026-10-26 生成，发布提交 `267a104`，Release 00:00:44Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链「发布物回核」等 tag 的 ci run 收敛后自验通过、全 job 绿——TD-95 机制在 v0.15.0 首验后于本版复用成功**。上一版 v0.15.0（**tag 与产物于 2026-10-13 生成，发布提交 `5eba13f`，Release 17:22:00Z 上线、assets=5（双架构 tar.gz + SBOM + checksums）**；**发布链「发布物回核」首跑即绿——29m14s，期间按新逻辑等 tag 的 ci run 收敛到终态，无任何人工重跑**，这正是 TD-95 的交付判据。上一版 v0.14.0（**tag 与产物于 2026-10-13 生成，发布提交 `f4968bb`，产物回核 `PASS=8 FAIL=0`（含 14/14 镜像 `:0.14.0` 与发布提交同 manifest digest）**；其回核 job 的红是门禁自身缺陷、产物完好，见下方 [0.14.0] 与 release-notes 的更正说明）。上一版 v0.13.0（**tag 与产物于 2026-10-07 生成，并已通过发布物回核**：`deploy/scripts/verify-release-artifacts.sh 0.13.0` ⇒ `PASS=8 FAIL=0 UNVERIFIED=0`，含"14 个镜像的 `:0.13.0` 与发布提交 `c4d69b6…` 指向同一 manifest digest"这一项）。上一版 `v0.12.0`（2026-10-04 首次真实发布；此前 2026-10-03 曾把清单/Chart 钉到 0.12.0 却从未打 tag、GHCR 上也没有 0.12.0 镜像，按生产默认值安装的客户直接 ErrImagePull，见该节开头）。再上一版 `v0.11.0`（2026-10-01，可观测性语义收口 + 镜像级 SBOM 证据链 + 三域转正 + 许可合规工程化）、`v0.10.0`（2026-09-29，TD-60 阶段 2 收口）。第九轮（UI 覆盖面+六域接线）、第十轮（部署配置+pkg 测试+3 真 bug）、追加固化（BOM 剥离+CVE 修复）+ 前端 P0-P3 功能补齐均归入 v0.9.0 发布。
+> 当前最新已发布版本：`v0.18.1`（**tag `v0.18.1` → 发布提交 `1731171a`，Release 2026-12-29 09:06:13Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）；本机独立回核 `verify-release-artifacts.sh 0.18.1` → `PASS=8 FAIL=0`——14/14 镜像 `:0.18.1` 与 `:1731171a` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析、Release 正文已用 `gh release edit` 修复为含「能力降级清单」**；**如实注明 incident：tag 时 4 处发布链 CI 脚本缺陷使 tag ci `release` job 与 release `verify-artifacts` job 判红，由 PR #382 在 main 修复并以 `v0.18.2` 补丁版重发完整绿链**）。上一版 `v0.18.0`（**tag 与产物于 2026-11-07 生成，发布提交 `f4e08f2`，Release 2026-11-07 08:58:06Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」）；切 tag 前置：该发布的 main 推送 CI run `42350616936` 全绿后才切 tag——让 tag 构建成为 `:f4e08f2` 的最后写者，`:f4e08f2` 与 `:0.18.0` 因此同 digest；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.18.0` 与 `:f4e08f2e76c5a93e325f1c35edf443080c713ceb` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析、Release 正文含「能力降级清单」**）。上一版 `v0.17.1`（**tag 与产物于 2026-11-03 生成，发布提交 `7315622`，Release 04:34:05Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链 28 个 job 全绿（含「发布前回核」「发布物回核」），tag 的 ci run 13/13 绿；本机独立回核 `PASS=8 FAIL=0`——14/14 镜像 `:0.17.1` 与 `:7315622` 同 manifest digest、`.sig`/`.att` 齐全、chart 渲染引用全部可解析**。上一版 v0.17.0（**tag 与产物于 2026-11-02 生成，发布提交 `ddec516`，Release 02:17:09Z 上线、assets=5**；其 release run `41376901208` 红在「发布前回核」门禁自身把 `--pre-release` 当版本号的缺陷（`6a5364a` 修），产物 14/14 存在；**但 `opsmesh-binary`/`opsmesh-agent` 的 `:ddec516` 被同日 main 推送构建二次覆盖 ⇒ ⑤「同 digest」不成立，按 owner 裁定该 tag 不改写**，根治规则见下方 [0.17.1] 节）。上一版 v0.16.0（**tag 与产物于 2026-10-26 生成，发布提交 `267a104`，Release 00:00:44Z 上线、assets=5（双架构 tar.gz + 双 SBOM + checksums）**；**发布链「发布物回核」等 tag 的 ci run 收敛后自验通过、全 job 绿——TD-95 机制在 v0.15.0 首验后于本版复用成功**。上一版 v0.15.0（**tag 与产物于 2026-10-13 生成，发布提交 `5eba13f`，Release 17:22:00Z 上线、assets=5（双架构 tar.gz + SBOM + checksums）**；**发布链「发布物回核」首跑即绿——29m14s，期间按新逻辑等 tag 的 ci run 收敛到终态，无任何人工重跑**，这正是 TD-95 的交付判据。上一版 v0.14.0（**tag 与产物于 2026-10-13 生成，发布提交 `f4968bb`，产物回核 `PASS=8 FAIL=0`（含 14/14 镜像 `:0.14.0` 与发布提交同 manifest digest）**；其回核 job 的红是门禁自身缺陷、产物完好，见下方 [0.14.0] 与 release-notes 的更正说明）。上一版 v0.13.0（**tag 与产物于 2026-10-07 生成，并已通过发布物回核**：`deploy/scripts/verify-release-artifacts.sh 0.13.0` ⇒ `PASS=8 FAIL=0 UNVERIFIED=0`，含"14 个镜像的 `:0.13.0` 与发布提交 `c4d69b6…` 指向同一 manifest digest"这一项）。上一版 `v0.12.0`（2026-10-04 首次真实发布；此前 2026-10-03 曾把清单/Chart 钉到 0.12.0 却从未打 tag、GHCR 上也没有 0.12.0 镜像，按生产默认值安装的客户直接 ErrImagePull，见该节开头）。再上一版 `v0.11.0`（2026-10-01，可观测性语义收口 + 镜像级 SBOM 证据链 + 三域转正 + 许可合规工程化）、`v0.10.0`（2026-09-29，TD-60 阶段 2 收口）。第九轮（UI 覆盖面+六域接线）、第十轮（部署配置+pkg 测试+3 真 bug）、追加固化（BOM 剥离+CVE 修复）+ 前端 P0-P3 功能补齐均归入 v0.9.0 发布。
+
+
+## [0.18.2] — 2026-12-30（补丁版：发布链 CI 脚本修复，应用代码同 v0.18.1）
+
+> 本版为 **patch 补丁版**：应用代码/镜像内容与 v0.18.1（`1731171a`）相同；仅合入 v0.18.1 首发暴露的发布链 CI 脚本修复（PR #382，`68aebb7a`）。
+> 归集范围：`1731171a..68aebb7a`（仅 CI/脚本/文档；详见 `docs/release-notes.md` 的 v0.18.2 小节）。
+
+- **v0.18.1 首发 incident（如实记录）**：tag `v0.18.1` → `1731171a` 于 2026-12-29 09:06:13Z 发布，14 镜像与 5 个 Release assets 齐全、
+  本地独立回核 `verify-release-artifacts.sh 0.18.1` → `PASS=8 FAIL=0`；但 tag 时暴露 4 处发布链 CI 脚本缺陷，使 tag ci 的 `release` job
+  （smoke 短哈希断言写死 7 位 vs goreleaser 实测 8 位）与 release.yml 的 `verify-artifacts` job 判红、Release 正文因 runner 丢弃 `body`
+  job output 而缺失（已用 `gh release edit` 修复为含「能力降级清单」）。tag 受 ruleset 保护不可变，故以 v0.18.2 补丁版重发完整绿链。
+- **ci_green 同 SHA 取消竞态**（#382）：改按本 tag 的 ci.yml run（`head_sha`+`event=push`+`head_branch==GITHUB_REF_NAME`）取 jobs，
+  不再受同 SHA 的 main push run 被并发取消遗留的 `cancelled` check-run 影响。
+- **wait-tag-ci.sh --pre-release**（#382）：pre-release 判据移到「终态即判」之前（整条 run completed/failure 但仅 release job 失败、
+  其余全绿时按已收敛处理）；selftest 加 H/I 两例（9/9）+ 变异反证。
+- **Release 正文传递**（#382）：新增 `deploy/scripts/release-notes-section.sh` 单一提取实现；`github-release` 用 `body_path` 文件传入，
+  避开 actions/runner 的 `Skip output 'body' since it may contain secret.` 过滤。
+- **tag release smoke**（#382）：commit 断言改为「≥7 位且是 `GITHUB_SHA` 前缀」。
+- **门禁**（#382）：`validate-deploy-assets.sh` §17 接受两种 ci_green 实现。
+- **版本源**：`0.18.1` → `0.18.2`（Chart / values-production / gitops segment / 5 份 K8s deployment / compose / deploy 脚本 / internal/version）。
 
 
 ## [0.18.1] — 2026-12-29（安全加固 + 租户严格隔离 + 发布链门禁 + OpenAPI 全量覆盖 + TD-60 代理收口）
@@ -138,7 +158,7 @@
 ## 历史版本（已归档）
 
 > 2026-12-19 起，`v0.18.0` 及更早的发布条目**原样**切出至 [`docs/changelog/`](docs/changelog/README.md)（逐字未改写）；
-> 本文件只保留顶部版本引用块、全部 `[Unreleased]` 块与最近一个已发布版本（`v0.18.1`）的标题+摘要+归档指针。
+> 本文件只保留顶部版本引用块与最近版本（`v0.18.2` 补丁 / `v0.18.1` 归版）的标题+摘要+工作块；下个版本的工作块以 `## [Unreleased]` 形式加在本节之前。
 
 | 系列 | 归档文件 | 版本块数 | 含版本 |
 |---|---|---|---|
