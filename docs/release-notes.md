@@ -4,6 +4,63 @@
 
 ---
 
+## v0.18.2 — 2026-12-30 发布链修复补丁（应用代码同 v0.18.1，完整绿链重发）
+
+> **版本号说明**：本版是 **patch 补丁版**。`v0.18.2` 相对 `v0.18.1`（tag `v0.18.1` → `1731171a`）的应用代码/镜像内容完全相同；
+> 唯一差异是合入 PR #382（`68aebb7a`）修复 v0.18.1 首发暴露的 4 处发布链 CI 脚本缺陷，使发布链（ci tag run 的 14 项测试 +
+> release.yml 全链 + 发布物回核）完整走绿。
+
+### 为什么有 v0.18.2（v0.18.1 首发 incident，如实记录）
+
+- v0.18.1 已于 2026-12-29 09:06:13Z 发布：14 个镜像 `:0.18.1` 与 `:1731171a` 同 digest、`.sig`/`.att` 齐全、Release assets=5；
+  本机独立回核 `deploy/scripts/verify-release-artifacts.sh 0.18.1` → `PASS=8 FAIL=0`。**产物本身完整可用**。
+- 但 tag 时暴露 4 处发布链脚本缺陷：
+  1. `release.yml` 的 `ci_green` 按提交 SHA 取最新 check-run：同 SHA 先合 main 触发的 ci run 被 tag run 并发取消，留下
+     `cancelled` check-run，在 tag run 下游 job 创建前被误选 ⇒ 立即判红（fail-closed，无镜像/Release 产出）。
+  2. `wait-tag-ci.sh --pre-release` 在整条 run `completed/failure` 时先判红（即使失败项只有 `release` job）。
+  3. `release_notes_check` 的 job output `body` 被 actions/runner 以 `Skip output 'body' since it may contain secret.` 丢弃
+     （本仓 0 个 repo secret 仍触发）⇒ `github-release` 收到的正文为空，Release 只剩自动生成 What's Changed（缺「能力降级清单」）。
+  4. ci.yml tag `release` job 的 smoke 断言写死 `${GITHUB_SHA::7}` + 空格，而 goreleaser `ShortCommit` 实测 8 位 ⇒ goreleaser
+     成功、assets 已上传后 smoke 误判红。
+- 后果：v0.18.1 的 tag ci `release` job 与 release.yml 的 `verify-artifacts` job 判红；tag 受 ruleset 保护不可变，无法回溯修绿。
+  Release 正文已用 `gh release edit` 修复为含「能力降级清单」（修复后本地回核 `PASS=8 FAIL=0`）。本版 v0.18.2 用修复后的 main 重发，取得完整绿链。
+
+### 本版修复（PR #382，`68aebb7a`）
+
+- `ci_green` 改为定位「本 tag 的 ci.yml run」（`actions/runs?head_sha=…&event=push`，`name=="ci"` 且 `head_branch==GITHUB_REF_NAME`）后
+  检查其 jobs，不再按 SHA 取最新 check-run。
+- `wait-tag-ci.sh --pre-release`：pre-release 判据移到终态判之前（仅 release job 失败/未完成时，非 release job 全绿即按已收敛处理）；
+  selftest 新增 H/I 两例（9/9 通过）+ 变异反证。
+- 新增 `deploy/scripts/release-notes-section.sh`（单一提取实现）；`github-release` 以 `body_path` 文件传正文，绕开 job output 的 secret 过滤。
+- ci.yml tag `release` smoke：commit 断言改为「≥7 位且为 `GITHUB_SHA` 前缀」。
+- `validate-deploy-assets.sh` §17 断言接受两种 `ci_green` 实现；版本源 `0.18.1` → `0.18.2`。
+
+### 验证
+
+- tag `v0.18.2` 触发 ci.yml tag run：14 项测试 job + tag `release` job（goreleaser/二进制 smoke/签名）全绿；release.yml：
+  `ci_green` → `build-and-push`（12 服务）→ `promote` → `verify-preflight` → `github-release` → `verify-artifacts` 全绿；
+  Release 正文含本小节与「能力降级清单」。
+- 本机：`wait-tag-ci.selftest.sh` 9/9；`release-notes-section.sh v0.18.2` 提取非空且含两必需小节；
+  `validate-deploy-assets.sh` §17 无 errs；`changelog-fold-gate` offenders=0 stale=0。
+
+### 破坏性 / 行为变更（升级前必读）
+
+- **无新增破坏性变更**（相对 v0.18.1）：应用代码、HTTP 契约、部署清单结构逐字相同，仅版本字面量 `0.18.1` → `0.18.2`。
+- v0.18.1 的《破坏性 / 行为变更》全部继续适用（空 `X-Tenant-ID` 归一 default、空 scope API key 拒绝、审批收紧、生产模式强制
+  ApprovalRequired、`UNVERIFIED > 0` 发布回核判红、compose 默认 sql+MySQL 选主、`<pre>` 原型页退出导航、`displayDeviceIDs` 可选字段等），
+  详见 `docs/release-notes.md` 的 v0.18.1 小节。
+
+### 能力降级清单（如实标注；按能力表验收时跳过或先确认前置）
+
+- **与 v0.18.1 相同**：8 个新接入服务的租户校验强度取决于 `<SVC>_JWT_SECRET` 是否注入；ABAC 全站强制默认未启用
+  （`--abac-enforce` 空）；设备侧脚本路径 `evaluate` 仍显式 501；网关 RS256 凭证不授予用户身份（只作租户凭证）；设备数上限可降级为
+  只观测（`--license-enforce-devices=false`）。
+- **TD-60 未完全收敛（2026-12-29 口径）**：task 域 100% + 5 天窗未收口（legacy task 实现未删）；device 50% 切流窗口按 owner 12-29
+  裁定顺延（P5 真实 7 日基线未归档 / staging 复核环境未就绪 / 三方签字未完成，D-4）；S5 device Go/No-Go 签字未完成（Issue #153 仍 OPEN）；
+  ABAC M4 收尾归档（默认 off，S7 D0/D7 未启动）。
+- **OpenAPI 496 条自动生成路径只保证「路由注册存在 + 方法/摘要」**：请求/响应 schema 未逐条补齐（旧 178 条为手写）；覆盖率 100% ≠ 契约完整。
+- **canary/batch 状态回映对旧记录仍走设备反查**：12-29 之前的存量记录无 `displayDeviceIDs` 持久化；新建记录已修复（L2）。
+
 ## v0.18.1 — 2026-12-29 租户身份可验证性 + device/task 严格模式 + 网关 RS256 租户凭证 + AI 告警能力补齐 + 安全加固（D1–D8 / 空租户 fail-closed）+ 发布链门禁 + OpenAPI 全量覆盖
 
 > **版本号说明**：本版按**补丁线**发布（owner 决定）。但需如实指出：`v0.18.0..main` 含
