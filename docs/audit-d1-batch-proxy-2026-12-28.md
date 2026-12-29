@@ -90,3 +90,10 @@
 - 未 fuzz、未做并发压测；未审 task-svc 全部表结构与其它域。
 - 未对 #361 引入的审批语义做独立验证（仅确认 `approvalRequired` 字段链路存在）。
 - 以上 findings 的「影响」按代码路径推得；M1/L2 建议用真栈 E2E 做一次复现确认后再定性是否升/降级。
+
+## 五、处置记录（2026-12-29）
+
+- **M1 / L1 / L3**：已修并合入 main（PR #378，squash `63746ded`）——`X-User-Id` 落到 `createdBy`/canary 审计 userID（仅无 token 身份时采信，token 身份优先）；`maxRetries` 经 batch-exec / batch 创建 / canary 透传；全失败批次本地回落记录查询本地优先（task-svc 不可达仍可查）。
+- **L2 / Nit**：已修（PR #380）——`displayDeviceIDs` 与 `deviceIDs` 等长平行透传并由 task-svc 持久化/回显，控制面代理状态回映优先上游原始 deviceID（旧记录仍回退设备反查）；`handleBatchExecProxy` 成功路径补 `s.metrics.SetQueueDepth(...)`；同批把 task-svc canary service 三处租户校验改 `SameTenant`（空租户归一 default）。
+- **文件头已知差异**：M1/L1 差异已随修复消除；`displayDeviceIDs` 为可选字段，直连 task-svc 未传时行为不变。
+- 回归测试：`internal/controlplane/server_batch_proxy_audit_test.go`（L1/L2/L3/Nit）、`services/task-svc/internal/http/d1_audit_residuals_test.go`（M1/L1/L2）、`services/task-svc/internal/service/canary_l2_test.go`（空租户归一）；两批修复均做过变异反证（改坏必红）。
