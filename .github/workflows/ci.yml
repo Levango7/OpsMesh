@@ -1090,7 +1090,10 @@ jobs:
     runs-on: ubuntu-latest
     # 45→60（2026-12-19）：新增「等 release.yml 的 Release 对象」轮询（上限 25 分钟），
     # 之后还要 goreleaser 构建 + 黑盒冒烟 + cosign 签名，45 分钟不够。
-    timeout-minutes: 60
+    # 60→75（2026-12-30）：等 Release 上限 25→35 分钟（WAIT_SECS 1500→2100）——v0.18.2 首发
+    # 实测 ci_green 放行后 build-and-push 12 服务矩阵 + promote + verify-preflight 约 12-15 分钟，
+    # 给排队/慢构建留余量；75 分钟够「35 分钟等待 + goreleaser + 冒烟 + 签名」。
+    timeout-minutes: 75
     # GITHUB_TOKEN 权限（job 级最小化）：goreleaser 上传产物到 GitHub Release
     # 需要 contents:write。本 workflow 无顶级 permissions 块，默认 token 是只读
     # （首跑实测 PATCH /releases/:id 403 Resource not accessible by integration）。
@@ -1139,7 +1142,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          WAIT_SECS=1500   # 25 分钟上限（job timeout 60m 给 goreleaser 构建/冒烟/签名留足时间）
+          WAIT_SECS=2100   # 35 分钟上限（job timeout 75m 给 goreleaser 构建/冒烟/签名留足时间）
           waited=0
           while :; do
             state="$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>/dev/null || true)"

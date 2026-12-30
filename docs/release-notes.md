@@ -25,6 +25,19 @@
 - 后果：v0.18.1 的 tag ci `release` job 与 release.yml 的 `verify-artifacts` job 判红；tag 受 ruleset 保护不可变，无法回溯修绿。
   Release 正文已用 `gh release edit` 修复为含「能力降级清单」（修复后本地回核 `PASS=8 FAIL=0`）。本版 v0.18.2 用修复后的 main 重发，取得完整绿链。
 
+### 发布过程记录（2026-12-30，attempt 2 全绿）
+
+- **attempt 1**：tag `v0.18.2`（`5b5ff2c9`）20:17Z 触发 ci/release 两 run。tag ci 的 `build-test` 20:24–20:55Z（30m）、
+  `Race detector` `-count=3` 20:55–21:44Z（49m）；release.yml 的 `ci_green` 75 分钟 deadline 于 21:40Z 到点判红
+  （**差 3 分钟**）→ `build-and-push`/`promote`/`github-release` 未启动 → tag ci 的 `release` job 等 Release 25 分钟
+  （21:44–22:12Z）超时失败。**无产物缺失、无半发布**（未推版本化新镜像、未建 Release）。
+- **attempt 2（全绿）**：22:16Z 重跑 release.yml（attempt 2）与 tag ci 的失败 `release` job（attempt 2）：`ci_green` 立即通过
+  （14 项测试 job 已全绿）→ `build-and-push` 12/12 → `promote` → `verify-preflight` → `github-release` 22:41:19Z 创建 Release
+  （正文由 `body_path` 自动写入本小节）→ tag `release` job 看到 Release 后 goreleaser + 修复后的 smoke 绿
+  （tag ci attempt 2 completed/success）→ `verify-artifacts` PASS（release attempt 2 completed/success，22:46Z）。
+- **根因修复（#385，main）**：`ci_green` deadline 75→120 分钟、job timeout 90→150 分钟（按 tag ci 最长路径 build-test 30m +
+  Race 49m 留足）；ci.yml tag `release` job 等 Release 上限 25→35 分钟（`WAIT_SECS` 1500→2100，timeout 60→75 分钟）。
+
 ### 本版修复（PR #382，`68aebb7a`）
 
 - `ci_green` 改为定位「本 tag 的 ci.yml run」（`actions/runs?head_sha=…&event=push`，`name=="ci"` 且 `head_branch==GITHUB_REF_NAME`）后
@@ -37,7 +50,7 @@
 
 ### 验证
 
-- tag `v0.18.2` 触发 ci.yml tag run：14 项测试 job + tag `release` job（goreleaser/二进制 smoke/签名）全绿；release.yml：
+- tag `v0.18.2`（attempt 2 rerun；attempt 1 见上方「发布过程记录」）触发 ci.yml tag run：14 项测试 job + tag `release` job（goreleaser/二进制 smoke/签名）全绿；release.yml：
   `ci_green` → `build-and-push`（12 服务）→ `promote` → `verify-preflight` → `github-release` → `verify-artifacts` 全绿；
   Release 正文含本小节与「能力降级清单」。
 - 本机：`wait-tag-ci.selftest.sh` 9/9；`release-notes-section.sh v0.18.2` 提取非空且含两必需小节；
