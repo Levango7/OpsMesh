@@ -123,6 +123,9 @@ if isinstance(data, dict):
         v = data.get(key)
         if isinstance(v, list):
             print(len(v)); sys.exit(0)
+    # controlplane ?? {segment: [devices]} ?? map ?????? value ? list ?????
+    if data and all(isinstance(v, list) for v in data.values()):
+        print(sum(len(v) for v in data.values())); sys.exit(0)
     if isinstance(data.get("total"), int):
         print(data["total"])
 PY
