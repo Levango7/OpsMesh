@@ -517,8 +517,11 @@ func (g *Gateway) handleListSchedules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenantID := actx.TenantID
-	if tid := r.URL.Query().Get("tenantID"); tid != "" && tenantID == "default" {
-		tenantID = tid
+	// Finding A：去掉「default 租户时 query tenantID 可覆盖」分支。
+	// 已验签租户的作用域不得被自报 query 覆盖；自报他租户一律 403。
+	if tid := r.URL.Query().Get("tenantID"); tid != "" && !tenant.SameTenant(tid, tenantID) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return
 	}
 	resp, err := g.svc.ListSchedules(r.Context(), &taskv1.ListSchedulesRequest{TenantId: tenantID})
 	if err != nil {
@@ -570,7 +573,8 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "schedule id required")
 		return
 	}
-	if _, err := g.extractAuth(r); err != nil {
+	actx, err := g.extractAuth(r)
+	if err != nil {
 		writeAuthError(w, err)
 		return
 	}
@@ -583,6 +587,9 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 				writeServiceError(w, err)
 				return
 			}
+			if !checkScheduleTenant(w, actx, sched) {
+				return
+			}
 			writeJSON(w, http.StatusOK, scheduleToResponse(sched))
 		case http.MethodPut:
 			var body scheduleResponse
@@ -590,7 +597,16 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 				writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 				return
 			}
-			body.ID = id // 路径 id 优先，防 body 覆盖
+			existing, err := g.svc.GetSchedule(r.Context(), &taskv1.GetScheduleRequest{Id: id})
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			if !checkScheduleTenant(w, actx, existing) {
+				return
+			}
+			body.ID = id                  // 路径 id 优先，防 body 覆盖
+			body.TenantID = actx.TenantID // 已验签租户优先，防 body 改归属（Finding A）
 			updated, err := g.svc.UpdateSchedule(r.Context(), &taskv1.UpdateScheduleRequest{
 				Schedule: responseToScheduleProto(&body),
 			})
@@ -600,6 +616,14 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 			}
 			writeJSON(w, http.StatusOK, scheduleToResponse(updated))
 		case http.MethodDelete:
+			existing, err := g.svc.GetSchedule(r.Context(), &taskv1.GetScheduleRequest{Id: id})
+			if err != nil {
+				writeServiceError(w, err)
+				return
+			}
+			if !checkScheduleTenant(w, actx, existing) {
+				return
+			}
 			if err := g.svc.DeleteSchedule(r.Context(), &taskv1.DeleteScheduleRequest{Id: id}); err != nil {
 				writeServiceError(w, err)
 				return
@@ -629,12 +653,29 @@ func (g *Gateway) handleScheduleRouting(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// checkScheduleTenant 校验定时任务归属与已验签租户一致（Finding A 按 ID 越权防护）。
+func checkScheduleTenant(w http.ResponseWriter, actx authContext, sched *taskv1.Schedule) bool {
+	if sched == nil || !tenant.SameTenant(actx.TenantID, sched.TenantId) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return false
+	}
+	return true
+}
+
 // handleSchedulePause 处理 POST /api/v1/schedules/{id}/pause — 暂停定时任务。
 // 对齐 controlplane schedulePause：设置 Enabled=false 并返回更新后的 schedule。
 func (g *Gateway) handleSchedulePause(w http.ResponseWriter, r *http.Request, id string) {
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
 	sched, err := g.svc.GetSchedule(r.Context(), &taskv1.GetScheduleRequest{Id: id})
 	if err != nil {
 		writeServiceError(w, err)
+		return
+	}
+	if !checkScheduleTenant(w, actx, sched) {
 		return
 	}
 	sched.Enabled = false
@@ -649,9 +690,17 @@ func (g *Gateway) handleSchedulePause(w http.ResponseWriter, r *http.Request, id
 // handleScheduleResume 处理 POST /api/v1/schedules/{id}/resume — 恢复定时任务。
 // 对齐 controlplane scheduleResume：设置 Enabled=true 并返回更新后的 schedule。
 func (g *Gateway) handleScheduleResume(w http.ResponseWriter, r *http.Request, id string) {
+	actx, err := g.extractAuth(r)
+	if err != nil {
+		writeAuthError(w, err)
+		return
+	}
 	sched, err := g.svc.GetSchedule(r.Context(), &taskv1.GetScheduleRequest{Id: id})
 	if err != nil {
 		writeServiceError(w, err)
+		return
+	}
+	if !checkScheduleTenant(w, actx, sched) {
 		return
 	}
 	sched.Enabled = true

@@ -111,18 +111,44 @@ func (g *Gateway) RegisterRoutes(mux *http.ServeMux, auth func(http.Handler) htt
 	g.RegisterFederationRoutes(mux)
 }
 
+// ============ 租户作用域（Finding A） ============
+
+// requestTenant 解析当前请求的租户作用域：已验签上下文租户优先；
+// query/body 自报值仅在无上下文身份时兼容，冲突返回 403。
+func requestTenant(w http.ResponseWriter, r *http.Request, selfReported string) (string, bool) {
+	tid, err := tenant.RequestTenant(r.Context(), selfReported)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return "", false
+	}
+	return tid, true
+}
+
+// authorizeTenant 校验按 ID 访问的资源租户是否对当前已验签租户可见。
+func authorizeTenant(w http.ResponseWriter, r *http.Request, resourceTenant string) bool {
+	if !tenant.AuthorizedTenant(r.Context(), resourceTenant) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return false
+	}
+	return true
+}
+
 // ============ 设备 ============
 
 func (g *Gateway) handleDevices(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
+		tenantID, ok := requestTenant(w, r, q.Get("tenantID"))
+		if !ok {
+			return
+		}
 		limit, aErr := strconv.Atoi(q.Get("limit"))
 		if aErr != nil {
 			// G706：limit 是用户输入，taint 分析不认 %q 转义——原值不落日志。
 			logx.Warn(r.Context(), "[gateway] invalid limit query param", "service", "device-svc", "error", aErr.Error())
 		}
-		devs := g.devices.ListDevices(q.Get("tenantID"), q.Get("status"), q.Get("group"), limit)
+		devs := g.devices.ListDevices(tenantID, q.Get("status"), q.Get("group"), limit)
 		// 响应格式对齐 controlplane GET /api/v1/devices：按 segment 分组返回
 		// map[segment][]DeviceInfo（无分页时）。
 		// device-svc 的 Device.Group 在语义上等价于 controlplane 的 segment
@@ -149,6 +175,11 @@ func (g *Gateway) handleDevices(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		tenantID, ok := requestTenant(w, r, d.TenantID)
+		if !ok {
+			return
+		}
+		d.TenantID = tenantID
 		created := g.devices.RegisterDevice(&d)
 		if created == nil {
 			writeError(w, http.StatusBadRequest, "device invalid")
@@ -173,6 +204,14 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		dev := g.devices.Device(id)
+		if dev == nil {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		if !authorizeTenant(w, r, dev.TenantID) {
+			return
+		}
 		if !g.devices.Heartbeat(id, body.Status) {
 			writeError(w, http.StatusNotFound, "device not found")
 			return
@@ -181,6 +220,14 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	case strings.HasSuffix(rest, "/status") && r.Method == http.MethodGet:
 		id := strings.TrimSuffix(rest, "/status")
+		dev := g.devices.Device(id)
+		if dev == nil {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		if !authorizeTenant(w, r, dev.TenantID) {
+			return
+		}
 		st := g.devices.GetDeviceStatus(id)
 		if st == nil {
 			writeError(w, http.StatusNotFound, "device not found")
@@ -221,6 +268,9 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "device not found")
 			return
 		}
+		if !authorizeTenant(w, r, d.TenantID) {
+			return
+		}
 		tasks, results := g.fetchTasksAndResults(d.AgentID, d.TenantID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"device":  models.DeviceInfoFromModel(d),
@@ -233,14 +283,39 @@ func (g *Gateway) handleDeviceDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
-		d.ID = rest
-		updated, ok := g.devices.UpdateDevice(&d)
+		existing := g.devices.Device(rest)
+		if existing == nil {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
+		tenantID, ok := requestTenant(w, r, d.TenantID)
 		if !ok {
+			return
+		}
+		d.ID = rest
+		if tenantID != "" {
+			d.TenantID = tenantID
+		} else {
+			d.TenantID = existing.TenantID
+		}
+		updated, updatedOK := g.devices.UpdateDevice(&d)
+		if !updatedOK {
 			writeError(w, http.StatusNotFound, "device not found")
 			return
 		}
 		writeJSON(w, http.StatusOK, updated)
 	case http.MethodDelete:
+		existing := g.devices.Device(rest)
+		if existing == nil {
+			writeError(w, http.StatusNotFound, "device not found")
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
 		if !g.devices.DeleteDevice(rest) {
 			writeError(w, http.StatusNotFound, "device not found")
 			return
@@ -269,9 +344,11 @@ func (g *Gateway) handleDeviceProvision(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusNotFound, "device not found")
 		return
 	}
-	// 租户隔离：从 query 或 body 取 tenantID 校验设备归属。
-	// 与现有 handler 一致采用 query 参数（前端 service_proxy 透传）。
-	tenantID := r.URL.Query().Get("tenantID")
+	// 租户隔离：以已验签上下文租户为准（query 自报仅无身份兼容，冲突 403）。
+	tenantID, ok := requestTenant(w, r, r.URL.Query().Get("tenantID"))
+	if !ok {
+		return
+	}
 	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
@@ -319,7 +396,10 @@ func (g *Gateway) handleDeviceMetrics(w http.ResponseWriter, r *http.Request, id
 		writeError(w, http.StatusNotFound, "device not found")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenantID")
+	tenantID, ok := requestTenant(w, r, r.URL.Query().Get("tenantID"))
+	if !ok {
+		return
+	}
 	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
@@ -382,7 +462,10 @@ func (g *Gateway) handleDeviceSystemInfo(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusNotFound, "device not found")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenantID")
+	tenantID, ok := requestTenant(w, r, r.URL.Query().Get("tenantID"))
+	if !ok {
+		return
+	}
 	if !tenant.SameTenant(tenantID, dev.TenantID) {
 		writeError(w, http.StatusForbidden, "tenant mismatch")
 		return
@@ -464,12 +547,15 @@ func (g *Gateway) handleAgents(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
+		tenantID, ok := requestTenant(w, r, q.Get("tenantID"))
+		if !ok {
+			return
+		}
 		limit, aErr := strconv.Atoi(q.Get("limit"))
 		if aErr != nil {
 			// G706：limit 是用户输入，taint 分析不认 %q 转义——原值不落日志。
 			logx.Warn(r.Context(), "[gateway] invalid limit query param", "service", "device-svc", "error", aErr.Error())
 		}
-		tenantID := q.Get("tenantID")
 		agents := g.agents.ListAgents(tenantID, q.Get("status"), limit)
 		// 响应格式对齐 controlplane GET /api/v1/agents：返回裸数组
 		// [{agentID, hostname, segment, status}]，每个元素只含 4 个 string 字段。
@@ -506,6 +592,11 @@ func (g *Gateway) handleAgents(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		tenantID, ok := requestTenant(w, r, a.TenantID)
+		if !ok {
+			return
+		}
+		a.TenantID = tenantID
 		created := g.agents.RegisterAgent(&a)
 		if created == nil {
 			writeError(w, http.StatusBadRequest, "agent invalid")
@@ -530,6 +621,14 @@ func (g *Gateway) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		a := g.agents.Agent(id)
+		if a == nil {
+			writeError(w, http.StatusNotFound, "agent not found")
+			return
+		}
+		if !authorizeTenant(w, r, a.TenantID) {
+			return
+		}
 		if !g.agents.AgentHeartbeat(id, body.Status, body.Load) {
 			writeError(w, http.StatusNotFound, "agent not found")
 			return
@@ -548,6 +647,9 @@ func (g *Gateway) handleAgentDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "agent not found")
 			return
 		}
+		if !authorizeTenant(w, r, a.TenantID) {
+			return
+		}
 		writeJSON(w, http.StatusOK, a)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -560,12 +662,16 @@ func (g *Gateway) handleCIs(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		q := r.URL.Query()
+		tenantID, ok := requestTenant(w, r, q.Get("tenantID"))
+		if !ok {
+			return
+		}
 		limit, aErr := strconv.Atoi(q.Get("limit"))
 		if aErr != nil {
 			// G706：limit 是用户输入，taint 分析不认 %q 转义——原值不落日志。
 			logx.Warn(r.Context(), "[gateway] invalid limit query param", "service", "device-svc", "error", aErr.Error())
 		}
-		cis := g.cis.ListCIs(q.Get("tenantID"), q.Get("ciType"), q.Get("status"), limit)
+		cis := g.cis.ListCIs(tenantID, q.Get("ciType"), q.Get("status"), limit)
 		writeJSON(w, http.StatusOK, map[string]any{"cis": cis})
 	case http.MethodPost:
 		var ci models.CI
@@ -573,6 +679,11 @@ func (g *Gateway) handleCIs(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
+		tenantID, ok := requestTenant(w, r, ci.TenantID)
+		if !ok {
+			return
+		}
+		ci.TenantID = tenantID
 		created := g.cis.CreateCI(&ci)
 		if created == nil {
 			writeError(w, http.StatusBadRequest, "CI invalid")
@@ -597,6 +708,9 @@ func (g *Gateway) handleCIDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "CI not found")
 			return
 		}
+		if !authorizeTenant(w, r, ci.TenantID) {
+			return
+		}
 		writeJSON(w, http.StatusOK, ci)
 	case http.MethodPut:
 		var ci models.CI
@@ -604,14 +718,39 @@ func (g *Gateway) handleCIDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 			return
 		}
-		ci.ID = rest
-		updated, ok := g.cis.UpdateCI(&ci)
+		existing := g.cis.GetCI(rest, "")
+		if existing == nil {
+			writeError(w, http.StatusNotFound, "CI not found")
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
+		tenantID, ok := requestTenant(w, r, ci.TenantID)
 		if !ok {
+			return
+		}
+		ci.ID = rest
+		if tenantID != "" {
+			ci.TenantID = tenantID
+		} else {
+			ci.TenantID = existing.TenantID
+		}
+		updated, updatedOK := g.cis.UpdateCI(&ci)
+		if !updatedOK {
 			writeError(w, http.StatusNotFound, "CI not found")
 			return
 		}
 		writeJSON(w, http.StatusOK, updated)
 	case http.MethodDelete:
+		existing := g.cis.GetCI(rest, "")
+		if existing == nil {
+			writeError(w, http.StatusNotFound, "CI not found")
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
 		if !g.cis.DeleteCI(rest, "") {
 			writeError(w, http.StatusNotFound, "CI not found")
 			return
@@ -628,7 +767,11 @@ func (g *Gateway) handleCIRelations(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	rels := g.cis.GetCIRelations(rest, "")
+	tenantID, ok := requestTenant(w, r, r.URL.Query().Get("tenantID"))
+	if !ok {
+		return
+	}
+	rels := g.cis.GetCIRelations(rest, tenantID)
 	writeJSON(w, http.StatusOK, map[string]any{"relations": rels})
 }
 
@@ -645,13 +788,17 @@ func (g *Gateway) handleDiscoveryJobs(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "cidr is required")
 			return
 		}
+		tenantID, ok := requestTenant(w, r, body.TenantID)
+		if !ok {
+			return
+		}
 		// service 层 StartDiscovery 已是真实 Sweep 扫描（见 service.go StartDiscovery
 		// 的 D2 真实化注释）：白名单校验 + 异步 job + pkg/discover.Sweep 存活探测。
 		// 此处 HTTP 侧自建 job 记录的原因：store.CreateJob 不代填 ID，缺省会以
 		// 空 ID 入库导致无法回查，故与 service 层同款手工生成（job- + uuid 前 8 位）。
 		job := &models.DiscoveryJob{
 			ID:       "job-" + uuid.New().String()[:8],
-			TenantID: body.TenantID,
+			TenantID: tenantID,
 			CIDR:     body.CIDR,
 			Status:   "running",
 		}
@@ -677,6 +824,9 @@ func (g *Gateway) handleDiscoveryJobStatus(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusNotFound, "job not found")
 		return
 	}
+	if !authorizeTenant(w, r, job.TenantID) {
+		return
+	}
 	writeJSON(w, http.StatusOK, job)
 }
 
@@ -686,7 +836,11 @@ func (g *Gateway) handleDiscoveredDevices(w http.ResponseWriter, r *http.Request
 		return
 	}
 	q := r.URL.Query()
-	devs := g.devices.ListDevices(q.Get("tenantID"), "discovered", "", 0)
+	tenantID, ok := requestTenant(w, r, q.Get("tenantID"))
+	if !ok {
+		return
+	}
+	devs := g.devices.ListDevices(tenantID, "discovered", "", 0)
 	writeJSON(w, http.StatusOK, map[string]any{"devices": devs})
 }
 
@@ -710,7 +864,10 @@ func (g *Gateway) handleProvisionAuto(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "no cidrs provided")
 		return
 	}
-	tenant := body.TenantID
+	tenantID, ok := requestTenant(w, r, body.TenantID)
+	if !ok {
+		return
+	}
 	sum, err := provision.AutoProvision(r.Context(), provision.DeviceDeps{
 		UpsertDevice: func(deviceID, ip, cidr, tntID string) {
 			g.devices.RegisterDevice(&models.Device{
@@ -727,7 +884,7 @@ func (g *Gateway) handleProvisionAuto(w http.ResponseWriter, r *http.Request) {
 	}, provision.Config{
 		AdvertiseAddr:     g.advertiseAddr,
 		FallbackAdvertise: "http://127.0.0.1:8081",
-	}, cidrs, tenant)
+	}, cidrs, tenantID)
 	if err != nil {
 		writeInternalError(w, r, "handleProvisionAuto", err)
 		return

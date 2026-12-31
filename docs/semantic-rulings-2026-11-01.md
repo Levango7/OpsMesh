@@ -3,6 +3,8 @@
 > 性质：**只读取证 + 决策材料**，本线不改 `services/*` 任何代码。
 > 取证者：机动线 workbuddy（用户选定「服务面租户闸 fail-open 取证」）。
 > 复核办法：文末「复现命令」每条都能在本机一条命令重跑。
+>
+> **2026-12-31 状态更新（Finding A 已修）**：owner 2026-12-31 拍板「做」，按 §三 方案 A 修复（transport 以已验签上下文租户为准，query/body 自报仅无身份兼容、与 ctx 冲突 403；不切严格中间件、不动部署模板）。device-svc / portal-svc / alert-svc escalation / aio-svc / gpu-svc / task-svc schedules 已改并补跨租户负例 + 变异反证，记录见 `docs/finding-a-tenant-context-fix-2026-12-31.md`。Finding B（gRPC 默认关 / 部署模板）与登记式门禁仍待另批。
 
 ---
 

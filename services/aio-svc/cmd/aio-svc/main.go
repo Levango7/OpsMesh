@@ -296,31 +296,8 @@ func main() {
 		writeJSON(w, http.StatusOK, result)
 	})
 
-	// 智能巡检。
-	apiMux.HandleFunc("/api/v1/inspection/run", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
-			return
-		}
-		var req struct {
-			TenantID  string   `json:"tenant_id"`
-			DeviceIDs []string `json:"device_ids"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-			return
-		}
-		report := inspector.RunInspection(req.TenantID, req.DeviceIDs)
-		writeJSON(w, http.StatusOK, report)
-	})
-
-	// 风险评分。
-	apiMux.HandleFunc("/api/v1/inspection/risk", func(w http.ResponseWriter, r *http.Request) {
-		deviceID := r.URL.Query().Get("device_id")
-		tenantID := r.URL.Query().Get("tenant_id")
-		score := inspector.GetRiskScore(tenantID, deviceID)
-		writeJSON(w, http.StatusOK, score)
-	})
+	// 智能巡检 + 风险评分（抽为 registerInspectionRoutes，便于 Finding A 跨租户单测）。
+	registerInspectionRoutes(apiMux, inspector)
 
 	// SLO 评估。
 	apiMux.HandleFunc("/api/v1/slo/evaluate", func(w http.ResponseWriter, r *http.Request) {
@@ -607,4 +584,50 @@ func envDuration(key string, defaultVal time.Duration) time.Duration {
 		}
 	}
 	return defaultVal
+}
+
+// registerInspectionRoutes 注册智能巡检与风险评分路由。
+// 抽为包级函数：main() 内联注册无法被 HTTP 层单测覆盖（Finding A 跨租户负例需要）。
+func registerInspectionRoutes(apiMux *http.ServeMux, inspector *inspection.Inspector) {
+	apiMux.HandleFunc("/api/v1/inspection/run", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "method not allowed"})
+			return
+		}
+		var req struct {
+			TenantID  string   `json:"tenant_id"`
+			DeviceIDs []string `json:"device_ids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		// 租户作用域以已验签上下文租户为准（Finding A）；body 自报仅无身份兼容，冲突 403。
+		tenantID, ok := resolveInspectionTenant(w, r, req.TenantID)
+		if !ok {
+			return
+		}
+		report := inspector.RunInspection(tenantID, req.DeviceIDs)
+		writeJSON(w, http.StatusOK, report)
+	})
+
+	apiMux.HandleFunc("/api/v1/inspection/risk", func(w http.ResponseWriter, r *http.Request) {
+		deviceID := r.URL.Query().Get("device_id")
+		tenantID, ok := resolveInspectionTenant(w, r, r.URL.Query().Get("tenant_id"))
+		if !ok {
+			return
+		}
+		score := inspector.GetRiskScore(tenantID, deviceID)
+		writeJSON(w, http.StatusOK, score)
+	})
+}
+
+// resolveInspectionTenant 解析巡检请求的租户作用域（Finding A 统一入口）。
+func resolveInspectionTenant(w http.ResponseWriter, r *http.Request, selfReported string) (string, bool) {
+	tid, err := tenant.RequestTenant(r.Context(), selfReported)
+	if err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return "", false
+	}
+	return tid, true
 }

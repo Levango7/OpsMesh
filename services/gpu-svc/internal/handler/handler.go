@@ -9,6 +9,7 @@ import (
 
 	"github.com/Levango7/OpsMesh/internal/logx"
 	pkgmetrics "github.com/Levango7/OpsMesh/pkg/metrics"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/gpu-svc/internal/service"
 )
@@ -198,11 +199,16 @@ func (h *Handler) handleWorkloads(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		// 前端契约不发 tenant 字段：X-Tenant-ID 由前置网关注入（见 web/enterprise/src/api/request.js），
-		// 缺失时兜底 "default"，与 pkg/tenant 零租户安全语义一致。
-		if wl.TenantID == "" {
-			wl.TenantID = tenantFromRequest(r)
+		// 租户作用域以已验签上下文租户为准（Finding A）：body 自报仅无身份兼容，冲突 403；
+		// 前端契约不发 tenant 字段时正文为空，落到上下文租户（无上下文兼容原 header/default）。
+		tenantID, ok := requestTenantID(w, r, wl.TenantID)
+		if !ok {
+			return
 		}
+		if tenantID == "" {
+			tenantID = tenantFromRequest(r)
+		}
+		wl.TenantID = tenantID
 		submitted, err := h.svc.SubmitWorkload(wl)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -213,6 +219,16 @@ func (h *Handler) handleWorkloads(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		status := r.URL.Query().Get("status")
 		workloads := h.svc.ListWorkloads(status)
+		// 已验签上下文租户存在时只返回本租户负载。
+		if ctxTenant, err := tenant.TenantIDFromContext(r.Context()); err == nil && ctxTenant != "" {
+			filtered := make([]*models.Workload, 0, len(workloads))
+			for _, wl := range workloads {
+				if wl != nil && tenant.SameTenant(ctxTenant, wl.TenantID) {
+					filtered = append(filtered, wl)
+				}
+			}
+			workloads = filtered
+		}
 		writeJSON(w, http.StatusOK, workloads)
 
 	default:
@@ -230,6 +246,14 @@ func (h *Handler) handleWorkloadDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		id := strings.TrimSuffix(path, "/scale")
+		wl, getErr := h.svc.GetWorkload(id)
+		if getErr != nil {
+			writeError(w, http.StatusNotFound, getErr.Error())
+			return
+		}
+		if !authorizeTenant(w, r, wl.TenantID) {
+			return
+		}
 		var req struct {
 			Replicas int `json:"replicas"`
 		}
@@ -253,15 +277,35 @@ func (h *Handler) handleWorkloadDetail(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
+		if !authorizeTenant(w, r, wl.TenantID) {
+			return
+		}
 		writeJSON(w, http.StatusOK, wl)
 
 	case http.MethodPut:
+		existing, getErr := h.svc.GetWorkload(id)
+		if getErr != nil {
+			writeError(w, http.StatusNotFound, getErr.Error())
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
 		var wl models.Workload
 		if err := json.NewDecoder(r.Body).Decode(&wl); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
+		tenantID, ok := requestTenantID(w, r, wl.TenantID)
+		if !ok {
+			return
+		}
 		wl.ID = id
+		if tenantID != "" {
+			wl.TenantID = tenantID
+		} else {
+			wl.TenantID = existing.TenantID
+		}
 		updated, err := h.svc.UpdateWorkload(&wl)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -270,6 +314,14 @@ func (h *Handler) handleWorkloadDetail(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, updated)
 
 	case http.MethodDelete:
+		existing, getErr := h.svc.GetWorkload(id)
+		if getErr != nil {
+			writeError(w, http.StatusNotFound, getErr.Error())
+			return
+		}
+		if !authorizeTenant(w, r, existing.TenantID) {
+			return
+		}
 		if err := h.svc.CancelWorkload(id); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -319,6 +371,17 @@ func (h *Handler) handleScheduleQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	queue := h.svc.GetScheduleQueue()
+	// 已验签上下文租户存在时，响应只返回本租户待调度负载（队列深度指标仍统计全局）。
+	responseQueue := queue
+	if ctxTenant, err := tenant.TenantIDFromContext(r.Context()); err == nil && ctxTenant != "" {
+		filtered := make([]*models.Workload, 0, len(queue))
+		for _, wl := range queue {
+			if wl != nil && tenant.SameTenant(ctxTenant, wl.TenantID) {
+				filtered = append(filtered, wl)
+			}
+		}
+		responseQueue = filtered
+	}
 	// 队列深度顺手记成 gauge（business_metrics{name="gpu_queue_depth"}）。
 	//
 	// 为什么在这儿更新：gpu-svc 没有后台循环，而这是唯一能拿到 pending 数量的地方；
@@ -326,7 +389,7 @@ func (h *Handler) handleScheduleQueue(w http.ResponseWriter, r *http.Request) {
 	// 注意 deploy/k8s/hpa/gpu-svc-hpa.yaml 引用的必须是**已产出的**指标名——
 	// 它此前写的是 opsmesh_gpu_queue_depth，全仓零命中，那条 HPA 因此永远拿不到目标值。
 	pkgmetrics.SetBusinessMetric("gpu_queue_depth", float64(len(queue)), nil)
-	writeJSON(w, http.StatusOK, queue)
+	writeJSON(w, http.StatusOK, responseQueue)
 }
 
 func (h *Handler) handleModels(w http.ResponseWriter, r *http.Request) {
@@ -423,6 +486,16 @@ func (h *Handler) handleQuotas(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		quotas := h.svc.ListQuotas()
+		// 已验签上下文租户存在时只返回本租户配额。
+		if ctxTenant, err := tenant.TenantIDFromContext(r.Context()); err == nil && ctxTenant != "" {
+			filtered := make([]*models.GPUQuota, 0, len(quotas))
+			for _, q := range quotas {
+				if q != nil && tenant.SameTenant(ctxTenant, q.TenantID) {
+					filtered = append(filtered, q)
+				}
+			}
+			quotas = filtered
+		}
 		writeJSON(w, http.StatusOK, quotas)
 
 	case http.MethodPost:
@@ -430,6 +503,13 @@ func (h *Handler) handleQuotas(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewDecoder(r.Body).Decode(&q); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
+		}
+		tenantID, ok := requestTenantID(w, r, q.TenantID)
+		if !ok {
+			return
+		}
+		if tenantID != "" {
+			q.TenantID = tenantID
 		}
 		if err := h.svc.SetQuota(&q); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -447,13 +527,36 @@ func (h *Handler) handleQuotaDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := strings.TrimPrefix(r.URL.Path, "/api/v1/gpu/quotas/")
+	tenantID, ok := requestTenantID(w, r, strings.TrimPrefix(r.URL.Path, "/api/v1/gpu/quotas/"))
+	if !ok {
+		return
+	}
 	usage, err := h.svc.GetQuotaUsage(tenantID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, usage)
+}
+
+// requestTenantID 解析请求租户作用域（Finding A）：已验签上下文租户优先，
+// query/body/path 自报值仅在无上下文身份时兼容，与上下文租户冲突返回 403。
+func requestTenantID(w http.ResponseWriter, r *http.Request, selfReported string) (string, bool) {
+	tid, err := tenant.RequestTenant(r.Context(), selfReported)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return "", false
+	}
+	return tid, true
+}
+
+// authorizeTenant 校验按 ID 访问的负载租户是否对当前上下文可见。
+func authorizeTenant(w http.ResponseWriter, r *http.Request, resourceTenant string) bool {
+	if !tenant.AuthorizedTenant(r.Context(), resourceTenant) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {

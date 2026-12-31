@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 )
 
 // EscalationLevel represents a single escalation step within a policy.
@@ -407,6 +409,31 @@ func (e *Escalator) ListActiveEscalations() []*EscalationState {
 			cp := *s
 			out = append(out, &cp)
 		}
+	}
+	return out
+}
+
+// ListActiveEscalationsForTenant returns active escalations belonging to tenantID.
+//
+// 空 tenantID 返回全部（与 ListPolicies/ListSchedules 的可选过滤契约一致）；
+// 非空时按 PolicyID → Policy.TenantID 归属过滤（EscalationState 自身不存 TenantID），
+// 策略已被删除的孤立升级在过滤模式下不返回。租户比较走 tenant.SameTenant（空归一 default）。
+func (e *Escalator) ListActiveEscalationsForTenant(tenantID string) []*EscalationState {
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+	out := make([]*EscalationState, 0)
+	for _, s := range e.escalations {
+		if s.Status != "active" {
+			continue
+		}
+		if tenantID != "" {
+			p, ok := e.policies[s.PolicyID]
+			if !ok || !tenant.SameTenant(p.TenantID, tenantID) {
+				continue
+			}
+		}
+		cp := *s
+		out = append(out, &cp)
 	}
 	return out
 }
