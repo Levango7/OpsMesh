@@ -54,8 +54,13 @@ func TestMemoryConsumeIfUnderLimitIsAtomic(t *testing.T) {
 func TestMemoryConsumeIfUnderLimitWindowReset(t *testing.T) {
 	s := NewMemoryBudgetStore()
 	const tenant = "tenant-window"
-	yesterday := time.Now().AddDate(0, 0, -1)
-	lastMonth := time.Now().AddDate(0, -1, 0)
+	// 必须用窗口起点做回退基准：`time.Now().AddDate(0, -1, 0)` 在 12-31 会把「上月同日」
+	// 规范化到 12-01（本月），MonthReset 不小于当前 monthStart ⇒ 月窗口不重置，测试在
+	// 月末（31 日 / 3 月 30-31 日等）必红（2026-12-31 UTC 实测；同包 handler_test.go 的
+	// TestBudgetManagerMonthlyReset 早有同款注释）。
+	now := time.Now()
+	yesterday := dayStart(now, time.UTC).AddDate(0, 0, -1)
+	lastMonth := monthStart(now, time.UTC).AddDate(0, -1, 0)
 	if err := s.UpsertBudget(context.Background(), &TokenBudget{
 		TenantID: tenant, DailyLimit: 50, MonthlyLimit: 100,
 		UsedToday: 49, UsedMonth: 99, LastReset: yesterday, MonthReset: lastMonth,
