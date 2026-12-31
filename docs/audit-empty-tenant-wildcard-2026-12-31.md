@@ -78,7 +78,7 @@
 
 ### A5. 已有定性与建议
 - 前案：`docs/semantic-rulings-2026-11-01.md` §1（「服务面 HTTP 的租户作用域主要由客户端自报值决定」）、§三方案 A（transport 以已验签租户为准，自报仅无身份兼容）、§四给 owner 的 5 个问题；`docs/p0-truth-audit-2026-11-27.md` P0-5；`docs/p4-security-audit-2026-11-29.md` P4-1。
-- 本次复核**确认未闭合**；按前案口径，若集群内/宿主机进程视为潜在攻击者 = P0-内网，若内网可信 = P1/纵深。**需 owner 拍威胁模型后按服务分批修**（建议先 device-svc → portal-svc → alert-svc escalation → aio/gpu/task-schedules），每批补「租户 A + query/body 租户 B ⇒ 403/忽略」负例与变异反证；注意 `docs/api-reference.md` 有 56 处 `tenantID` 已作文档契约，改动需版本策略。
+- 本次复核**确认未闭合**；按前案口径，若集群内/宿主机进程视为潜在攻击者 = P0-内网，若内网可信 = P1/纵深。**需 owner 拍威胁模型后按服务分批修**（建议先 device-svc → portal-svc → alert-svc escalation → aio/gpu/task-schedules），每批补「租户 A + query/body 租户 B ⇒ 403/忽略」负例与变异反证；注意 `docs/api-reference.md` 实际仅 3 处租户字段（`tenantID` 1 处 + `tenantId` 2 处，`tenant_id` 0 处；2027-01-01 复核；全 docs 精确匹配 `tenantID` 263 次/239 行，主要在 `docs/sql-persistence-design.md` 101 次）——此前「56 处」系误引，已订正；Finding A 已按 owner 拍板修复（见文首状态与 `docs/finding-a-tenant-context-fix-2026-12-31.md`）。
 
 ## 四、Finding B（配置边界）：gRPC 默认无鉴权时的空租户/全租户
 
@@ -108,10 +108,11 @@
    - 全仓扫非测试 Go 的 `[Tt]enant\w*\s*!=\s*""`（及 SQL/`== "" ||` 通配形），每个**文件路径+模式**必须在白名单表（含理由、owner、复核日期）中，新增未登记即红；存量 324 处按 §五归类入表（store 层可按包粒度登记，controlplane/services 非 store 逐文件）。
    - 白名单条目设过期/复核日期，避免「曾经合理」变永久免检（对齐本仓 `scanSiteExemptions` 棘轮先例）。
    - `#369` 现有 `TenantID != "" &&` 判据保留（防回归）；再补一条「非测试 Go 中新增 `if ...Tenant... != ""` 且同文件非 store/engine 白名单」即红。
-3. **Finding A 的修复应配新的跨租户负例测试**（每服务：已认证 A + query/body B ⇒ 403 或忽略），并更新 `docs/api-reference.md` 的 `tenantID` 契约说明与 `docs/semantic-rulings-2026-11-01.md` 状态（owner 拍板后）。
+3. **Finding A 的修复应配新的跨租户负例测试**（每服务：已认证 A + query/body B ⇒ 403 或忽略），并更新 `docs/api-reference.md` 的 `tenantID` 契约说明（实际仅 3 处租户字段，非 56）与 `docs/semantic-rulings-2026-11-01.md` 状态（owner 拍板后）。
+4. **已落地（2027-01-01）**：`internal/gates/tenant_wildcard_registry_gate_test.go` 登记式门禁——全仓扫非测试 Go 的 `tenant... != ""`（neq）与 `tenant... == "" ||`（eqOr）两类命中（单独的 `== ""` fail-closed 必填校验不在判据内），按文件路径/store 包目录登记计数+理由；未登记文件、计数不符、登记过期（存量已清零）、统一复核日 `2027-06-30` 到期均判红。存量基线：118 文件 / 69 条登记（neq 312、eqOr 30）；自检 + 真仓变异探针（新增未登记文件 ⇒ 红）已验。
 
 ## 七、复核方法与边界
 
 - 复算：`grep -rnE '[Tt]enant[A-Za-z]*\s*(!=|==)\s*""' --include='*.go' --exclude='*_test.go' .`（排除 `vendor/ web/ deploy/`）→ 747 行/234 文件；分类为脚本按下一 3 行是否含 `"default"`/`DefaultTenantID` 归一或 return/Write/Error 拒收自动分桶 + 逐条人工读 `OTHER` 46 行。
 - 入口覆盖：`requireTenantContext`、`tenant.RequireTenant`、`extractAuth`、`grpc` RequireAuth、各服务 `cmd/*/main.go` 中间件挂载逐一读源确认。
-- 边界：未起 compose 真栈做跨租户打靶；未审计 `auth-svc` 业务 handler 的 query tenant；未评估第三方网关/反代路径；`docs/api-reference.md` 的 56 处 `tenantID` 契约兼容影响需 owner 版本策略；Finding A 的严重度取决于 `docs/semantic-rulings-2026-11-01.md` §四的威胁模型裁决。
+- 边界：未起 compose 真栈做跨租户打靶；未审计 `auth-svc` 业务 handler 的 query tenant；未评估第三方网关/反代路径；`docs/api-reference.md` 实际仅 3 处租户字段（此前「56 处」系误引，2027-01-01 已订正；契约兼容影响有限：自报值等于已验签租户/省略的调用不变，跨租户自报按 owner 拍板改 403）；Finding A 已按方案 A 修复。
