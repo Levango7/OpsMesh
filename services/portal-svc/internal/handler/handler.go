@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/cost"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/models"
 	"github.com/Levango7/OpsMesh/services/portal-svc/internal/service"
@@ -179,7 +180,14 @@ func (h *Handler) createRequest(w http.ResponseWriter, r *http.Request) {
 	title := firstNonEmpty(in.Title, in.Resource)
 	resourceType := firstNonEmpty(in.ResourceType, in.Type)
 	description := firstNonEmpty(in.Description, in.Reason)
-	tenantID := firstNonEmpty(in.TenantID, tenantFromRequest(r))
+	// 租户作用域以已验签上下文租户为准（Finding A）；body 自报仅无身份兼容，冲突 403。
+	tenantID, ok := requestTenantID(w, r, in.TenantID)
+	if !ok {
+		return
+	}
+	if tenantID == "" {
+		tenantID = tenantFromRequest(r)
+	}
 	requester := firstNonEmpty(in.Requester, userFromRequest(r))
 
 	// params 为前端 JSON 文本（placeholder「JSON 格式参数」）：显式数值字段缺省时
@@ -212,7 +220,10 @@ func (h *Handler) createRequest(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listRequests(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	status := r.URL.Query().Get("status")
 	requests := h.svc.ListRequests(tenantID, status)
 	writeJSON(w, http.StatusOK, requestsPayload(requests))
@@ -238,7 +249,10 @@ func (h *Handler) handleApprovals(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	pending := h.svc.ListRequests(tenantID, string(models.StatusPending))
 	writeJSON(w, http.StatusOK, requestsPayload(pending))
 }
@@ -303,6 +317,9 @@ func (h *Handler) decideApproval(w http.ResponseWriter, r *http.Request, id stri
 		writeError(w, http.StatusBadRequest, "request ID required")
 		return
 	}
+	if !h.authorizeRequestID(w, r, id) {
+		return
+	}
 	in := decodeApprovalContractInput(r)
 	note := firstNonEmpty(in.Note, in.Reason)
 
@@ -332,6 +349,9 @@ func (h *Handler) getRequest(w http.ResponseWriter, r *http.Request, id string) 
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if !authorizeResourceTenant(w, r, req.TenantID) {
+		return
+	}
 	writeJSON(w, http.StatusOK, req)
 }
 
@@ -344,6 +364,9 @@ type updateRequestInput struct {
 }
 
 func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request, id string) {
+	if !h.authorizeRequestID(w, r, id) {
+		return
+	}
 	var in updateRequestInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -362,6 +385,9 @@ func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request, id strin
 }
 
 func (h *Handler) cancelRequest(w http.ResponseWriter, r *http.Request, id string) {
+	if !h.authorizeRequestID(w, r, id) {
+		return
+	}
 	req, err := h.svc.CancelRequest(id)
 	if err != nil {
 		if err == service.ErrRequestNotFound {
@@ -380,6 +406,9 @@ type approvalInput struct {
 }
 
 func (h *Handler) approveRequest(w http.ResponseWriter, r *http.Request, id string) {
+	if !h.authorizeRequestID(w, r, id) {
+		return
+	}
 	var in approvalInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -398,6 +427,9 @@ func (h *Handler) approveRequest(w http.ResponseWriter, r *http.Request, id stri
 }
 
 func (h *Handler) rejectRequest(w http.ResponseWriter, r *http.Request, id string) {
+	if !h.authorizeRequestID(w, r, id) {
+		return
+	}
 	var in approvalInput
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -484,7 +516,10 @@ func (h *Handler) handleCostOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	reqs := h.svc.ListRequests(tenantID, "")
 	writeJSON(w, http.StatusOK, buildCostOverview(reqs, time.Now(), costTrendDays))
 }
@@ -498,7 +533,10 @@ func (h *Handler) handleUtilization(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	u, err := h.svc.GetUtilization(tenantID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -512,7 +550,10 @@ func (h *Handler) handleRecommendations(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	recs := h.svc.GetRecommendations(tenantID)
 	writeJSON(w, http.StatusOK, recs)
 }
@@ -522,7 +563,10 @@ func (h *Handler) handleSavings(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	s, err := h.svc.GetSavingsAnalysis(tenantID)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -534,7 +578,10 @@ func (h *Handler) handleSavings(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleBudget(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
-		tenantID := r.URL.Query().Get("tenant_id")
+		tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+		if !ok {
+			return
+		}
 		b, err := h.svc.GetBudget(tenantID)
 		if err != nil {
 			writeError(w, http.StatusNotFound, err.Error())
@@ -551,7 +598,11 @@ func (h *Handler) handleBudget(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		b, err := h.svc.SetBudget(in.TenantID, in.MonthlyLimit, in.AlertThreshold)
+		tenantID, ok := requestTenantID(w, r, in.TenantID)
+		if !ok {
+			return
+		}
+		b, err := h.svc.SetBudget(tenantID, in.MonthlyLimit, in.AlertThreshold)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -570,6 +621,16 @@ func (h *Handler) handleQuotas(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		quotas := h.svc.ListQuotas()
+		// 已验签上下文租户存在时只返回本租户配额；无上下文（兼容直调）保持既有全量。
+		if ctxTenant, err := tenant.TenantIDFromContext(r.Context()); err == nil && ctxTenant != "" {
+			filtered := make([]*models.Quota, 0, len(quotas))
+			for _, q := range quotas {
+				if q != nil && tenant.SameTenant(ctxTenant, q.TenantID) {
+					filtered = append(filtered, q)
+				}
+			}
+			quotas = filtered
+		}
 		writeJSON(w, http.StatusOK, quotas)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -577,18 +638,22 @@ func (h *Handler) handleQuotas(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleQuotaDetail(w http.ResponseWriter, r *http.Request) {
-	tenantID := strings.TrimPrefix(r.URL.Path, "/api/v1/quotas/")
-	if tenantID == "" {
+	raw := strings.TrimPrefix(r.URL.Path, "/api/v1/quotas/")
+	baseTenant := strings.TrimSuffix(raw, "/usage")
+	if baseTenant == "" {
 		writeError(w, http.StatusBadRequest, "tenantID required")
+		return
+	}
+	tenantID, ok := requestTenantID(w, r, baseTenant)
+	if !ok {
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
 		// Check if this is a usage request
-		if strings.HasSuffix(tenantID, "/usage") {
-			id := strings.TrimSuffix(tenantID, "/usage")
-			usage, err := h.svc.GetQuotaUsage(id)
+		if strings.HasSuffix(raw, "/usage") {
+			usage, err := h.svc.GetQuotaUsage(tenantID)
 			if err != nil {
 				writeError(w, http.StatusNotFound, err.Error())
 				return
@@ -633,7 +698,10 @@ func (h *Handler) handleDashboardStats(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	stats := h.svc.GetDashboardStats(tenantID)
 	writeJSON(w, http.StatusOK, stats)
 }
@@ -643,7 +711,10 @@ func (h *Handler) handleDashboardActivity(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	limit := 20
 	activity := h.svc.GetRecentActivity(tenantID, limit)
 	writeJSON(w, http.StatusOK, activity)
@@ -731,12 +802,42 @@ func firstNonEmpty(values ...string) string {
 // tenantFromRequest 兜底解析租户：网关注入头（authctx 约定 X-Tenant-ID）优先，
 // 缺失时取 "default"——与 gpu-svc 等域的零租户缺省一致
 // （services/gpu-svc/internal/handler/handler.go tenantFromRequest）。
-// 显式 body/query 中的 tenant_id 由调用方先行优先（既有调用方语义）。
+// 仅在无已验签上下文租户的兼容路径（createRequest 无身份直调）作兜底。
 func tenantFromRequest(r *http.Request) string {
 	if tid := strings.TrimSpace(r.Header.Get("X-Tenant-ID")); tid != "" {
 		return tid
 	}
 	return "default"
+}
+
+// requestTenantID 解析请求租户作用域（Finding A）：已验签上下文租户优先，
+// query/body/path 自报值仅在无上下文身份时兼容，与上下文租户冲突返回 403。
+func requestTenantID(w http.ResponseWriter, r *http.Request, selfReported string) (string, bool) {
+	tid, err := tenant.RequestTenant(r.Context(), selfReported)
+	if err != nil {
+		writeError(w, http.StatusForbidden, err.Error())
+		return "", false
+	}
+	return tid, true
+}
+
+// authorizeResourceTenant 校验按 ID 访问的请求/资源租户是否对当前上下文可见。
+func authorizeResourceTenant(w http.ResponseWriter, r *http.Request, resourceTenant string) bool {
+	if !tenant.AuthorizedTenant(r.Context(), resourceTenant) {
+		writeError(w, http.StatusForbidden, "tenant mismatch")
+		return false
+	}
+	return true
+}
+
+// authorizeRequestID 取资源申请并校验其租户归属；不存在返回 404。
+func (h *Handler) authorizeRequestID(w http.ResponseWriter, r *http.Request, id string) bool {
+	existing, err := h.svc.GetRequest(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return false
+	}
+	return authorizeResourceTenant(w, r, existing.TenantID)
 }
 
 // userFromRequest 取网关注入的用户标识（authctx 约定头 X-User-Id）。

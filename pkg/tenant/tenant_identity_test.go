@@ -1,6 +1,7 @@
 package tenant
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -215,4 +216,74 @@ func future(t *testing.T, secret string) string {
 		t.Fatal(err)
 	}
 	return token
+}
+
+// TestRequestTenant_FindingA 钉住 Finding A 修复的统一作用域解析语义：
+// 有已验签上下文租户时以 ctx 为准，自报值冲突必须 ErrTenantScopeMismatch；
+// 无上下文租户（未挂中间件的兼容直调）才回退自报值。
+func TestRequestTenant_FindingA(t *testing.T) {
+	tests := []struct {
+		name         string
+		ctxTenant    string
+		hasCtx       bool
+		selfReported string
+		want         string
+		wantErr      error
+	}{
+		{"verified ctx wins over empty self-report", "tenant-a", true, "", "tenant-a", nil},
+		{"verified ctx accepts matching self-report", "tenant-a", true, "tenant-a", "tenant-a", nil},
+		{"verified ctx trims matching self-report", "tenant-a", true, " tenant-a ", "tenant-a", nil},
+		{"verified ctx rejects other self-report", "tenant-a", true, "tenant-b", "", ErrTenantScopeMismatch},
+		{"verified ctx rejects default self-report for named tenant", "tenant-a", true, "default", "", ErrTenantScopeMismatch},
+		{"default ctx accepts default self-report", "default", true, "default", "default", nil},
+		{"default ctx rejects named self-report", "default", true, "tenant-b", "", ErrTenantScopeMismatch},
+		{"no ctx falls back to self-report", "", false, "tenant-b", "tenant-b", nil},
+		{"no ctx empty self-report stays empty", "", false, "", "", nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			if tc.hasCtx {
+				ctx = WithTenantID(ctx, tc.ctxTenant)
+			}
+			got, err := RequestTenant(ctx, tc.selfReported)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err=%v want=%v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Fatalf("got=%q want=%q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestAuthorizedTenant_FindingA 钉住按 ID 访问资源的归属校验：
+// 有上下文租户时按 SameTenant 比较（空资源租户归一 default），无上下文才兼容放行。
+func TestAuthorizedTenant_FindingA(t *testing.T) {
+	tests := []struct {
+		name           string
+		ctxTenant      string
+		hasCtx         bool
+		resourceTenant string
+		want           bool
+	}{
+		{"same tenant allowed", "tenant-a", true, "tenant-a", true},
+		{"other tenant rejected", "tenant-a", true, "tenant-b", false},
+		{"named tenant cannot see unlabeled resource", "tenant-a", true, "", false},
+		{"default tenant sees unlabeled resource", "default", true, "", true},
+		{"default tenant sees default resource", "default", true, "default", true},
+		{"named tenant cannot see default resource", "tenant-a", true, "default", false},
+		{"no ctx keeps legacy compat", "", false, "tenant-b", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			if tc.hasCtx {
+				ctx = WithTenantID(ctx, tc.ctxTenant)
+			}
+			if got := AuthorizedTenant(ctx, tc.resourceTenant); got != tc.want {
+				t.Fatalf("got=%v want=%v", got, tc.want)
+			}
+		})
+	}
 }

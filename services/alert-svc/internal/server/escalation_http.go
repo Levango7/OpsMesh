@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Levango7/OpsMesh/internal/logx"
+	"github.com/Levango7/OpsMesh/pkg/tenant"
 	"github.com/Levango7/OpsMesh/services/alert-svc/internal/escalation"
 )
 
@@ -45,6 +46,12 @@ func (h *EscalationHandler) createPolicy(w http.ResponseWriter, r *http.Request)
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	// 租户作用域以已验签上下文租户为准（Finding A）；body 自报仅无身份兼容，冲突 403。
+	tenantID, ok := requestTenantID(w, r, policy.TenantID)
+	if !ok {
+		return
+	}
+	policy.TenantID = tenantID
 
 	if err := h.escalator.AddPolicy(&policy); err != nil {
 		logx.Error(r.Context(), "Failed to create escalation policy", err, "service", "alert-svc", "tenantID", policy.TenantID)
@@ -56,7 +63,10 @@ func (h *EscalationHandler) createPolicy(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *EscalationHandler) listPolicies(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	policies := h.escalator.ListPolicies(tenantID)
 	if policies == nil {
 		policies = []*escalation.EscalationPolicy{}
@@ -69,7 +79,11 @@ func (h *EscalationHandler) handleActiveEscalations(w http.ResponseWriter, r *ht
 		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
-	escalations := h.escalator.ListActiveEscalations()
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
+	escalations := h.escalator.ListActiveEscalationsForTenant(tenantID)
 	if escalations == nil {
 		escalations = []*escalation.EscalationState{}
 	}
@@ -93,6 +107,11 @@ func (h *EscalationHandler) createSchedule(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	tenantID, ok := requestTenantID(w, r, schedule.TenantID)
+	if !ok {
+		return
+	}
+	schedule.TenantID = tenantID
 
 	if err := h.escalator.AddSchedule(&schedule); err != nil {
 		logx.Error(r.Context(), "Failed to create on-call schedule", err, "service", "alert-svc", "tenantID", schedule.TenantID)
@@ -104,7 +123,10 @@ func (h *EscalationHandler) createSchedule(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *EscalationHandler) listSchedules(w http.ResponseWriter, r *http.Request) {
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	schedules := h.escalator.ListSchedules(tenantID)
 	if schedules == nil {
 		schedules = []*escalation.OnCallSchedule{}
@@ -119,11 +141,23 @@ func (h *EscalationHandler) handleOnCallCurrent(w http.ResponseWriter, r *http.R
 	}
 
 	scheduleID := r.URL.Query().Get("schedule_id")
-	tenantID := r.URL.Query().Get("tenant_id")
+	tenantID, ok := requestTenantID(w, r, r.URL.Query().Get("tenant_id"))
+	if !ok {
+		return
+	}
 	at := time.Now()
 
 	var entry *escalation.OnCallEntry
 	if scheduleID != "" {
+		sched := h.escalator.GetSchedule(scheduleID)
+		if sched == nil {
+			writeJSONError(w, http.StatusNotFound, "no on-call found")
+			return
+		}
+		if !tenant.AuthorizedTenant(r.Context(), sched.TenantID) {
+			writeJSONError(w, http.StatusForbidden, "tenant mismatch")
+			return
+		}
 		entry = h.escalator.GetOnCall(scheduleID, at)
 	} else if tenantID != "" {
 		entry = h.escalator.GetOnCallForTenant(tenantID, at)
@@ -138,6 +172,17 @@ func (h *EscalationHandler) handleOnCallCurrent(w http.ResponseWriter, r *http.R
 	}
 
 	writeJSON(w, http.StatusOK, entry)
+}
+
+// requestTenantID 解析请求租户作用域（Finding A）：已验签上下文租户优先，
+// query/body 自报值仅在无上下文身份时兼容，与上下文租户冲突返回 403。
+func requestTenantID(w http.ResponseWriter, r *http.Request, selfReported string) (string, bool) {
+	tid, err := tenant.RequestTenant(r.Context(), selfReported)
+	if err != nil {
+		writeJSONError(w, http.StatusForbidden, err.Error())
+		return "", false
+	}
+	return tid, true
 }
 
 func writeJSON(w http.ResponseWriter, status int, data interface{}) {

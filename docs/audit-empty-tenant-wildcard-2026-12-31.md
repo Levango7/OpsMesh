@@ -47,6 +47,8 @@
 
 ## 三、Finding A（高优先，已在前案登记、现行仍在）：自报租户覆盖已验签租户
 
+> **状态（2026-12-31 当日修）**：owner 拍板后本清单已按前案方案 A 修复（device-svc / portal-svc / alert-svc escalation / aio-svc / gpu-svc / task-svc schedules + 同族按 ID 归属校验），逐服务补「ctx 租户 A + 自报 B ⇒ 403」负例与变异反证；实现与遗留见 `docs/finding-a-tenant-context-fix-2026-12-31.md`。Finding B（gRPC / 部署模板）与登记式门禁未动。
+
 ### A1. device-svc（`internal/http/gateway.go`）
 - 已挂 `RequireTenant`（`cmd/device-svc/main.go:194`），但 `gateway.go` 全文无 `TenantIDFromContext`，作用域全部来自 query/body：
   - `:125` `ListDevices(q.Get("tenantID"), ...)`（`/api/v1/devices` 列表；传他租户即读他租户设备）

@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Levango7/OpsMesh/pkg/tenant"
+	"github.com/Levango7/OpsMesh/services/aio-svc/internal/inspection"
 	"github.com/Levango7/OpsMesh/services/aio-svc/internal/prometheus"
 )
 
@@ -186,6 +188,49 @@ func TestReadyEndpointIsNotAHardcodedClaim(t *testing.T) {
 	for _, want := range []string{"data_source", "simulated", "IsSimulated()"} {
 		if !strings.Contains(block, want) {
 			t.Errorf("/ready 处理块里没有 %s（就绪面没有回报数据源状态就是在宣称一个它没验过的事实）", want)
+		}
+	}
+}
+
+// TestFindingA_AioInspectionTenantScope 钉住 Finding A：巡检路由以已验签上下文租户为准，
+// body/query 自报他租户必须 403；不传或同租户仍 200。
+func TestFindingA_AioInspectionTenantScope(t *testing.T) {
+	mux := http.NewServeMux()
+	registerInspectionRoutes(mux, inspection.NewInspector())
+	h := tenant.RequireTenant("")(mux)
+
+	do := func(ctxTenant, method, path, body string) *httptest.ResponseRecorder {
+		var req *http.Request
+		if body != "" {
+			req = httptest.NewRequest(method, path, strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+		} else {
+			req = httptest.NewRequest(method, path, nil)
+		}
+		if ctxTenant != "" {
+			req.Header.Set("X-Tenant-ID", ctxTenant)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := do("tenant-a", http.MethodPost, "/api/v1/inspection/run", `{"tenant_id":"tenant-b","device_ids":["d1"]}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("inspection/run body tenant override: got %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := do("tenant-a", http.MethodGet, "/api/v1/inspection/risk?tenant_id=tenant-b&device_id=d1", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("inspection/risk query tenant override: got %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	for _, tc := range []struct {
+		method, path, body string
+	}{
+		{http.MethodPost, "/api/v1/inspection/run", `{"device_ids":["d1"]}`},
+		{http.MethodPost, "/api/v1/inspection/run", `{"tenant_id":"tenant-a","device_ids":["d1"]}`},
+		{http.MethodGet, "/api/v1/inspection/risk?device_id=d1", ""},
+		{http.MethodGet, "/api/v1/inspection/risk?tenant_id=tenant-a&device_id=d1", ""},
+	} {
+		if rec := do("tenant-a", tc.method, tc.path, tc.body); rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: got %d, want 200; body=%s", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
 	}
 }

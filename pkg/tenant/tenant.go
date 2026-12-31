@@ -286,6 +286,42 @@ func NormalizeTenantID(tenantID string) string {
 	return normalizeTenantID(tenantID)
 }
 
+// ErrTenantScopeMismatch 表示请求自报的租户（query/body/path）与已验签上下文租户不一致。
+// 调用方必须拒绝请求（403）：已验签租户 A 凭自报租户 B 读写他人数据即跨租户越权。
+var ErrTenantScopeMismatch = errors.New("tenant: 自报租户与已验签租户不一致")
+
+// RequestTenant 解析 HTTP handler 的租户作用域（请求级统一入口）。
+//
+// 已验签上下文租户（RequireTenant/Middleware 注入）存在时以它为准：
+//   - selfReported 为空或与上下文租户一致 → 返回上下文租户；
+//   - 不一致 → 返回 ErrTenantScopeMismatch（调用方映射 403）。
+//
+// 上下文无租户（未挂中间件的单元测试/兼容直调）→ 回退 selfReported，
+// 保持既有调用方语义。生产 /api/ 路由均挂 RequireTenant，不会走到回退分支。
+func RequestTenant(ctx context.Context, selfReported string) (string, error) {
+	ctxTenant, err := TenantIDFromContext(ctx)
+	if err != nil || ctxTenant == "" {
+		return strings.TrimSpace(selfReported), nil
+	}
+	req := strings.TrimSpace(selfReported)
+	if req != "" && req != ctxTenant {
+		return "", ErrTenantScopeMismatch
+	}
+	return ctxTenant, nil
+}
+
+// AuthorizedTenant 判断资源所属租户是否对当前请求上下文可见。
+//
+// 上下文有已验签租户 → 按 SameTenant 比较（空租户归一 default，不做空即放行）；
+// 上下文无租户（未挂中间件的兼容直调）→ 放行，保持既有行为。
+func AuthorizedTenant(ctx context.Context, resourceTenant string) bool {
+	ctxTenant, err := TenantIDFromContext(ctx)
+	if err != nil || ctxTenant == "" {
+		return true
+	}
+	return SameTenant(ctxTenant, resourceTenant)
+}
+
 // --- Context helpers ---
 
 // WithTenantID injects a tenant ID into the context.
