@@ -1,6 +1,6 @@
 # task-svc gRPC 服务认证（运维说明）
 
-独立 task-svc 的 gRPC 数据面要求 HS256 服务 token。未配置密钥时除 gRPC 健康探针外全部拒绝（fail-closed）。
+独立 task-svc 的 gRPC 数据面在配置 `TASK_SVC_GRPC_AUTH_SECRET` 后要求 HS256 服务 token（除 gRPC 健康探针外，缺/错 token 一律拒绝）。**当前实现未配置密钥时默认开放**：不挂鉴权拦截器且 `SetSkipTenantScope(true)`（`services/task-svc/cmd/task-svc/main.go:191-203`，为兼容旧部署保留）；是否翻转为默认 fail-closed 见 `docs/finding-b-grpc-auth-decision-2027-01-02.md`（待 owner 裁决）。
 
 ## 你需要准备什么
 

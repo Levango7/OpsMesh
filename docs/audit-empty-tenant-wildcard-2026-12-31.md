@@ -82,6 +82,8 @@
 
 ## 四、Finding B（配置边界）：gRPC 默认无鉴权时的空租户/全租户
 
+> **2027-01-02 补**：完整决策材料见 `docs/finding-b-grpc-auth-decision-2027-01-02.md`（含 task/alert/controlplane 代码行号与 Helm/compose 模板缺口；本节 2026-12-31 快照中「values-production netpol 未开」已过时——现行 `values-production.yaml:345` 已 `networkPolicy.enabled: true` 且模板覆盖微服务；未改任何运行时默认，待 owner 拍板）。
+
 - task-svc gRPC（`:50052`）：`TASK_SVC_GRPC_AUTH_SECRET` 默认空 ⇒ `AuthorizationInterceptor` 不挂，`SetSkipTenantScope(true)`；`ClaimTask` 的 `skipTenantScope` 分支直接放行；`CancelTask/ApproveTask/CancelTask` 经 `ownedTask` 在 skip 时返回任务租户并回填 `req.TenantId`，service 层 `req.TenantId != ""` 校验因此恒真——**service 层写法是纵深不是主防线**；真正的门只在 gRPC 鉴权开关。文档已声明（`docs/task-grpc-auth.md`、`cmd/task-svc/main.go:191-205`）。
 - alert-svc gRPC（`:50053`）：`ALERT_SVC_GRPC_TOKEN` 空 ⇒ 仅 trace+ratelimit，`ListRules`/`Evaluate` 等无租户校验；`ListRules` 恒 `engine.ListRules("")`（全租户）。文档已声明并出厂绑 loopback（`docs/operations.md:1219-1235`）。
 - controlplane gRPC：`--require-auth=false` 时 `CancelTask` 用 `req.TenantID`（可为空）直通 store（store 空租户跳过过滤）；需生产强制开启 `--require-auth`（现状生产模式默认？由部署参数控制，非本轮代码改动）。

@@ -1217,20 +1217,18 @@ Kubernetes 路径不重复造轮子：生产集群一般已有 kube-prometheus-s
 - **想"值班群收到监控告警"配第 1 条即可**；想"业务告警也进群"必须再配第 2 条，
   两者不会互相代劳。第 2 条的 URL 与第 1 条**填成同一个地址是可以的**（IM 群机器人一般按
   文本渲染，不校验形状），但要清楚你会同时收到两类内容、去重逻辑各不相同。
-- **PagerDuty 这条腿的入口是 gRPC，且无身份鉴权**（2026-10-03 实测后补齐）。`ack`/`resolve`
+- **PagerDuty 这条腿的入口是 gRPC，默认无身份鉴权（可选 `ALERT_SVC_GRPC_TOKEN`，见下）**（2026-10-03 实测后补齐）。`ack`/`resolve`
   在服务侧**没有 REST 路由**，也没有 grpc-gateway 与
   reflection；HTTP 面只挂了 escalation/oncall 四条路由——`escalation/policies` 与
   `oncall/schedules` 接受 **GET 与 POST**（POST 201 创建），`escalation/active` 与
   `oncall/current` 只接受 GET（2026-10-30 按 `escalation_http.go` 的方法矩阵更正，此前本行
   写成「四个 GET」）。同租户存在多条排班时，`oncall/current` 的取值是确定的：按排班 ID
-  升序遍历，取首个命中活动条目的排班（`GetOnCallForTenant`）。这两条 POST **没有认证**：alert-svc 的 HTTP 链只有 CORS/限流/安全头/
-  压缩/trace，认证在控制面是逐 handler 自己实现的，本包没有 ⇒ 能连到该端口即可匿名创建
-  策略/排班；出厂 compose 只把它发布到 `127.0.0.1`，跨机暴露前必须自己在反代侧加认证。
+  升序遍历，取首个命中活动条目的排班（`GetOnCallForTenant`）。2026-12-31 起 alert-svc HTTP 面 `/api/` 已挂 `tenant.RequireTenant`（Finding A #391）：`escalation/policies` 与 `oncall/schedules` 需有效租户身份，创建落已验签租户、列表按租户过滤（此前「能连到该端口即可匿名创建策略/排班」已不成立）；出厂 compose 只把它发布到 `127.0.0.1`，跨机暴露前仍建议在反代侧加认证/限制。
   因此 `PAGERDUTY_ENABLED=true` 唯一的触发方式是调用 alert-svc 的 gRPC
   `AcknowledgeAlert` / `ResolveAlert`。出厂 compose 现在把该端口发布到
   `127.0.0.1:${ALERT_SVC_GRPC_PORT:-50053}`（此前只在容器网络内可达，全仓也没有任何组件
   dial 它 ⇒ 对 Docker 部署形态而言是个"配了也没人调用得到"的死开关）。
-  安全口径要读清楚：这条 gRPC 面只有 trace + ratelimit 拦截器，**没有租户校验也没有鉴权**，
+  安全口径要读清楚：这条 gRPC 面默认只有 trace + ratelimit 拦截器，**没有租户校验也没有鉴权**（设 token 后仅有共享密钥鉴权，仍无租户绑定——持有 token 即可跨租户 ack/resolve），
   所以刻意只绑 loopback；要从别的机器调用请在前面自行加认证或在反代侧限制。
   **2026-10-08 起多了一个服务端自己的选项**：设 `ALERT_SVC_GRPC_TOKEN` 后，该面要求
   `authorization: Bearer <token>`（常数时间比较；缺头/多头/值不符统一 `Unauthenticated`，gRPC health 豁免）。
