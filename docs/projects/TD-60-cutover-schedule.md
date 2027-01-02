@@ -265,11 +265,16 @@ PY
 | 2026-12-28 | 一 | device | Go/No-Go | 逐条核对 §3；不过则顺延 | 项目 owner |
 | 2026-12-29 | 二 | device | **50/50 切换（⏸ 2026-12-29 owner 裁定顺延）** | ⏸ 顺延（P5 真实 7 日基线未归档 / staging 复核环境未就绪 / 三方签字未完成，按 D-2 A 不硬切；条件就绪后重排）。原动作：确认 device 代理生效（若被列入 `OPSMESH_SERVICE_PROXY` 停用列表则移除并重启）；50% segment/租户验证；影子读对账 | device owner |
 | 2026-12-29 ~ 12-31 | 二~四 | device | 观察窗口（3 个工作日） | provision/metrics/系统页；12-31 17:00 签收 | device owner |
-| 2027-01-04 | 一 | device | **100% 切换** | 全部设备走 device-svc；netsec/federation 用例全绿 | device owner |
-| 2027-01-04 ~ 01-08 | 一~五 | device | 观察窗口（5 个工作日） | 01-08 17:00 签收 | device owner |
-| 2027-01-11 ~ 01-12 | 一~二 | device | 旧实现移除 | 删除本地 device handler / 循环 / store 直写；保留 agent 自举通道 | 执行 owner |
-| 2027-01-13 ~ 01-15 | 三~五 | device | 移除后验证（3 个工作日） | 01-15 17:00 签收 | device owner |
-| 2027-01-18 ~ 01-20 | 一~三 | 全部 | M5 文档收口 | `docs/tech-debt.md` TD-60 行（禁区，需 owner 明确开口，由协调线更新）、三份 runbook、`docs/architecture.md`、`docs/api-reference.md` 同步；关闭 TD-60 | 项目 owner |
+| 2027-01-04 | 一 | device | **100% 切换**（⏸ 待重排，见下方注） | 全部设备走 device-svc；netsec/federation 用例全绿 | device owner |
+| 2027-01-04 ~ 01-08 | 一~五 | device | 观察窗口（5 个工作日）⏸ 待重排 | 01-08 17:00 签收 | device owner |
+| 2027-01-11 ~ 01-12 | 一~二 | device | 旧实现移除 ⏸ 待重排 | 删除本地 device handler / 循环 / store 直写；保留 agent 自举通道 | 执行 owner |
+| 2027-01-13 ~ 01-15 | 三~五 | device | 移除后验证（3 个工作日）⏸ 待重排 | 01-15 17:00 签收 | device owner |
+| 2027-01-18 ~ 01-20 | 一~三 | 全部 | M5 文档收口 ⏸ 待重排 | `docs/tech-debt.md` TD-60 行（禁区，需 owner 明确开口，由协调线更新）、三份 runbook、`docs/architecture.md`、`docs/api-reference.md` 同步；关闭 TD-60 | 项目 owner |
+
+> ⏸ **2027-01-02 标注（opencode 代登，依据 D-4）**：12-29 device 50% 窗口已顺延（`docs/projects/owner-decisions-2026-12-17.md` D-4：
+> 「条件就绪后重排」），其后的 01-04 100% 切换 / 01-04~01-08 观察 / 01-11~01-12 删旧 / 01-13~01-15 验证 / 01-18~01-20 M5
+> 日期**均随 50% 窗口重排时一并重定**，不得按原日期执行。另：device 切流的 50/50 权重分流前提（两侧共享同一 MySQL 库）经 2027-01-02
+> 实测不成立，见 `docs/devices-schema-incompat-decision-2027-01-02.md`，重排前需 owner 先拍数据面方案。
 
 > 日历约 8~9 周，略高于章程 6~8 周的估算。原因是三域严格串行观察窗；压缩只能靠并行观察窗，
 > 那会违反 charter 的「不做跨域大爆炸切换」非目标。元旦（2027-01-01）不排任何切换动作。

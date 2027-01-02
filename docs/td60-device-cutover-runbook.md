@@ -73,6 +73,15 @@ bash deploy/scripts/smoke-device-rollback.sh     # PASS=6  FAIL=0（含回退计
 排期 12-29 的 50% 切流由入口网关按权重分流（机制见 `docs/td60-cutover-plan.md:958`，device-svc 与
 controlplane **共享同一 MySQL 库**，读写两侧数据一致，无需搬数据）：
 
+> ⛔ **2027-01-02 实测复核：上面这句前提不成立，本节虚拟服务在 owner 拍板前不得下发**
+> （证据与方案见 `docs/devices-schema-incompat-decision-2027-01-02.md`）：
+> - **compose**：controlplane 是 `opsmesh` 库、device-svc 是独立库 `opsmesh_device`（`deploy/docker/docker-compose.prod.yml:437/668`）→ 两侧设备数据各存一份，权重分流会按落点返回不同清单（split brain）；
+> - **Helm**：device-svc 复用控制面 Secret `mysql-dsn`（同库 `opsmesh`），但两侧 `devices`/`agents`/`ci_items` 表结构不兼容——实测 `CREATE TABLE IF NOT EXISTS` 对已有 controlplane 表静默 no-op，device-svc 查询/写入报 `ERROR 1054 Unknown column 'id'`（`ci_items` 为 `attributes`）；且 Helm 默认 `services.device_svc.storeType: "memory"`（不落库）；
+> - 本文件 `:65`「设备数据由两侧各自 store 承载」与本段原「共享同一库」互斥，以 `:65` 与实测为准；
+> - 待 owner 就数据面归属拍板（方案 A 同库 schema 适配 / B 独立库+一次性导入+按租户段切换 / C 重定义切流范围）后再改本节并重排窗口。
+>
+> 以下为原排期样例（保留作参考，不可直接下发）：
+
 ```yaml
 # device 路径：50/50（docs/td60-cutover-plan.md §device 路径）
 - match:
