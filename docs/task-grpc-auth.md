@@ -47,8 +47,14 @@ taskGrpcAuth:
 
 模板会把 `TASK_SVC_GRPC_AUTH_SECRET` 注入 task-svc，把
 `TASK_SVC_GRPC_TOKEN` 分别从 controlplane/agent 对应的键注入两个调用方。
-留空 `existingSecret` 时不注入任何这些环境变量；启用独立 task-svc 后会因未配置认证而拒绝所有数据 RPC。
-`services.task_svc.env` 仍只支持字面值，不要把密钥填进那里。
+**启用 `services.task_svc.enabled=true` 时 `existingSecret` 必填**：留空会让模板渲染直接失败
+（fail-fast，Finding B 方案 A——避免 task-svc gRPC 以无鉴权 + skipTenantScope 默认态上线）；
+未启用 task_svc 的默认部署零变化。`services.task_svc.env` 仍只支持字面值，不要把密钥填进那里。
+
+compose 生产栈（`deploy/docker/docker-compose.prod.yml`）同样强制 `TASK_SVC_GRPC_AUTH_SECRET`
+非空：`deploy.sh init` 会自动生成随机值写入 `.env`；既有部署升级需在 `.env` 补
+`TASK_SVC_GRPC_AUTH_SECRET=$(openssl rand -hex 32)`（不得与 `JWT_SECRET` 相同）。
+如需直接调用 compose 内 task-svc gRPC（`task-svc:50052`），用上面命令以该密钥签发 token。
 
 ## 本地/测试
 

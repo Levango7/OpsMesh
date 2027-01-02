@@ -21,6 +21,12 @@
 */}}
 {{- range $name, $svc := .Values.services }}
 {{- if $svc.enabled }}
+{{- if and (eq $name "task_svc") (not $.Values.taskGrpcAuth.existingSecret) }}
+{{- fail "services.task_svc.enabled=true 需要设置 taskGrpcAuth.existingSecret（见 docs/task-grpc-auth.md）：未配置 TASK_SVC_GRPC_AUTH_SECRET 时 task-svc gRPC 默认无鉴权，生产禁止静默开放" }}
+{{- end }}
+{{- if and (eq $name "alert_svc") (not $.Values.alertGrpcAuth.existingSecret) }}
+{{- fail "services.alert_svc.enabled=true 需要设置 alertGrpcAuth.existingSecret（键默认 ALERT_SVC_GRPC_TOKEN，见 docs/operations.md §4.6.0）：未配置 token 时 alert-svc gRPC 默认无鉴权" }}
+{{- end }}
 {{- $svcName := $name | replace "_" "-" }}
 {{- $fullName := printf "%s-%s" (include "opsmesh.fullname" $) $svcName }}
 ---
@@ -114,6 +120,14 @@ spec:
                 secretKeyRef:
                   name: {{ $.Values.taskGrpcAuth.existingSecret | quote }}
                   key: {{ $.Values.taskGrpcAuth.secretKey | quote }}
+            {{- end }}
+            {{- if and (eq $name "alert_svc") $.Values.alertGrpcAuth.existingSecret }}
+            # alert-svc gRPC 共享密钥（rpcauth）：authorization: Bearer <ALERT_SVC_GRPC_TOKEN>
+            - name: ALERT_SVC_GRPC_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.alertGrpcAuth.existingSecret | quote }}
+                  key: {{ $.Values.alertGrpcAuth.secretKey | quote }}
             {{- end }}
             {{- end }}
             {{- range $k, $v := $svc.env }}

@@ -304,6 +304,8 @@ if command -v helm >/dev/null 2>&1; then
         --set services.device_svc.enabled=true \
         --set services.task_svc.enabled=true \
         --set services.alert_svc.enabled=true \
+        --set taskGrpcAuth.existingSecret=opsmesh-task-grpc \
+        --set alertGrpcAuth.existingSecret=opsmesh-alert-grpc \
         --set services.config_svc.enabled=true \
         --set services.log_svc.enabled=true \
         --set services.gpu_svc.enabled=true \
@@ -358,6 +360,44 @@ PY
     else
         ok "values.yaml 无 metricsPort 残留"
     fi
+
+    # 3e Finding B 方案 A：启用 task_svc / alert_svc 必须提供 gRPC 鉴权 Secret。
+    # 未提供时模板必须渲染期 fail（否则 task-svc/alert-svc gRPC 以无鉴权默认态上线）。
+    if run_helm template t deploy/helm/opsmesh --set services.task_svc.enabled=true >/dev/null 2>&1; then
+        bad "helm template（启用 task_svc 且未配 taskGrpcAuth.existingSecret）应渲染失败，实际通过"
+    else
+        ok "helm template（启用 task_svc 且未配 taskGrpcAuth.existingSecret）按预期渲染失败（fail-fast）"
+    fi
+    if run_helm template t deploy/helm/opsmesh --set services.alert_svc.enabled=true >/dev/null 2>&1; then
+        bad "helm template（启用 alert_svc 且未配 alertGrpcAuth.existingSecret）应渲染失败，实际通过"
+    else
+        ok "helm template（启用 alert_svc 且未配 alertGrpcAuth.existingSecret）按预期渲染失败（fail-fast）"
+    fi
+
+    # 3f 配置 Secret 后必须真实渲染出 env secretKeyRef（task-svc 服务端 + 控制面/agent 客户端 + alert-svc）。
+    GRPC_RENDER="$(mktemp)"
+    if run_helm template t deploy/helm/opsmesh \
+        --set services.task_svc.enabled=true \
+        --set taskGrpcAuth.existingSecret=opsmesh-task-grpc \
+        --set services.alert_svc.enabled=true \
+        --set alertGrpcAuth.existingSecret=opsmesh-alert-grpc \
+        > "$GRPC_RENDER" 2>/dev/null; then
+        for want in \
+            'name: TASK_SVC_GRPC_AUTH_SECRET' \
+            'name: TASK_SVC_GRPC_TOKEN' \
+            'name: ALERT_SVC_GRPC_TOKEN' \
+            'opsmesh-task-grpc' \
+            'opsmesh-alert-grpc'; do
+            if grep -qF "$want" "$GRPC_RENDER"; then
+                ok "gRPC 鉴权渲染包含 ${want}"
+            else
+                bad "gRPC 鉴权渲染缺少 ${want}（Secret 注入未接线）"
+            fi
+        done
+    else
+        bad "helm template（task_svc+alert_svc 带 gRPC Secret）渲染失败"
+    fi
+    rm -f "$GRPC_RENDER"
 else
     skip "未安装 helm，跳过 Helm 渲染校验"
 fi
@@ -379,6 +419,8 @@ ENCRYPTION_KEY=citest-encryption-key-not-for-production-0123456789
 CONFIG_ENCRYPTION_KEY=citest-config-encryption-key-not-for-prod-0123456789
 POSTGRES_PASSWORD=CITestPgPw1
 GRAFANA_ADMIN_PASSWORD=CITestGrafanaPw1
+ALERT_SVC_GRPC_TOKEN=citest-alert-grpc-token-not-for-production
+TASK_SVC_GRPC_AUTH_SECRET=citest-task-grpc-secret-not-for-production-0123456789
 TLS_CN=opsmesh.ci.local
 ENVEOF
     # 单文件不用 for：shellcheck SC2043（"loop will only ever run once"）正是提醒这里

@@ -23,12 +23,21 @@ global:
 # 放进你自己管理的 Secret（不要提交到 git）。Secret 需包含三个键：
 #   TASK_SVC_GRPC_AUTH_SECRET / TASK_SVC_GRPC_TOKEN_CONTROLPLANE / TASK_SVC_GRPC_TOKEN_AGENT
 # 设置 existingSecret 为 Secret 名称后，task-svc、控制面、Agent 会自动注入对应环境变量。
-# 留空则不注入；此时启用独立 task-svc 会因未配置认证而拒绝所有数据 RPC。
+# 启用 services.task_svc.enabled=true 时**必须**设置 existingSecret：模板会在渲染期 fail
+# （未配置 TASK_SVC_GRPC_AUTH_SECRET 时代码默认无 gRPC 鉴权 + skipTenantScope=true，生产禁止静默开放）。
 taskGrpcAuth:
   existingSecret: ""
   secretKey: TASK_SVC_GRPC_AUTH_SECRET
   controlplaneTokenKey: TASK_SVC_GRPC_TOKEN_CONTROLPLANE
   agentTokenKey: TASK_SVC_GRPC_TOKEN_AGENT
+
+## @section alert-svc gRPC service authentication
+# alert-svc gRPC 面默认无鉴权（rpcauth passthrough：ListRules 全租户、规则/告警读写无租户绑定）。
+# 启用 services.alert_svc.enabled=true 时**必须**设置 existingSecret（键默认 ALERT_SVC_GRPC_TOKEN）：
+# 模板在渲染期 fail，并把该键注入 alert-svc 的 ALERT_SVC_GRPC_TOKEN（共享密钥 Bearer 鉴权）。
+alertGrpcAuth:
+  existingSecret: ""
+  secretKey: ALERT_SVC_GRPC_TOKEN
 
 ## @section Controlplane
 controlplane:

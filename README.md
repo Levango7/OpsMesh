@@ -469,20 +469,32 @@ Chart 要点：
 
 ```bash
 # 开启单个微服务（键名用下划线，K8s 资源名自动转连字符：opsmesh-task-svc）
+# 注意：启用 task_svc 必须同时设置 taskGrpcAuth.existingSecret（否则模板渲染失败，
+# 避免 task-svc gRPC 以无鉴权默认态上线；Secret 三键见 docs/task-grpc-auth.md）
 helm upgrade opsmesh ./deploy/helm/opsmesh -n opsmesh \
-  --set services.task_svc.enabled=true
+  --set services.task_svc.enabled=true \
+  --set taskGrpcAuth.existingSecret=opsmesh-task-grpc
 
 # 开启并接 MySQL（需 controlplane.store=mysql + mysql.enabled=true；
 # 自动注入 TASK_SVC_STORE_TYPE=sql 与 TASK_SVC_DSN，复用 Secret 键 mysql-dsn）
 helm upgrade opsmesh ./deploy/helm/opsmesh -n opsmesh \
   --set services.task_svc.enabled=true \
+  --set taskGrpcAuth.existingSecret=opsmesh-task-grpc \
   --set services.task_svc.storeType=sql
 
 # 钉死不可变镜像（digest 非空优先于 tag）
 helm upgrade opsmesh ./deploy/helm/opsmesh -n opsmesh \
   --set services.task_svc.enabled=true \
+  --set taskGrpcAuth.existingSecret=opsmesh-task-grpc \
   --set services.task_svc.image.digest=sha256:<hex>
 ```
+
+> **gRPC 鉴权必填（Finding B 方案 A）**：启用 `services.task_svc.enabled=true` 必须设置
+> `taskGrpcAuth.existingSecret`（三键：`TASK_SVC_GRPC_AUTH_SECRET` /
+> `TASK_SVC_GRPC_TOKEN_CONTROLPLANE` / `TASK_SVC_GRPC_TOKEN_AGENT`）；启用
+> `services.alert_svc.enabled=true` 必须设置 `alertGrpcAuth.existingSecret`
+> （键默认 `ALERT_SVC_GRPC_TOKEN`）。缺 secret 时模板渲染期直接失败（不静默无鉴权上线）；
+> 未启用微服务的默认部署零变化。详见 `docs/task-grpc-auth.md` 与 `docs/operations.md` §4.6.0。
 
 每个启用的服务渲染 `Deployment` + `Service`（HTTP/gRPC 双端口，gRPC 缺省的服务如 aio-svc 自动省略 gRPC 端口）：
 
