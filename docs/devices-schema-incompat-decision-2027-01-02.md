@@ -110,6 +110,26 @@
 
 ## 六、边界与未核
 
-- 纯静态阅读（main=46d815f4）+ 读取 kilo 工作区未提交的演练证据；**未起 MySQL/kind 实测**「同库跑 device-svc 会报 Unknown column」——该结论由 `migrate()` 的 `CREATE TABLE IF NOT EXISTS` 语义 + `mysql.go` 查询列静态推得。
+- ~~未起 MySQL/kind 实测~~ → **已于 2027-01-02 实测确认，见 §七**（MySQL 8 一次性容器 + `helm template`）；原静态推得（由 `migrate()` 的 `CREATE TABLE IF NOT EXISTS` 语义 + `mysql.go` 查询列）与实测一致。
 - 未审计其它服务在 Helm 同库形态下是否也有同类 schema 冲突（task-svc/alert-svc 等）——超出本材料范围。
 - 未核对 `docs/projects/evidence/device-shadow-read-2026-12-29/` 为何未入 main（kilo 工作区有、main 无）。
+
+## 七、实测复核（2027-01-02，基线 main=3a0ead59；本机一次性 `mysql:8` 容器 + `helm template`，验完已删）
+
+**1. 同库形态（MySQL 8）**
+
+1. 起 `mysql:8` 容器建库 `opsmesh`；依次灌入 controlplane 迁移 `internal/store/sqlstore/migrations/001_initial.sql` → `017_g3_devices_hostname_os_arch.sql` → `041_devices_environment.sql`。`SHOW COLUMNS FROM devices` 得到 15 列：`device_id, segment, tenant_id, ip, agent_id, state, task_state, managed, last_result, last_result_at, retired, hostname, os, arch, environment`。
+2. 把 `services/device-svc/internal/store/schema.sql` 原样灌进同一库（等价于 `migrate()` 的 `CREATE TABLE IF NOT EXISTS ...`）：**零报错、静默 no-op**；再查 `devices` 列仍是上面 15 列（device-svc 的 `id/name/status/tags/labels/group/lastHeartbeat/...` 一个都没建出来）。
+3. 按 `services/device-svc/internal/store/mysql.go` 的 SQL 形状执行：
+   - `SELECT id, tenant_id, name, ... FROM devices WHERE id='dev-x'` → **`ERROR 1054 (42S22): Unknown column 'id' in 'field list'`**
+   - `INSERT INTO devices (id, tenant_id, name, ...) VALUES (...)` → 同上 `ERROR 1054`
+   - `SELECT id, tenant_id, device_id, ... FROM agents WHERE id='a'` → `ERROR 1054 (42S22): Unknown column 'id' in 'field list'`
+   - `SELECT id, tenant_id, ci_type, name, status, attributes, ... FROM ci_items` → `ERROR 1054 (42S22): Unknown column 'attributes' in 'field list'`
+
+**2. Helm 渲染（`helm template -f values-production.yaml`）**
+
+- `--set services.device_svc.enabled=true --set services.device_svc.storeType=sql --set mysql.enabled=true --set controlplane.store=mysql`：渲染出 `DEVICE_SVC_STORE_TYPE="sql"` + `DEVICE_SVC_DSN` 引用 Secret 键 `mysql-dsn`（同一次渲染里该键的值形如 `...@tcp(opsmesh-mysql:3306)/opsmesh?parseTime=true&multiStatements=true`）——与控制面 `OPSMESH_MYSQL_DSN` 同库同凭据，**与 §二.3 表一致**。
+- 不带 `storeType` 覆写时渲染为 `DEVICE_SVC_STORE_TYPE: "memory"`（`values.yaml:374` 默认）。
+
+**3. 结论**：§一/§二 的静态结论（同库跑 device-svc → Unknown column；Helm 同库同凭据；默认 memory）**实测成立**。
+
