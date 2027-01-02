@@ -29,7 +29,7 @@
 ## 三、决定（项目 owner 勾选一项）
 
 - [ ] **GO** —— 本地判据 + staging 复核 + P5 基线 + 签字齐备：按排期进入 **12-29 50% device 切流窗口**（执行 `docs/td60-device-cutover-runbook.md` §2/§3；窗口前完成域 owner + 观察员 + 回退执行人三方签收）
-- [ ] **No-Go / 顺延** —— staging 复核环境 / P5 基线 / 签字未就绪：按 D-2（A）**顺延** 12-29 窗口（不硬切、不跳步、不先删）
+- [x] **No-Go / 顺延** —— staging 复核环境 / P5 基线 / 签字未就绪：按 D-2（A）**顺延** 12-29 窗口（不硬切、不跳步、不先删）
 
 补充记录（若 GO 或豁免，必须填写）：
 - staging 复核环境名称 / 访问证据：____________________
@@ -48,3 +48,15 @@
 | 一致性门禁 owner | ZCode |  |  |
 
 > 注：`TD-60-cutover-schedule.md:361` 的三方签收 = 域 owner（kilo）+ 观察员（qoder）+ 回退执行人（ZCode），缺失任一方视为未签收，不得进入下一阶段。
+
+## 五、2026-12-29 后补充：正式判定与本地 kind 演练结论（kilo，2027-01-02）
+
+- **正式判定：No-Go / 顺延**（按 D-2=A，未硬切、未跳步、未先删；12-29 50% 窗口顺延已由 `TD-60-cutover-schedule.md` 的 D-4 记录）。
+- **仍缺（未闭合）**：staging 切流复核环境（#153 OPEN，无长期在线预发机/namespace）、P5 正式七日基线（无看板回溯数据）、三方签收（未发生）。
+- **本地 kind staging 演练（2026-12-29 ~ 12-30，2027-01-02 清理，只作演练/不作正式证据）**：
+  - 单节点 `kind-opsmesh-staging`：controlplane（MySQL store + device proxy 开启）、device-svc（MySQL store，「MySQL store 已启用」）、mysql:8、redis:7 均 1/1 Running；`smoke-device-realstack.sh` PASS=39 FAIL=0（PR #375）
+  - 影子读对账演练：列表/详情 200 一致、字段键一致、404 文案一致（`docs/projects/evidence/device-shadow-read-2026-12-29/`）；**发现**：两侧 `devices` 表 schema 不兼容（需 schema 适配或确认独立库方案）
+  - P5 采集演练：`p5-device-baseline-snapshot.sh` 697 行（12-29 05:03Z ~ 12-30 20:57Z，两次 Docker 重启造成断档）；**仅作演练原始样本，不作正式 P5 证据**
+  - 宿主/Docker 重启后 kind apiserver 两次失效（EOF/证书校验失败）；2027-01-02 停止采样并删除集群
+- **待项目 owner**：☐ 顺延（默认，已按 D-2=A 勾选 No-Go）／☐ 书面豁免 P5 或认可本机演练环境——注明理由并填上方补充记录
+- **域 owner（device）/ 执行 owner（kilo）**：本地判据 GO；正式 GO 不成立 → 按 D-2=A **顺延**（确认日期 2027-01-02）
