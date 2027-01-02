@@ -185,6 +185,8 @@ REQUIRED_VARS=(
     REDIS_PASSWORD
     CONFIG_ENCRYPTION_KEY
     GRAFANA_ADMIN_PASSWORD
+    ALERT_SVC_GRPC_TOKEN
+    TASK_SVC_GRPC_AUTH_SECRET
 )
 
 check_env_vars() {
@@ -215,6 +217,14 @@ check_env_vars() {
     if [ "$(printf '%s' "$jwt" | wc -c)" -lt 32 ]; then
         log_error "JWT_SECRET 长度不足（$(printf '%s' "$jwt" | wc -c) 字节 < 32）：生产模式控制面拒绝启动。"
         log_error "生成：openssl rand -base64 48"
+        exit 1
+    fi
+
+    local task_grpc
+    task_grpc="$(env_val TASK_SVC_GRPC_AUTH_SECRET)"
+    if [ "$task_grpc" = "$jwt" ]; then
+        log_error "TASK_SVC_GRPC_AUTH_SECRET 不得与 JWT_SECRET 相同：task-svc 启动会拒绝（用户访问令牌不得能认证 task RPC）。"
+        log_error "生成：openssl rand -hex 32"
         exit 1
     fi
 
@@ -565,7 +575,7 @@ detect_version() {
 }
 
 generate_env_file() {
-    local jwt enc admin cfg_key mysql_pw mysql_root redis_pw grafana_pw provision federation version host ip advertise
+    local jwt enc admin cfg_key mysql_pw mysql_root redis_pw grafana_pw provision federation alert_grpc task_grpc version host ip advertise
 
     jwt="$(rand_b64 48)"
     enc="$(rand_b64 32)"
@@ -576,6 +586,8 @@ generate_env_file() {
     grafana_pw="$(rand_pw 32)"
     provision="$(rand_b64 32)"
     federation="$(rand_b64 32)"
+    alert_grpc="$(rand_hex 32)"
+    task_grpc="$(rand_hex 32)"
     # 初始 admin 口令：前缀 Aa1 保证含大写/小写/数字（控制面强口令校验要求），
     # 纯 hex 全小写+数字会被拒绝启动。首登强制改密。
     # 固定前缀 Aa1! 保证「大写+小写+数字+特殊字符」四要素恒定满足，
@@ -745,9 +757,17 @@ CONTROLPLANE_ALERT_WEBHOOK_URL=
 # 注意：链路本地 / 云元数据段（169.254.169.254 等）任何取值都不放行。
 ALERT_WEBHOOK_ALLOW_PRIVATE=false
 # alert-svc 的 gRPC 宿主端口（ack/resolve 的唯一入口；服务侧无 REST 路由）。
-# 只绑 127.0.0.1，且该 gRPC 面无身份鉴权（只有 trace + ratelimit）——跨机使用请自行前置认证。
+# 只绑 127.0.0.1；鉴权由下方 ALERT_SVC_GRPC_TOKEN 提供（必填）。
 # 容器内监听端口固定 50053，改这里只改宿主侧。
 ALERT_SVC_GRPC_PORT=50053
+# === 服务间 gRPC 鉴权（Finding B 方案 A：生产 compose 必填）===
+# alert-svc gRPC 共享密钥（rpcauth 校验 authorization: Bearer <token>）。
+# 未配置时代码默认 passthrough（ListRules 全租户、规则/告警读写无租户绑定）；PAGERDUTY_ENABLED=true 时服务端亦拒绝空 token。
+ALERT_SVC_GRPC_TOKEN=${alert_grpc}
+# task-svc gRPC 服务端 HS256 签名密钥（必须与 JWT_SECRET 不同）。
+# 未配置时代码默认无鉴权拦截器且 skipTenantScope=true（同网络容器可跨租户 ClaimTask/ListTasks）。
+# 如需外部 gRPC 客户端调用：go run ./cmd/opsmesh-task-token -preset controlplane|agent -tenant default 用此密钥签发 token。
+TASK_SVC_GRPC_AUTH_SECRET=${task_grpc}
 # 可选：Bearer Token。留空则渲染出的配置不含 authorization 段
 # （Alertmanager 对空 bearer 会报 "authorization: expected type string"，所以不能无条件写进去）。
 ALERT_WEBHOOK_BEARER=

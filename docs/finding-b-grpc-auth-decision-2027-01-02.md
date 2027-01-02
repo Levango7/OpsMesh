@@ -65,3 +65,22 @@
 - 纯代码/模板静态阅读（main=b9c73b32）；未起真集群/真 compose 验证 netpol 与 helm 渲染（模板改动实施时需 `helm template` 断言 + kind/compose 演练）。
 - 本材料覆盖审计 §四 列出的 task-svc / alert-svc / controlplane 三个面；未审计其它服务的 gRPC 入口（如 auth-svc/device-svc/config-svc 等），如需「服务面身份统一」专项应另行立项。
 - 11-01 审计文中「netpol 生产默认关」等描述基于当时快照，现行 `values-production.yaml` 已开启（见 §二）；以本材料（2027-01-02）为准。
+
+## 七、实施状态（2027-01-02：owner 拍板「可以」→ 方案 A 已落地）
+
+owner 2027-01-02 拍板采用**方案 A（生产模板强制 + 文档）**，方案 B（代码默认 fail-closed / 显式 `ALLOW_INSECURE_GRPC` 逃生门）**未实施**，留待下个 breaking 版本或 GA 前按 §三 触发条件决定。
+
+已落地改动（不改任何服务代码默认行为）：
+
+- **Helm chart**：
+  - `deploy/helm/opsmesh/values.yaml`：新增 `alertGrpcAuth: {existingSecret: "", secretKey: ALERT_SVC_GRPC_TOKEN}`；订正 `taskGrpcAuth` 注释（启用 task_svc 时必须设 existingSecret）。
+  - `deploy/helm/opsmesh/templates/microservices.yaml`：`services.task_svc.enabled=true` 且未设 `taskGrpcAuth.existingSecret` ⇒ 渲染期 `fail`（提示见 `docs/task-grpc-auth.md`）；`services.alert_svc.enabled=true` 且未设 `alertGrpcAuth.existingSecret` ⇒ 渲染期 `fail`；启用 alert_svc 时从 Secret 注入 `ALERT_SVC_GRPC_TOKEN`（`secretKeyRef`）。task-svc 既有三处注入（task-svc 服务端 + controlplane/agent 客户端）保持不变，现在由 fail-fast 保证不会静默缺 secret。
+- **compose 生产栈**：`deploy/docker/docker-compose.prod.yml` 的 `ALERT_SVC_GRPC_TOKEN`、`TASK_SVC_GRPC_AUTH_SECRET` 改为必填（`${VAR:?}`）；`deploy/docker/scripts/deploy.sh` 将两键加入 `REQUIRED_VARS`、`generate_env_file` 用 `rand_hex 32` 自动生成并写入 `.env`（校验 `TASK_SVC_GRPC_AUTH_SECRET != JWT_SECRET`）。
+- **门禁**：`deploy/scripts/validate-deploy-assets.sh` §3 新增 3e/3f——启用 task_svc/alert_svc 但不配 secret 的 `helm template` 必须失败；配了 Secret 后必须渲染出 `TASK_SVC_GRPC_AUTH_SECRET` / `TASK_SVC_GRPC_TOKEN`（controlplane + agent）/ `ALERT_SVC_GRPC_TOKEN` 与对应 Secret 名；ServiceMonitor 全开渲染命令同步带两个测试 Secret；compose TMPENV 夹具补两键。
+- **文档**：`README.md` Helm 微服务示例补 `taskGrpcAuth.existingSecret` 与 alert_svc 必填说明；`docs/task-grpc-auth.md` 补模板 fail-fast 与 compose 必填/迁移；`docs/operations.md` §4.6.0 补 compose/Helm 必填现状（并保留「代码默认仍为空，自定义/裸机部署方案 B 未做」）。
+
+**升级提示（对既有部署的影响）**：
+
+- Helm：未启用微服务的默认/生产部署零变化；启用了 `services.task_svc` 但未配 `taskGrpcAuth` 的安装升级时会在渲染期失败（可见错误），按 `docs/task-grpc-auth.md` 建 Secret 并设 `taskGrpcAuth.existingSecret` 即恢复；启用了 `services.alert_svc` 的安装需建含 `ALERT_SVC_GRPC_TOKEN` 的 Secret 并设 `alertGrpcAuth.existingSecret`。
+- compose：既有 `.env` 需补 `ALERT_SVC_GRPC_TOKEN` 与 `TASK_SVC_GRPC_AUTH_SECRET`（均可用 `openssl rand -hex 32` 生成，后者不得等于 `JWT_SECRET`）；`deploy.sh` 预检会列出缺失变量，`init` 仅对新 `.env` 自动生成、不覆盖已有文件。
+- 残余（方案 A 边界）：非 Helm/compose 的自定义/裸机部署代码默认仍开放（方案 B）；alert-svc gRPC 共享 token 仍无租户/权限绑定（per-tenant 身份为独立二期）。

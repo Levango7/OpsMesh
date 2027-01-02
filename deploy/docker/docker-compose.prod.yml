@@ -706,6 +706,11 @@ services:
     environment:
       TASK_SVC_GRPC_PORT: 50052
       TASK_SVC_HTTP_PORT: 8102
+      # task-svc gRPC 服务端鉴权密钥（必填）：未配置时服务端不挂鉴权拦截器且
+      # SetSkipTenantScope(true)——同 backend_net 任意容器可 ClaimTask/ListTasks 跨租户。
+      # 须与 JWT_SECRET 不同；可用 openssl rand -hex 32 生成（deploy.sh init 自动生成）。
+      # 若需外部 gRPC 客户端调用，用 cmd/opsmesh-task-token 以该密钥签发 token（docs/task-grpc-auth.md）。
+      TASK_SVC_GRPC_AUTH_SECRET: ${TASK_SVC_GRPC_AUTH_SECRET:?请在 .env 设置 TASK_SVC_GRPC_AUTH_SECRET（task-svc gRPC 鉴权密钥，见 docs/task-grpc-auth.md）}
       TASK_SVC_STORE_TYPE: ${TASK_STORE_TYPE:-sql}
       TASK_SVC_MAX_TASKS: 50000
       TASK_SVC_MAX_RETRIES: 3
@@ -757,17 +762,17 @@ services:
       # （2026-10-03 实测：全仓无任何组件 dial 它）。发布后运维可从本机 loopback 调用。
       # 注意：容器内监听端口取自下面 environment 的字面量 50053，**不**读 .env；
       # 因此这里映射的目标端口必须保持 50053，只让宿主侧端口可配（与上面 HTTP 那行同形）。
-      # 安全口径：该 gRPC 面默认只有 trace + ratelimit 拦截器。2026-10-08 起可选共享密钥鉴权：
-      # 设了 ALERT_SVC_GRPC_TOKEN 就强制 `authorization: Bearer <token>`（常数时间比较；gRPC health 豁免），
-      # 不设则维持原行为（无鉴权）——绑定 127.0.0.1 是刻意的，跨机暴露请配 token 或在反代侧限制，
-      # 详见 docs/operations.md §4.6.0。**若 PAGERDUTY_ENABLED=true 而 token 为空，服务会拒绝启动**
-      # （那条腿的 ack/resolve 只有这个入口，不能匿名改告警状态并外发值班）。
+      # 安全口径：该 gRPC 面只有 trace + ratelimit + rpcauth 拦截器；ALERT_SVC_GRPC_TOKEN
+      # 为**必填**（Finding B 方案 A，2027-01）：设了即强制 `authorization: Bearer <token>`
+      # （常数时间比较；gRPC health 豁免），未设时 rpcauth passthrough 且 ListRules 全租户、
+      # 规则/告警读写无租户绑定。端口仍只绑 127.0.0.1；详见 docs/operations.md §4.6.0。
+      # **若 PAGERDUTY_ENABLED=true 而 token 为空，服务端也会拒绝启动**。
       - "127.0.0.1:${ALERT_SVC_GRPC_PORT:-50053}:50053"
     environment:
       ALERT_SVC_GRPC_PORT: 50053
       ALERT_SVC_HTTP_PORT: 8103
-      # 默认空 = 不启用 gRPC 鉴权（保持既有部署行为不变）；启用值班外发时必须给值。
-      ALERT_SVC_GRPC_TOKEN: ${ALERT_SVC_GRPC_TOKEN:-}
+      # 必填（Finding B 方案 A）：deploy.sh init 自动生成；既有部署升级需在 .env 补该项。
+      ALERT_SVC_GRPC_TOKEN: ${ALERT_SVC_GRPC_TOKEN:?请在 .env 设置 ALERT_SVC_GRPC_TOKEN（alert-svc gRPC 共享密钥，见 docs/operations.md §4.6.0）}
       ALERT_SVC_STORE_TYPE: ${ALERT_STORE_TYPE:-sql}
       ALERT_SVC_DSN: "${MYSQL_USER:-opsmesh}:${MYSQL_PASSWORD:?请在 .env 设置 MYSQL_PASSWORD}@tcp(mysql:3306)/opsmesh_alert?parseTime=true"
       PAGERDUTY_ENABLED: ${PAGERDUTY_ENABLED:-false}
